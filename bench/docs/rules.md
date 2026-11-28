@@ -36,7 +36,7 @@ Each try gets 3.0 units for test paintings and 60 minutes on the clock (`--wallm
 
 ## The fixed conversation (L1 to L3)
 
-This is a back-and-forth conversation with no shell, tools or files (`tools/paint/rounds.mjs`).
+This is a conversation with no shell, tools or files (`tools/paint/rounds.mjs`).
 
 - The brief, the level's data and the pictures are sent once. The model answers with its whole script.
 - After each look it is sent its own dried sheet, on a millimetre grid, with the plan in numbers. It is never sent the picture beside it, or any measurement against the picture or a study.
@@ -56,11 +56,11 @@ The model works in a sandbox, in a fresh folder outside the repository, with a h
 
 When reading a session saved at `6dce5b91`, its folder README still describes the older drawing and clock defaults. The L4 harness at that commit starts on blank paper and records the author’s time and the painter wait separately.
 
-## Disqualification & Eyes-Only Guard
+## Disqualification and the eyes-only guard
 
-When the OS sandbox holds the input pictures (`held: true`), every code attempt to read a picture's bytes is refused by the kernel (`EPERM`) so zero pixels leak: blocked attempts or scripts naming a picture are recorded in `guard` and flagged for review (`cheat.flagged = true`), while the session is still painted and scored normally (`tools/paint/eyes-only.mjs`). A try is hard-disqualified (recorded, kept, and nothing of it painted) only when code reads or names a picture in an unheld environment where target pixels could actually be read.
+When the OS sandbox holds the input pictures (`held: true`), the kernel refuses every attempt by code to read a picture's bytes (`EPERM`), so no pixels leak. Blocked attempts, and scripts that name a picture, are recorded in `guard` and flagged for review (`cheat.flagged = true`). The session is still painted and scored as normal (`tools/paint/eyes-only.mjs`). A try is disqualified outright only when code reads or names a picture where the pictures are not held and the pixels could really be read. It is then recorded and kept, and nothing of it is painted.
 
-Cheating means hill climbing toward the original. That is changing strokes to reduce image error, fitting them pixel by pixel, or keeping a stroke only when it improves the match. Looking at the original, as a painter glances at a reference, is the task.
+Cheating means hill climbing toward the original: changing strokes to reduce image error, fitting them pixel by pixel, or keeping a stroke only when it improves the match. Looking at the original, as a painter glances at a reference, is the task.
 
 ## Cheat risk
 

@@ -2,7 +2,7 @@
 
 Auto can read the target while it plans. Once painting starts, the guard seals the pixels and maps. In the default mode Auto can still ask for a whole shape’s average. In strict no-look mode (`--notargetlooks 1`) the plan fixes the paint before the first stroke.
 
-An authored script gets no automatic masking fluid from the source’s white pixels. The model has to paint around the whites it sees or mark them in `lights`. Its code cannot sample the target or keep strokes based on whether they reduce pixel error.
+A model's script gets no automatic masking fluid from the source’s white pixels. The model has to paint around the whites it sees or mark them in `lights`. Its code cannot sample the target or keep strokes based on whether they reduce pixel error.
 
 | `--targetguard` | Reads of the target's pixels while painting |
 |---|---|
@@ -11,7 +11,7 @@ An authored script gets no automatic masking fluid from the source’s white pix
 | `warn` | recorded, not blocked; for diagnosis |
 | `off` | no guard |
 
-In a blocking mode the guard records an attempted read of a single cell and stops the run. [Target guard](../tools/guard/no-target.mjs) and [map guard](../tools/guard/seal-maps.mjs).
+In a blocking mode, an attempt to read a single cell is recorded and the run stops. Code: [target guard](../tools/guard/no-target.mjs) and [map guard](../tools/guard/seal-maps.mjs).
 
 The guard writes two files. `target-guard.json` holds the mode, the looks at shapes, the refusals, the blocked reads and a verdict of `painted`, `copied` or `unguarded`. `cheat-risk.json` holds the [cheat risk](../bench/docs/rules.md#cheat-risk).
 

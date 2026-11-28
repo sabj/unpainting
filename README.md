@@ -33,10 +33,10 @@ Try the [quick start](#try-it), paint by hand in [Paint Lab](https://sabj.github
 
 ## How it works
 
-1. **Generate line drawings & colour studies** — An open image model (Qwen-Image-Edit) decomposes the target into a clean line drawing and three flat colour block-in studies, and SAM cuts out named forms ([ink & studies](docs/ink.md)).
-2. **Automate a painting process (`Auto`)** — Code traces the drawing into ordered pen or pencil contours on cold-press paper, then sweeps overlapping wet-in-wet and dry-brush washes light-to-dark on WebGPU while a guard seals the target's pixels ([how it paints](docs/how-it-paints.md), [the guard](docs/honesty.md)).
-3. **Hand the same brushes to models (`L1–L4`)** — Frontier LLMs get some or all of those inputs plus painting tips, author their own scripts from bare paper, and inspect half-size test looks as they work ([what the model gets](docs/what-the-model-gets.md)).
-4. **Judge the outputs (`open2`)** — Two open-weight vision judges (**Qwen 3.8 27B + Gemma 4 31B**, `$0` local MLX or OpenRouter) grade craft `Q` blind against Auto, index `Q` to each picture's original (`% of original`, with a raw `0–100` mode alongside), and score 10 replay frames for human-ness `H`. Model API cost is reported beside the score, never inside it ([scoring](bench/docs/scoring.md)).
+1. Make a line drawing and colour studies. An open image model (Qwen-Image-Edit) turns the target into a clean line drawing and three flat colour block-in studies. SAM cuts out named forms ([ink & studies](docs/ink.md)).
+2. Paint it with code alone. This is Auto. It traces the drawing into ordered pen or pencil lines on cold-press paper. Then it lays overlapping wet-in-wet and dry-brush washes, light to dark, on the GPU with WebGPU. A guard keeps the target's pixels sealed while it paints ([how it paints](docs/how-it-paints.md), [the guard](docs/honesty.md)).
+3. Give the same brushes to models, at levels L1 to L4. Frontier LLMs get some or all of those inputs plus painting tips. They write their own scripts from bare paper and check half-size test paintings as they work ([what the model gets](docs/what-the-model-gets.md)).
+4. Judge the results. Two open-weight vision judges, Qwen 3.8 27B and Gemma 4 31B (together called `open2`), run locally on Apple Silicon with MLX for $0 or through OpenRouter. They give a quality score (Q), judged blind against Auto and shown as a percentage of each picture's original, with raw 0–100 scores alongside. They give a human-likeness score (H) from 10 frames of the replay. Model API cost is shown beside the score, never inside it ([scoring](bench/docs/scoring.md)).
 
 <p align="center"><a href="docs/how-it-paints.md"><img src="docs/img/pipeline-summary.webp" width="900" alt="Unpainting 0.5.1 four-step flow on Mittens: 01 Studies and Drawing, 02 Automated Painting on WebGPU, 03 Hand to Models (L1–L4), and 04 Blind Judging (open2)"></a></p>
 
@@ -48,10 +48,10 @@ Start with a picture already in watercolor or ink-and-wash style. A photo gives 
 
 | Task | What you need |
 |---|---|
-| **Bundled examples** (`quick-start`, `example:*`) | [Node.js 25+](https://nodejs.org/en/download) + `npm ci` (WebGPU on Apple Silicon / NVIDIA, or `--gpu auto` for CPU) |
-| **MP4 replay videos** | `ffmpeg` (optional — pass `--video 0` to skip) |
-| **Own pictures, tracing, SAM & scoring** | Python 3 + `pip install -r` [`requirements.txt`](requirements.txt) (+ `sam_vit_b_01ec64.pth` for SAM) |
-| **Model benchmark runs** | Model CLIs signed in (`claude`, `codex`, `agy`, `muse`) + `OPENROUTER_API_KEY` (or local Apple Silicon MLX for `$0` scoring) |
+| Bundled examples (`quick-start`, `example:*`) | [Node.js 25+](https://nodejs.org/en/download) + `npm ci` (WebGPU on Apple Silicon / NVIDIA, or `--gpu auto` for CPU) |
+| MP4 replay videos | `ffmpeg` (optional; pass `--video 0` to skip) |
+| Own pictures, tracing, SAM & scoring | Python 3 + `pip install -r` [`requirements.txt`](requirements.txt) (+ `sam_vit_b_01ec64.pth` for SAM) |
+| Model benchmark runs | Model CLIs signed in (`claude`, `codex`, `agy`, `muse`) + `OPENROUTER_API_KEY` (or local Apple Silicon MLX for $0 scoring) |
 
 ```sh
 git clone https://github.com/sabj/unpainting.git
@@ -64,7 +64,7 @@ npm run example:portrait     # Sargent, A Tramp (bundled study, no drawing)
 
 <p align="center"><img src="docs/img/build-white-ships.webp" width="560" alt="Sargent's White Ships beside Auto’s 0.5 painting building from blank paper through pencil and washes, then rewinding"></p>
 
-All CLI runners for painting, multi-machine/pod render pools, model sessions, and scoring live in [`tools/`](tools/README.md) (`npm run unpaint`, `tools/paint/`, `tools/cloud/`, `bench/scorer/`) and read credentials solely from environment variables (`OPENROUTER_API_KEY`, `RUNPOD_API_KEY`). See [getting started](docs/running.md) and [benchmark setup](bench/README.md#run-it):
+The command-line tools for painting, render pools across machines or rented pods, model sessions and scoring are in [`tools/`](tools/README.md) (`npm run unpaint`, `tools/paint/`, `tools/cloud/`, `bench/scorer/`). They read credentials only from environment variables (`OPENROUTER_API_KEY`, `RUNPOD_API_KEY`). See [getting started](docs/running.md) and [benchmark setup](bench/README.md#run-it):
 
 ```sh
 npm run unpaint -- --help
@@ -75,14 +75,14 @@ npm run unpaint -- status work/bench-05                              # progress 
 
 ## Benchmark
 
-[unpaint-bench](bench/README.md) hands AI models the simulator's brush and pen across **15 pictures** (5 Core at `L1–L4`, 10 Extended at `L2`; [credits](bench/PICTURES.md)). Models can look at the target, never read its pixels, and are graded by two open-weight vision judges (`open2`: **Qwen 3.8 27B + Gemma 4 31B**, identical locally on Apple Silicon MLX or via OpenRouter) on craft indexed to each picture's original (`% of original`, plus a non-indexed raw `0–100` mode) and human-ness across ten progress frames (`Combined = Q × min(1, H / 65)`).
+[unpaint-bench](bench/README.md) gives AI models the simulator's brush and pen on 15 pictures: 5 Core pictures at L1–L4 and 10 Extended at L2 ([credits](bench/PICTURES.md)). Models can look at the target but never read its pixels. The two judges from step 4 score them, and the combined score is `Combined = Q × min(1, H / 65)`. A painting keeps its full quality score at 65% human-likeness or above, and loses a share of it below.
 
 | Level | Inputs given to the model | Mode |
 |---|---|---|
-| **L1** | Source picture + script format | Fixed rounds |
-| **L2** | L1 + three colour block-in studies | Fixed rounds |
-| **L3** | L2 + opt-in drawing, named forms, traced shapes, Auto plan | Fixed rounds |
-| **L4** | Same inputs as L3 | Isolated shell (`python3` + `./unpaint`) |
+| L1 | Source picture + script format | Fixed rounds |
+| L2 | L1 + three colour block-in studies | Fixed rounds |
+| L3 | L2 + opt-in drawing, named forms, traced shapes, Auto plan | Fixed rounds |
+| L4 | Same inputs as L3 | Isolated shell (`python3` + `./unpaint`) |
 
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
