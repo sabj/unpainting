@@ -160,6 +160,13 @@ export class GpuPhysics {
     this.stats.up++; this.stats.upMs += performance.now() - t;
   }
 
+  /** up(sheet, rect) when only the cells in `inner` changed since ensureFresh(sheet, rect). */
+  upChanged(sheet, rect, inner) {
+    if (this.sectionWrote) { this.sectionWrote = false; return; }
+    const t = performance.now(); this.sheet.syncUpChanged(sheet, rect, inner); if (this.stale) this.fresh.mark(rect);
+    this.stats.up++; this.stats.upMs += performance.now() - t;
+  }
+
   // ---- whole-sheet coherence ---------------------------------------------------------------------------------------
   /** The CPU copy current everywhere (the CPU render probe, the equivalence check, undo/autosave, 2x finish). */
   async syncAll(sheet, baseR = null) {

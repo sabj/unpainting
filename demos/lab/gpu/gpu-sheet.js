@@ -720,6 +720,34 @@ export class GpuSheet {
     this.ensurePack(rw * rh); d.queue.writeBuffer(this.b.RC, 0, new Uint32Array([x0, y0, rw, rh])); d.queue.writeBuffer(this.b.PACK, 0, packed);
     const enc = d.createCommandEncoder(); this.rectPass(enc, 'unpack_rect', rect); d.queue.submit([enc.finish()]); this.bumpFor(rect); this.ef.stale = true;
   }
+  /**
+   * The same GPU state and flags as syncUp(sheet, rect), for a rect whose cells outside `inner` are already current on
+   * the GPU: only `inner` (or nothing, when null) is packed and unpacked.
+   */
+  syncUpChanged(sheet, rect, inner) {
+    const [x0, y0, rw, rh] = rect, w = sheet.w, K = this.K, { W, M, G, P, D } = sheet;
+    if (this.lv) this.lv.light = false;
+    let mask = this.channelMask ?? 0;
+    for (let k = 0; k < K; k++) {
+      if ((mask >>> k) & 1) continue;
+      const g = G[k], p = P[k], dd = D[k];
+      rows: for (let y = y0; y < y0 + rh; y++) for (let i = y * w + x0, e = i + rw; i < e; i++) if (g[i] !== 0 || p[i] !== 0 || dd[i] !== 0) { mask |= 1 << k; break rows; }
+    }
+    if (mask !== this.channelMask) { this.channelMask = mask; this.setOptions({}); }
+    if (this.zeroWaterCovered) for (let y = y0; y < y0 + rh && this.zeroWaterCovered; y++) for (let i = y * w + x0, e = i + rw; i < e; i++) if (W[i] !== 0 && M[i] !== 1) { this.zeroWaterCovered = false; break; }
+    if (inner && inner[2] > 0 && inner[3] > 0) {
+      const [ix, iy, iw, ih] = inner, a = iw * ih, p = new Float32Array(a * this.planes()), d = this.device;
+      for (let y = 0; y < ih; y++) {
+        const o = (iy + y) * w + ix, j = y * iw;
+        p.set(W.subarray(o, o + iw), j); p.set(sheet.s.subarray(o, o + iw), a + j);
+        for (let x = 0; x < iw; x++) { p[2 * a + j + x] = M[o + x]; p[3 * a + j + x] = sheet.ever[o + x]; }
+        for (let k = 0; k < K; k++) { p.set(G[k].subarray(o, o + iw), (4 + k) * a + j); p.set(P[k].subarray(o, o + iw), (4 + K + k) * a + j); p.set(D[k].subarray(o, o + iw), (4 + 2 * K + k) * a + j); }
+      }
+      this.ensurePack(a); d.queue.writeBuffer(this.b.RC, 0, new Uint32Array(inner)); d.queue.writeBuffer(this.b.PACK, 0, p);
+      const enc = d.createCommandEncoder(); this.rectPass(enc, 'unpack_rect', inner); d.queue.submit([enc.finish()]);
+    }
+    this.bumpFor(rect); this.ef.stale = true;
+  }
   /** Pull a rectangle of the GPU state into the CPU sheet. */
   async syncDown(sheet, rect) {
     const [x0, y0, rw, rh] = rect, a = rw * rh, K = this.K, p = await this.readRect(rect), w = sheet.w;
