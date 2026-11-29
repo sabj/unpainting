@@ -330,10 +330,10 @@ playPause.addEventListener('click',()=>{
   replayPaused=!replayPaused;worker.postMessage({type:'live-pause',on:replayPaused});playPause.textContent=replayPaused?'Play':'Pause';playPause.setAttribute('aria-pressed',String(replayPaused));
 });
 const runMode=document.getElementById('run-mode'),strokeLimit=document.getElementById('stroke-limit'),liveBudget=document.getElementById('live-budget');
-// Examples open on the painter's saved frames. Live re-paints a complete recorded
-// painting using its native paper, materials and event schedule. Technique demos select Live.
+// Examples open Live: the simulator re-paints the complete recorded painting with its
+// native paper, materials and event schedule. Recording steps the painter's saved frames.
 // An example offers Live only when it ships a recorded stroke tape (example.live).
-let exampleMode='replay';lab.mode=exampleMode;
+let exampleMode='live';lab.mode=exampleMode;
 for(const el of [runMode,strokeLimit])el.addEventListener('change',()=>{exampleMode=runMode.value;lab.mode=runMode.value;document.getElementById('mode-note').textContent=lab.mode==='live'?'Live paints the recorded strokes here, with water and pigment physics.':'Recording · original saved frames, stepped without fades. Overlay: stroke path.';targets.replay();});
 replaySpeed.addEventListener('change',()=>worker.postMessage({type:'live-speed',value:Number(replaySpeed.value)}));
 document.querySelectorAll('[data-seek]').forEach(b=>b.addEventListener('click',()=>targets.replay(Number(b.dataset.seek))));
@@ -341,7 +341,7 @@ document.getElementById('redip').addEventListener('click',()=>{chargeMeter.reset
 document.getElementById('auto-redip').addEventListener('change',e=>{settings.autoRedip=e.target.checked;});
 async function playExampleFilm(example, carry=false, seek=0) {
   const run=++filmRun, alive=()=>run===filmRun;
-  const tapes=Object.keys(example.live??{});if(!tapes.length)exampleMode='replay';
+  const tapes=Object.keys(example.live??{});if(!tapes.length&&exampleMode==='live')exampleMode='replay';
   runMode.querySelector('option[value="live"]').disabled=!tapes.length;
   if(strokeLimit.dataset.example!==example.id){strokeLimit.replaceChildren(...tapes.map(k=>{const o=document.createElement('option');o.value=k;o.textContent=example.studies?.[k]?.label??k;return o;}));strokeLimit.dataset.example=example.id;}
   const liveStrokes=()=>example.studies?.[strokeLimit.value]?.strokes??0;
@@ -681,7 +681,8 @@ worker.addEventListener('message', ({ data }) => {
   }
 });
 worker.postMessage({type:'quality',value:quality});
-worker.postMessage({ type: 'config', physics: query.get('physics') === 'cpu' ? 'cpu' : 'auto', noWebgpu: query.get('nowebgpu') === '1' });
+{ const [paperW, paperH] = PAPERS[paperKey], sheetHint = { paperW, paperH, dpi: dpiAsked ?? (quality === 'full' ? 200 : autoDpi(true)), surface, seed: PAPER_SEED };
+  worker.postMessage({ type: 'config', physics: query.get('physics') === 'cpu' ? 'cpu' : 'auto', noWebgpu: query.get('nowebgpu') === '1', sheetHint }); }
 worker.addEventListener('error', e => {
   e.preventDefault(); cancelStroke(); setPlaying(true);
   document.querySelectorAll('aside button, aside input').forEach(el => { el.disabled = true; });

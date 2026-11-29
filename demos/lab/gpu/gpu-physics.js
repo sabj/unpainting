@@ -13,8 +13,9 @@ import { FreshMap } from './fresh.js';
 const PLANES = K => 4 + 3 * K;
 
 export class GpuPhysics {
-  static async create(pigments, options, gpu) {
+  static async create(pigments, options, gpu, { onDevice = null } = {}) {
     const { adapter, device, name } = await openDevice(gpu);
+    onDevice?.(device);
     try {
       const p = new GpuPhysics(device, name, pigments);
       p.adapter = adapter;
@@ -34,7 +35,7 @@ export class GpuPhysics {
     device.lost.then(info => { this.lost = info.message || info.reason || 'device lost'; this.onLost?.(this.lost); });
   }
   /** Put a new (CPU) sheet on the GPU. */
-  async load(sheet, baseR, graphite) {
+  async load(sheet, baseR, graphite, { warm = true } = {}) {
     // the biggest buffer is the scratch for four planes per pigment; a device with the 128 MiB limit (Safari, phones) cannot hold a large sheet
     const limits = this.device.limits, widest = sheet.n * 16 * this.K, allowed = Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
     if (widest > allowed) throw new Error(`a ${sheet.w} x ${sheet.h} sheet needs a ${(widest / 1048576).toFixed(0)} MB buffer and this adapter allows ${(allowed / 1048576).toFixed(0)} MB`);
@@ -48,11 +49,9 @@ export class GpuPhysics {
     this.w = sheet.w; this.h = sheet.h; this.n = sheet.n;
     this.fresh = new FreshMap(sheet.w, sheet.h); this.stale = false; this.topStale = false;
     this.finish?.invalidate(false);
-    // Compile Section before the first hand stroke. A zero-step plan performs
-    // no cell exchange; upload restores the scheduler's initial wet bounds.
-    await GpuSheet.prototype.runSectionStroke.call(this.sheet, new Float32Array(64), { planFloats: 64, nSteps: 0, sp: 32, s0: 64, rect: [0, 0, 1, 1], mask: 0 });
-    this.sheet.sectionBrush.runNow = runSectionNow;
-    this.sheet.upload(sheet);
+    // attach() uploaded the sheet. Compile Section before the first hand stroke (warmSection),
+    // here or, for a page that shows the blank sheet first, right after that first frame.
+    if (warm) await this.warmSection(sheet);
     const link = new SectionPlanLink(this, sheet);
     this.sectionLink = link;
     sheet._sectionStroke = (brush, path, options) => {
@@ -60,6 +59,13 @@ export class GpuPhysics {
       try { return stroke(brush, sheet, path, options); }
       finally { sheet._gpu = null; }
     };
+  }
+  /** A zero-step Section plan compiles its kernels and performs no cell exchange; upload restores the scheduler's initial wet bounds. */
+  async warmSection(sheet) {
+    if (this.sheet.sectionBrush?.runNow === runSectionNow) return;
+    await GpuSheet.prototype.runSectionStroke.call(this.sheet, new Float32Array(64), { planFloats: 64, nSteps: 0, sp: 32, s0: 64, rect: [0, 0, 1, 1], mask: 0 });
+    this.sheet.sectionBrush.runNow = runSectionNow;
+    this.sheet.upload(sheet);
   }
   /** Re-upload state into existing GPU buffers without destroying/reallocating them (same W, H, K). */
   upload(sheet) {

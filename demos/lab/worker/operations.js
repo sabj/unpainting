@@ -68,9 +68,12 @@ export function watchContact(sheet, rect) {
  });
  return ()=>{
   const mask=new Uint8Array(w*h);
-  for(let row=0;row<h;row++){
-   const start=(y+row)*sheet.w+x,offset=row*w;
-   for(let col=0;col<w;col++)for(let k=0;k<planes.length;k++)if(planes[k][start+col]!==before[k][offset+col]){mask[offset+col]=1;break;}
+  // Plane by plane, row by row: the same changed-cell mask, read in memory order.
+  for(let k=0;k<planes.length;k++){const a=planes[k],b=before[k];
+   for(let row=0;row<h;row++){
+    const start=(y+row)*sheet.w+x,offset=row*w;
+    for(let col=0;col<w;col++)if(a[start+col]!==b[offset+col])mask[offset+col]=1;
+   }
   }
   return {x,y,w,h,mask};
  };
