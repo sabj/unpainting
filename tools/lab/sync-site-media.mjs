@@ -11,7 +11,9 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SRC = path.join(ROOT, 'src', 'media');
-export const ROOTS = ['paper', 'sheet', 'brush', 'pen', 'pencil', 'graphite', 'km', 'pigment-physical', 'stroke-bench', 'gpu/edge-geometry', 'gpu/contact-distance-wgsl', 'gpu/contact-distance', 'gpu/drying-pressure-wgsl', 'gpu/drying-pressure-gpu', 'gpu/edge-feed-wgsl', 'gpu/film-level-wgsl', 'gpu/film-level-host', 'gpu/paper-gpu', 'gpu/finish-gpu', 'gpu/section-brush-gpu'];
+export const ROOTS = ['paper', 'sheet', 'brush', 'pen', 'pencil', 'graphite', 'km', 'pigment-physical', 'stroke-bench', 'gpu/edge-geometry', 'gpu/contact-distance-wgsl', 'gpu/contact-distance', 'gpu/drying-pressure-wgsl', 'gpu/drying-pressure-gpu', 'gpu/edge-feed-wgsl', 'gpu/film-level-wgsl', 'gpu/film-level-host', 'gpu/paper-gpu', 'gpu/finish-gpu', 'gpu/section-brush-gpu', 'gpu/stepfull'];
+// Files a module reads at run time rather than imports (stepfull fetches its shader beside itself), copied as they are.
+const ASSETS = ['gpu/stepfull.wgsl'];
 const HEADER = from => `// Generated from src/media/${from} by tools/lab/sync-site-media.mjs. Edit the source.\n`;
 
 const relImports = code => [...code.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+'([^']+)'|^\s*import\s+'([^']+)'/gm)].map(m => m[1] ?? m[2]);
@@ -37,6 +39,7 @@ export function generate() {
     }
     out.set(rel.replace(/\.mjs$/, '.js'), HEADER(rel) + code.replace(/(from\s+'\.{1,2}\/[^']+)\.mjs'/g, "$1.js'"));
   }
+  for (const rel of ASSETS) out.set(rel, HEADER(rel) + fs.readFileSync(path.join(SRC, rel), 'utf8'));
   return out;
 }
 
