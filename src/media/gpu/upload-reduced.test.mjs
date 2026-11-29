@@ -50,7 +50,7 @@ test('source protocol isolates metadata from physical counters and reserves cont
   assert.ok(operation.indexOf('gpu.writeRect')<operation.indexOf('await gpu.uploadMetadata'));
   assert.ok(operation.indexOf('await gpu.uploadMetadata')<operation.indexOf('ctrl[10]'));
   assert.ok(!operation.includes('ctrl[7]'));
-  const gpu=read('./stepfull.mjs');assert.ok(gpu.includes("process.env.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter"));
+  const gpu=read('./stepfull.mjs');assert.ok(gpu.includes("ENV.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter"));
   assert.ok(gpu.includes("readWords('UPLOAD_META', 8)"));
 });
 
