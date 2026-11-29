@@ -14,6 +14,7 @@ let stepfullMod = null;
 const loadStepfull = () => (stepfullMod ??= import('../media/gpu/stepfull.js'));
 
 /** Precompile the 0.5 stepfull shaders asynchronously on `device` without blocking first paint. */
+/** @public Used by demos/fungi through a dynamic import. */
 export async function precompileStepfull(device, opts = {}) {
   const sf = await loadStepfull();
   return sf.precompilePipelines(device, opts);
