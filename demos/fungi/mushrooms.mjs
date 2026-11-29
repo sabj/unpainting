@@ -8723,9 +8723,12 @@ export function nativeGestureMaterial(passage,mark,gesture,{keys,scale,seed,stro
 // spreading under the brush, with the Paint Lab's own brush, nib and pencil
 // cursor drawn from the real tool state. Load, Random, prepared plates and
 // morph landings keep the fast path. The finished plate is the same bytes.
-export const PLAYBACK=Object.freeze({frameMs:1000/60,fullFrameMs:350,refreshMs:1000,ink:Object.freeze({perUnitMs:.4,minMs:4000,maxMs:6500}),wash:Object.freeze({mmPerS:450,minMs:12000,maxMs:20000}),liftMs:40,lagMs:750,plateMm:240,inkColour:'#2b241d'});
+// The hand is brisk: ink in about 2 s, the brush's own travel in 3 to 6 s.
+// The wash simulation's flow after each stroke and drying after each passage
+// come on top, so a plate's length follows the work it needs.
+export const PLAYBACK=Object.freeze({frameMs:1000/60,fullFrameMs:350,refreshMs:1000,ink:Object.freeze({perUnitMs:.16,minMs:1600,maxMs:2600}),wash:Object.freeze({mmPerS:1600,minMs:3000,maxMs:6000}),liftMs:20,lagMs:750,plateMm:240,inkColour:'#2b241d'});
 // Ink by its drawn length; washes by the brush's travel in millimetres at a
-// steady hand speed, held between the bounds so a plate plays in 20 to 40 s.
+// steady hand speed, held between the bounds.
 export function nativePlaybackPacing({inkLength=0,washMm=0}={}){
   const P=PLAYBACK;
   return {inkMs:Math.round(clamp(inkLength*P.ink.perUnitMs,P.ink.minMs,P.ink.maxMs)),washMs:Math.round(clamp(washMm/P.wash.mmPerS*1000,P.wash.minMs,P.wash.maxMs))};
@@ -8862,10 +8865,11 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
   const publish=async(stage,progress,complete=false,force=false)=>{check();if(!onCheckpoint)return;if(!complete&&!force&&performance.now()-lastCheckpoint<checkpointIntervalMs)return;checkpoints++;const shownAt=performance.now();await onCheckpoint({sheet,stage,progress,complete,force,metrics:stats()});lastCheckpoint=performance.now();idleMs+=lastCheckpoint-shownAt;check();};
   const markCount=passages.reduce((n,p)=>n+p.marks.length,0);
   // Live painting (travelMs): the brush moves at one speed over every pass,
-  // so the plate's whole travel takes travelMs; a pause at each lift. The
-  // work of painting and showing frames runs inside that time: behind it,
-  // the brush catches up, but never by more than PLAYBACK.lagMs, and each
-  // passage starts afresh after its drying. skipPacing drops the waits.
+  // so the strokes' travel together takes travelMs; a pause at each lift.
+  // Each stroke's clock starts after the flow that precedes it, so the flow
+  // and drying add to the travel rather than being hidden in it; within a
+  // stroke the brush catches up by at most PLAYBACK.lagMs. skipPacing drops
+  // the waits.
   const travelTotal=travelMs>0?nativeWashTravel(passages)*scale:0;let deadline=performance.now();
   const travelWait=async ms=>{if(skipPacing()){deadline=performance.now();return;}deadline+=ms;const wait=deadline-performance.now();if(wait>0){const at=performance.now();await new Promise(r=>setTimeout(r,Math.min(120,wait)));idleMs+=performance.now()-at;}else deadline=Math.max(deadline,performance.now()-PLAYBACK.lagMs);};
   for(let pi=0;pi<passages.length;pi++){
@@ -8881,6 +8885,9 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
       dip(brush,{water:material.water,conc:material.conc});brushDips++;
       const points=material.points;
       const segments=nativeStrokeSegments(points),markStarted=performance.now();
+      // Each stroke plays out its own travel after the flow before it, so the
+      // brush is seen moving even where the simulation's flow is the slower part.
+      if(travelTotal>0)deadline=performance.now();
       for(let si=0;si<segments.length;si++){
         const depositAt=performance.now();stroke(brush,sheet,segments[si],{spacing:1.5,lift:si===segments.length-1});timings.depositMs+=performance.now()-depositAt;strokeSegments++;
         onBrush?.({brush,segment:segments[si],lifted:si===segments.length-1,palette:mark.palette,sheet});
@@ -9531,9 +9538,16 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   };
   painter.ctx=ic;painter.inkShapeIds=new WeakMap();painter.inkShapeCount=0;
   const inkMarks=handChainMarks(nativePlateInk(study));
+  // The washes' plan and sheet are known before the ink: the composer Worker
+  // starts now and, without a reusable paper from the page, builds the wash
+  // paper while the ink is drawn.
+  const grounded=nativePlateWashes(study),washPassages=planNativePassages(grounded);
+  const sheetWidth=nativeSheetWidth(NATIVE_PAINT_LIMITS.width,nativePalette(washPassages)),sheetHeight=Math.round(sheetWidth/1.2);
+  const template=payload.paperTemplate,templateFits=template?.materialVersion===NATIVE_PAPER_VERSION&&template.w===sheetWidth&&template.h===sheetHeight;
+  const composerBoot=nativeComposerBoot(templateFits?null:{w:sheetWidth,h:sheetHeight});
   const weights=inkMarks.map(m=>Math.max(6,pathLength(m.points))),total=weights.reduce((a,b)=>a+b,0),inkStarted=performance.now();let index=0,done=0;
   // Paint playback: an artist's pace, the tool's state with every frame.
-  const playback=!!payload.playback,pacing=playback?nativePlaybackPacing({inkLength:total,washMm:nativeWashTravel(planNativePassages(nativePlateWashes(study)))*PLAYBACK.plateMm/1200}):null;
+  const playback=!!payload.playback,pacing=playback?nativePlaybackPacing({inkLength:total,washMm:nativeWashTravel(washPassages)*PLAYBACK.plateMm/1200}):null;
   const settle=settlePacing({turned:!playback&&!!payload.turned}),inkMs=playback?pacing.inkMs:settle.inkMs;let cursorNow=null;
   const drawBatches=(context,batches)=>drawNativeInkBatches(context,painter,batches);
   // Fixed groups make overlapping alpha exactly independent of frame cadence.
@@ -9558,13 +9572,15 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   c.clearRect(0,0,1200,1000);c.drawImage(committed,0,0,1200,1000);finishNativeInk(c,painter,'high');const ink=c.getImageData(0,0,W,H);painter.ctx=c;
   const pixelHash=data=>{let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data[i],16777619);return(h>>>0).toString(16).padStart(8,'0');};
   const inkHash=pixelHash(ink.data);
-  const grounded=nativePlateWashes(study);
   // Coverage and region ids depend only on the plan: built once for every frame.
-  const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(planNativePassages(grounded).flatMap(p=>p.marks),undefined,W,H);
+  const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(washPassages.flatMap(p=>p.marks),undefined,W,H);
   // Wash frames are composed at the settled plate's quality by a second
   // Worker, so the transport here keeps running while a frame is composed.
   // Without nested Workers the frame is composed here instead.
-  const composer=nativeFrameComposer({ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome});
+  const composer=nativeFrameComposer({ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome,boot:composerBoot});
+  // The paper built alongside the ink is the page's next template too.
+  let paperTemplate=templateFits?template:null;
+  if(!paperTemplate&&composerBoot){paperTemplate=await composerBoot.paper.catch(()=>null);if(paperTemplate)emit({revision,nativeMaterial:true,paper:paperTemplate});}
   let inFlight=null,lastRecordedWash=-Infinity,frameCompleted=false,lastStreamed=null;
   const emitFrame=async(bitmap,frameBlob,stage,progress,metrics)=>{
     await awaitFrame();if(frameCompleted){bitmap.close();return;}renderTimings.frames++;
@@ -9620,7 +9636,7 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
     emit({revision,native:true,patch:{x:rect.x,y:rect.y,w:rect.w,h:rect.h},index:frameIndex++,stage,progress,complete:false,blob:null,frameBlob:null,elapsed:performance.now()-started,bitmap,metrics:{...frameMetrics(metrics),renderTimings:{...renderTimings},totalMs:performance.now()-started,fictionalConstruction:!!genome.correspondence}},[bitmap]);
   };
   const gpuDry=browserNativeDry(payload.physicsSearch??globalThis.location?.search??'');
-  let result;try{result=await simulateNativePassages(grounded,{onDry:gpuDry,onFlow:gpuDry.flow,seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),paperTemplate:payload.paperTemplate,onPaper:paper=>emit({revision,nativeMaterial:true,paper}),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?PLAYBACK.frameMs:composer?NATIVE_COMPOSED_FRAME_MS:NATIVE_FULL_FRAME_MS,onCheckpoint:async({sheet,stage,progress,complete,force,metrics})=>{
+  let result;try{result=await simulateNativePassages(grounded,{onDry:gpuDry,onFlow:gpuDry.flow,seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),paperTemplate,onPaper:paper=>emit({revision,nativeMaterial:true,paper}),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?PLAYBACK.frameMs:composer?NATIVE_COMPOSED_FRAME_MS:NATIVE_FULL_FRAME_MS,onCheckpoint:async({sheet,stage,progress,complete,force,metrics})=>{
     const live=playback&&!nativePlaybackSkip.on;
     if(playback&&!live&&!complete&&!force&&performance.now()-lastFullAt<PLAYBACK.refreshMs)return;
     // After a turn the line drawing is already up: show each passage as it
@@ -9675,18 +9691,26 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
 export function nativeSnapDiff(a,b,width=0){let max=0,over=0,box=null;for(let i=0;i<a.length;i+=4){const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));if(d>max)max=d;if(d>1){over++;if(width&&(globalThis.__snapSamples??=[]).length<12&&over%20===1)globalThis.__snapSamples.push([(i/4)%width,Math.floor(i/4/width),a[i],a[i+1],a[i+2],b[i],b[i+1],b[i+2]]);if(width){const x=(i/4)%width,y=Math.floor(i/4/width);box=box?[Math.min(box[0],x),Math.min(box[1],y),Math.max(box[2],x),Math.max(box[3],y)]:[x,y,x,y];}}}return {snapMaxDiff:max,snapOver1:over/(a.length/4),...(box?{snapBox:box,snapSamples:globalThis.__snapSamples}:{})};}
 // A second Worker that composes wash frames exactly as the settled plate is
 // composed (vector-edge resolve, cubic upsample, paper settling, labels).
-function nativeFrameComposer({ink,W,H,scale,coverage,regions,study,genome}){
+// The composer Worker is started with the plate, so its module load and band
+// helpers are ready by the first wash frame; while the ink is drawn it also
+// builds the wash paper (the same seeded material makeNativePaper gives).
+function nativeComposerBoot(paperSize=null){
   let worker;
   try{if(typeof Worker==='undefined')return null;worker=new Worker(import.meta.url,{type:'module'});}catch{return null;}
-  // Everything the plate lettering reads, as plain data (figure boxes precomputed).
-  const labels=JSON.parse(JSON.stringify({study:{annotations:study.annotations??[],pageCaption:study.pageCaption,fieldPlate:study.fieldPlate,scene:study.scene,figureBoxes:plateFigureBoxes(study)},genome:{seed:genome.seed,profileId:genome.profileId,correspondence:genome.correspondence,fictional:genome.fictional,family:genome.family,title:genome.title,phenotype:genome.phenotype}}));
   let next=0;const waiting=new Map();
   worker.onmessage=event=>{const resolve=waiting.get(event.data.id);if(resolve){waiting.delete(event.data.id);resolve(event.data);}};
   worker.onerror=()=>{for(const resolve of waiting.values())resolve({error:'composer failed'});waiting.clear();};
+  const ask=(message,transfer=[])=>new Promise(resolve=>{const id=++next;waiting.set(id,resolve);worker.postMessage({...message,id},transfer);});
+  const warm=ask({kind:'frame-warm',paper:paperSize});
+  return {worker,ask,paper:paperSize?warm.then(reply=>reply.paper??null):Promise.resolve(null)};
+}
+function nativeFrameComposer({ink,W,H,scale,coverage,regions,study,genome,boot=null}){
+  boot??=nativeComposerBoot();if(!boot)return null;const {worker,ask}=boot;
+  // Everything the plate lettering reads, as plain data (figure boxes precomputed).
+  const labels=JSON.parse(JSON.stringify({study:{annotations:study.annotations??[],pageCaption:study.pageCaption,fieldPlate:study.fieldPlate,scene:study.scene,figureBoxes:plateFigureBoxes(study)},genome:{seed:genome.seed,profileId:genome.profileId,correspondence:genome.correspondence,fictional:genome.fictional,family:genome.family,title:genome.title,phenotype:genome.phenotype}}));
   // Lettering takes this plate's paper tooth: hand the composer the same contact texture.
   letteringContact??=makeInkContactTexture();const contact=letteringContact.getContext('2d').getImageData(0,0,letteringContact.width,letteringContact.height);
   worker.postMessage({kind:'frame-init',ink:ink.data.slice(),W,H,scale,coverage,regions,labels,contact,quality:PREPARED_PLATE.frameQuality});
-  const ask=(message,transfer=[])=>new Promise(resolve=>{const id=++next;waiting.set(id,resolve);worker.postMessage({...message,id},transfer);});
   return {
     patch:async(message,transfer)=>{const reply=await ask({kind:'frame-patch',...message},transfer);if(reply.error)throw new Error(reply.error);return reply;},
     compose:async(fields,w,h,record)=>{const R=fields.R.slice(),B=fields.B.slice(),T=fields.T.slice(),reply=await ask({kind:'frame-compose',w,h,R,B,T,record},[R.buffer,B.buffer,T.buffer]);if(reply.error)throw new Error(reply.error);return reply;},
@@ -9694,16 +9718,26 @@ function nativeFrameComposer({ink,W,H,scale,coverage,regions,study,genome}){
     close:()=>worker.terminate()
   };
 }
-let frameComposerState=null,frameBandState=null;
+let frameComposerState=null,frameBandState=null,frameWarmHelpers=null;
+const nativeComposerBands=()=>Math.max(1,Math.min(4,(self.navigator?.hardwareConcurrency||4)-2));
+function spawnBandHelpers(){
+  const helpers=[];
+  for(let i=1;i<nativeComposerBands();i++){try{helpers.push(new Worker(import.meta.url,{type:'module'}));}catch{break;}}
+  return helpers;
+}
 async function nativeComposerMessage(data){
+  if(data.kind==='frame-warm'){
+    frameWarmHelpers??=spawnBandHelpers();
+    const paper=data.paper?makeNativePaper(data.paper.w,data.paper.h):null;
+    return {id:data.id,paper};
+  }
   if(data.kind==='frame-init'){
     const canvas=newCanvas(data.W,data.H),c=canvas.getContext('2d',{willReadFrequently:true});c.setTransform(data.scale,0,0,data.scale,0,0);
     if(data.contact){letteringContact=newCanvas(data.contact.width,data.contact.height);letteringContact.getContext('2d').putImageData(data.contact,0,0);}
-    const helpers=[];
     // Bands: one per helper plus this Worker. Leave a core for the page and
-    // one for the physics Worker.
-    const bands=Math.max(1,Math.min(4,(self.navigator?.hardwareConcurrency||4)-2));
-    for(let i=1;i<bands;i++){try{const helper=new Worker(import.meta.url,{type:'module'});helper.postMessage({kind:'band-init',ink:data.ink,W:data.W,H:data.H,coverage:data.coverage,regions:data.regions});helpers.push(helper);}catch{break;}}
+    // one for the physics Worker. Helpers started by frame-warm are reused.
+    const helpers=frameWarmHelpers??spawnBandHelpers();frameWarmHelpers=null;
+    for(const helper of helpers)helper.postMessage({kind:'band-init',ink:data.ink,W:data.W,H:data.H,coverage:data.coverage,regions:data.regions});
     frameComposerState={...data,canvas,c,inkImage:new ImageData(new Uint8ClampedArray(data.ink),data.W,data.H),target:new Uint8ClampedArray(data.ink),helpers,last:null,bandId:0};return null;
   }
   if(data.kind==='band-init'){frameBandState={...data,target:new Uint8ClampedArray(data.ink)};return null;}
@@ -9914,7 +9948,7 @@ if(typeof document==='undefined'&&typeof self!=='undefined'&&typeof self.postMes
       return;
     }
     if(event.data.kind==='native-frame-ack'){nativeOutstanding=Math.max(0,nativeOutstanding-1);if(nativeOutstanding<2&&frameWaiter){const resolve=frameWaiter;frameWaiter=null;resolve();}return;}
-    if(/^(frame-(init|compose|snap|patch)|band-(init|compose)|detail-band)$/.test(event.data.kind??'')){
+    if(/^(frame-(warm|init|compose|snap|patch)|band-(init|compose)|detail-band)$/.test(event.data.kind??'')){
       try{const reply=await nativeComposerMessage(event.data);if(reply){const {transfer=[],...message}=reply;self.postMessage(message,transfer);}}
       catch(error){self.postMessage({id:event.data.id,error:error.message});}
       return;

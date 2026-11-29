@@ -2637,8 +2637,8 @@ test('Paint playback pacing follows brush travel and stays inside its bounds', a
   assert.deepEqual(nativePlaybackPacing({}),{inkMs:PLAYBACK.ink.minMs,washMs:PLAYBACK.wash.minMs});
   assert.deepEqual(nativePlaybackPacing({inkLength:1e9,washMm:1e9}),{inkMs:PLAYBACK.ink.maxMs,washMs:PLAYBACK.wash.maxMs});
   const mid=nativePlaybackPacing({inkLength:12500,washMm:7200});
-  assert.equal(mid.inkMs,5000);assert.equal(mid.washMs,16000);
-  assert.ok(PLAYBACK.ink.minMs+PLAYBACK.wash.minMs>=15000&&PLAYBACK.ink.maxMs+PLAYBACK.wash.maxMs<=32000,'a plate plays in roughly 20 to 40 s with drying');
+  assert.equal(mid.inkMs,2000);assert.equal(mid.washMs,4500);
+  assert.ok(PLAYBACK.ink.minMs+PLAYBACK.wash.minMs>=4500&&PLAYBACK.ink.maxMs+PLAYBACK.wash.maxMs<=9000,'the paced hand adds at most about 9 s; the wash simulation sets the rest');
 });
 
 test('wide washes are laid as overlapping brush-wide passes, top to bottom, turning back each time', async () => {
