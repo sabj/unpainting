@@ -8829,8 +8829,10 @@ function fungiSharedDevice(){
   return fungiGpuPromise;
 }
 
-const unionBox=(a,b)=>!a?b:!b?a:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];
+const finiteBox=b=>Array.isArray(b)&&b.length===4&&Number.isFinite(b[0])&&Number.isFinite(b[1])&&Number.isFinite(b[2])&&Number.isFinite(b[3])&&b[2]>=b[0]&&b[3]>=b[1];
+const unionBox=(a,b)=>!finiteBox(a)?(finiteBox(b)?b:null):!finiteBox(b)?a:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];
 const boxToRect=(b,w,h)=>{
+  if(!finiteBox(b))return null;
   const x0=Math.max(0,Math.floor(b[0])),y0=Math.max(0,Math.floor(b[1]));
   const x1=Math.min(w-1,Math.ceil(b[2])),y1=Math.min(h-1,Math.ceil(b[3]));
   return x1<x0||y1<y0?null:[x0,y0,x1-x0+1,y1-y0+1];
@@ -8968,10 +8970,10 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
       for(let si=0;si<segments.length;si++){
         const depositAt=performance.now();stroke(brush,sheet,segments[si],{spacing:1.5,lift:si===segments.length-1});timings.depositMs+=performance.now()-depositAt;strokeSegments++;
         if(onDry?.noteDirty){
-          const reach=Math.ceil(brush.radius*2.2+10);let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-          for(const q of segments[si]){if(q.x<x0)x0=q.x;if(q.x>x1)x1=q.x;if(q.y<y0)y0=q.y;if(q.y>y1)y1=q.y;}
-          if(brush.tip){if(brush.tip.x<x0)x0=brush.tip.x;if(brush.tip.x>x1)x1=brush.tip.x;if(brush.tip.y<y0)y0=brush.tip.y;if(brush.tip.y>y1)y1=brush.tip.y;}
-          onDry.noteDirty([x0-reach,y0-reach,x1+reach,y1+reach]);
+          const reach=Number.isFinite(brush.radius)?Math.ceil(brush.radius*2.2+10):24;let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+          for(const q of segments[si]){if(Number.isFinite(q.x)){if(q.x<x0)x0=q.x;if(q.x>x1)x1=q.x;}if(Number.isFinite(q.y)){if(q.y<y0)y0=q.y;if(q.y>y1)y1=q.y;}}
+          if(brush.tip&&Number.isFinite(brush.tip.x)&&Number.isFinite(brush.tip.y)){if(brush.tip.x<x0)x0=brush.tip.x;if(brush.tip.x>x1)x1=brush.tip.x;if(brush.tip.y<y0)y0=brush.tip.y;if(brush.tip.y>y1)y1=brush.tip.y;}
+          if(x1>=x0&&y1>=y0)onDry.noteDirty([x0-reach,y0-reach,x1+reach,y1+reach]);
         }
         onBrush?.({brush,segment:segments[si],lifted:si===segments.length-1,palette:mark.palette,sheet});
         await publish(`${gesture.prewet?'Wetting the paper':passage.id} · stroke ${mi+1} of ${passage.marks.length}`, .22+.78*(start+span*.4*(mi+(gi+(si+1)/segments.length)/gestures.length)/passage.marks.length));
