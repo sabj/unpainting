@@ -24,7 +24,7 @@ function prepareBed(tape,sheet){
  for(;bed.added<layers.length-1;bed.added++)for(const plane of layers[bed.added])for(let i=0;i<n;i++)bed.lower[i]+=plane[i];
  bed.count=layers.length;
 }
-export function tapeStep(tape,sheet){prepareBed(tape,sheet);return step(sheet,{...DEFAULTS,...tape.opts});}
+export function tapeStep(tape,sheet){if(!sheet._gpu?.planning)prepareBed(tape,sheet);return step(sheet,{...DEFAULTS,...tape.opts});}
 const opticalBases=new WeakMap();
 export function tapeRenderBase(sheet,base,glaze){
  const layers=sheet.layers,version=sheet._layerVer||0;

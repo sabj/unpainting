@@ -213,7 +213,23 @@ function precompilePipelines(device, { sbWords = 4194304, fixedBed = true, out4C
     const fb = ensureFixedBedPipelines(device, base, true);
     if (fb) waits.push(fb);
   }
-  return waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
+  const done = waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
+  // Warm parallel edge-feed round overrides in the background after core pipelines finish so the
+  // first large wash does not stall compiling 2 * EF_RMAX pipelines synchronously.
+  if (typeof device.createComputePipelineAsync === 'function' && !base.efWarmStarted) {
+    base.efWarmStarted = true;
+    done.then(() => {
+      for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
+        if (!base.bgl[kind]) continue;
+        for (let r = 0; r < EF_RMAX; r++) {
+          const k = `${kind}#${r}`;
+          if (base.extraP[k]) continue;
+          device.createComputePipelineAsync(base.makeDesc(kind, { ROUND: r })).then(pipe => { base.extraP[k] = pipe; }).catch(() => {});
+        }
+      }
+    }).catch(() => {});
+  }
+  return done;
 }
 
 /** The largest per-sheet storage buffers for n cells and K pigments, and which pass the device's binding/buffer limits. */

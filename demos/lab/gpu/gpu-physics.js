@@ -4,11 +4,14 @@
 //
 // Every call is async and must run under the worker's lock, in order. Nothing here touches the DOM.
 import { stroke } from '../media/brush.js';
-import { GpuSheet as StepfullGpuSheet, PRELUDE, sheetBufferFit, precompilePipelines } from '../media/gpu/stepfull.js';
 import { SectionBrushGpu } from '../media/gpu/section-brush-gpu.js';
 import { Composer } from './gpu-compose.js';
 import { GpuFinish } from './gpu-finish.js';
 import { FreshMap } from './fresh.js';
+
+// Load stepfull dynamically so its top-level fetch('stepfull.wgsl') never delays a module worker's onmessage registration.
+let stepfullMod = null;
+const loadStepfull = () => (stepfullMod ??= import('../media/gpu/stepfull.js'));
 
 const PLANES = K => 4 + 3 * K;
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable in Node tests
@@ -73,6 +76,7 @@ function rectWetMask(sheet, rect, K, cur) {
  */
 export class StepfullAdapter {
   static async create(device, sheet, options, cfg = {}) {
+    const { GpuSheet: StepfullGpuSheet } = await loadStepfull();
     const o = { ...options, mmPerCell: sheet.paper?.mmPerCell > 0 ? sheet.paper.mmPerCell : (options?.mmPerCell > 0 ? options.mmPerCell : 0.3) };
     if (sheet.tilt) { o.tiltX = sheet.tilt.x ?? 0; o.tiltY = sheet.tilt.y ?? 0; }
     const edgeLag = o.edgeLag !== undefined ? o.edgeLag : (o.realtime ? 16 : 0);
@@ -206,7 +210,7 @@ export class StepfullAdapter {
     }
   }
 
-  async advance(steps) {
+  async advance(steps, { checkWet = true } = {}) {
     await this.ensureReady();
     if (this.gs.knownDry) {
       this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
@@ -214,6 +218,7 @@ export class StepfullAdapter {
     }
     const epoch = this.gs.epoch;
     await this.gs.advance(steps);
+    if (!checkWet) return true;
     const c = await this.gs.counters({ wet: true });
     if (this.gs.hold > 0) this.gs.hold--;
     this.gs.noteCount(c[0]);
@@ -297,7 +302,7 @@ export class StepfullAdapter {
     const original = { dt: gs.o.dt ?? 1, evap: gs.o.evap, edgeEvap: gs.o.edgeEvap, paperDry: gs.o.paperDry };
     let accelerated = false, lastProgress = started;
     gs.dryBegin(max, gs.o, { level, levelMax, levelTol, dt, analyticTail: false, allowWet });
-    let t = 0;
+    let t = 0, chunk = 2;
     try {
       while (gs.dryS && !gs.dryS.done && gs.dryS.t < max) {
         if (!accelerated && performance.now() - started >= budgetMs) {
@@ -316,8 +321,11 @@ export class StepfullAdapter {
           if (gs.dryS.lastCounters) { gs.dryS.lastCounters[1] = 0; gs.dryS.lastCounters[6] = 0; gs.dryS.lastCounters[7] = 0; gs.dryS.lastEpoch = gs.epoch; }
           break;
         }
-        const chunk = accelerated ? 12 : 4;
+        const tChunk = performance.now();
         const r = await gs.dryAdvance(Math.min(max, gs.dryS.t + chunk));
+        const chunkMs = performance.now() - tChunk;
+        if (chunkMs > 12) chunk = Math.max(1, Math.floor(chunk / 2));
+        else if (chunkMs < 4) chunk = Math.min(accelerated ? 8 : 4, chunk + 1);
         t = r.t;
         const c = gs.dryS?.lastCounters;
         if (c) { this.wetTiles = c[1]; this.surfaceTiles = c[6]; this.surfaceWet = c[6] > 0; }
@@ -389,14 +397,15 @@ export class StepfullAdapter {
 
 export class GpuPhysics {
   static async create(pigments, options, gpu, { onDevice = null } = {}) {
-    const { adapter, device, name } = await openDevice(gpu);
+    const [{ adapter, device, name }, sf] = await Promise.all([openDevice(gpu), loadStepfull()]);
     onDevice?.(device);
     try {
       const p = new GpuPhysics(device, name, pigments, options);
       p.adapter = adapter;
+      p._sf = sf;
       // Start compiling stepfull + section pipelines off-thread at page load; never block first paint.
-      precompilePipelines(device, { sbWords: 4194304, fixedBed: true, lazy: true }).catch(() => {});
-      SectionBrushGpu.precompile(device, PRELUDE, 4194304).catch(() => {});
+      sf.precompilePipelines(device, { sbWords: 4194304, fixedBed: true, lazy: true }).catch(() => {});
+      SectionBrushGpu.precompile(device, sf.PRELUDE, 4194304).catch(() => {});
       p.composer = new Composer(device, pigments);
       p.finish = new GpuFinish(device, 2);
       await p.composer.ready;
@@ -417,7 +426,8 @@ export class GpuPhysics {
 
   /** Put a new (CPU) sheet on the GPU (one stepfull GpuSheet per sheet). */
   async load(sheet, baseR, graphite, { warm = true } = {}) {
-    const fit = sheetBufferFit(sheet.n, this.K, this.options.fixedBed > 0, this.device.limits);
+    const sf = this._sf ?? (this._sf = await loadStepfull());
+    const fit = sf.sheetBufferFit(sheet.n, this.K, this.options.fixedBed > 0, this.device.limits);
     if (fit.over.length) {
       const widest = Math.max(...fit.over.map(([, b]) => b));
       throw new Error(`a ${sheet.w} x ${sheet.h} sheet needs a ${(widest / 1048576).toFixed(0)} MB buffer and this adapter allows ${(fit.limit / 1048576).toFixed(0)} MB`);
@@ -443,7 +453,8 @@ export class GpuPhysics {
   /** Kick off Section shader compilation without blocking first paint when called early. */
   async warmSection(sheet) {
     if (!this.sheet) return;
-    await SectionBrushGpu.precompile(this.device, PRELUDE, this.sheet.SB);
+    const sf = this._sf ?? (this._sf = await loadStepfull());
+    await SectionBrushGpu.precompile(this.device, sf.PRELUDE, this.sheet.SB);
   }
 
   /** Re-upload state into existing GPU buffers without destroying/reallocating them (same W, H, K). */
@@ -468,10 +479,10 @@ export class GpuPhysics {
 
   // ---- stepping ----------------------------------------------------------------------------------------------------
   /** Run `steps` steps; resolves to whether anything is still wet. */
-  async step(steps) {
+  async step(steps, opts) {
     await this.sectionPending;
     const gs = this.sheet, t = performance.now(), ran = !gs.knownDry;
-    const wet = await gs.advance(steps);
+    const wet = await gs.advance(steps, opts);
     if (ran) { this.stale = true; this.topStale = true; this.fresh.stale(); this.stats.steps += steps; this.stats.stepMs += performance.now() - t; }
     return wet;
   }
@@ -612,12 +623,29 @@ export class GpuPhysics {
   destroy() { try { this.sheet?.destroy(); this.composer?.release(); this.device?.destroy(); } catch { /* already gone */ } }
 }
 
-/** A section-only planning link: geometry stays in brush.js, all cell exchange stays on GPU. */
+/** A section-only planning link: geometry stays in brush.js, all cell exchange and mid-stroke flows stay on GPU. */
 class SectionPlanLink {
   constructor(phys, sheet) {
     this.phys = phys; this.sheet = sheet; this.w = sheet.w; this.h = sheet.h;
-    this.brushGpu = true; this.strokePlanCapacity = 3900000;
+    this.brushGpu = true; this.anyBetween = true; this.planning = null;
+    this.strokePlanCapacity = 3900000;
     this.stats = {};
+  }
+  notPlanning(what) {
+    if (this.planning) throw new Error(`gpu: ${what} inside a GPU stroke's between(); that stroke needs gpuBetween: false`);
+  }
+  step(sheet, o) {
+    if (!this.planning) throw new Error('SectionPlanLink.step called outside planning');
+    const plan = this.planning;
+    if (!plan.optsApplied) {
+      if (o) this.phys.setOptions(o);
+      plan.optsApplied = true;
+    }
+    plan.U[plan.S0 + (plan.n - 1) * plan.SP + (plan.flowWord ?? 27)]++;
+    plan.flows = (plan.flows ?? 0) + 1;
+    this.stats.sectionGpuFlows = (this.stats.sectionGpuFlows ?? 0) + 1;
+    sheet.steps++;
+    return true;
   }
   beginSectionPlan(sheet, brush, p) {
     const { K, lanes, nClumps } = p, HS = 4 + K, H0 = 64, S0 = H0 + (lanes + 1) * HS, SP = 32 + nClumps;
@@ -672,6 +700,7 @@ class SectionPlanLink {
     };
     const phys = this.phys;
     phys.sectionWrote = true; phys.stale = true; phys.fresh.stale();
+    if (plan.flows > 0) phys.topStale = true;
     this.stats.sectionGpuStrokes = (this.stats.sectionGpuStrokes ?? 0) + 1;
     phys.sectionPending = phys.sheet.runSectionStroke(data, {
       planFloats: S0, nSteps: plan.n, sp: SP, s0: S0, rect, h0: H0, mask: plan.mask,

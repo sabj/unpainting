@@ -883,7 +883,7 @@ async function liveTape(data,current){
     }},
     touch:(pts,reach,fn,{between=false}={})=>locked(async()=>{
       if(!current())return null;
-      if(!between&&active?.kind==='brush'&&canSectionGpu(active.brush,sheet.K)){
+      if(active?.kind==='brush'&&canSectionGpu(active.brush,sheet.K)){
         await touching(pts,reach,fn);
         return null;
       }
@@ -920,6 +920,10 @@ async function liveTape(data,current){
       if(!current())return;
       active=null;replayPoint=null;
       if(['dip','ink'].includes(event.kind)&&fast(event.done)){if(!liveCarry)await apply();return;}
+      if(interactive()&&event.kind==='flow'&&performance.now()-lastPresent<16){
+        liveOptions=tape.marks[event.index]?.o??null;try{await apply();}finally{liveOptions=null;}
+        return;
+      }
       let mask=event.mask;
       if(event.kind==='dry'||event.kind==='flow')await locked(async()=>{
         if(phys){mask=await phys.sheet.wetMask();}
@@ -987,7 +991,7 @@ async function liveTape(data,current){
           await phys.fix(sheet, baseR, { foldOnGpu: false });
           phys.stale = true; phys.topStale = true; phys.fresh.stale();
         } else {
-          await phys.step(1);
+          await phys.step(1, { checkWet: false });
         }
       } else {
         if(phys)await phys.syncAll(sheet, baseR);
