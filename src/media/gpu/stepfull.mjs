@@ -1,7 +1,6 @@
 // A whole sheet.mjs step on the GPU with the sheet resident (see stepfull.wgsl). Node with the `webgpu` package (Dawn),
 // or a browser's navigator.gpu passed to openGpu. sheet.mjs stays the reference and the fallback.
 import { slideRate, reposeStep } from '../grain-field.mjs';
-import fs from 'node:fs';
 import { PaperReadback } from './paper-readback.mjs';
 import { PaperGate } from './paper-gate.mjs';
 import { RectTransfer } from './rect-transfer.mjs';
@@ -31,9 +30,13 @@ import { permeability } from './permeability.mjs';
 import { workerCount } from './workers.mjs';
 
 // GPU_WGSL_FILE: another copy of the shader, for timing experiments on a variant without editing this one
-const WGSL = fs.readFileSync(typeof process !== 'undefined' && process.env.GPU_WGSL_FILE ? process.env.GPU_WGSL_FILE : new URL('./stepfull.wgsl', import.meta.url), 'utf8');
+// Node reads the shader from disk; a browser (navigator.gpu, see openGpu) fetches it next to this module.
+const ENV = typeof process !== 'undefined' ? process.env : {};
+const WGSL_FILE = ENV.GPU_WGSL_FILE ? ENV.GPU_WGSL_FILE : new URL('./stepfull.wgsl', import.meta.url);
+const WGSL = typeof process !== 'undefined' && process.versions?.node ? (await import('node:fs')).readFileSync(WGSL_FILE, 'utf8')
+  : await fetch(WGSL_FILE).then(r => { if (!r.ok) throw new Error(`stepfull.wgsl: ${r.status}`); return r.text(); });
 const TILE = 16;
-const envNum = (k, d) => { const v = Number(typeof process === 'undefined' ? d : process.env[k] ?? d); return Number.isFinite(v) ? v : d; };
+const envNum = (k, d) => { const v = Number(ENV[k] ?? d); return Number.isFinite(v) ? v : d; };
 // one dispatch builds a step's tile list (GPU_SPARSE_ALL=0: three separate dispatches)
 const onesCache = new Map(), ONES = n => onesCache.get(n) ?? (onesCache.set(n, new Float32Array(n).fill(1)), onesCache.get(n));
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -43,7 +46,7 @@ const EF_BATCH = Math.max(1, envNum('GPU_EDGE_BATCH', 25));
 // trails the wash's front by a few steps while it is being painted. A dry remakes it at once, as the CPU sheet does.
 // Set by the painter's fast mode (tools/painter/native-paint-mode.mjs nativeEdgeLagPolicy: 16); otherwise 0, at once.
 const EF_STROKE_LAG = Math.max(0, envNum('GPU_EDGE_LAG', 0));
-const SPARSE_ALL = typeof process === 'undefined' || process.env.GPU_SPARSE_ALL !== '0';
+const SPARSE_ALL = ENV.GPU_SPARSE_ALL !== '0';
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable or the GC frees them under the running device
 
 export async function openGpu(gpu) {
@@ -51,8 +54,8 @@ export async function openGpu(gpu) {
   KEEP.push(gpu);
   const adapter = await gpu.requestAdapter(); if (!adapter) throw new Error('no WebGPU adapter'); KEEP.push(adapter);
   const L = adapter.limits;
-  const device = await adapter.requestDevice({ requiredFeatures: process.env.GPU_TIMESTAMPS === '1' && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
-    maxStorageBuffersPerShaderStage: Math.min(process.env.GPU_FUSE_WETSCAN === '0' ? 12 : 14, L.maxStorageBuffersPerShaderStage),
+  const device = await adapter.requestDevice({ requiredFeatures: ENV.GPU_TIMESTAMPS === '1' && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
+    maxStorageBuffersPerShaderStage: Math.min(ENV.GPU_FUSE_WETSCAN === '0' ? 12 : 14, L.maxStorageBuffersPerShaderStage),
     maxStorageBufferBindingSize: L.maxStorageBufferBindingSize, maxBufferSize: L.maxBufferSize,
     // the brush kernel keeps its hairs (16 KB) and the feed's log (9.6 KB) in workgroup memory
     maxComputeWorkgroupStorageSize: Math.min(32768, L.maxComputeWorkgroupStorageSize),
@@ -122,9 +125,9 @@ export class GpuSheet {
     this.demandSetup=null;this.demandSetupCount=0;
     const { w, h, n, K, paper } = sheet, d = device;
     if (K > 16) throw new Error('GpuSheet: at most 16 pigments');
-    this.resident = process.env.GPU_RESIDENT === '1';
-    this.persistent = this.resident && process.env.GPU_PERSISTENT !== '0';
-    this.batch = this.resident && process.env.GPU_BATCH !== '0'; this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
+    this.resident = ENV.GPU_RESIDENT === '1';
+    this.persistent = this.resident && ENV.GPU_PERSISTENT !== '0';
+    this.batch = this.resident && ENV.GPU_BATCH !== '0'; this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
     this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
     this.tw = Math.ceil(w / TILE); this.th = Math.ceil(h / TILE); this.ntiles = this.tw * this.th;
@@ -141,7 +144,7 @@ export class GpuSheet {
     if (o.fixedBed > 0) { B.DEP.destroy(); B.DEP = mk(f * 3); }
     for (const k of ['PAPER', 'PAPER2', 'PAPER3', 'BPAP']) B[k] = mk(f * 4);
     // the stroke plan and the hairs (up to SB floats), then the brush's last touch of each cell and the paper's capacity
-    this.strokePlanBudget=strokePlanBudget(planMiB(process.env.GPU_STROKE_PLAN_MIB,n),n,d.limits);this.SB=this.strokePlanBudget.words;const fuseWet=process.env.GPU_FUSE_WETSCAN!=='0';const strokeSource=strokePlanShader(SRC,this.SB)+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=10?FINISH_WET_SCAN:'')+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=14?FINISH_WET_SCAN_14:'');B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
+    this.strokePlanBudget=strokePlanBudget(planMiB(ENV.GPU_STROKE_PLAN_MIB,n),n,d.limits);this.SB=this.strokePlanBudget.words;const fuseWet=ENV.GPU_FUSE_WETSCAN!=='0';const strokeSource=strokePlanShader(SRC,this.SB)+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=10?FINISH_WET_SCAN:'')+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=14?FINISH_WET_SCAN_14:'');B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
     this.resistMask = null;
     for (const k of ['G', 'P', 'D', 'TOP', 'QX', 'QY', 'SC', 'OUTM']) B[k] = mk(f * K);
     B.DD = mk(f * K * 2);
@@ -153,7 +156,7 @@ export class GpuSheet {
     B.OUT4 = mk(planeBytes * Math.min(K, this.out4Planes)); B.OUT4B = mk(this.out4Planes < K ? planeBytes * (K - this.out4Planes) : 16);
     B.TL = mk((this.ntiles + 1) * 4); B.FLAGS2 = mk((6 * this.ntiles + 3) * 4);
     B.RC = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); B.CTR = mk((16 + this.ntiles) * 4); B.ARGS = mk(48, GPUBufferUsage.INDIRECT); B.U = d.createBuffer({ size: UBYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    if (process.env.GPU_DEMAND_READBACK === '1') B.UPLOAD_META = mk(8);
+    if (ENV.GPU_DEMAND_READBACK === '1') B.UPLOAD_META = mk(8);
     const put = (buf, arr, off = 0) => d.queue.writeBuffer(buf, off, arr);
     // paper: constant for a sheet
     const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * 4), hv = paper.surface || paper.valley || paper.height;
@@ -173,10 +176,10 @@ export class GpuSheet {
     this.efAlloc(o.edgeEvap > 0); this.lvAlloc(levelOn(o));
     this.setOptions(this.o);
     const info = analyse(strokeSource); if (globalThis.DEBUG_USES) for (const e of info.entries) console.log(e, info.uses(e).map(b => info.decl.find(x => x.binding === b)?.name).join(","));
-    if (process.env.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
+    if (ENV.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
     const kind = Object.fromEntries(info.decl.map(x => [x.binding, x.kind]));
     this.demandShaderSource=strokeSource.replace('const FIXED_BED: bool = false;', `const FIXED_BED: bool = ${this.o.fixedBed > 0};`).replace('const OUT4_CUT: u32 = 4294967295u;', `const OUT4_CUT: u32 = ${this.out4Planes < K ? this.out4Planes * n : 4294967295}u;`);
-    const ordinarySource=process.env.GPU_DEMAND_READBACK==='1'?this.demandShaderSource:this.demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/,'').replace(/^@group\(0\) @binding\(43\).*$/m,'');
+    const ordinarySource=ENV.GPU_DEMAND_READBACK==='1'?this.demandShaderSource:this.demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/,'').replace(/^@group\(0\) @binding\(43\).*$/m,'');
     const module = d.createShaderModule({ code: ordinarySource });
     this.module = module;
     this.p = {}; this.bgl = {}; this.uses = {}; this.lvPipes = null;
@@ -473,7 +476,7 @@ export class GpuSheet {
       capStep: this.poreTime.fraction, capEps: o.capEps, capDelta: o.capDelta, sizing: o.sizing ?? SIZING, wickFilter: o.wickFilter ?? 0.2,
       wetEps: o.wetEps, paperDry: o.paperDry, capSigma: o.capSigma, spill: o.spill, spillHeight: o.spillHeight, dampEase: o.dampEase, pinning: o.pinning ?? 0, pinFibre: o.pinFibre ?? 0,
       enclose: o.encloseEase ?? 0, slideCap: o.slideCap ?? 0, holeFill: o.holeFill ?? 0, padB: this.workers, filmDiff: Math.max(0, (o.filmDiffuse ?? 0) * fraction), filmDepth: o.filmDepth ?? 0.03,
-      padC: process.env.GPU_SPARSE_TIGHT === '0' || process.env.GPU_STEP === 'old' || o.edgeWidth + 1 > 7 || this.poreTime.iters > TILE ? 0 : 1, holeSpan: o.holeSpan ?? 0, mar: (o.marangoni ?? 0) * fraction, slope: o.slope ?? 0,
+      padC: ENV.GPU_SPARSE_TIGHT === '0' || ENV.GPU_STEP === 'old' || o.edgeWidth + 1 > 7 || this.poreTime.iters > TILE ? 0 : 1, holeSpan: o.holeSpan ?? 0, mar: (o.marangoni ?? 0) * fraction, slope: o.slope ?? 0,
       mmPerCell: o.mmPerCell > 0 ? o.mmPerCell : (this.mmPerCell > 0 ? this.mmPerCell : (this.paper?.mmPerCell > 0 ? this.paper.mmPerCell : 0.3)),
       edgeFlowDepth: o.edgeFlowDepth ?? 0.06,
       ...levelUniforms(o, dt, this.lvMm?.(o) ?? 0.3, this.lv ?? levelBudget()),
@@ -555,7 +558,7 @@ export class GpuSheet {
     };
     const nT = Math.ceil(this.ntiles / 64);
     // The next step consumes the frontier, but only observations need wet counts/max W.
-    const fuseStep = !!this.b.W && process.env.GPU_FUSE_FACES !== '0' && process.env.GPU_FUSE_WETSCAN !== '0';
+    const fuseStep = !!this.b.W && ENV.GPU_FUSE_FACES !== '0' && ENV.GPU_FUSE_WETSCAN !== '0';
     const finish = last => {
       const scan = measure && last;
       if (scan && this.p.p5c_wetscan) go('p5c_wetscan');
@@ -568,20 +571,20 @@ export class GpuSheet {
     if (this.resident && this.dryS?.dampOnly) {
       for(let s=0;s<steps;s++) {
         if (SPARSE_ALL) go('sparse_all',0,[1]); else { go('sparse_start',0,[1]); go('sparse_build',24); go('tiles_args',0,[1]); }
-        pores(process.env.GPU_STEP !== 'old' && o.edgeWidth + 1 <= 7);
+        pores(ENV.GPU_STEP !== 'old' && o.edgeWidth + 1 <= 7);
         go('p5a'); finish(s === steps - 1);
       }
       return;
     }
     // the fused step (18 dispatches a step; its edge region holds edgeWidth up to 6); GPU_STEP=old: the 29-dispatch step
-    if (!(typeof process !== 'undefined' && process.env.GPU_STEP === 'old') && o.edgeWidth + 1 <= 7) {
+    if (!(ENV.GPU_STEP === 'old') && o.edgeWidth + 1 <= 7) {
       for (let s = 0; s < steps; s++) {
         this.efEncode(pass);
         if (this.resident && SPARSE_ALL) go('sparse_all', 0, [1]); else { if (this.resident) { go('sparse_start', 0, [1]); go('sparse_build', 24); } else { go('tiles_prep', 0, [nT]); go('tiles_build', 0, [nT]); } go('tiles_args', 0, [1]); }
         this.lvEncode?.(pass);
         go('edge_phase1');
         for (let it = 0; it < flowIters; it++) {
-          if (process.env.GPU_FUSE_FACES !== '0') go('faces_pflux'); else { go('faces_wsc'); go('pflux_sc'); }
+          if (ENV.GPU_FUSE_FACES !== '0') go('faces_pflux'); else { go('faces_wsc'); go('pflux_sc'); }
           const fusedApply = it === 0 ? 'apply_f0_p3a_dep' : 'apply_f1_p3a_dep';
           if (it === flowIters - 1 && fuseStep && this.p[fusedApply]) go(fusedApply);
           else go(it === 0 ? 'apply_f0' : 'apply_f1');
@@ -620,7 +623,7 @@ export class GpuSheet {
    * after it (header, hairs, belly) for the brush to take back.
    */
   async strokePrefixDiagnostic(data,info,request) {
-    if(process.env.GPU_STROKE_PREFIX_CHECK!=='1')throw Error('Stroke-prefix diagnostic disabled');
+    if(ENV.GPU_STROKE_PREFIX_CHECK!=='1')throw Error('Stroke-prefix diagnostic disabled');
     return runStrokePrefixDiagnostic(this,data,info,request);
   }
   async runSectionStroke(data, info) {
@@ -732,7 +735,7 @@ export class GpuSheet {
     if (cont === 2) { cp(0,22); cp(24,h0); cp(s0,data.length); }
     else if (cont === 1) { cp(0,22); cp(24,data.length); }
     else cp(0,data.length);
-    const serial=data[34]>0 && process.env.GPU_METERED_SERIAL!=='0';
+    const serial=data[34]>0 && ENV.GPU_METERED_SERIAL!=='0';
     const kernel=(serial?'stroke_metered':'stroke_run')+(data[35]>0?'_full':'');
     let pass = this.timestamps.begin(enc, serial?'meteredStroke':'queueStroke');
     for (let s=0;s<nSteps;s++) {
@@ -878,7 +881,7 @@ export class GpuSheet {
   }
 
   setCap(cap) {
-    this.cap = (typeof process !== 'undefined' && process.env.GPU_FULLCAP) ? this.ntiles : Math.max(1, Math.min(this.ntiles, Math.ceil(cap)));
+    this.cap = ENV.GPU_FULLCAP ? this.ntiles : Math.max(1, Math.min(this.ntiles, Math.ceil(cap)));
     this.device.queue.writeBuffer(this.b.U, UOFF.cap, new Uint32Array([this.cap]));
   }
   // Direct dispatches are cheaper than indirect ones (Dawn validates indirect arguments with an extra pass), so the host
@@ -1206,7 +1209,7 @@ export class GpuSheet {
   /** Write packed planes back (the layout readRect returns) and flag the tiles that hold water. */
   async ensureUploadMetadata() {
     if (this.b.UPLOAD_META) return;
-    if (process.env.GPU_DEMAND_READBACK === '0') throw new Error('GPU demand readback is disabled');
+    if (ENV.GPU_DEMAND_READBACK === '0') throw new Error('GPU demand readback is disabled');
     if (this.demandSetup) return this.demandSetup;
     this.demandSetupCount=(this.demandSetupCount??0)+1;
     this.demandSetup=(async()=>{
@@ -1309,7 +1312,7 @@ export class GpuSheet {
   dryBegin(max = 40000, O = this.o, { level = 60, levelMax = 4000, levelTol = 0.02, dt = 2, analyticTail = false, allowWet = false } = {}) {
     const oLevel = O.dt ?? 1; this.chunkDt = undefined; this.setOptions({ dt: oLevel });
     const levelPlan = analyticTail ? fastLevelPlan(oLevel, level, levelMax) : null;
-    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: false, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:process.env.GPU_FAST_DRY_CHUNK == null ? null : fastDryChunk(process.env.GPU_FAST_DRY_CHUNK),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
+    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: false, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:ENV.GPU_FAST_DRY_CHUNK == null ? null : fastDryChunk(ENV.GPU_FAST_DRY_CHUNK),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
   }
   /** Returns { t, done }: steps taken so far, and whether the sheet was found dry (no step after that changes it). */
   async dryAdvance(until = Infinity) {
@@ -1391,8 +1394,8 @@ export class GpuSheet {
       nextSurface=needLevel?new Float32Array(c.buffer)[2]:null;S.lastCounters=c;S.lastEpoch=this.epoch;
       if (globalThis.GPU_PROF) { const P = globalThis.GPU_PROF, e = P.drySteps ??= { ms: 0, n: 0 }; e.n += chunk; const f = P.dryTiles ??= { ms: 0, n: 0 }; f.n += chunk * c[0]; }
       if (globalThis.DRY_TRACE) console.error(`dry t=${S.t} count=${c[0]} wet=${c[1]} cap=${this.cap} ${(performance.now() - (this._t0 ??= performance.now())).toFixed(0)}ms`);
-      if (process.env.DRY_TRACE2) (S.hist??=[]).push(S.t+":"+c[0]+":"+c[1]+":"+new Float32Array(c.buffer)[7].toExponential(1));
-      if (this.resident && c[6] === 0 && process.env.GPU_DAMP !== '0') { if(!S.dampOnly) S.dampAt=S.t; S.dampOnly = true; }
+      if (ENV.DRY_TRACE2) (S.hist??=[]).push(S.t+":"+c[0]+":"+c[1]+":"+new Float32Array(c.buffer)[7].toExponential(1));
+      if (this.resident && c[6] === 0 && ENV.GPU_DAMP !== '0') { if(!S.dampOnly) S.dampAt=S.t; S.dampOnly = true; }
       if (S.analyticTail && until === Infinity && c[6] === 0 && c[7] === 0 && (S.quietBlocked === undefined ? await finishQuietDryTail(this) : S.quietBlocked === 0)) {
         if (S.quietBlocked === 0) this.evaporateInPlace(true);
         c[1] = 0; c[6] = 0; c[7] = 0; S.lastEpoch = this.epoch; S.done = true;
@@ -1416,8 +1419,8 @@ export class GpuSheet {
   encodeLevel(){const e=this.device.createCommandEncoder();e.clearBuffer(this.b.CTR,8,4);const pass=this.timestamps.begin(e,'dry-level');pass.setPipeline(this.p.level_k);pass.setBindGroup(0,this.bg.level_k);if(this.persistent)pass.dispatchWorkgroups(this.workers);else pass.dispatchWorkgroupsIndirect(this.b.ARGS,0);pass.end();this.device.queue.submit([e.finish()]);}
   async dryEnd() {
     const S = this.dryS; this.dryS = null;
-    if (process.env.DRY_TRACE2) { const z=new Uint32Array(await this.readWords("CTR",64)); console.error(`CUM tileSteps=${z[8]} mTileSteps=${z[9]} steps=${z[10]} wetTileSteps=${z[11]}`); }
-    if (process.env.DRY_TRACE2) console.error(`DRYT t=${S.t} fastAt=${S.fastAt} level=${S.level} levelMax=${S.levelMax} dt=${S.dt} tail=${S.analyticTail} tailUsed=${!!S.analyticTailUsed} adaptive=${!!S.adaptiveUsed} damp=${!!S.dampOnly} dampAt=${S.dampAt} cnt=${S.lastCounters?.[0]} hist=${(S.hist??[]).join(",")}`);
+    if (ENV.DRY_TRACE2) { const z=new Uint32Array(await this.readWords("CTR",64)); console.error(`CUM tileSteps=${z[8]} mTileSteps=${z[9]} steps=${z[10]} wetTileSteps=${z[11]}`); }
+    if (ENV.DRY_TRACE2) console.error(`DRYT t=${S.t} fastAt=${S.fastAt} level=${S.level} levelMax=${S.levelMax} dt=${S.dt} tail=${S.analyticTail} tailUsed=${!!S.analyticTailUsed} adaptive=${!!S.adaptiveUsed} damp=${!!S.dampOnly} dampAt=${S.dampAt} cnt=${S.lastCounters?.[0]} hist=${(S.hist??[]).join(",")}`);
     let c;if(this.resident&&S.lastCounters&&S.lastEpoch===this.epoch)c=S.lastCounters;else{const readStarted=performance.now();c=await this.counters();S.counterReads++;S.counterReadMs+=performance.now()-readStarted;} this.lastStillWet = 0; if (c[1] !== 0) { if (!S.allowWet) throw new Error(`Sheet is still wet after dry() limit of ${S.max} steps`); this.lastStillWet = c[1]; this.evaporateInPlace(); }
     this.lastDryZero = !!(S.analyticTailUsed || c[1] !== 0);
     this.chunkDt = undefined; this.setOptions({ dt: S.oLevel });
