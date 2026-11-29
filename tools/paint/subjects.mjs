@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SHEET_RULE, standardSheet } from './sheet-rule.mjs';
 import { realSizeOf } from './real-size.mjs';
 
@@ -20,9 +21,12 @@ const FORM_KEY = /^form([1-9][0-9]{0,2})\.study([1-9])\.([a-z]+)$/;
 const DRAWING_ORDERS = ['first', 'both', 'last', 'none'];
 const isSubjectKey = k => SUBJECT_KEYS.has(k) || STUDY_KEY.test(k) || FORM_KEY.test(k);
 
-/** Where SUBJECTS.json is: $UNPAINT_SUBJECTS, else Scratch/unpainting-033 in the home folder, found when the run starts. */
+/** Where SUBJECTS.json is: $UNPAINT_SUBJECTS, else repo data/SUBJECTS.json, else Scratch/unpainting-033 in the home folder. */
+const REPO_SUBJECTS = path.resolve(fileURLToPath(new URL('../../data/SUBJECTS.json', import.meta.url)));
 export function registryPath(env = process.env) {
-  return path.resolve(env.UNPAINT_SUBJECTS || path.join(os.homedir(), 'Scratch', 'unpainting-033', 'SUBJECTS.json'));
+  if (env.UNPAINT_SUBJECTS) return path.resolve(env.UNPAINT_SUBJECTS);
+  if (fs.existsSync(REPO_SUBJECTS)) return REPO_SUBJECTS;
+  return path.resolve(path.join(os.homedir(), 'Scratch', 'unpainting-033', 'SUBJECTS.json'));
 }
 
 /** Where the reviewed named-form receipts are: $UNPAINT_FORMS, else the folder named-forms beside SUBJECTS.json. */

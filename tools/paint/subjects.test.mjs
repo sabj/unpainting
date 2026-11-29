@@ -19,9 +19,9 @@ const registry = () => ({ file: path.join(BASE, 'SUBJECTS.json'), base: BASE, su
 const disk = hashes => ({ exists: f => f in hashes, hash: f => hashes[f], readJson: f => hashes[f + ':json'] });
 const good = () => Object.fromEntries([['src/dune.png', 'aa'], ['vec/dune-lines.json', 'l1'], ['vec/dune-vectors.json', 'v1'], ['st/a.png', 's1'], ['st/b.png', 's2'], ['st/c.png', 's3'], ['labels/dune.json', 'lab']].map(([f, h]) => [path.join(BASE, f), h]));
 
-test('the subject list is found from the environment, else under the home folder', () => {
+test('the subject list is found from the environment, else repo data/ or under the home folder', () => {
   assert.equal(registryPath({ UNPAINT_SUBJECTS: '/x/S.json' }), path.resolve('/x/S.json'));
-  assert.match(registryPath({}), /Scratch[\\/]unpainting-033[\\/]SUBJECTS\.json$/);
+  assert.match(registryPath({}), /(data|Scratch[\\/]unpainting-033)[\\/]SUBJECTS\.json$/);
 });
 
 test('a record becomes the run inputs, with roles and floors, and nothing differs', () => {
