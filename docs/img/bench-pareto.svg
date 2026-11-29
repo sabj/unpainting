@@ -29,8 +29,8 @@
   <line x1="926.0" y1="70.0" x2="926.0" y2="338.0" stroke="#ece6da"/>
   <text x="926.0" y="356.0" font-size="10.5" fill="#7a7267" text-anchor="middle">$10</text>
   <text x="494" y="381" font-size="11.5" font-weight="600" fill="#5a534a" text-anchor="middle">Mean Model API Cost per Painting (USD, log scale)</text>
-  <line x1="62.0" y1="138.3" x2="926.0" y2="138.3" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="5,4"/>
-  <text x="922.0" y="132.3" font-size="11" font-weight="700" fill="#c25e32" text-anchor="end">Auto 0.5 baseline (64.3% of original)</text>
+  <line x1="62.0" y1="138.6" x2="926.0" y2="138.6" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="5,4"/>
+  <text x="922.0" y="132.6" font-size="11" font-weight="700" fill="#c25e32" text-anchor="end">Auto 0.5 baseline (64.3% of original)</text>
   <circle cx="120.2" cy="297.9" r="11" fill="#e8a855" opacity="0.22" stroke="#c9801d" stroke-width="1.6" stroke-dasharray="3,2"/>
   <circle cx="120.2" cy="297.9" r="6.2" fill="#8b949e" stroke="#fbf9f5" stroke-width="1.3"/>
   <text x="129.2" y="309.9" font-size="11.2" font-weight="700" fill="#22201d" text-anchor="start">Terra · L2 (46.5%, $0.10)</text>

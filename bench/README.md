@@ -17,14 +17,14 @@ Each painting gets a quality score (Q) and a human-likeness score (H). The combi
 
 Q is shown as a percentage of the picture's original, which counts as 100%. Originals have no film of how they were painted, so they have no H. The judges compare each original with Auto's painting four times, blind, in balanced order. That gives Auto's share of the original, and each model is scaled through its comparison with Auto. Only Q is scaled, before the 65% cutoff. The [Live Benchmark Explorer](https://sabj.github.io/unpainting/demos/bench/) switches between % of original and raw 0–100 scores. See [Scoring](docs/scoring.md#indexing-to-the-original-and-non-indexed-raw-mode).
 
-Auto 0.5 across all 15 pictures: 60.2% of the original (Q 64.5%, H 72.6%). Raw: 59.0%, with Q 63.4%.
+Auto 0.5 across all 15 pictures: 60.4% of the original (Q 64.6%, H 72.6%). Raw: 59.2%, with Q 63.6%.
 
 | Model | Pictures | Combined (% of original) | Quality Q (% of original) | Human-likeness H | Mean API cost |
 |---|---:|---:|---:|---:|---:|
 | Codex Astra 6.2 · med | 15/15 | 54.7% | 56.6% | 74.3% | $1.26 |
 | Codex Sol 6.1 · med | 15/15 | 52.7% | 53.5% | 76.9% | $0.40 |
 | Gemini 4 Carbon · med | 15/15 | 51.2% | 52.8% | 82.1% | $2.06 |
-| Sonnet 5.5 · med | 15/15 | 50.9% | 51.9% | 75.7% | $0.52 |
+| Sonnet 5.5 · med | 15/15 | 50.1% | 51.0% | 76.3% | $0.52 |
 | Gemini 4 Neon · med | 15/15 | 46.8% | 47.9% | 76.8% | $1.62 |
 | Gemini 4 Argon · med | 15/15 | 45.4% | 46.1% | 74.3% | $1.08 |
 | Codex Terra 6.1 · med | 15/15 | 42.2% | 44.9% | 72.8% | $0.09 |
@@ -33,28 +33,28 @@ Auto 0.5 across all 15 pictures: 60.2% of the original (Q 64.5%, H 72.6%). Raw: 
 
 ### Core 5 results (`open2`, Combined `Q_orig × min(1, H / 65)`)
 
-Q_orig is Q as a percentage of the original. Auto 0.5 on Core 5: 64.3% of the original (Q 67.7%, H 76.6%). Raw: 60.1%, with Q 62.7%.
+Q_orig is Q as a percentage of the original. Auto 0.5 on Core 5: 64.3% of the original (Q 67.6%, H 76.6%). Raw: 60.1%, with Q 62.7%.
 
 | Model | L1 | L2 | L3 | L4 | Peak |
 |---|---:|---:|---:|---:|:---:|
 | Codex Astra 6.2 · med | 50.4% | 56.0% | 68.4% | 61.9% | L3 |
 | Codex Sol 6.1 · med | 50.5% | 60.9% | 48.0% | 46.3% | L2 |
-| Gemini 4 Argon · med | 43.5% | 48.2% | 59.6% | 44.8% | L3 |
+| Gemini 4 Argon · med | 46.5% | 48.2% | 59.6% | 44.8% | L3 |
 | Gemini 4 Carbon · med | 46.6% | 53.5% | 57.1% | 52.1% | L3 |
 | Sonnet 5.5 · med | 52.9% | 49.2% | 55.9% | 34.8% | L3 |
-| Gemini 4 Neon · med | 50.8% | 52.2% | 53.7% | 52.3% | L3 |
+| Gemini 4 Neon · med | 51.4% | 52.2% | 53.7% | 52.3% | L3 |
 | Codex Terra 6.1 · med | 46.4% | 46.5% | 50.4% | 41.4% | L3 |
 | Opus 5.5 · med | 35.7% | 36.9% | 47.5% | 45.4% | L3 |
-| Muse Wonder Full · med | 32.0% | 37.7% | 46.9% | 39.4% | L3 |
+| Muse Wonder Full · med | 30.8% | 37.7% | 46.9% | 39.4% | L3 |
 
 ### Extended 10 at L2 (% of original, 10 pictures each)
 
-Auto 0.5 on Extended 10: 58.2% of the original (Q 62.9%, H 70.6%). Raw: 58.4%, with Q 63.8%.
+Auto 0.5 on Extended 10: 58.4% of the original (Q 63.1%, H 70.6%). Raw: 58.7%, with Q 64.1%.
 
 | Model | Combined (% of original) | Quality Q (% of original) | Human-likeness H |
 |---|---:|---:|---:|
 | Codex Astra 6.2 · med | 54.1% | 55.7% | 77.5% |
-| Sonnet 5.5 · med | 51.8% | 51.8% | 77.7% |
+| Sonnet 5.5 · med | 50.5% | 50.5% | 78.7% |
 | Gemini 4 Carbon · med | 50.1% | 51.0% | 84.0% |
 | Codex Sol 6.1 · med | 48.5% | 49.4% | 79.3% |
 | Gemini 4 Neon · med | 44.1% | 45.4% | 74.9% |
@@ -65,10 +65,11 @@ Auto 0.5 on Extended 10: 58.2% of the original (Q 62.9%, H 70.6%). Raw: 58.4%, w
 
 ### Key findings
 
-- Most models do best at L3: 8 of 9. Sol peaks at L2, and none peaks at L4. At L4 the shell and Python loops more than double the average number of passages (33.9 to 73.5). That pulls pooled human-likeness down from 73.0% to 70.3%, with 16 of 45 runs under the 65% cutoff against 12 of 45 at L3, and pooled Q falls from 56.1% to 50.5%.
-- Sonnet 5.5 does well on Extended 10: second at 51.8%, with no runs under the cutoff. Across all 15 pictures it beats Opus 5.5 by 13.3 points (50.9% against 37.6%). Opus has the second-highest human-likeness (H 78.1%, and 81.3% on Extended 10 with no runs under the cutoff) but trails on quality (38.3%).
+- The three generated pictures explain Auto's entire All-15 lead over Astra. On the twelve museum watercolours at L2, Codex Astra edges Auto (56.7% against 56.5%), leading on Landscape (+9 points) and Figural (+7.5 points). On Mittens, Kasha and Yale Rosewalk, Auto averages 75.3% against Astra's 46.9%.
+- Most models do best at L3: 8 of 9. Sol peaks at L2, and none peaks at L4. At L4 the shell and Python loops more than double the average number of passages (33.9 to 73.5). Pooled Q falls from 56.1% to 50.5%, and pooled human-likeness drops from 73.0% to 70.3%, with 16 of 45 runs under the 65% cutoff against 12 of 45 at L3.
+- Sonnet 5.5 beats Opus 5.5 on all 15 pictures at L2 (50.1% against 37.6%, and second on Extended 10 at 50.5% with no runs under the cutoff). In fixed rounds at medium effort, Sonnet emits about twice as many passages (45 against 22) and three times as many strokes (520 against 166) and drying stages (15 against 5), while Opus finishes after using only 27% of its look budget. At L4 the gap flips (Opus 45.4% against Sonnet 34.8%), driven mostly by Sonnet collapsing (-21.1 points).
 - More reasoning effort helps only up to a point (Core 5 at L2, % of original). Codex Astra peaks at high: low 51.5%, med 56.0%, high 63.4%, xhigh 56.4% (raw 46.9%, 50.5%, 57.7%, 53.9%). Codex Sol peaks at med: low 51.7%, med 60.9%, high 56.6%, xhigh 52.1% (raw 47.7%, 55.5%, 51.4%, 48.6%).
-- In a control run called L4b, Astra, Sol and Carbon could read the target's pixels directly with Python and OpenCV. A three-judge panel (GLM-5.3-Flash, Kimi-K3.1-Pro and Gemma 4 31B) scored it on a 0–10 scale. Pixel error (ΔE) fell by 19–53% and SSIM, a measure of structural similarity, rose by 2–62%. Yet the runs won 0 of 5 against Auto: Q of 2.6–4.9, against Auto's 6.7 on White Ships and 7.0 on Mittens. Matching pixels does not make a good watercolour.
+- In a control run called L4b, Astra, Sol and Carbon could read the target's pixels directly with Python and OpenCV. Colour error (ΔE) fell by 19–53% (18.0 to 9.4 on White Ships) and SSIM rose by 2–62%, making the finished sheet look close at thumbnail size. Up close and in replay, the faceted polygon patches hurt both finished craft (53.8% to 32.5% on open2 for Astra on White Ships) and human-likeness (98% to 56%).
 
 All models in the main tables use medium effort. [Model IDs](../tools/paint/authors.json).
 

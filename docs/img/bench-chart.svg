@@ -12,8 +12,8 @@
   <text x="305.9" y="386" font-size="10.5" fill="#7a7267" text-anchor="middle">40%</text>
   <line x1="384.8" y1="84" x2="384.8" y2="372" stroke="#ece6da"/>
   <text x="384.8" y="386" font-size="10.5" fill="#7a7267" text-anchor="middle">60%</text>
-  <line x1="385.8" y1="82" x2="385.8" y2="374" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
-  <text x="385.8" y="401" font-size="10.5" font-weight="700" fill="#c25e32" text-anchor="middle">Auto 0.5 (60.2%)</text>
+  <line x1="386.2" y1="82" x2="386.2" y2="374" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <text x="386.2" y="401" font-size="10.5" font-weight="700" fill="#c25e32" text-anchor="middle">Auto 0.5 (60.4%)</text>
   <text x="138" y="103.5" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Codex Astra 6.2</text>
   <rect x="148" y="90" width="216.1" height="19" rx="4" fill="#2d7ff9" opacity="0.88"/>
   <text x="370.1" y="103.5" font-size="11" font-weight="700" fill="#2b2723">54.7%</text>
@@ -24,8 +24,8 @@
   <rect x="148" y="152" width="202.2" height="19" rx="4" fill="#2da44e" opacity="0.88"/>
   <text x="356.2" y="165.5" font-size="11" font-weight="700" fill="#2b2723">51.2%</text>
   <text x="138" y="196.5" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Sonnet 5.5</text>
-  <rect x="148" y="183" width="201.1" height="19" rx="4" fill="#d4772c" opacity="0.88"/>
-  <text x="355.1" y="196.5" font-size="11" font-weight="700" fill="#2b2723">50.9%</text>
+  <rect x="148" y="183" width="197.6" height="19" rx="4" fill="#d4772c" opacity="0.88"/>
+  <text x="351.6" y="196.5" font-size="11" font-weight="700" fill="#2b2723">50.1%</text>
   <text x="138" y="227.5" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Gemini 4 Neon</text>
   <rect x="148" y="214" width="184.8" height="19" rx="4" fill="#63b86b" opacity="0.88"/>
   <text x="338.8" y="227.5" font-size="11" font-weight="700" fill="#2b2723">46.8%</text>
@@ -56,8 +56,8 @@
   <text x="843.5" y="386" font-size="10.5" fill="#7a7267" text-anchor="middle">60%</text>
   <line x1="916.0" y1="84" x2="916.0" y2="372" stroke="#ece6da"/>
   <text x="916.0" y="386" font-size="10.5" fill="#7a7267" text-anchor="middle">80%</text>
-  <line x1="859.3" y1="82" x2="859.3" y2="374" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
-  <text x="859.3" y="401" font-size="10.5" font-weight="700" fill="#c25e32" text-anchor="middle">Auto 0.5 (64.3%)</text>
+  <line x1="859.1" y1="82" x2="859.1" y2="374" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <text x="859.1" y="401" font-size="10.5" font-weight="700" fill="#c25e32" text-anchor="middle">Auto 0.5 (64.3%)</text>
   <text x="616" y="102" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Codex Astra 6.2</text>
   <line x1="808.6" y1="98" x2="874.1" y2="98" stroke="#c9c0b1" stroke-width="2.2"/>
   <circle cx="808.6" cy="98" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
@@ -73,8 +73,8 @@
   <circle cx="799.9" cy="130" r="4.1" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>
   <text x="854.9" y="134" font-size="11" font-weight="700" fill="#2b2723">60.9%</text>
   <text x="616" y="166" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Gemini 4 Argon</text>
-  <line x1="783.7" y1="162" x2="842.2" y2="162" stroke="#c9c0b1" stroke-width="2.2"/>
-  <circle cx="783.7" cy="162" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
+  <line x1="788.5" y1="162" x2="842.2" y2="162" stroke="#c9c0b1" stroke-width="2.2"/>
+  <circle cx="794.7" cy="162" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="800.6" cy="162" r="4.1" fill="#e8a855" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="788.5" cy="162" r="4.1" fill="#b07cf7" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="842.2" cy="162" r="5.2" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>
@@ -94,8 +94,8 @@
   <circle cx="828.7" cy="226" r="5.2" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>
   <text x="836.7" y="230" font-size="11" font-weight="700" fill="#2b2723">55.9%</text>
   <text x="616" y="262" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Gemini 4 Neon</text>
-  <line x1="810.2" y1="258" x2="820.5" y2="258" stroke="#c9c0b1" stroke-width="2.2"/>
-  <circle cx="810.2" cy="258" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
+  <line x1="812.3" y1="258" x2="820.5" y2="258" stroke="#c9c0b1" stroke-width="2.2"/>
+  <circle cx="812.3" cy="258" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="815.2" cy="258" r="4.1" fill="#e8a855" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="815.7" cy="258" r="4.1" fill="#b07cf7" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="820.5" cy="258" r="5.2" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>
@@ -115,8 +115,8 @@
   <circle cx="798.1" cy="322" r="5.2" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>
   <text x="806.1" y="326" font-size="11" font-weight="700" fill="#2b2723">47.5%</text>
   <text x="616" y="358" font-size="11.5" font-weight="600" fill="#2b2723" text-anchor="end">Muse Wonder Full</text>
-  <line x1="742.2" y1="354" x2="795.9" y2="354" stroke="#c9c0b1" stroke-width="2.2"/>
-  <circle cx="742.2" cy="354" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
+  <line x1="737.7" y1="354" x2="795.9" y2="354" stroke="#c9c0b1" stroke-width="2.2"/>
+  <circle cx="737.7" cy="354" r="4.1" fill="#9aa4b2" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="762.6" cy="354" r="4.1" fill="#e8a855" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="768.9" cy="354" r="4.1" fill="#b07cf7" stroke="#fbf9f5" stroke-width="1.1"/>
   <circle cx="795.9" cy="354" r="5.2" fill="#2d9d6f" stroke="#fbf9f5" stroke-width="1.1"/>

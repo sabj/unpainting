@@ -24,9 +24,9 @@
   <text x="138" y="120" font-size="11.2" font-weight="700" fill="#c25e32" text-anchor="end">Auto 0.5 (baseline)</text>
   <rect x="148.0" y="104" width="47" height="24" rx="3" fill="rgb(154,202,168)"/>
   <text x="171.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">71</text>
-  <rect x="198.0" y="104" width="47" height="24" rx="3" fill="rgb(164,206,173)"/>
+  <rect x="198.0" y="104" width="47" height="24" rx="3" fill="rgb(165,206,173)"/>
   <text x="221.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">69</text>
-  <rect x="248.0" y="104" width="47" height="24" rx="3" fill="rgb(231,230,202)"/>
+  <rect x="248.0" y="104" width="47" height="24" rx="3" fill="rgb(230,230,202)"/>
   <text x="271.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">54</text>
   <rect x="298.0" y="104" width="47" height="24" rx="3" fill="rgb(167,207,174)"/>
   <text x="321.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">68</text>
@@ -40,19 +40,19 @@
   <text x="531.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">56</text>
   <rect x="558.0" y="104" width="47" height="24" rx="3" fill="rgb(116,189,152)"/>
   <text x="581.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">83</text>
-  <rect x="608.0" y="104" width="47" height="24" rx="3" fill="rgb(225,160,140)"/>
+  <rect x="608.0" y="104" width="47" height="24" rx="3" fill="rgb(225,161,140)"/>
   <text x="631.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">24</text>
-  <rect x="658.0" y="104" width="47" height="24" rx="3" fill="rgb(223,227,198)"/>
+  <rect x="658.0" y="104" width="47" height="24" rx="3" fill="rgb(221,226,198)"/>
   <text x="681.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">56</text>
   <rect x="708.0" y="104" width="47" height="24" rx="3" fill="rgb(242,227,201)"/>
   <text x="731.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">48</text>
-  <rect x="758.0" y="104" width="47" height="24" rx="3" fill="rgb(215,224,195)"/>
-  <text x="781.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">58</text>
-  <rect x="808.0" y="104" width="47" height="24" rx="3" fill="rgb(121,190,154)"/>
-  <text x="831.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">79</text>
-  <rect x="858.0" y="104" width="47" height="24" rx="3" fill="rgb(135,195,160)"/>
+  <rect x="758.0" y="104" width="47" height="24" rx="3" fill="rgb(216,225,196)"/>
+  <text x="781.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">57</text>
+  <rect x="808.0" y="104" width="47" height="24" rx="3" fill="rgb(116,189,152)"/>
+  <text x="831.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">80</text>
+  <rect x="858.0" y="104" width="47" height="24" rx="3" fill="rgb(133,195,159)"/>
   <text x="881.5" y="119.5" font-size="10.5" font-weight="700" fill="#1d1b18" text-anchor="middle">76</text>
-  <text x="941.0" y="119.5" font-size="11" font-weight="700" fill="#c25e32" text-anchor="middle">60.2%</text>
+  <text x="941.0" y="119.5" font-size="11" font-weight="700" fill="#c25e32" text-anchor="middle">60.4%</text>
   <line x1="24" y1="132" x2="936" y2="132" stroke="#d6cebf"/>
   <text x="138" y="153" font-size="11.2" font-weight="600" fill="#2b2723" text-anchor="end">Codex Astra 6.2</text>
   <rect x="148.0" y="137" width="47" height="24" rx="3" fill="rgb(243,233,206)"/>
@@ -167,10 +167,10 @@
   <text x="481.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">43</text>
   <rect x="508.0" y="218" width="47" height="24" rx="3" fill="rgb(240,220,194)"/>
   <text x="531.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">46</text>
-  <rect x="558.0" y="218" width="47" height="24" rx="3" fill="rgb(192,216,185)"/>
-  <text x="581.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">63</text>
-  <rect x="608.0" y="218" width="47" height="24" rx="3" fill="rgb(238,212,187)"/>
-  <text x="631.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">43</text>
+  <rect x="558.0" y="218" width="47" height="24" rx="3" fill="rgb(218,225,196)"/>
+  <text x="581.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">57</text>
+  <rect x="608.0" y="218" width="47" height="24" rx="3" fill="rgb(233,193,169)"/>
+  <text x="631.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">36</text>
   <rect x="658.0" y="218" width="47" height="24" rx="3" fill="rgb(236,204,180)"/>
   <text x="681.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">40</text>
   <rect x="708.0" y="218" width="47" height="24" rx="3" fill="rgb(241,226,199)"/>
@@ -181,7 +181,7 @@
   <text x="831.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">50</text>
   <rect x="858.0" y="218" width="47" height="24" rx="3" fill="rgb(241,224,198)"/>
   <text x="881.5" y="233.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">47</text>
-  <text x="941.0" y="233.5" font-size="11" font-weight="700" fill="#22201d" text-anchor="middle">50.9%</text>
+  <text x="941.0" y="233.5" font-size="11" font-weight="700" fill="#22201d" text-anchor="middle">50.1%</text>
   <text x="138" y="261" font-size="11.2" font-weight="600" fill="#2b2723" text-anchor="end">Gemini 4 Neon</text>
   <rect x="148.0" y="245" width="47" height="24" rx="3" fill="rgb(240,221,195)"/>
   <text x="171.5" y="260.5" font-size="10.5" font-weight="600" fill="#1d1b18" text-anchor="middle">46</text>
@@ -351,8 +351,8 @@
   <text x="431.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">63</text>
   <text x="481.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">40</text>
   <text x="531.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">39</text>
-  <text x="581.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">48</text>
-  <text x="631.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">37</text>
+  <text x="581.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">47</text>
+  <text x="631.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">36</text>
   <text x="681.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">43</text>
   <text x="731.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">38</text>
   <text x="781.5" y="400" font-size="10" font-weight="700" fill="#6b645a" text-anchor="middle">62</text>

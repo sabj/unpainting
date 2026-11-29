@@ -24,8 +24,8 @@
   <text x="277.3" y="372" font-size="11" font-weight="600" fill="#4c453d" text-anchor="middle">L3</text>
   <line x1="388.0" y1="96" x2="388.0" y2="354" stroke="#efeae0" stroke-dasharray="2,3"/>
   <text x="388.0" y="372" font-size="11" font-weight="600" fill="#4c453d" text-anchor="middle">L4</text>
-  <line x1="56" y1="150.1" x2="398" y2="150.1" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
-  <text x="400" y="153.6" font-size="10.5" font-weight="700" fill="#c25e32">Auto 0.5 (64.3%)</text>
+  <line x1="56" y1="150.3" x2="398" y2="150.3" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <text x="400" y="153.8" font-size="10.5" font-weight="700" fill="#c25e32">Auto 0.5 (64.3%)</text>
   <path d="M56.0,228.5 L166.7,197.0 L277.3,127.2 L388.0,164.0" fill="none" stroke="#2d7ff9" stroke-width="2.4" opacity="0.95"/>
   <circle cx="56.0" cy="228.5" r="3.2" fill="#2d7ff9" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="166.7" cy="197.0" r="3.2" fill="#2d7ff9" stroke="#fbf9f5" stroke-width="1"/>
@@ -41,13 +41,13 @@
   <circle cx="166.7" cy="210.8" r="3.2" fill="#2da44e" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="277.3" cy="190.8" r="4.2" fill="#2da44e" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="388.0" cy="219.0" r="3.2" fill="#2da44e" stroke="#fbf9f5" stroke-width="1"/>
-  <path d="M56.0,267.1 L166.7,240.9 L277.3,176.6 L388.0,259.6" fill="none" stroke="#1f8875" stroke-width="1.9" opacity="0.95"/>
-  <circle cx="56.0" cy="267.1" r="3.2" fill="#1f8875" stroke="#fbf9f5" stroke-width="1"/>
+  <path d="M56.0,250.0 L166.7,240.9 L277.3,176.6 L388.0,259.6" fill="none" stroke="#1f8875" stroke-width="1.9" opacity="0.95"/>
+  <circle cx="56.0" cy="250.0" r="3.2" fill="#1f8875" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="166.7" cy="240.9" r="3.2" fill="#1f8875" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="277.3" cy="176.6" r="4.2" fill="#1f8875" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="388.0" cy="259.6" r="3.2" fill="#1f8875" stroke="#fbf9f5" stroke-width="1"/>
-  <path d="M56.0,226.1 L166.7,218.4 L277.3,210.1 L388.0,217.6" fill="none" stroke="#63b86b" stroke-width="1.4" opacity="0.72"/>
-  <circle cx="56.0" cy="226.1" r="3.2" fill="#63b86b" stroke="#fbf9f5" stroke-width="1"/>
+  <path d="M56.0,222.8 L166.7,218.4 L277.3,210.1 L388.0,217.6" fill="none" stroke="#63b86b" stroke-width="1.4" opacity="0.72"/>
+  <circle cx="56.0" cy="222.8" r="3.2" fill="#63b86b" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="166.7" cy="218.4" r="3.2" fill="#63b86b" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="277.3" cy="210.1" r="4.2" fill="#63b86b" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="388.0" cy="217.6" r="3.2" fill="#63b86b" stroke="#fbf9f5" stroke-width="1"/>
@@ -66,8 +66,8 @@
   <circle cx="166.7" cy="304.0" r="3.2" fill="#b3593a" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="277.3" cy="244.7" r="4.2" fill="#b3593a" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="388.0" cy="256.5" r="3.2" fill="#b3593a" stroke="#fbf9f5" stroke-width="1"/>
-  <path d="M56.0,331.3 L166.7,299.6 L277.3,248.2 L388.0,290.0" fill="none" stroke="#8e62d9" stroke-width="1.4" opacity="0.72"/>
-  <circle cx="56.0" cy="331.3" r="3.2" fill="#8e62d9" stroke="#fbf9f5" stroke-width="1"/>
+  <path d="M56.0,338.2 L166.7,299.6 L277.3,248.2 L388.0,290.0" fill="none" stroke="#8e62d9" stroke-width="1.4" opacity="0.72"/>
+  <circle cx="56.0" cy="338.2" r="3.2" fill="#8e62d9" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="166.7" cy="299.6" r="3.2" fill="#8e62d9" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="277.3" cy="248.2" r="4.2" fill="#8e62d9" stroke="#fbf9f5" stroke-width="1"/>
   <circle cx="388.0" cy="290.0" r="3.2" fill="#8e62d9" stroke="#fbf9f5" stroke-width="1"/>
@@ -99,8 +99,8 @@
   <text x="768.0" y="372" font-size="11" font-weight="600" fill="#4c453d" text-anchor="middle">high</text>
   <line x1="868.0" y1="96" x2="868.0" y2="354" stroke="#efeae0" stroke-dasharray="2,3"/>
   <text x="868.0" y="372" font-size="11" font-weight="600" fill="#4c453d" text-anchor="middle">xhigh</text>
-  <line x1="568" y1="150.1" x2="868" y2="150.1" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
-  <text x="866" y="144.1" font-size="10" font-weight="700" fill="#c25e32" text-anchor="end">Auto 0.5 (64.3%)</text>
+  <line x1="568" y1="150.3" x2="868" y2="150.3" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <text x="866" y="144.3" font-size="10" font-weight="700" fill="#c25e32" text-anchor="end">Auto 0.5 (64.3%)</text>
   <path d="M568.0,222.0 L668.0,197.0 L768.0,155.3 L868.0,194.7" fill="none" stroke="#2d7ff9" stroke-width="2.6"/>
   <circle cx="568.0" cy="222.0" r="3.6" fill="#2d7ff9" stroke="#fbf9f5" stroke-width="1.2"/>
   <text x="568.0" y="237.0" font-size="10" font-weight="600" fill="#2d7ff9" text-anchor="middle">51.5%</text>
