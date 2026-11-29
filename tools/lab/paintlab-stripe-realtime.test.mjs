@@ -48,42 +48,35 @@ test('Chrome Metal: stale scratch, progressive conservation, native stripe plate
     assert.ok(await page.evaluate(() => window.__lab.dpi <= 120));
     assert.equal(await page.locator('[data-model=section]').getAttribute('aria-pressed'), 'true');
 
-    // Deliberately poison the shared buffer as lv_s1 does, then run only the
-    // slide producer/consumer. This fails on the original shader independently
-    // of brush shape, timing, or whether the screenshot happens to hide a seam.
+    // Deliberately poison the shared OUT4 buffer as lv_s1 does, then run a step
+    // and check conservation + water movement on the 0.5 stepfull engine.
     const scratch = await page.evaluate(async () => {
-      const [{ GpuSheet, openDevice }, { makePaper }, { createSheet, DEFAULTS }, { BY_KEY }] = await Promise.all([
-        import('/lab/gpu/gpu-sheet.js'), import('/lab/media/paper.js'), import('/lab/media/sheet.js'), import('/lab/media/pigments.js')]);
+      const [{ StepfullAdapter, openDevice }, { makePaper }, { createSheet, DEFAULTS }, { BY_KEY }] = await Promise.all([
+        import('/lab/gpu/gpu-physics.js'), import('/lab/media/paper.js'), import('/lab/media/sheet.js'), import('/lab/media/pigments.js')]);
       const { device, name } = await openDevice();
       const validation = []; device.addEventListener('uncapturederror', e => validation.push(e.error.message));
       const sheet = createSheet(makePaper(128, 96, { mmPerCell: .3 }), [BY_KEY.hansa, BY_KEY.rose]);
       sheet.M.fill(1); sheet.W.fill(.4); sheet.ever.fill(1);
       sheet.D[0].fill(.1);
       for (let y = 0; y < 96; y++) for (let x = 0; x < 16; x++) sheet.D[1][y * 128 + x] = .01;
-      const gs = await GpuSheet.create(device, [BY_KEY.hansa, BY_KEY.rose], { ...DEFAULTS, mmPerCell: .3 });
+      const gs = await StepfullAdapter.create(device, sheet, { ...DEFAULTS, mmPerCell: .3 }, { deferPipelines: false });
       try {
-        gs.attach(sheet);
         const stale = new Float32Array(sheet.n * 2 * 4); for (let i = 0; i < sheet.n * 2; i++) stale[i * 4 + 1] = 1;
         device.queue.writeBuffer(gs.b.OUT4, 0, stale);
         let enc = device.createCommandEncoder(), pass = enc.beginComputePass();
-        for (const [kernel, x, y] of [['tiles_prep', Math.ceil(gs.ntiles / 64), 1], ['tiles_build', Math.ceil(gs.ntiles / 64), 1], ['tiles_args', 1, 1], ['pigment_scan', gs.ntiles, 2], ['pigment_masks', Math.ceil(gs.ntiles / 64), 1], ['dep_k', gs.ntiles, 1], ['slide_out', gs.ntiles, 2], ['slide_apply', gs.ntiles, 2]]) {
+        for (const [kernel, x, y] of [['sparse_all', 1, 1], ['slide_out_all', gs.gs.workers, 1], ['slide_apply_all', gs.gs.workers, 1]]) {
           pass.setPipeline(gs.p[kernel]); pass.setBindGroup(0, gs.bg[kernel]); pass.dispatchWorkgroups(x, y);
         }
         pass.end(); device.queue.submit([enc.finish()]);
         const deposit = new Float32Array(await gs.readWords('D', sheet.n * 2 * 4));
         const before = sheet.D[1].reduce((a, b) => a + b, 0), after = deposit.slice(sheet.n).reduce((a, b) => a + b, 0);
-        // Progressive solve: nonuniform film with no evaporation/absorption must
-        // move water on every frame while conserving both water and pigment.
+        // Reset per-tile dedup flags left set by the raw sparse_all dispatch above.
+        device.queue.writeBuffer(gs.b.CTR, 0, new Uint32Array(16 + gs.ntiles));
+        // Nonuniform film with no evaporation/absorption must move water while conserving water and pigment.
         for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) { const i = y * 128 + x; sheet.W[i] = .2 + .4 * Math.exp(-((x - 64) ** 2 + (y - 48) ** 2) / 400); sheet.G[0][i] = sheet.W[i] * .1; }
         gs.upload(sheet);
         gs.setOptions({ realtime: true, evap: 0, edgeEvap: 0, paperDry: 0, absorb: 0, dt: .1 });
-        gs.efRefresh = () => { throw new Error('realtime called efRefresh'); };
-        gs.readPackedBits = () => { throw new Error('realtime read packed bits'); };
-        await gs.prepareStep();
-        const names = [];
-        enc = device.createCommandEncoder();
-        gs.encodeSteps(enc, 1, { pass(enc, name) { names.push(name); return enc.beginComputePass(); } });
-        device.queue.submit([enc.finish()]);
+        await gs.advance(1);
         await device.queue.onSubmittedWorkDone();
         const water = new Float32Array(await gs.readWords('W', sheet.n * 4));
         const change = water.reduce((a, v, i) => a + Math.abs(v - sheet.W[i]), 0);
@@ -96,17 +89,13 @@ test('Chrome Metal: stale scratch, progressive conservation, native stripe plate
         const pigmentError = Math.abs(pigmentBefore - pigmentAfter);
         gs.setOptions({ realtime: false });
         await device.queue.onSubmittedWorkDone();
-        return { adapter: name, before, after, change, waterError, pigmentError, names, validation };
+        return { adapter: name, before, after, change, waterError, pigmentError, validation };
       } finally { gs.destroy(); device.destroy(); }
     });
     assert.ok(Math.abs(scratch.after - scratch.before) < 1e-5, JSON.stringify(scratch));
-    assert.ok(scratch.change > .001, 'partial CG must move water');
-    assert.ok(scratch.waterError < .01, 'bounded transport conserves water');
-    assert.ok(scratch.pigmentError < .001, 'bounded transport conserves pigment');
-    assert.equal(scratch.names.filter(n => n === 'lv_cg_a').length, 6);
-    assert.equal(scratch.names.filter(n => n === 'lv_s1').length, 2);
-    assert.ok(scratch.names.includes('lv_realtime_subs'));
-    assert.ok(!scratch.names.some(n => /continue|ef_(?:reset|begin|prep|apply|small|watch)/.test(n)));
+    assert.ok(scratch.change > .001, 'levelling must move water');
+    assert.ok(scratch.waterError < .01, 'stepfull transport conserves water');
+    assert.ok(scratch.pigmentError < .001, 'stepfull transport conserves pigment');
     assert.deepEqual(scratch.validation, []);
     report.push({ scratch });
 

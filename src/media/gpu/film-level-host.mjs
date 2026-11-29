@@ -1,6 +1,6 @@
-// The host side of the GPU boxes and levelling (film-level-wgsl.mjs), shared by the painter's GPU sheet (stepfull.mjs)
-// and the Paint Lab's (demos/lab/gpu/gpu-sheet.js): the buffers' sizes, the uniforms, the kernels a step encodes and
-// the budgets read back between steps.
+// The host side of the GPU boxes and levelling (film-level-wgsl.mjs), driven by stepfull.mjs
+// (both the Node painter and the browser demos via demos/lab/gpu/gpu-physics.js): the buffers' sizes,
+// the uniforms, the kernels a step encodes and the budgets read back between steps.
 import { LV_BMAX, lvxWords } from './film-level-wgsl.mjs';
 import { LV_ITMAX } from './film-level-cg-wgsl.mjs';
 

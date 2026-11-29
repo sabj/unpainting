@@ -85,7 +85,7 @@ export class StepfullAdapter {
     const { GpuSheet: StepfullGpuSheet } = await loadStepfull();
     const o = { ...options, mmPerCell: sheet.paper?.mmPerCell > 0 ? sheet.paper.mmPerCell : (options?.mmPerCell > 0 ? options.mmPerCell : 0.3) };
     if (sheet.tilt) { o.tiltX = sheet.tilt.x ?? 0; o.tiltY = sheet.tilt.y ?? 0; }
-    const edgeLag = o.edgeLag !== undefined ? o.edgeLag : (o.realtime ? 16 : 0);
+    const edgeLag = o.edgeLag !== undefined ? o.edgeLag : (o.realtime ? 64 : 0);
     const gs = await StepfullGpuSheet.create(device, sheet, o, {
       asyncPipelines: true,
       lazyPipelines: true,
@@ -148,7 +148,7 @@ export class StepfullAdapter {
   setOptions(o) {
     const next = { ...o };
     if (next.realtime !== undefined && next.edgeLag === undefined) {
-      next.edgeLag = next.realtime ? 16 : 0;
+      next.edgeLag = next.realtime ? 64 : 0;
     }
     this.gs.setOptions(next);
   }
@@ -383,6 +383,11 @@ export class StepfullAdapter {
     return this.gs.runSectionStroke(data, info);
   }
 
+  async efRefresh() {
+    await this.ensureReady();
+    return this.gs.efRefresh();
+  }
+
   encodeSteps(enc, steps, measureOrTimer = false) {
     this.gs.encodeSteps(enc, steps, typeof measureOrTimer === 'boolean' ? measureOrTimer : false);
   }
@@ -410,9 +415,6 @@ export class GpuPhysics {
       const p = new GpuPhysics(device, name, pigments, options);
       p.adapter = adapter;
       p._sf = sf;
-      // Start compiling stepfull + section pipelines off-thread at page load; never block first paint.
-      sf.precompilePipelines(device, { sbWords: 4194304, fixedBed: true, lazy: true }).catch(() => {});
-      SectionBrushGpu.precompile(device, sf.PRELUDE, 4194304).catch(() => {});
       p.composer = new Composer(device, pigments);
       p.finish = new GpuFinish(device, 2);
       await p.composer.ready;
@@ -448,6 +450,7 @@ export class GpuPhysics {
     this.fresh = new FreshMap(sheet.w, sheet.h); this.stale = false; this.topStale = false;
     this.finish?.invalidate(false);
     if (warm) await this.warmSection(sheet);
+    else this.warmSection(sheet).catch(() => {});
     const link = new SectionPlanLink(this, sheet);
     this.sectionLink = link;
     sheet._sectionStroke = (brush, path, options) => {

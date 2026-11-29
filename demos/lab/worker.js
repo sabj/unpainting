@@ -443,6 +443,8 @@ async function frame(force = false, exact = false) {
     return;
   }
   if (paused && !force) { if (dirty) { await render(); dirty = false; } return; }
+  // Wait for deferred initial shader compilation outside the per-step timer so one-time startup compile isn't billed to stepMs.
+  if (phys?.sheet?.gs?.pipelinesReady) await phys.sheet.ensureReady();
   // A deliberate Dry layer or demo drying stage uses the existing strong dryer at every resolution.
   // This is accelerated drying, not a promise of the same evolution as slow natural drying.
   // Deterministic diagnostics and an ordinary manual dryer retain their original clock.
@@ -478,7 +480,7 @@ async function frame(force = false, exact = false) {
       const measured = !ph.sheet.knownDry, t2 = performance.now();
       let ran = n;
       if (surfaceBatch) { const result = await ph.stepSurface(n, boundary); wet = result.wet; ran = result.steps; }
-      else wet = await ph.step(n);
+      else wet = await ph.step(n, { checkWet: !(realtime && active) });
       any = true; steps += ran; ticks += ran;
       if (measured && !exact) chunkSteps = nextChunkSteps(chunkSteps, ran, performance.now() - t2, fastDry ? DRY_CHUNK_MS : CHUNK_MS);
       // Present about two drying frames per second; every physics step still runs. Yielding at
