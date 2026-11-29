@@ -11,13 +11,14 @@ import { segPythonFor } from '../paint/run.mjs';
 // contour rule inks or the source under the stroke is near-black; every other stroke is light pencil.
 // (the segmentation python as the painter finds it: a git worktree without its own uses its main checkout's)
 const root = fileURLToPath(new URL('../../', import.meta.url)), python = segPythonFor(root);
+const skipNoPy = process.env.CI && !fs.existsSync(python) ? 'requires .venv-seg Python (not installed in Node-only CI)' : false;
 const run = (...args) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tag-medium-'));
   try { return JSON.parse(execFileSync(python, ['tools/seg/tag-medium-cases.py', dir, ...args], { cwd: root, encoding: 'utf8' }).trim().split('\n').pop()); }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
 };
 
-test('tag-medium --keep pencil: nothing dropped; the pen line and the black blot ink; hatching on a pale wall light pencil', () => {
+test('tag-medium --keep pencil: nothing dropped; the pen line and the black blot ink; hatching on a pale wall light pencil', { skip: skipNoPy }, () => {
   assert.ok(fs.existsSync(python), `the segmentation Python environment is missing (${python}); run npm run doctor`);
   const r = run('--keep', 'pencil'), at = q => r.strokes.find(s => s.seq === q);
   assert.equal(r.counts.dropped, 0);
@@ -33,7 +34,7 @@ test('tag-medium --keep pencil: nothing dropped; the pen line and the black blot
   assert.ok(Math.abs(at(8).dark - 0.1 * at(8).fitDark) < 1e-3, `the tone a fill at 0.1: ${at(8).dark}`);
 });
 
-test('tag-medium --mode contour keeps every stroke by default (rule A); --keep drop is the old contour rule', () => {
+test('tag-medium --mode contour keeps every stroke by default (rule A); --keep drop is the old contour rule', { skip: skipNoPy }, () => {
   const a = run(), d = run('--keep', 'drop');
   assert.equal(a.counts.dropped, 0);
   assert.ok(d.counts.dropped > 0);

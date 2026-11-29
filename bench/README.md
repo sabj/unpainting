@@ -2,7 +2,7 @@
 
 AI models paint a picture with the simulator's brush and pen. Judges score how human the making looks and how good the painting is. Auto, the code planner alone, paints every picture too, and each model is measured against it.
 
-The clean 0.5.1 benchmark is scored on the local-first `open2` panel (**Qwen 3.8 27B + Gemma 4 31B** — the exact same two open-weight judges run locally on Apple Silicon MLX at `$0` or via OpenRouter). Core 5 (`180` sessions across `L1–L4`), Extended 10 `L2` (`70` sessions), and Effort tiers (`40` sessions) are complete. Explore every rubric, difficulty adjustment, and judge slice interactively in the **[Live Benchmark Explorer](https://sabj.github.io/unpainting/demos/bench/)**.
+The clean 0.5.1 benchmark is scored on the local-first `open2` panel (**Qwen 3.8 27B + Gemma 4 31B** — the exact same two open-weight judges run locally on Apple Silicon MLX at `$0` or via OpenRouter). Core 5 (`180` sessions across `L1–L4`), Extended 10 `L2` (`90` sessions), and Effort tiers (`40` sessions) are 100% complete (`310/310`). Explore every rubric, difficulty adjustment, and judge slice interactively in the **[Live Benchmark Explorer](https://sabj.github.io/unpainting/demos/bench/)**.
 
 <p align="center"><img src="../docs/img/bench-chart.svg" width="900" alt="0.5.1 overall benchmark ranking"></p>
 <p align="center"><img src="../docs/img/bench-trajectories.svg" width="900" alt="0.5.1 autonomy (L1 to L4) and reasoning effort (low to xhigh) trajectories"></p>
@@ -15,53 +15,56 @@ The clean 0.5.1 benchmark is scored on the local-first `open2` panel (**Qwen 3.8
 
 Craft `Q` is indexed to each picture's blind-judged original (`Original = 100%`, chained via 4× balanced blind `Original vs. Auto` pairs on `open2`; originals have no progression subscore, so indexing applies to Craft `Q` before the `H / 65` gate). Toggle between **`% of Original`** and **non-indexed `Raw 0–100`** in the [Live Benchmark Explorer](https://sabj.github.io/unpainting/demos/bench/) — see [Scoring](docs/scoring.md#indexing-to-the-original-and-non-indexed-raw-mode).
 
-Auto 0.5 baseline across all 15 pictures: **`60.5%`** of original (`Q = 64.8%`, `H = 72.6%`; non-indexed raw `59.2%`, `Q = 63.7%`).
+Auto 0.5 baseline across all 15 pictures: **`60.2%`** of original (`Q = 64.5%`, `H = 72.6%`; non-indexed raw `59.0%`, `Q = 63.4%`).
 
 | Model | Pictures | Combined (`% orig`) | Craft `Q` (`% orig`) | Human-ness `H` | Mean API Cost |
 |---|---:|---:|---:|---:|---:|
 | **Codex Astra 6.2 · med** | 15/15 | **54.7%** | 56.6% | 74.3% | $1.26 |
 | **Codex Sol 6.1 · med** | 15/15 | **52.7%** | 53.5% | 76.9% | $0.40 |
 | **Gemini 4 Carbon · med** | 15/15 | **51.2%** | 52.8% | 82.1% | $2.06 |
+| **Sonnet 5.5 · med** | 15/15 | **50.9%** | 51.9% | 75.7% | $0.52 |
 | **Gemini 4 Neon · med** | 15/15 | **46.8%** | 47.9% | 76.8% | $1.62 |
 | **Gemini 4 Argon · med** | 15/15 | **45.4%** | 46.1% | 74.3% | $1.08 |
 | **Codex Terra 6.1 · med** | 15/15 | **42.2%** | 44.9% | 72.8% | $0.09 |
+| **Opus 5.5 · med** | 15/15 | **37.6%** | 38.3% | 78.1% | $0.64 |
 | **Muse Wonder Full · med** | 15/15 | **32.6%** | 34.3% | 70.6% | $0.89 |
 
 ### Core 5 results (`open2`, Combined `Q_orig × min(1, H / 65)`)
 
-Auto 0.5 baseline on Core 5: **`64.4%`** of original (`Q = 67.7%`, `H = 76.6%`; non-indexed raw `60.1%`, `Q = 62.7%`).
+Auto 0.5 baseline on Core 5: **`64.3%`** of original (`Q = 67.7%`, `H = 76.6%`; non-indexed raw `60.1%`, `Q = 62.7%`).
 
 | Model | L1 | L2 | L3 | L4 | Peak |
 |---|---:|---:|---:|---:|:---:|
 | **Codex Astra 6.2 · med** | 50.4% | 56.0% | **68.4%** | 61.9% | L3 |
 | **Codex Sol 6.1 · med** | 50.5% | **60.9%** | 48.0% | 46.3% | L2 |
 | **Gemini 4 Argon · med** | 43.5% | 48.2% | **59.6%** | 44.8% | L3 |
-| **Gemini 4 Carbon · med** | 46.6% | 53.5% | **57.7%*** | 52.1% | L3* |
+| **Gemini 4 Carbon · med** | 46.6% | 53.5% | **57.1%** | 52.1% | L3 |
 | **Sonnet 5.5 · med** | 52.9% | 49.2% | **55.9%** | 34.8% | L3 |
 | **Gemini 4 Neon · med** | 50.8% | 52.2% | **53.7%** | 52.3% | L3 |
 | **Codex Terra 6.1 · med** | 46.4% | 46.5% | **50.4%** | 41.4% | L3 |
 | **Opus 5.5 · med** | 35.7% | 36.9% | **47.5%** | 45.4% | L3 |
 | **Muse Wonder Full · med** | 32.0% | 37.7% | **46.9%** | 39.4% | L3 |
 
-*\*Carbon L3 completed-only mean covers 4/5 Core pictures (Prout L3 pending); counting the missing run as 0 gives `46.2%` (`42.4%` raw).*
-
 ### Extended 10 `L2` (`open2`, `% of original`, `n = 10` pictures each)
 
-Auto 0.5 baseline on Extended 10: **`58.5%`** of original (`Q = 63.3%`, `H = 70.6%`; non-indexed raw `58.7%`, `Q = 64.2%`).
+Auto 0.5 baseline on Extended 10: **`58.2%`** of original (`Q = 62.9%`, `H = 70.6%`; non-indexed raw `58.4%`, `Q = 63.8%`).
 
 | Model | Combined (`% orig`) | Craft `Q` (`% orig`) | Human-ness `H` |
 |---|---:|---:|---:|
 | **Codex Astra 6.2 · med** | **54.1%** | 55.7% | 77.5% |
+| **Sonnet 5.5 · med** | **51.8%** | 51.8% | 77.7% |
 | **Gemini 4 Carbon · med** | 50.1% | 51.0% | 84.0% |
 | **Codex Sol 6.1 · med** | 48.5% | 49.4% | 79.3% |
 | **Gemini 4 Neon · med** | 44.1% | 45.4% | 74.9% |
 | **Gemini 4 Argon · med** | 44.0% | 44.5% | 74.8% |
 | **Codex Terra 6.1 · med** | 40.1% | 43.4% | 72.7% |
+| **Opus 5.5 · med** | 37.9% | 37.9% | 81.3% |
 | **Muse Wonder Full · med** | 30.1% | 32.6% | 66.4% |
 
 ### Key findings
 
-- **Autonomy peaks at L3 (`8/9` completed-only; Sol peaks at L2; `0/9` peak at L4).** At L4, shell + Python loops more than double passage count (`33.9 → 73.5` avg), nudging pooled human-ness `H` down (`72.7% → 70.3%`, with `16/45` runs tripping the `< 65%` gate vs `12/44` at L3) even when raw craft `Q` rises on individual runs (Astra `Q` edges up at L4, but its `H` drops on Prout).
+- **Autonomy peaks at L3 (`8/9`; Sol peaks at L2; `0/9` peak at L4).** At L4, shell + Python loops more than double passage count (`33.9 → 73.5` avg), nudging pooled human-ness `H` down (`73.0% → 70.3%`, with `16/45` runs tripping the `< 65%` gate vs `12/45` at L3) and dropping pooled Craft `Q` (`56.1% → 50.5%`).
+- **Sonnet 5.5 shines on Extended 10 (`#2` at `51.8%`, `0/10` gate failures), beating Opus 5.5 by `+13.3 pts` across all 15 pictures (`50.9%` vs `37.6%`).** Opus keeps the second-highest human-ness (`H = 78.1%`, `81.3%` on Extended 10 with `0/10` gate failures) but lags on craft (`38.3%`).
 - **Effort inverted-U (Core 5 `L2`, `% of original`):** Codex Astra peaks at `high` (`low 51.5% → med 56.0% → high 63.4% → xhigh 56.4%`; raw `46.9% → 50.5% → 57.7% → 53.9%`); Codex Sol peaks at `med` (`low 51.7% → med 60.9% → high 56.6% → xhigh 52.1%`; raw `47.7% → 55.5% → 51.4% → 48.6%`).
 - **Open-book `L4b` control (3-judge panel `GLM-5.3-Flash + Kimi-K3.1-Pro + Gemma 4 31B`, `0–10` scale):** Giving Astra, Sol, and Carbon direct Python/OpenCV target-pixel access cuts pixel error `ΔE` by `19–53%` and raises SSIM by `+2–62%`, yet goes `0/5` against Auto (`Q = 2.6–4.9` vs Auto `6.7` on White Ships / `7.0` on Mittens) — pixel optimization cannot fake watercolour craft.
 
