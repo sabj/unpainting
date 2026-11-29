@@ -117,10 +117,10 @@ async function newSheet({ paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, na
   phys?.finish?.invalidate(true);
   // A page showing the sheet draws the blank paper first, then compiles Section (still before any stroke: this holds the lock).
   const early = Boolean(phys && physCtx && !det);
-  if (phys) { phys.setOptions({ sizing: SURFACES[surface].sizing, edgeWidth: edgeCells() }); phys.setPigments(PIGS); await phys.load(sheet, baseR, graphite, { warm: !early }); }
+  if (phys) { phys.setOptions({ ...DEFAULTS, fixedBed: 0, sizing: SURFACES[surface].sizing, edgeWidth: edgeCells() }); phys.setPigments(PIGS); await phys.load(sheet, baseR, graphite, { warm: !early }); }
   else if (gpu && gpuCanvas && (glDims[0] !== W || glDims[1] !== H || glDims[2] !== PIGS.length)) rebuildGl();
   postMessage({ type: 'sheet', width: W, height: H, dpi, paperIn, surface, physics: phys ? 'webgpu' : 'cpu' });
-  if (early) { await render(); dirty = false; await phys.warmSection(sheet); }
+  if (early) { await render(); dirty = false; }
 }
 
 // The WebGL2 render is built for the sheet's size and pigment count: either changing means a new one.
@@ -855,7 +855,7 @@ async function liveTape(data,current){
     PIGS=tape.pigments;NAMES=PIGS.map((_,i)=>`recorded-${i}`);
     paper = phys && !phys.lost ? await makePaperGpu(phys.device, W, H, tape.paper) : makePaper(W, H, tape.paper);
     sheet=createSheet(paper,PIGS);sheet._liveTape=true;if(saved){Object.assign(sheet,saved.fields);sheet.wetDirty=1;}baseR.set(Float32Array.from(tapeBase(tape,paper),v=>v/255));baseIsBare=false;
-    if(phys){phys.setPigments(PIGS);await phys.load(sheet,baseR,graphite);phys.finish?.invalidate(true);}else if(gpu)rebuildGl();
+    if(phys){phys.setOptions({...DEFAULTS,...tape.opts,realtime:quality==='fast'&&!det});phys.setPigments(PIGS);await phys.load(sheet,baseR,graphite,{warm:false});phys.finish?.invalidate(true);}else if(gpu)rebuildGl();
     paused=false;masksDirty=true;dryFinishDirty=true;dryCoarseRgba=null;strokes=saved?.tape.done||0;await render();
     postMessage({type:'live-ready',liveRun:data.liveRun,done:strokes,total:tape.strokeCount});
   });

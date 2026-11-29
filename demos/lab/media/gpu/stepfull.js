@@ -75,7 +75,7 @@ const UF = [['w', 'u'], ['h', 'u'], ['n', 'u'], ['tw', 'u'], ['th', 'u'], ['ntil
   // mean speed (coSettle), and the film's levelling (film-level-wgsl.mjs: lvK0 the face conductance per h^3, lvTx and
   // lvTy the board's fall a cell, lvTan and lvDm the meniscus, lvR its reach in cells, lvIt the CG budget and lvSubs the parallel transport budget, fillRef the hollow fill's reference load)
   'holdDepth', 'coSettle', 'fillRef', 'lvK0', 'lvTx', 'lvTy', 'lvTan', 'lvDm', 'lvR', 'lvIt', 'lvSubs', 'lvBoxes', 'brC', 'brPush', 'brHead', 'brPad2'].map(k => [k, 'f'])];
-export { UF, UBYTES_EXPORT as UBYTES, SRC_EXPORT as SRC, analyse };
+export { UF, UBYTES_EXPORT as UBYTES, SRC_EXPORT as SRC, PRELUDE, analyse, precompilePipelines };
 // settling needs the paper's hollow unit (paper.mjs toothHollow): a paper made without it cannot settle on the GPU
 const hollowUnitOf = paper => { if (!(paper?.hollowUnit > 0)) throw new Error('GPU sheet: the paper has no hollowUnit (make it with makePaper or scanPaper)'); return paper.hollowUnit; };
 const UOFF = Object.fromEntries(UF.map(([k], i) => [k, i * 4]));
@@ -97,7 +97,123 @@ function analyse(src) {
     }; walk(name); return [...out].sort((a, b) => a - b);
   };
   const entries = [...src.matchAll(/@compute[^\n]*\nfn (\w+)\(/g)].map(m => m[1]);
-  return { decl, entries, uses };
+  const usesSym = (name, sym) => {
+    const seen = new Set(), rx = new RegExp(`\\b${sym}\\b`), walk = f => {
+      if (seen.has(f)) return false; seen.add(f); const b = bodies.get(f) ?? '';
+      if (rx.test(b)) return true;
+      for (const g of bodies.keys()) if (g !== f && new RegExp(`\\b${g}\\(`).test(b) && walk(g)) return true;
+      return false;
+    }; return walk(name);
+  };
+  return { decl, entries, uses, usesSym };
+}
+
+// Entry points only needed for legacy GPU_STEP=old, non-parallel edge-feed, or non-section strokes.
+// In async browser mode these compile lazily on first use instead of delaying startup.
+const LAZY_BROWSER_ENTRIES = new Set([
+  'phase1', 'faces', 'wsc', 'pflux_k', 'ppout', 'apply_w0', 'apply_w1', 'apply_g', 'p3a', 'dep_k',
+  'slide_out', 'slide_apply', 'cap_s', 'cap_p', 'faces_wsc', 'pflux_sc',
+  'ef_begin', 'ef_prep', 'ef_apply', 'ef_continue', 'ef_round_prep',
+  'stroke_run', 'stroke_metered', 'stroke_end', 'splat_run', 'gdp_sum',
+]);
+const PIPE_CACHE = new WeakMap();
+
+function buildShaderSources(device, sbWords, out4Cut, demandReadback) {
+  const fuseWet = ENV.GPU_FUSE_WETSCAN !== '0';
+  const maxStorage = device.limits?.maxStorageBuffersPerShaderStage ?? 14;
+  const strokeSource = strokePlanShader(SRC, sbWords)
+    + (fuseWet && maxStorage >= 10 ? FINISH_WET_SCAN : '')
+    + (fuseWet && maxStorage >= 14 ? FINISH_WET_SCAN_14 : '');
+  const demandShaderSource = strokeSource.replace('const OUT4_CUT: u32 = 4294967295u;', `const OUT4_CUT: u32 = ${out4Cut}u;`);
+  const ordinarySource = demandReadback
+    ? demandShaderSource
+    : demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/, '').replace(/^@group\(0\) @binding\(43\).*$/m, '');
+  return { strokeSource, demandShaderSource, ordinarySource, fuseWet, maxStorage };
+}
+
+function getBaseCache(device, { sbWords = 4194304, out4Cut = 4294967295, demandReadback = ENV.GPU_DEMAND_READBACK === '1', async = false, lazy = false } = {}) {
+  let byKey = PIPE_CACHE.get(device);
+  if (!byKey) { byKey = new Map(); PIPE_CACHE.set(device, byKey); }
+  const { strokeSource, demandShaderSource, ordinarySource, fuseWet, maxStorage } = buildShaderSources(device, sbWords, out4Cut, demandReadback);
+  const tier = maxStorage >= 14 ? 14 : maxStorage >= 10 ? 10 : 8;
+  const key = `${sbWords}:${out4Cut}:${demandReadback ? 1 : 0}:${fuseWet ? 1 : 0}:${tier}:${lazy ? 1 : 0}`;
+  let base = byKey.get(key);
+  if (base) return base;
+  const info = analyse(strokeSource);
+  if (globalThis.DEBUG_USES) for (const e of info.entries) console.log(e, info.uses(e).map(b => info.decl.find(x => x.binding === b)?.name).join(','));
+  if (!demandReadback) info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
+  const kind = Object.fromEntries(info.decl.map(x => [x.binding, x.kind]));
+  const names = Object.fromEntries(info.decl.map(x => [x.binding, x.name]));
+  const module = device.createShaderModule({ code: ordinarySource });
+  const uses = {}, bgl = {}, fixedBedEntries = new Set();
+  for (const name of info.entries) {
+    const use = [0, ...info.uses(name).filter(b => b !== 0)];
+    uses[name] = use;
+    bgl[name] = device.createBindGroupLayout({ entries: use.map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: kind[binding] === 'uniform' ? 'uniform' : kind[binding] === 'storage, read' ? 'read-only-storage' : 'storage' } })) });
+    if (info.usesSym(name, 'FIXED_BED')) fixedBedEntries.add(name);
+  }
+  const hasFullOverride = strokeSource.includes('override FULL_BRUSH_PIGMENTS');
+  const compileList = lazy ? info.entries.filter(n => !LAZY_BROWSER_ENTRIES.has(n)) : info.entries;
+  const makeDesc = (name, constants) => ({
+    label: constants ? `${name}#${JSON.stringify(constants)}` : name,
+    layout: device.createPipelineLayout({ bindGroupLayouts: [bgl[name]] }),
+    compute: constants ? { module, entryPoint: name, constants } : { module, entryPoint: name },
+  });
+  const baseP = {}, fixedP = {}, extraP = {};
+  base = { module, info, uses, bgl, names, fixedBedEntries, hasFullOverride, strokeSource, demandShaderSource, ordinarySource, baseP, fixedP, extraP, makeDesc, ready: null, fixedReady: null };
+  const useAsync = async && typeof device.createComputePipelineAsync === 'function';
+  if (useAsync) {
+    const jobs = compileList.map(async name => { baseP[name] = await device.createComputePipelineAsync(makeDesc(name)); });
+    if (!lazy) {
+      for (const name of ['stroke_run', 'stroke_metered']) {
+        if (hasFullOverride) jobs.push(device.createComputePipelineAsync(makeDesc(name, { FULL_BRUSH_PIGMENTS: 1 })).then(p => { baseP[name + '_full'] = p; }));
+      }
+    }
+    base.ready = Promise.all(jobs).then(() => {
+      if (!lazy && !hasFullOverride) for (const name of ['stroke_run', 'stroke_metered']) baseP[name + '_full'] = baseP[name];
+      base.ready = null;
+      return base;
+    });
+    base.ready.catch(() => { if (byKey.get(key) === base) byKey.delete(key); });
+  } else {
+    for (const name of compileList) baseP[name] = device.createComputePipeline(makeDesc(name));
+    if (!lazy) {
+      for (const name of ['stroke_run', 'stroke_metered']) {
+        baseP[name + '_full'] = hasFullOverride ? device.createComputePipeline(makeDesc(name, { FULL_BRUSH_PIGMENTS: 1 })) : baseP[name];
+      }
+    }
+  }
+  byKey.set(key, base);
+  return base;
+}
+
+function ensureFixedBedPipelines(device, base, async) {
+  if (base.fixedDone) return null;
+  if (base.fixedReady) return base.fixedReady;
+  const list = [...base.fixedBedEntries].filter(n => !LAZY_BROWSER_ENTRIES.has(n) || base.baseP[n]);
+  const useAsync = async && typeof device.createComputePipelineAsync === 'function';
+  if (useAsync) {
+    base.fixedReady = Promise.all(list.map(async name => {
+      base.fixedP[name] = await device.createComputePipelineAsync(base.makeDesc(name, { FIXED_BED: 1 }));
+    })).then(() => { base.fixedDone = true; base.fixedReady = null; });
+    base.fixedReady.catch(() => { base.fixedReady = null; });
+    return base.fixedReady;
+  }
+  for (const name of list) base.fixedP[name] = device.createComputePipeline(base.makeDesc(name, { FIXED_BED: 1 }));
+  base.fixedDone = true;
+  return null;
+}
+
+/** Kick off asynchronous shader/pipeline compilation for a device without blocking first paint. */
+function precompilePipelines(device, { sbWords = 4194304, fixedBed = true, out4Cut = 4294967295, lazy = true } = {}) {
+  const base = getBaseCache(device, { sbWords, out4Cut, demandReadback: false, async: true, lazy });
+  const waits = [];
+  if (base.ready) waits.push(base.ready);
+  if (fixedBed) {
+    const fb = ensureFixedBedPipelines(device, base, true);
+    if (fb) waits.push(fb);
+  }
+  return waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
 }
 
 /** The largest per-sheet storage buffers for n cells and K pigments, and which pass the device's binding/buffer limits. */
@@ -108,11 +224,11 @@ export function sheetBufferFit(n, K, fixedBed, limits) {
 }
 
 export class GpuSheet {
-  static async create(device, sheet, o) {
+  static async create(device, sheet, o, cfg = {}) {
     const g = new GpuSheet(); let failure = null;
     // out of memory while the sheet starts is a failed start (the CPU sheet takes over), not an uncaptured device error
     device.pushErrorScope('out-of-memory'); device.pushErrorScope('validation');
-    try { await g.init(device, sheet, o); } catch (error) { failure = error; }
+    try { await g.init(device, sheet, o, cfg); } catch (error) { failure = error; }
     const scoped = await device.popErrorScope(), oom = await device.popErrorScope(), validation = scoped ?? oom;
     if (failure || validation) {
       for (const buffer of Object.values(g.b ?? {})) buffer.destroy();
@@ -121,14 +237,16 @@ export class GpuSheet {
     return g;
   }
 
-  async init(device, sheet, o) {
+  async init(device, sheet, o, cfg = {}) {
     this.allocationGeneration=(this.allocationGeneration??0)+1;
     this.demandSetup=null;this.demandSetupCount=0;
     const { w, h, n, K, paper } = sheet, d = device;
     if (K > 16) throw new Error('GpuSheet: at most 16 pigments');
-    this.resident = ENV.GPU_RESIDENT === '1';
-    this.persistent = this.resident && ENV.GPU_PERSISTENT !== '0';
-    this.batch = this.resident && ENV.GPU_BATCH !== '0'; this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
+    this.resident = cfg.resident ?? (ENV.GPU_RESIDENT === '1');
+    this.persistent = this.resident && (cfg.persistent ?? (ENV.GPU_PERSISTENT !== '0'));
+    this.batch = this.resident && (cfg.batch ?? (ENV.GPU_BATCH !== '0')); this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
+    this.efStrokeLag = cfg.edgeLag;
+    this.asyncPipelines = !!cfg.asyncPipelines;
     this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
     this.tw = Math.ceil(w / TILE); this.th = Math.ceil(h / TILE); this.ntiles = this.tw * this.th;
@@ -145,7 +263,7 @@ export class GpuSheet {
     if (o.fixedBed > 0) { B.DEP.destroy(); B.DEP = mk(f * 3); }
     for (const k of ['PAPER', 'PAPER2', 'PAPER3', 'BPAP']) B[k] = mk(f * 4);
     // the stroke plan and the hairs (up to SB floats), then the brush's last touch of each cell and the paper's capacity
-    this.strokePlanBudget=strokePlanBudget(planMiB(ENV.GPU_STROKE_PLAN_MIB,n),n,d.limits);this.SB=this.strokePlanBudget.words;const fuseWet=ENV.GPU_FUSE_WETSCAN!=='0';const strokeSource=strokePlanShader(SRC,this.SB)+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=10?FINISH_WET_SCAN:'')+(fuseWet&&d.limits.maxStorageBuffersPerShaderStage>=14?FINISH_WET_SCAN_14:'');B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
+    this.strokePlanBudget=strokePlanBudget(planMiB(ENV.GPU_STROKE_PLAN_MIB,n),n,d.limits);this.SB=this.strokePlanBudget.words;B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
     this.resistMask = null;
     for (const k of ['G', 'P', 'D', 'TOP', 'QX', 'QY', 'SC', 'OUTM']) B[k] = mk(f * K);
     B.DD = mk(f * K * 2);
@@ -176,30 +294,64 @@ export class GpuSheet {
     this.cap = this.ntiles; this.hold = 0; this.epoch = 0; this.knownDry = false; this.lastCount = this.ntiles; this.pending = false;
     this.efAlloc(o.edgeEvap > 0); this.lvAlloc(levelOn(o));
     this.setOptions(this.o);
-    const info = analyse(strokeSource); if (globalThis.DEBUG_USES) for (const e of info.entries) console.log(e, info.uses(e).map(b => info.decl.find(x => x.binding === b)?.name).join(","));
-    if (ENV.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
-    const kind = Object.fromEntries(info.decl.map(x => [x.binding, x.kind]));
-    this.demandShaderSource=strokeSource.replace('const FIXED_BED: bool = false;', `const FIXED_BED: bool = ${this.o.fixedBed > 0};`).replace('const OUT4_CUT: u32 = 4294967295u;', `const OUT4_CUT: u32 = ${this.out4Planes < K ? this.out4Planes * n : 4294967295}u;`);
-    const ordinarySource=ENV.GPU_DEMAND_READBACK==='1'?this.demandShaderSource:this.demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/,'').replace(/^@group\(0\) @binding\(43\).*$/m,'');
-    const module = d.createShaderModule({ code: ordinarySource });
-    this.module = module;
-    this.p = {}; this.bgl = {}; this.uses = {}; this.lvPipes = null;
-    for (const name of info.entries) {
-      const use = [0, ...info.uses(name).filter(b => b !== 0)]; this.uses[name] = use;
-      this.bgl[name] = d.createBindGroupLayout({ entries: use.map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: kind[binding] === 'uniform' ? 'uniform' : kind[binding] === 'storage, read' ? 'read-only-storage' : 'storage' } })) });
-      this.p[name] = d.createComputePipeline({ label: name, layout: d.createPipelineLayout({ bindGroupLayouts: [this.bgl[name]] }), compute: { module, entryPoint: name } });
-    }
-    this.names = Object.fromEntries(info.decl.map(x => [x.binding, x.name]));
-    this.bg = {};
-    for (const name of info.entries) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
-    // Specialize the rare signed-zero fallback so ordinary contacts have no runtime branch.
-    for (const name of ['stroke_run', 'stroke_metered']) {
-      this.p[name + '_full'] = strokeSource.includes('override FULL_BRUSH_PIGMENTS')
-        ? d.createComputePipeline({ label: name + '_full', layout: d.createPipelineLayout({bindGroupLayouts:[this.bgl[name]]}), compute:{module,entryPoint:name,constants:{FULL_BRUSH_PIGMENTS:1}} })
-        : this.p[name];
-      this.bg[name + '_full'] = this.bg[name];
+    const out4Cut = this.out4Planes < K ? this.out4Planes * n : 4294967295;
+    const base = getBaseCache(d, { sbWords: this.SB, out4Cut, demandReadback: ENV.GPU_DEMAND_READBACK === '1', async: this.asyncPipelines, lazy: !!cfg.lazyPipelines });
+    const fbWait = this.o.fixedBed > 0 ? ensureFixedBedPipelines(d, base, this.asyncPipelines) : null;
+    this._pipeBase = base;
+    this.demandShaderSource = base.demandShaderSource;
+    this.module = base.module;
+    this.uses = { ...base.uses };
+    this.bgl = { ...base.bgl };
+    this.names = base.names;
+    this.p = {}; this.bg = null; this.lvPipes = null;
+    const finishPipelines = () => {
+      this.p = { ...base.baseP, ...(this.o.fixedBed > 0 ? base.fixedP : {}) };
+      this.bg = {};
+      for (const name of base.info.entries) {
+        this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
+      }
+      for (const name of ['stroke_run', 'stroke_metered']) this.bg[name + '_full'] = this.bg[name];
+      this.pipelinesReady = null;
+    };
+    const waits = [base.ready, fbWait].filter(Boolean);
+    if (waits.length) {
+      const ready = Promise.all(waits).then(() => finishPipelines());
+      if (cfg.deferPipelines) {
+        this.pipelinesReady = ready;
+      } else {
+        await ready;
+      }
+    } else {
+      finishPipelines();
     }
     this.upload(sheet);
+  }
+
+  /** Wait for deferred async pipelines to finish compiling before encoding compute passes. */
+  async ensureReady() {
+    if (this.pipelinesReady) await this.pipelinesReady;
+  }
+
+  /** Compile a lazily-skipped entry point on demand (e.g. legacy edgeWidth > 6 or non-section strokes). */
+  pipe(name) {
+    let hit = this.p[name];
+    if (hit) return hit;
+    const base = this._pipeBase;
+    if (!base) return undefined;
+    if (name === 'stroke_run_full' || name === 'stroke_metered_full') {
+      const root = name.slice(0, -5);
+      hit = base.baseP[name] ??= base.hasFullOverride
+        ? this.device.createComputePipeline(base.makeDesc(root, { FULL_BRUSH_PIGMENTS: 1 }))
+        : this.pipe(root);
+      this.p[name] = hit;
+      return hit;
+    }
+    if (!this.bgl[name]) return undefined;
+    const useFixed = this.o.fixedBed > 0 && base.fixedBedEntries.has(name);
+    const store = useFixed ? base.fixedP : base.baseP;
+    hit = store[name] ??= this.device.createComputePipeline(base.makeDesc(name, useFixed ? { FIXED_BED: 1 } : undefined));
+    this.p[name] = hit;
+    return hit;
   }
 
   // ---- the pinned-edge feed (edge-geometry.mjs on the host, edge-feed-wgsl.mjs on the GPU) ----
@@ -218,7 +370,11 @@ export class GpuSheet {
   /** The prep and apply pipelines of round r (the WGSL's ROUND override). */
   efPipe(kind, r) {
     const key = `${kind}#${r}`;
-    if (!this.p[key]) { this.p[key] = this.device.createComputePipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.bgl[kind]] }), compute: { module: this.module, entryPoint: kind, constants: { ROUND: r } } }); }
+    if (!this.p[key]) {
+      const store = this._pipeBase?.extraP;
+      this.p[key] = store?.[key] ?? (this.device.createComputePipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.bgl[kind]] }), compute: { module: this.module, entryPoint: kind, constants: { ROUND: r } } }));
+      if (store) store[key] = this.p[key];
+    }
     return this.p[key];
   }
   /**
@@ -410,8 +566,14 @@ export class GpuSheet {
     // by the overrides object first (film-level-host.mjs makes each once): no key is built for a dispatch
     const byName = this.lvPipes ??= new Map(), seen = byName.get(name) ?? byName.set(name, new Map()).get(name), hit = seen.get(constants);
     if (hit) return hit;
-    const key = `${name}#${JSON.stringify(constants)}`;
-    if (!this.p[key]) this.p[key] = this.device.createComputePipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.bgl[name]] }), compute: { module: this.module, entryPoint: name, constants } });
+    const useFixed = this.o.fixedBed > 0 && this._pipeBase?.fixedBedEntries.has(name);
+    const allConst = useFixed ? { ...constants, FIXED_BED: 1 } : constants;
+    const key = `${name}#${JSON.stringify(allConst)}`;
+    if (!this.p[key]) {
+      const store = this._pipeBase?.extraP;
+      this.p[key] = store?.[key] ?? this.device.createComputePipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.bgl[name]] }), compute: { module: this.module, entryPoint: name, constants: allConst } });
+      if (store) store[key] = this.p[key];
+    }
     seen.set(constants, this.p[key]); return this.p[key];
   }
   /** One step's boxes and levelling, encoded after the step's tile list. */
@@ -445,8 +607,9 @@ export class GpuSheet {
     const { device: d } = this, sheet = this, u = new ArrayBuffer(UBYTES), U32 = new Uint32Array(u), F32 = new Float32Array(u);
     const edgeBefore = this.ef && edgeRefreshKey(this, this.o, this.poreTime);
     this.o = { ...this.o, ...o }; o = this.o;
-    if (this.bg && (o.edgeEvap > 0) !== !!this.efOn) this.efAlloc(o.edgeEvap > 0);
-    if (this.bg && this.b?.LVX && levelOn(o) && !this.lvBig) this.lvAlloc(true);
+    if (o.edgeLag !== undefined) this.efStrokeLag = o.edgeLag;
+    if (this.b && (o.edgeEvap > 0) !== !!this.efOn) this.efAlloc(o.edgeEvap > 0);
+    if (this.b?.LVX && levelOn(o) && !this.lvBig) this.lvAlloc(true);
     const set = (k, v) => { const i = UOFF[k] / 4; if (UF.find(x => x[0] === k)[1] === 'u') U32[i] = v; else F32[i] = v; };
     set('w', this.w); set('h', this.h); set('n', this.n); set('tw', this.tw); set('th', this.th); set('ntiles', this.ntiles); set('K', this.K);
     set('p3', this.resident ? (this.persistent ? 2 : 1) : 0); set('cap', this.cap); set('hasTop', this.hasTop ? 1 : 0); set('holdOn', Number.isFinite(o.hold ?? Infinity) ? 1 : 0);
@@ -550,7 +713,7 @@ export class GpuSheet {
     steps *= this.timeChunks;
     const flowIters = this.flowTime.iters, poreIters = this.poreTime.iters;
     const nD = this.cap;
-    const go = (name, indirectOffset = 0, dispatch = null) => { if (indirectOffset === 12 && !this.act.length) return; pass.setPipeline(this.p[name]); pass.setBindGroup(0, this.bg[name]); if (dispatch) pass.dispatchWorkgroups(...dispatch); else if (this.persistent && indirectOffset < 24) pass.dispatchWorkgroups(this.workers, indirectOffset === 12 ? this.act.length : 1); else if (this.resident) pass.dispatchWorkgroupsIndirect(B.ARGS, indirectOffset); else pass.dispatchWorkgroups(nD, indirectOffset ? this.act.length : 1); };
+    const go = (name, indirectOffset = 0, dispatch = null) => { if (indirectOffset === 12 && !this.act.length) return; pass.setPipeline(this.p[name] ?? this.pipe(name)); pass.setBindGroup(0, this.bg[name]); if (dispatch) pass.dispatchWorkgroups(...dispatch); else if (this.persistent && indirectOffset < 24) pass.dispatchWorkgroups(this.workers, indirectOffset === 12 ? this.act.length : 1); else if (this.resident) pass.dispatchWorkgroupsIndirect(B.ARGS, indirectOffset); else pass.dispatchWorkgroups(nD, indirectOffset ? this.act.length : 1); };
     const pores = fused => {
       for (let p = 0; p < poreIters; p++) {
         if (fused) go('cap_sp'); else { go('cap_s'); go('cap_p', 12); }
@@ -628,7 +791,8 @@ export class GpuSheet {
     return runStrokePrefixDiagnostic(this,data,info,request);
   }
   async runSectionStroke(data, info) {
-    this.sectionBrush ??= new SectionBrushGpu(this, PRELUDE);
+    if (this.pipelinesReady) await this.pipelinesReady;
+    this.sectionBrush ??= new SectionBrushGpu(this, PRELUDE, { asyncPipelines: this.asyncPipelines });
     return this.sectionBrush.run(data, info);
   }
   async runStroke(data, { planFloats, nSteps, sp, s0, rect, lift, cont, h0, slot, seq, state, restore }) {
@@ -657,8 +821,9 @@ export class GpuSheet {
   /** Whether a mid-stroke flow may reuse the current edge-feed geometry under GPU_EDGE_LAG (matching efSteps). */
   efCanLag() {
     if (!this.efOn || !this.ef) return false;
-    return (this.o.dt ?? 0.1) <= 0.25 && EF_STROKE_LAG > 0 && this.ef.count > 0
-      && ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity)) < EF_STROKE_LAG;
+    const efLag = this.efStrokeLag ?? EF_STROKE_LAG;
+    return (this.o.dt ?? 0.1) <= 0.25 && efLag > 0 && this.ef.count > 0
+      && ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity)) < efLag;
   }
   /** Before a flow inside a stroke: has the wet outline moved since the feed's geometry was made? Then make it again. */
   async efMidStroke() {
@@ -940,9 +1105,10 @@ export class GpuSheet {
     // stalling the GPU queue on a synchronous readEdgeStatus round trip or whole-sheet ef_watch scan.
     // Count lag in physical 0.1s step-equivalents and never lag across long ramped steps (dt > 0.25), so a wash's
     // post-stroke settle wait refreshes its full pinned-edge geometry promptly.
+    const efLag = this.efStrokeLag ?? EF_STROKE_LAG;
     const stepWeight = Math.max(1, Math.round((this.o.dt ?? 0.1) / 0.1));
-    if (!measure && steps > 0 && EF_STROKE_LAG > 0 && (this.o.dt ?? 0.1) <= 0.25 && this.ef.count > 0 && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < EF_STROKE_LAG) {
-      const remLag = EF_STROKE_LAG - ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity));
+    if (!measure && steps > 0 && efLag > 0 && (this.o.dt ?? 0.1) <= 0.25 && this.ef.count > 0 && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag) {
+      const remLag = efLag - ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity));
       const k = Math.min(Math.floor(remLag / stepWeight) || 1, steps);
       this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
       const enc = this.device.createCommandEncoder();
@@ -957,9 +1123,9 @@ export class GpuSheet {
     let batch;
     const minDryBatch = measure && this.dryS?.analyticTail ? 60 : 1;
     for (let done = 0; done < steps;) {
-      const allowLag = !measure && (this.o.dt ?? 0.1) <= 0.25 && EF_STROKE_LAG > 0 && this.ef.count > 0;
+      const allowLag = !measure && (this.o.dt ?? 0.1) <= 0.25 && efLag > 0 && this.ef.count > 0;
       const sinceMade = (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity);
-      const lagLeft = allowLag ? Math.max(0, EF_STROKE_LAG - sinceMade) : 0;
+      const lagLeft = allowLag ? Math.max(0, efLag - sinceMade) : 0;
       if (lagLeft > 0 && !batch) {
         const k = Math.min(Math.floor(lagLeft / stepWeight) || 1, steps - done);
         this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
@@ -970,7 +1136,7 @@ export class GpuSheet {
         continue;
       }
       let prevBatch = this.ef.batch ?? 1, packedBits = null;
-      const curLagging = allowLag && sinceMade < EF_STROKE_LAG;
+      const curLagging = allowLag && sinceMade < efLag;
       if (batch || !this.ef.statusFresh) {
         const packNow = this.ef.stale && !curLagging && Boolean(this.p?.ef_pack && this.b?.EFP);
         const res = await this.readEdgeStatus(batch, packNow ? { pack: true } : undefined);
@@ -979,7 +1145,7 @@ export class GpuSheet {
         if (packNow) packedBits = res.bits;
         prevBatch = await this.applyEdgeStatus(st);
       }
-      const lagging = allowLag && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < EF_STROKE_LAG;
+      const lagging = allowLag && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag;
       if (this.ef.stale && !lagging) {
         const changed = await this.efRefresh(packedBits);
         this.ef.madeAt = this.ef.steps ?? 0;
@@ -988,7 +1154,7 @@ export class GpuSheet {
         }
       }
       const afterSince = (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity);
-      const postLag = allowLag ? Math.max(0, Math.floor((EF_STROKE_LAG - afterSince) / stepWeight)) : 0;
+      const postLag = allowLag ? Math.max(0, Math.floor((efLag - afterSince) / stepWeight)) : 0;
       const stepBatch = Math.max(this.ef.batch, minDryBatch, postLag);
       const k = Math.min(stepBatch, steps - done); this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
       this.ef.statusFresh = false;
@@ -1143,14 +1309,43 @@ export class GpuSheet {
 
   /** Copy the GPU state back into a CPU sheet (fields the step changes). */
   async download(sheet) {
+    this.flushStrokes();
     await this.lvAdapt?.();
     const { n, K } = this;
-    const f32 = async (name, k = 0) => new Float32Array(await this.readWords(name, n * 4, k * n * 4));
-    const u32 = async name => new Uint32Array(await this.readWords(name, n * 4));
-    sheet.W.set(await f32('W')); sheet.s.set(await f32('S'));
-    const M = await u32('M'), E = await u32('EVER'); for (let i = 0; i < n; i++) { sheet.M[i] = M[i]; sheet.ever[i] = E[i]; }
-    for (let k = 0; k < K; k++) { sheet.G[k].set(await f32('G', k)); sheet.P[k].set(await f32('P', k)); sheet.D[k].set(await f32('D', k)); }
-    if (this.hasTop) { const top = sheet.layers[sheet.layers.length - 1]; for (let k = 0; k < K; k++) top[k].set(await f32('TOP', k)); }
+    const top = this.hasTop && sheet.layers.length ? sheet.layers[sheet.layers.length - 1] : null;
+    const planes = [['W', [sheet.W]], ['S', [sheet.s]], ['M', [sheet.M]], ['EVER', [sheet.ever]],
+      ['G', sheet.G], ['P', sheet.P], ['D', sheet.D], ...(top ? [['TOP', top]] : [])];
+    const bytes = n * 4 * (4 + K * (top ? 4 : 3));
+    if (bytes <= Math.min(this.device.limits.maxBufferSize, 128 * 1024 * 1024)) {
+      if (!this.snapshotRb || this.snapshotRb.size < bytes) {
+        this.snapshotRb?.destroy();
+        this.snapshotRb = this.device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      }
+      const rb = this.snapshotRb;
+      try {
+        const enc = this.device.createCommandEncoder(); let offset = 0;
+        for (const [name, fields] of planes) {
+          const size = fields.length * n * 4;
+          enc.copyBufferToBuffer(this.b[name], 0, rb, offset, size); offset += size;
+        }
+        this.device.queue.submit([enc.finish()]);
+        await rb.mapAsync(GPUMapMode.READ, 0, bytes);
+        const data = rb.getMappedRange(0, bytes); offset = 0;
+        for (const [name, fields] of planes) {
+          const ArrayType = name === 'M' || name === 'EVER' ? Uint32Array : Float32Array;
+          for (const field of fields) { field.set(new ArrayType(data, offset, n)); offset += n * 4; }
+        }
+      } catch (error) {
+        rb.destroy(); this.snapshotRb = null; throw error;
+      } finally { if (this.snapshotRb === rb && rb.mapState === 'mapped') rb.unmap(); }
+    } else {
+      const f32 = async (name, k = 0) => new Float32Array(await this.readWords(name, n * 4, k * n * 4));
+      const u32 = async name => new Uint32Array(await this.readWords(name, n * 4));
+      sheet.W.set(await f32('W')); sheet.s.set(await f32('S'));
+      const M = await u32('M'), E = await u32('EVER'); for (let i = 0; i < n; i++) { sheet.M[i] = M[i]; sheet.ever[i] = E[i]; }
+      for (let k = 0; k < K; k++) { sheet.G[k].set(await f32('G', k)); sheet.P[k].set(await f32('P', k)); sheet.D[k].set(await f32('D', k)); }
+      if (top) for (let k = 0; k < K; k++) top[k].set(await f32('TOP', k));
+    }
     // the feed's unmet demand is the sheet's state (edge-feed.mjs), carried with it
     if (this.efOn) { const v = new Float32Array(await this.readWords('EFS', n * 16)), p = sheet.edgePending?.length === n ? sheet.edgePending : (sheet.edgePending = new Float64Array(n)); let t = 0; for (let i = 0; i < n; i++) { p[i] = v[4 * i + 2]; t += p[i]; } sheet.edgeDemandPending = t; }
     sheet.wetDirty = 1; this.gpuAhead = false;
@@ -1432,7 +1627,7 @@ export class GpuSheet {
    * sheet.mjs fix(): pores into the deposit, then the deposit becomes the top dried layer. When there was a top layer its
    * final contents go to `topOut` (K planes of n floats). Returns { hadTop, pushed }.
    */
-  async fix(topOut = null, topMask = undefined, deferTop = false) {
+  async fix(topOut = null, topMask = undefined, deferTop = false, onBeforeOverwriteTop = null) {
     const d = this.device, enc = d.createCommandEncoder();
     // a fixed wash has no contact-line demand left (edge-feed.mjs resetEdgeFeed), and its footprint is gone
     if (this.efOn) {
@@ -1462,6 +1657,7 @@ export class GpuSheet {
       if (hadTop && this.opticalCount > 1) this.optical.append(this.b.TOP, this.resident ? {sparse:true,flags:this.b.FLAGS2,args:this.b.ARGS} : {});
       this.opticalCount++;
     }
+    if (hadTop && onBeforeOverwriteTop) await onBeforeOverwriteTop();
     // the superseded layer's planes, only those of the pigments it holds (`topMask`, the link's; the others are zero)
     if (hadTop && topOut) await this.readTop(topOut, topMask);
     const e2 = d.createCommandEncoder();
@@ -1658,5 +1854,5 @@ export class GpuSheet {
     this.device.queue.writeBuffer(this.b.RESIST, 0, u);
   }
 
-  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.optical?.destroy(); this.contactDistance?.destroy(); this.dryingPressure?.destroy(); this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.topRb?.destroy(); this.topSumRb?.destroy(); this.paperReadback?.destroy();this.paperGate?.destroy();this.rectTransfer?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
+  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.dryingPressure?.destroy(); this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.sumRb?.destroy(); this.topRb?.destroy(); this.topSumRb?.destroy(); this.paperReadback?.destroy();this.paperGate?.destroy();this.rectTransfer?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
 }

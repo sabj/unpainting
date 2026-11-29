@@ -13,84 +13,146 @@ const OFFSHEET = 0xFFFFFFFE;
 const MAX_WG = 128;
 const SWORK_HDR_BYTES = 24576; // SWork fixed header (~19.5 KB) before trailing data[]
 const INIT_DATA_WORDS = 1048576; // 4 MB initial scratch (partials + compacted active cells)
+const SECTION_PIPE_CACHE = new WeakMap();
+
+function sectionPipeLayouts(d) {
+  // Two bind group layouts so every pipeline stays <= 10 storage buffers per compute stage:
+  //   bglEval  (init/eval/scale/commit): U + 7 storage buffers (M, RESIST, W, S, BSTR, BPAP, SW)
+  //   bglApply (apply):                  U + 10 storage buffers (M, EVER, RESIST, W, S, G, D, FLAGS2, BSTR, SW)
+  const evalEntries = [
+    [0, 'uniform'],
+    [1, 'storage'],
+    [3, 'read-only-storage'],
+    [4, 'storage'],
+    [5, 'storage'],
+    [9, 'storage'],
+    [10, 'read-only-storage'],
+    [11, 'storage'],
+  ];
+  const applyEntries = [
+    [0, 'uniform'],
+    [1, 'storage'],
+    [2, 'storage'],
+    [3, 'read-only-storage'],
+    [4, 'storage'],
+    [5, 'storage'],
+    [6, 'storage'],
+    [7, 'storage'],
+    [8, 'storage'],
+    [9, 'storage'],
+    [11, 'storage'],
+  ];
+  const bglEval = d.createBindGroupLayout({
+    label: 'section-brush-eval-bgl',
+    entries: evalEntries.map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
+  });
+  const bglApply = d.createBindGroupLayout({
+    label: 'section-brush-apply-bgl',
+    entries: applyEntries.map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
+  });
+  const bglFused = d.createBindGroupLayout({
+    label: 'section-brush-fused-bgl',
+    entries: [...applyEntries.filter(([b]) => b !== 11), [10, 'read-only-storage']]
+      .map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
+  });
+  return {
+    bglEval, bglApply, bglFused,
+    layoutEval: d.createPipelineLayout({ bindGroupLayouts: [bglEval] }),
+    layoutApply: d.createPipelineLayout({ bindGroupLayouts: [bglApply] }),
+    layoutFused: d.createPipelineLayout({ bindGroupLayouts: [bglFused] }),
+  };
+}
+
+function sectionPipeSpecs(layouts, module, sectionConstants) {
+  const { layoutEval, layoutApply, layoutFused } = layouts;
+  const spec = (key, layout, label, entryPoint, constants) => ({
+    key,
+    desc: { label, layout, compute: { module, entryPoint, constants: { ...sectionConstants, ...constants } } },
+  });
+  return [
+    spec('pInitRound', layoutEval, 'section_init_round', 'section_init', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 0 }),
+    spec('pInitRoundFull', layoutEval, 'section_init_round_full', 'section_init', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 1 }),
+    spec('pInitFlat', layoutEval, 'section_init_flat', 'section_init', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 0 }),
+    spec('pInitFlatFull', layoutEval, 'section_init_flat_full', 'section_init', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 1 }),
+    spec('pEvalRound', layoutEval, 'section_eval_round', 'section_eval', { IS_FLAT: 0 }),
+    spec('pEvalFlat', layoutEval, 'section_eval_flat', 'section_eval', { IS_FLAT: 1 }),
+    spec('pScale', layoutEval, 'section_scale', 'section_scale'),
+    spec('pApply', layoutApply, 'section_apply', 'section_apply', { FULL_BRUSH_PIGMENTS: 0 }),
+    spec('pApplyFull', layoutApply, 'section_apply_full', 'section_apply', { FULL_BRUSH_PIGMENTS: 1 }),
+    spec('pCommitRound', layoutEval, 'section_commit_round', 'section_commit_prep', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 0 }),
+    spec('pCommitRoundFull', layoutEval, 'section_commit_round_full', 'section_commit_prep', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 1 }),
+    spec('pCommitFlat', layoutEval, 'section_commit_flat', 'section_commit_prep', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 0 }),
+    spec('pCommitFlatFull', layoutEval, 'section_commit_flat_full', 'section_commit_prep', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 1 }),
+    ...[false, true].flatMap(isFlat => [false, true].map(full =>
+      spec(`pSmall_${Number(isFlat) * 2 + Number(full)}`, layoutFused, 'section_run_small', 'section_run_small', { IS_FLAT: Number(isFlat), FULL_BRUSH_PIGMENTS: Number(full) }))),
+  ];
+}
+
+function compileSectionPipelines(d, prelude, sbWords, sectionConstants, async) {
+  let byKey = SECTION_PIPE_CACHE.get(d);
+  if (!byKey) { byKey = new Map(); SECTION_PIPE_CACHE.set(d, byKey); }
+  const key = `${sbWords}:${JSON.stringify(sectionConstants ?? null)}`;
+  const cached = byKey.get(key);
+  if (cached) {
+    if (cached.done) return cached.value;
+    if (async) return cached.promise;
+  }
+  const code = prelude + strokePlanShader(WGSL, sbWords);
+  const module = d.createShaderModule({ label: 'section-brush', code });
+  const layouts = sectionPipeLayouts(d);
+  const specs = sectionPipeSpecs(layouts, module, sectionConstants);
+  const pack = map => ({
+    bglEval: layouts.bglEval, bglApply: layouts.bglApply, bglFused: layouts.bglFused,
+    pInitRound: map.pInitRound, pInitRoundFull: map.pInitRoundFull,
+    pInitFlat: map.pInitFlat, pInitFlatFull: map.pInitFlatFull,
+    pEvalRound: map.pEvalRound, pEvalFlat: map.pEvalFlat, pScale: map.pScale,
+    pApply: map.pApply, pApplyFull: map.pApplyFull,
+    pCommitRound: map.pCommitRound, pCommitRoundFull: map.pCommitRoundFull,
+    pCommitFlat: map.pCommitFlat, pCommitFlatFull: map.pCommitFlatFull,
+    pSmall: [map.pSmall_0, map.pSmall_1, map.pSmall_2, map.pSmall_3],
+  });
+  if (async && typeof d.createComputePipelineAsync === 'function') {
+    const entry = { done: false, value: null, promise: null };
+    entry.promise = Promise.all(specs.map(async s => [s.key, await d.createComputePipelineAsync(s.desc)])).then(pairs => {
+      entry.value = pack(Object.fromEntries(pairs));
+      entry.done = true;
+      return entry.value;
+    });
+    entry.promise.catch(() => { if (byKey.get(key) === entry) byKey.delete(key); });
+    byKey.set(key, entry);
+    return entry.promise;
+  }
+  const map = {};
+  for (const s of specs) map[s.key] = d.createComputePipeline(s.desc);
+  const value = pack(map);
+  byKey.set(key, { done: true, value, promise: Promise.resolve(value) });
+  return value;
+}
 
 export class SectionBrushGpu {
-  constructor(sheet, prelude) {
+  static precompile(device, prelude, sbWords = 4194304, sectionConstants = undefined) {
+    return Promise.resolve(compileSectionPipelines(device, prelude, sbWords, sectionConstants, true));
+  }
+
+  constructor(sheet, prelude, { asyncPipelines = false } = {}) {
     this.sheet = sheet;
     const d = sheet.device;
-    const code = prelude + strokePlanShader(WGSL, sheet.SB);
-    const module = d.createShaderModule({ label: 'section-brush', code });
 
     this.dataWords = INIT_DATA_WORDS;
     this.bSwork = d.createBuffer({ size: SWORK_HDR_BYTES + this.dataWords * 4, usage: GPUBufferUsage.STORAGE });
 
-    // Two bind group layouts so every pipeline stays <= 10 storage buffers per compute stage:
-    //   bglEval  (init/eval/scale/commit): U + 7 storage buffers (M, RESIST, W, S, BSTR, BPAP, SW)
-    //   bglApply (apply):                  U + 10 storage buffers (M, EVER, RESIST, W, S, G, D, FLAGS2, BSTR, SW)
-    const evalEntries = [
-      [0, 'uniform'],
-      [1, 'storage'],
-      [3, 'read-only-storage'],
-      [4, 'storage'],
-      [5, 'storage'],
-      [9, 'storage'],
-      [10, 'read-only-storage'],
-      [11, 'storage'],
-    ];
-    const applyEntries = [
-      [0, 'uniform'],
-      [1, 'storage'],
-      [2, 'storage'],
-      [3, 'read-only-storage'],
-      [4, 'storage'],
-      [5, 'storage'],
-      [6, 'storage'],
-      [7, 'storage'],
-      [8, 'storage'],
-      [9, 'storage'],
-      [11, 'storage'],
-    ];
-    this.bglEval = d.createBindGroupLayout({
-      label: 'section-brush-eval-bgl',
-      entries: evalEntries.map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
-    });
-    this.bglApply = d.createBindGroupLayout({
-      label: 'section-brush-apply-bgl',
-      entries: applyEntries.map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
-    });
-    this.bglFused = d.createBindGroupLayout({
-      label: 'section-brush-fused-bgl',
-      entries: [...applyEntries.filter(([b]) => b !== 11), [10, 'read-only-storage']]
-        .map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
-    });
-    const layoutFused = d.createPipelineLayout({ bindGroupLayouts: [this.bglFused] });
-    const layoutEval = d.createPipelineLayout({ bindGroupLayouts: [this.bglEval] });
-    const layoutApply = d.createPipelineLayout({ bindGroupLayouts: [this.bglApply] });
-    const mk = (layout, label, entryPoint, constants) => d.createComputePipeline({
-      label, layout, compute: { module, entryPoint, constants: { ...sheet.sectionConstants, ...constants } },
-    });
-
-    this.pInitRound = mk(layoutEval, 'section_init_round', 'section_init', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 0 });
-    this.pInitRoundFull = mk(layoutEval, 'section_init_round_full', 'section_init', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 1 });
-    this.pInitFlat = mk(layoutEval, 'section_init_flat', 'section_init', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 0 });
-    this.pInitFlatFull = mk(layoutEval, 'section_init_flat_full', 'section_init', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 1 });
-
-    this.pEvalRound = mk(layoutEval, 'section_eval_round', 'section_eval', { IS_FLAT: 0 });
-    this.pEvalFlat = mk(layoutEval, 'section_eval_flat', 'section_eval', { IS_FLAT: 1 });
-
-    this.pScale = mk(layoutEval, 'section_scale', 'section_scale');
-
-    this.pApply = mk(layoutApply, 'section_apply', 'section_apply', { FULL_BRUSH_PIGMENTS: 0 });
-    this.pApplyFull = mk(layoutApply, 'section_apply_full', 'section_apply', { FULL_BRUSH_PIGMENTS: 1 });
-
-    this.pCommitRound = mk(layoutEval, 'section_commit_round', 'section_commit_prep', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 0 });
-    this.pCommitRoundFull = mk(layoutEval, 'section_commit_round_full', 'section_commit_prep', { IS_FLAT: 0, FULL_BRUSH_PIGMENTS: 1 });
-    this.pCommitFlat = mk(layoutEval, 'section_commit_flat', 'section_commit_prep', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 0 });
-    this.pCommitFlatFull = mk(layoutEval, 'section_commit_flat_full', 'section_commit_prep', { IS_FLAT: 1, FULL_BRUSH_PIGMENTS: 1 });
-
-    this.pSmall = [false, true].flatMap(isFlat => [false, true].map(full =>
-      mk(layoutFused, 'section_run_small', 'section_run_small', { IS_FLAT: Number(isFlat), FULL_BRUSH_PIGMENTS: Number(full) })));
-    this.rebuildBindGroups();
+    const compiled = compileSectionPipelines(d, prelude, sheet.SB, sheet.sectionConstants, asyncPipelines);
+    if (compiled && typeof compiled.then === 'function') {
+      this.ready = compiled.then(c => {
+        Object.assign(this, c);
+        this.rebuildBindGroups();
+        this.ready = null;
+      });
+    } else {
+      Object.assign(this, compiled);
+      this.rebuildBindGroups();
+      this.ready = null;
+    }
   }
 
   rebuildBindGroups() {
@@ -225,6 +287,7 @@ export class SectionBrushGpu {
   }
 
   async run(data, info) {
+    if (this.ready) await this.ready;
     const sh = this.sheet;
     if (sh.ef) { sh.ef.stale = true; sh.ef.batch = 1; }
     const done = this.strokeEncoding(data, info.nSteps, info.sp, info.s0);
@@ -259,14 +322,31 @@ export class SectionBrushGpu {
     }
     pass.end();
     const bytes = planFloats * 4;
-    const rb = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    let rb = this.runReadback;
+    const reuse = rb && rb.size >= bytes && rb.mapState === 'unmapped';
+    if (!reuse) {
+      if (!rb || rb.size < bytes) {
+        if (rb && rb.mapState === 'unmapped') rb.destroy();
+        rb = this.runReadback = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      } else {
+        rb = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      }
+    }
     enc.copyBufferToBuffer(sh.b.BSTR, 0, rb, 0, bytes);
     d.queue.submit([enc.finish()]);
     sh.readCountLater(false);
     await rb.mapAsync(GPUMapMode.READ, 0, bytes);
-    const out = new Float32Array(rb.getMappedRange(0, bytes).slice(0));
-    rb.destroy();
-    return out;
+    try { return new Float32Array(rb.getMappedRange(0, bytes).slice(0)); }
+    finally {
+      rb.unmap();
+      if (rb !== this.runReadback) rb.destroy();
+    }
+  }
+
+  destroy() {
+    try { this.bSwork?.destroy(); } catch {}
+    try { this.runReadback?.destroy(); } catch {}
+    this.bSwork = null; this.runReadback = null;
   }
 
   async queue(data, info) {
