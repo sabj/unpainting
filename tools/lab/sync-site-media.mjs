@@ -30,7 +30,7 @@ export function generate() {
     // the existing CPU contact path; the painter source needs no browser lifecycle hook.
     if (rel === 'brush.mjs') code = code.replace('export function stroke(brush, sheet, path, options = {}) {',
       `export function stroke(brush, sheet, path, options = {}) {
-  if (brush.model === 'section' && sheet._sectionStroke && !sheet._gpu && !options.between) {
+  if (brush.model === 'section' && sheet._sectionStroke && !sheet._gpu && (!options.between || options.gpuBetween !== false)) {
     return sheet._sectionStroke(brush, path, options);
   }`);
     for (const spec of relImports(code)) {

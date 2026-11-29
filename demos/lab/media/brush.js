@@ -465,7 +465,7 @@ const sectionPrefetchMargin = Math.max(0, Math.floor(Number(ENV.GPU_SECTION_PREF
 const CPU_TRACE = ENV.CPU_STROKE_TRACE === '1' ? new Map() : null;
 if (CPU_TRACE) process.on('exit', () => { for (const [k, n] of CPU_TRACE) console.error(`CPUSTROKE ${n} ${k}`); });
 export function stroke(brush, sheet, path, options = {}) {
-  if (brush.model === 'section' && sheet._sectionStroke && !sheet._gpu && !options.between) {
+  if (brush.model === 'section' && sheet._sectionStroke && !sheet._gpu && (!options.between || options.gpuBetween !== false)) {
     return sheet._sectionStroke(brush, path, options);
   }
   beginWetOperation(sheet);
