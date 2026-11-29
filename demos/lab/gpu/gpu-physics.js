@@ -1,25 +1,402 @@
-// The lab's side of the WebGPU sheet. Two copies of the sheet exist: the GPU copy is ahead after every step and fix, and the
-// CPU copy (sheet.js's arrays) is what the brush, pen and pencil read and write. A stroke reads the stale tiles of its
-// rectangle back first, works on the CPU copy, and writes the rectangle up. Anything that reads the whole sheet (the CPU render
-// probe, the equivalence check) calls syncAll. The colour render reads the GPU buffers directly.
+// The lab's side of the WebGPU sheet, backed by the 0.5 stepfull engine (media/gpu/stepfull.js).
+// One stepfull GpuSheet is created per sheet (top dried layer + summed fixed bed; no attach).
+// Shaders compile asynchronously on createComputePipelineAsync starting at page load without blocking first paint.
 //
 // Every call is async and must run under the worker's lock, in order. Nothing here touches the DOM.
 import { stroke } from '../media/brush.js';
-import { GpuSheet, openDevice } from './gpu-sheet.js';
+import { GpuSheet as StepfullGpuSheet, PRELUDE, sheetBufferFit, precompilePipelines } from '../media/gpu/stepfull.js';
+import { SectionBrushGpu } from '../media/gpu/section-brush-gpu.js';
 import { Composer } from './gpu-compose.js';
 import { GpuFinish } from './gpu-finish.js';
 import { FreshMap } from './fresh.js';
 
 const PLANES = K => 4 + 3 * K;
+const KEEP = []; // Dawn's instance, adapter and device must stay reachable in Node tests
+
+/** A device with the limits the 0.5 kernels need. Throws when there is no WebGPU or only a software adapter. */
+export async function openDevice(gpu = globalThis.navigator?.gpu) {
+  if (!gpu) throw new Error('no navigator.gpu');
+  KEEP.push(gpu);
+  const adapter = await gpu.requestAdapter();
+  if (!adapter) throw new Error('no WebGPU adapter');
+  KEEP.push(adapter);
+  const soft = adapter.info ?? {};
+  if (adapter.isFallbackAdapter || soft.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${soft.vendor} ${soft.architecture} ${soft.description}`)) {
+    throw new Error('software WebGPU adapter');
+  }
+  const L = adapter.limits;
+  const device = await adapter.requestDevice({
+    requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [],
+    requiredLimits: {
+      maxStorageBuffersPerShaderStage: Math.min(14, L.maxStorageBuffersPerShaderStage),
+      maxStorageBufferBindingSize: L.maxStorageBufferBindingSize,
+      maxBufferSize: L.maxBufferSize,
+      maxComputeWorkgroupStorageSize: Math.min(32768, L.maxComputeWorkgroupStorageSize),
+    },
+  });
+  KEEP.push(device);
+  const info = adapter.info ?? {};
+  return { adapter, device, name: [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'webgpu' };
+}
+
+function sheetMasks(sheet, K) {
+  let wet = 0, top = 0;
+  const topLayer = sheet.layers.at(-1);
+  for (let k = 0; k < K; k++) {
+    for (const plane of [sheet.G[k], sheet.P[k], sheet.D[k]]) {
+      if (plane?.some(v => v !== 0)) { wet |= 1 << k; break; }
+    }
+    if (topLayer?.[k]?.some(v => v !== 0)) top |= 1 << k;
+  }
+  return { wet, top };
+}
+
+function rectWetMask(sheet, rect, K, cur) {
+  const [x0, y0, rw, rh] = rect, w = sheet.w, { G, P, D } = sheet;
+  let mask = cur;
+  for (let k = 0; k < K; k++) {
+    if ((mask >>> k) & 1) continue;
+    const g = G[k], p = P[k], d = D[k];
+    rows: for (let y = y0; y < y0 + rh; y++) {
+      for (let i = y * w + x0, end = i + rw; i < end; i++) {
+        if (g[i] !== 0 || p[i] !== 0 || d[i] !== 0) { mask |= 1 << k; break rows; }
+      }
+    }
+  }
+  return mask;
+}
+
+/**
+ * Adapter around the 0.5 engine's StepfullGpuSheet providing the browser sheet lifecycle
+ * (wetMask, advanceSurface, wetTiles/surfaceTiles, time-budgeted dry, fixInto with GPU fold,
+ * and active-channel tracking).
+ */
+export class StepfullAdapter {
+  static async create(device, sheet, options, cfg = {}) {
+    const o = { ...options, mmPerCell: sheet.paper?.mmPerCell > 0 ? sheet.paper.mmPerCell : (options?.mmPerCell > 0 ? options.mmPerCell : 0.3) };
+    if (sheet.tilt) { o.tiltX = sheet.tilt.x ?? 0; o.tiltY = sheet.tilt.y ?? 0; }
+    const edgeLag = o.edgeLag !== undefined ? o.edgeLag : (o.realtime ? 16 : 0);
+    const gs = await StepfullGpuSheet.create(device, sheet, o, {
+      asyncPipelines: true,
+      lazyPipelines: true,
+      deferPipelines: cfg.deferPipelines ?? true,
+      resident: true,
+      persistent: true,
+      batch: false,
+      edgeLag,
+      ...cfg,
+    });
+    return new StepfullAdapter(gs, sheet);
+  }
+
+  constructor(gs, sheet) {
+    this.gs = gs;
+    this.capacity = sheet.paper.capacity;
+    this.wetTiles = gs.ntiles;
+    this.surfaceWet = sheet.M.some(v => v !== 0);
+    this.surfaceTiles = this.surfaceWet ? gs.ntiles : 0;
+    const { wet, top } = sheetMasks(sheet, gs.K);
+    this.wetChannelMask = wet;
+    this.topChannelMask = top;
+    gs.setAct((wet | top) >>> 0);
+    this.efPackRb = null;
+  }
+
+  get device() { return this.gs.device; }
+  get b() { return this.gs.b; }
+  get w() { return this.gs.w; }
+  get h() { return this.gs.h; }
+  get n() { return this.gs.n; }
+  get K() { return this.gs.K; }
+  get tw() { return this.gs.tw; }
+  get th() { return this.gs.th; }
+  get ntiles() { return this.gs.ntiles; }
+  get hasTop() { return this.gs.hasTop; }
+  get o() { return this.gs.o; }
+  get act() { return this.gs.act; }
+  get lv() { return this.gs.lv; }
+  get ef() { return this.gs.ef; }
+  get efOn() { return this.gs.efOn; }
+  get p() { return this.gs.p; }
+  get bg() { return this.gs.bg; }
+  get SB() { return this.gs.SB; }
+  get epoch() { return this.gs.epoch; }
+  get knownDry() { return this.gs.knownDry; }
+  set knownDry(v) { this.gs.knownDry = v; }
+  get sectionBrush() { return this.gs.sectionBrush; }
+  get gpuDistanceBoxes() { return this.gs.gpuDistanceBoxes; }
+  get dryingPressure() { return this.gs.dryingPressure; }
+  get contactDistance() { return this.gs.contactDistance; }
+  get pigments() { return this.gs.pigments; }
+  set pigments(v) { this.gs.pigments = v; }
+
+  async ensureReady() {
+    await this.gs.ensureReady();
+  }
+
+  setOptions(o) {
+    const next = { ...o };
+    if (next.realtime !== undefined && next.edgeLag === undefined) {
+      next.edgeLag = next.realtime ? 16 : 0;
+    }
+    this.gs.setOptions(next);
+  }
+
+  upload(sheet) {
+    this.capacity = sheet.paper.capacity;
+    if (sheet.tilt) this.gs.setOptions({ tiltX: sheet.tilt.x ?? 0, tiltY: sheet.tilt.y ?? 0 });
+    this.gs.upload(sheet);
+    const { wet, top } = sheetMasks(sheet, this.gs.K);
+    this.wetChannelMask = wet;
+    this.topChannelMask = top;
+    this.gs.setAct((wet | top) >>> 0);
+    this.surfaceWet = sheet.M.some(v => v !== 0);
+    this.wetTiles = this.gs.ntiles;
+    this.surfaceTiles = this.surfaceWet ? this.gs.ntiles : 0;
+  }
+
+  async download(sheet) {
+    await this.gs.download(sheet);
+  }
+
+  async syncDown(sheet, rect) {
+    await this.ensureReady();
+    await this.gs.syncDown(sheet, rect);
+  }
+
+  syncUp(sheet, rect) {
+    this.wetChannelMask = rectWetMask(sheet, rect, this.gs.K, this.wetChannelMask);
+    this.gs.setAct((this.wetChannelMask | this.topChannelMask) >>> 0);
+    this.surfaceWet = true;
+    this.gs.knownDry = false;
+    if (this.gs.pipelinesReady) {
+      // Pipelines are still compiling off-thread; writeBuffer upload needs no compute shader.
+      this.gs.upload(sheet);
+      return;
+    }
+    this.gs.syncUp(sheet, rect);
+  }
+
+  syncUpChanged(sheet, rect, inner) {
+    this.wetChannelMask = rectWetMask(sheet, rect, this.gs.K, this.wetChannelMask);
+    this.gs.setAct((this.wetChannelMask | this.topChannelMask) >>> 0);
+    this.surfaceWet = true;
+    this.gs.knownDry = false;
+    if (this.gs.pipelinesReady) {
+      this.gs.upload(sheet);
+      return;
+    }
+    if (inner && inner[2] > 0 && inner[3] > 0) {
+      const [ix, iy, iw, ih] = inner, a = iw * ih, K = this.gs.K, w = sheet.w;
+      const p = new Float32Array(a * this.gs.planes());
+      for (let y = 0; y < ih; y++) {
+        const o = (iy + y) * w + ix, j = y * iw;
+        p.set(sheet.W.subarray(o, o + iw), j);
+        p.set(sheet.s.subarray(o, o + iw), a + j);
+        for (let x = 0; x < iw; x++) { p[2 * a + j + x] = sheet.M[o + x]; p[3 * a + j + x] = sheet.ever[o + x]; }
+        for (let k = 0; k < K; k++) {
+          p.set(sheet.G[k].subarray(o, o + iw), (4 + k) * a + j);
+          p.set(sheet.P[k].subarray(o, o + iw), (4 + K + k) * a + j);
+          p.set(sheet.D[k].subarray(o, o + iw), (4 + 2 * K + k) * a + j);
+        }
+      }
+      this.gs.writeRect(inner, p, rect);
+    } else {
+      this.gs.writeRect(null, null, rect);
+    }
+  }
+
+  async advance(steps) {
+    await this.ensureReady();
+    if (this.gs.knownDry) {
+      this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
+      return false;
+    }
+    const epoch = this.gs.epoch;
+    await this.gs.advance(steps);
+    const c = await this.gs.counters({ wet: true });
+    if (this.gs.hold > 0) this.gs.hold--;
+    this.gs.noteCount(c[0]);
+    this.wetTiles = c[1];
+    this.surfaceTiles = c[6];
+    this.surfaceWet = c[6] > 0 || epoch !== this.gs.epoch;
+    if (c[1] === 0 && epoch === this.gs.epoch) this.gs.knownDry = true;
+    return c[1] > 0;
+  }
+
+  async advanceSurface(steps, quantum) {
+    if (!Number.isInteger(quantum) || quantum < 1 || !Number.isInteger(steps) || steps < quantum || steps % quantum) {
+      throw new Error('surface batch needs whole observation quanta');
+    }
+    await this.ensureReady();
+    if (this.gs.knownDry) {
+      this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
+      return { wet: false, steps: 0 };
+    }
+    let ran = 0, wet = true;
+    while (ran < steps) {
+      wet = await this.advance(quantum);
+      ran += quantum;
+      if (!wet || !this.surfaceWet) break;
+    }
+    return { wet, steps: ran };
+  }
+
+  async wetMask() {
+    await this.ensureReady();
+    const gs = this.gs, n = gs.n, mask = new Uint8Array(n);
+    if (gs.efOn && gs.b.EFP && gs.p.ef_pack) {
+      const d = gs.device, bytes = Math.ceil(n / 8) * 4;
+      if (!this.efPackRb || this.efPackRb.size < bytes) {
+        this.efPackRb?.destroy();
+        this.efPackRb = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      }
+      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
+      pass.setPipeline(gs.p.ef_pack); pass.setBindGroup(0, gs.bg.ef_pack);
+      pass.dispatchWorkgroups(Math.ceil(n / 2048)); pass.end();
+      enc.copyBufferToBuffer(gs.b.EFP, 0, this.efPackRb, 0, bytes);
+      d.queue.submit([enc.finish()]);
+      await this.efPackRb.mapAsync(GPUMapMode.READ, 0, bytes);
+      const bits = new Uint32Array(this.efPackRb.getMappedRange(0, bytes).slice(0));
+      this.efPackRb.unmap();
+      for (let q = 0, len = bits.length; q < len; q++) {
+        let word = bits[q];
+        if (!word) continue;
+        const base = q << 3, end = Math.min(n, base + 8);
+        for (let i = base; i < end && word; i++, word >>>= 4) if (word & 13) mask[i] = 1;
+      }
+      return mask;
+    }
+    const [M, W, S] = await Promise.all([
+      gs.readWords('M', n * 4).then(b => new Uint32Array(b)),
+      gs.readWords('W', n * 4).then(b => new Float32Array(b)),
+      gs.readWords('S', n * 4).then(b => new Float32Array(b)),
+    ]);
+    const cap = this.capacity;
+    for (let i = 0; i < n; i++) if (M[i] || W[i] > 0 || S[i] > 0.02 * cap[i]) mask[i] = 1;
+    return mask;
+  }
+
+  async dry(max = 40000, params = {}) {
+    await this.ensureReady();
+    const gs = this.gs;
+    if (gs.knownDry) {
+      this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
+      return 0;
+    }
+    const { level = 60, levelMax = 4000, levelTol = 0.02, dt = 2, analyticTail = false, allowWet = false, budgetMs = Infinity, onProgress = null } = params;
+    if (!Number.isFinite(budgetMs) && !onProgress) {
+      gs.dryBegin(max, gs.o, { level, levelMax, levelTol, dt, analyticTail, allowWet });
+      await gs.dryAdvance();
+      const t = await gs.dryEnd();
+      gs.knownDry = true; this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
+      return t;
+    }
+    // Time-budgeted interactive dry driven through stepfull's dryBegin / dryAdvance / dryEnd.
+    const started = performance.now();
+    const original = { dt: gs.o.dt ?? 1, evap: gs.o.evap, edgeEvap: gs.o.edgeEvap, paperDry: gs.o.paperDry };
+    let accelerated = false, lastProgress = started;
+    gs.dryBegin(max, gs.o, { level, levelMax, levelTol, dt, analyticTail: false, allowWet });
+    let t = 0;
+    try {
+      while (gs.dryS && !gs.dryS.done && gs.dryS.t < max) {
+        if (!accelerated && performance.now() - started >= budgetMs) {
+          accelerated = true;
+          gs.dryS.fast = true;
+          gs.setOptions({
+            dt,
+            evap: Math.max(original.evap ?? 0, 1),
+            edgeEvap: Math.max(original.edgeEvap ?? 0, 1),
+            paperDry: Math.max(original.paperDry ?? 0, 1),
+          });
+        }
+        if (accelerated && gs.dryS.dampOnly) {
+          gs.evaporateInPlace(true);
+          gs.dryS.done = true;
+          if (gs.dryS.lastCounters) { gs.dryS.lastCounters[1] = 0; gs.dryS.lastCounters[6] = 0; gs.dryS.lastCounters[7] = 0; gs.dryS.lastEpoch = gs.epoch; }
+          break;
+        }
+        const chunk = accelerated ? 12 : 4;
+        const r = await gs.dryAdvance(Math.min(max, gs.dryS.t + chunk));
+        t = r.t;
+        const c = gs.dryS?.lastCounters;
+        if (c) { this.wetTiles = c[1]; this.surfaceTiles = c[6]; this.surfaceWet = c[6] > 0; }
+        if (r.done) break;
+        if (onProgress && performance.now() - lastProgress >= 16) {
+          await onProgress();
+          lastProgress = performance.now();
+        }
+      }
+      t = await gs.dryEnd();
+    } finally {
+      if (gs.dryS) gs.dryS = null;
+      gs.chunkDt = undefined;
+      gs.setOptions(original);
+    }
+    gs.knownDry = true; this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
+    return t;
+  }
+
+  async fixInto(sheet, onFoldTop = null) {
+    await this.ensureReady();
+    const gs = this.gs, K = gs.K, n = gs.n;
+    const out = gs.hasTop && !onFoldTop ? new Float32Array(K * n) : null;
+    const r = await gs.fix(out, undefined, false, onFoldTop);
+    if (!r.pushed) return false;
+    if (r.hadTop && out) {
+      const top = sheet.layers[sheet.layers.length - 1];
+      for (let k = 0; k < K; k++) top[k].set(out.subarray(k * n, (k + 1) * n));
+    }
+    if (r.hadTop && onFoldTop && sheet.layers.length > 0) sheet.layers.pop();
+    sheet.layers.push(sheet.pigments.map(() => new Float32Array(n)));
+    this.wetChannelMask = 0;
+    this.topChannelMask = r.topMask ?? 0;
+    gs.setAct(this.topChannelMask >>> 0);
+    return true;
+  }
+
+  async readWords(name, byteLength, offset = 0) {
+    return this.gs.readWords(name, byteLength, offset);
+  }
+
+  async runSectionStroke(data, info) {
+    await this.ensureReady();
+    this.wetChannelMask |= info.mask ?? 0;
+    this.gs.setAct((this.wetChannelMask | this.topChannelMask) >>> 0);
+    this.surfaceWet = true;
+    this.gs.knownDry = false;
+    return this.gs.runSectionStroke(data, info);
+  }
+
+  encodeSteps(enc, steps, measureOrTimer = false) {
+    this.gs.encodeSteps(enc, steps, typeof measureOrTimer === 'boolean' ? measureOrTimer : false);
+  }
+
+  async idle() {
+    if (this.gs.pipelinesReady) {
+      await this.gs.device.queue.onSubmittedWorkDone();
+      return;
+    }
+    await this.gs.idle();
+  }
+
+  destroy() {
+    try { this.efPackRb?.destroy(); } catch {}
+    this.efPackRb = null;
+    try { this.gs.destroy(); } catch {}
+  }
+}
 
 export class GpuPhysics {
   static async create(pigments, options, gpu, { onDevice = null } = {}) {
     const { adapter, device, name } = await openDevice(gpu);
     onDevice?.(device);
     try {
-      const p = new GpuPhysics(device, name, pigments);
+      const p = new GpuPhysics(device, name, pigments, options);
       p.adapter = adapter;
-      p.sheet = await GpuSheet.create(device, pigments, options);
+      // Start compiling stepfull + section pipelines off-thread at page load; never block first paint.
+      precompilePipelines(device, { sbWords: 4194304, fixedBed: true, lazy: true }).catch(() => {});
+      SectionBrushGpu.precompile(device, PRELUDE, 4194304).catch(() => {});
       p.composer = new Composer(device, pigments);
       p.finish = new GpuFinish(device, 2);
       await p.composer.ready;
@@ -27,30 +404,32 @@ export class GpuPhysics {
       return p;
     } catch (e) { device.destroy(); throw e; }
   }
-  constructor(device, name, pigments) {
+
+  constructor(device, name, pigments, options = {}) {
     this.device = device; this.name = name; this.pigments = pigments; this.K = pigments.length;
+    this.options = { ...options };
+    this.sheet = null;
     this.stale = false; this.topStale = false; this.fresh = null;
     this.stats = { steps: 0, stepMs: 0, down: 0, downMs: 0, downBytes: 0, up: 0, upMs: 0, fixes: 0, fullDown: 0, fullUp: 0 };
     this.lost = null;
     device.lost.then(info => { this.lost = info.message || info.reason || 'device lost'; this.onLost?.(this.lost); });
   }
-  /** Put a new (CPU) sheet on the GPU. */
+
+  /** Put a new (CPU) sheet on the GPU (one stepfull GpuSheet per sheet). */
   async load(sheet, baseR, graphite, { warm = true } = {}) {
-    // the biggest buffer is the scratch for four planes per pigment; a device with the 128 MiB limit (Safari, phones) cannot hold a large sheet
-    const limits = this.device.limits, widest = sheet.n * 16 * this.K, allowed = Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
-    if (widest > allowed) throw new Error(`a ${sheet.w} x ${sheet.h} sheet needs a ${(widest / 1048576).toFixed(0)} MB buffer and this adapter allows ${(allowed / 1048576).toFixed(0)} MB`);
-    this.device.pushErrorScope('out-of-memory'); this.device.pushErrorScope('validation');
+    const fit = sheetBufferFit(sheet.n, this.K, this.options.fixedBed > 0, this.device.limits);
+    if (fit.over.length) {
+      const widest = Math.max(...fit.over.map(([, b]) => b));
+      throw new Error(`a ${sheet.w} x ${sheet.h} sheet needs a ${(widest / 1048576).toFixed(0)} MB buffer and this adapter allows ${(fit.limit / 1048576).toFixed(0)} MB`);
+    }
     await this.sectionPending;
     this.sectionWrote = false;
-    this.sheet.sectionBrush?.labReadback?.destroy();
-    this.sheet.attach(sheet); this.composer.attach(this.sheet, baseR, graphite);
-    const bad = await this.device.popErrorScope(), oom = await this.device.popErrorScope();
-    if (bad || oom) throw new Error(`attaching the sheet failed: ${(bad || oom).message.slice(0, 200)}`);
+    this.sheet?.destroy();
+    this.sheet = await StepfullAdapter.create(this.device, sheet, this.options, { deferPipelines: !warm });
+    this.composer.attach(this.sheet, baseR, graphite);
     this.w = sheet.w; this.h = sheet.h; this.n = sheet.n;
     this.fresh = new FreshMap(sheet.w, sheet.h); this.stale = false; this.topStale = false;
     this.finish?.invalidate(false);
-    // attach() uploaded the sheet. Compile Section before the first hand stroke (warmSection),
-    // here or, for a page that shows the blank sheet first, right after that first frame.
     if (warm) await this.warmSection(sheet);
     const link = new SectionPlanLink(this, sheet);
     this.sectionLink = link;
@@ -60,13 +439,13 @@ export class GpuPhysics {
       finally { sheet._gpu = null; }
     };
   }
-  /** A zero-step Section plan compiles its kernels and performs no cell exchange; upload restores the scheduler's initial wet bounds. */
+
+  /** Kick off Section shader compilation without blocking first paint when called early. */
   async warmSection(sheet) {
-    if (this.sheet.sectionBrush?.runNow === runSectionNow) return;
-    await GpuSheet.prototype.runSectionStroke.call(this.sheet, new Float32Array(64), { planFloats: 64, nSteps: 0, sp: 32, s0: 64, rect: [0, 0, 1, 1], mask: 0 });
-    this.sheet.sectionBrush.runNow = runSectionNow;
-    this.sheet.upload(sheet);
+    if (!this.sheet) return;
+    await SectionBrushGpu.precompile(this.device, PRELUDE, this.sheet.SB);
   }
+
   /** Re-upload state into existing GPU buffers without destroying/reallocating them (same W, H, K). */
   upload(sheet) {
     this.stats.fullUp++;
@@ -74,15 +453,16 @@ export class GpuPhysics {
     this.sheet.upload(sheet);
     this.fresh = new FreshMap(sheet.w, sheet.h); this.stale = false; this.topStale = false;
   }
-  setOptions(o) { this.sheet.setOptions(o); }
-  /**
-   * The sheet's pigments changed (a new sheet, or a pigment a brush used for the first time). The kernels take the count as
-   * a uniform, so nothing recompiles; the buffers are sized by it, so load() must follow with the CPU copy made current.
-   */
+
+  setOptions(o) {
+    this.options = { ...this.options, ...o };
+    this.sheet?.setOptions(o);
+  }
+
   setPigments(pigments) {
     if (pigments.length > 16) throw new Error('GpuPhysics: at most 16 pigments');
     this.pigments = pigments; this.K = pigments.length;
-    this.sheet.pigments = pigments; this.sheet.K = pigments.length;
+    if (this.sheet) this.sheet.pigments = pigments;
     this.composer.pigments = pigments; this.composer.K = pigments.length;
   }
 
@@ -95,25 +475,24 @@ export class GpuPhysics {
     if (ran) { this.stale = true; this.topStale = true; this.fresh.stale(); this.stats.steps += steps; this.stats.stepMs += performance.now() - t; }
     return wet;
   }
-  /** The same steps with GPU-side stopping at the original surface-dry quantum. */
+
+  /** The same steps with stopping at the surface-dry quantum. */
   async stepSurface(steps, quantum) {
     await this.sectionPending;
     const t = performance.now(), result = await this.sheet.advanceSurface(steps, quantum);
     if (result.steps) { this.stale = true; this.topStale = true; this.fresh.stale(); this.stats.steps += result.steps; this.stats.stepMs += performance.now() - t; }
     return result;
   }
+
   /**
    * Dry (fix) the sheet: pores into the deposit, the deposit becomes the top layer.
-   * When `foldOnGpu` is true (no resist/liveTape), folds any superseded TOP directly into GPU BASE
-   * (zero CPU glaze() and zero baseR upload), and optionally folds into the 2x smooth fineBase on GPU!
+   * When `foldOnGpu` is true (no resist/liveTape/fixedBed), folds any superseded TOP directly into GPU BASE.
    */
   async fix(sheet, baseR = null, { foldOnGpu = false, foldFine = false } = {}) {
     await this.sectionPending;
     let foldedOnGpu = false;
-    // Fixed-bed transport needs the retained layers after CPU mutations too.
     const onFoldTop = foldOnGpu && !(this.sheet.o.fixedBed > 0) ? async () => {
       if (foldFine && this.finish && baseR) {
-        // Pull only active channels of superseded TOP to fold at 2x smooth resolution into fineBase
         const n = this.n, K = this.K, active = this.sheet.act;
         const layer = Array.from({ length: K }, () => new Float32Array(n));
         for (const k of active) {
@@ -135,7 +514,6 @@ export class GpuPhysics {
   }
 
   // ---- strokes ---------------------------------------------------------------------------------------------------
-  /** The rectangle of the sheet a stroke can touch: `points` plus `reach` cells on every side, clipped to the sheet. */
   rect(points, reach) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const q of points) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
@@ -144,7 +522,7 @@ export class GpuPhysics {
     const A = Math.min(X0, this.w - 1), B = Math.min(Y0, this.h - 1);
     return [A, B, Math.max(1, X1 - A + 1), Math.max(1, Y1 - B + 1)];
   }
-  /** Make the CPU copy current inside `rect` before an instrument reads or writes it. */
+
   async ensureFresh(sheet, rect) {
     await this.sectionPending;
     this.sectionWrote = false;
@@ -153,14 +531,13 @@ export class GpuPhysics {
     const t = performance.now(); await this.sheet.syncDown(sheet, need); this.fresh.mark(need);
     this.stats.down++; this.stats.downMs += performance.now() - t; this.stats.downBytes += need[2] * need[3] * PLANES(this.K) * 4;
   }
-  /** The instrument wrote into `rect` on the CPU copy: send it up. */
+
   up(sheet, rect) {
     if (this.sectionWrote) { this.sectionWrote = false; return; }
     const t = performance.now(); this.sheet.syncUp(sheet, rect); if (this.stale) this.fresh.mark(rect);
     this.stats.up++; this.stats.upMs += performance.now() - t;
   }
 
-  /** up(sheet, rect) when only the cells in `inner` changed since ensureFresh(sheet, rect). */
   upChanged(sheet, rect, inner) {
     if (this.sectionWrote) { this.sectionWrote = false; return; }
     const t = performance.now(); this.sheet.syncUpChanged(sheet, rect, inner); if (this.stale) this.fresh.mark(rect);
@@ -168,7 +545,6 @@ export class GpuPhysics {
   }
 
   // ---- whole-sheet coherence ---------------------------------------------------------------------------------------
-  /** The CPU copy current everywhere (the CPU render probe, the equivalence check, undo/autosave, 2x finish). */
   async syncAll(sheet, baseR = null) {
     await this.sectionPending;
     this.sectionWrote = false;
@@ -177,12 +553,6 @@ export class GpuPhysics {
     await this.sheet.download(sheet); this.stale = false; this.topStale = false; this.fresh.fresh(); this.stats.fullDown++;
   }
 
-  /** Queue an immutable stroke boundary, without mapping or downloading it.
-   * The worker materializes it only after input rests (or before undo).
-   * Buffers belong to the checkpoint, so another stroke cannot overwrite it.
-   */
-  // Masked/tape rendering uploads a temporary glazed base. Only an unmasked
-  // GPU fold can supersede the canonical CPU base saved by the worker.
   captureBase(sheet, { baseIsBare = false } = {}) {
     return !baseIsBare && !sheet.resist && !sheet._liveTape && this.composer.baseAhead;
   }
@@ -238,39 +608,8 @@ export class GpuPhysics {
   readPixels() { return this.composer.readPixels(); }
   setBase(baseR) { this.composer.setBase(baseR); }
   setGraphite(g) { this.composer.setGraphite(g); }
-  async idle() { await this.sectionPending; await this.sheet.idle(); }
-  destroy() { try { this.sheet.sectionBrush?.labReadback?.destroy(); this.sheet.destroy(); this.composer.release(); this.device.destroy(); } catch { /* already gone */ } }
-}
-
-// Same Section submission/continuation protocol as SectionBrushGpu.runNow,
-// with one reusable small reservoir readback instead of a new buffer per move.
-// The worker serializes segments because planning needs the actual brush load.
-async function runSectionNow(data, { planFloats, nSteps, sp, s0, rect, cont, h0 }, split) {
-  const sh = this.sheet, d = sh.device, U = new Uint32Array(data.buffer, data.byteOffset, data.length);
-  if (data.length > sh.SB) throw new Error('GpuSheet: the section stroke plan is too long');
-  this.ensureScratch(U, nSteps, sp, s0);
-  const wr = (a, b) => { if (b > a) d.queue.writeBuffer(sh.b.BSTR, a * 4, data, a, b - a); };
-  if (cont === 2) { wr(0, h0); wr(s0, data.length); } else wr(0, data.length);
-  sh.bumpFor(rect); sh.gpuAhead = true;
-  let enc = d.createCommandEncoder(), pass = sh.timestamps.begin(enc, 'runSectionStroke');
-  const pipes = this.pipelines(U[2] !== 0, data[35] > 0);
-  for (const { flows } of this.encodeRuns(() => pass, U, nSteps, sp, s0, pipes)) {
-    if (!flows) continue;
-    if (split && !sh.efCanLag()) { sh.efWatch(pass); pass.end(); d.queue.submit([enc.finish()]); await sh.efMidStroke(); enc = d.createCommandEncoder(); pass = sh.timestamps.begin(enc, 'runSectionStroke'); }
-    if (sh.ef) { sh.ef.steps = (sh.ef.steps ?? 0) + flows; sh.ef.statusFresh = false; }
-    for (let q = 0; q < flows; q++) sh.stepsInPass(pass, 1);
-  }
-  pass.end();
-  const bytes = planFloats * 4;
-  if (!this.labReadback || this.labReadback.size < bytes) {
-    this.labReadback?.destroy();
-    this.labReadback = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-  }
-  const rb = this.labReadback;
-  enc.copyBufferToBuffer(sh.b.BSTR, 0, rb, 0, bytes); d.queue.submit([enc.finish()]); sh.readCountLater(false);
-  await rb.mapAsync(GPUMapMode.READ, 0, bytes);
-  try { return new Float32Array(rb.getMappedRange(0, bytes).slice(0)); }
-  finally { rb.unmap(); }
+  async idle() { await this.sectionPending; await this.sheet?.idle(); }
+  destroy() { try { this.sheet?.destroy(); this.composer?.release(); this.device?.destroy(); } catch { /* already gone */ } }
 }
 
 /** A section-only planning link: geometry stays in brush.js, all cell exchange stays on GPU. */
@@ -282,7 +621,7 @@ class SectionPlanLink {
   }
   beginSectionPlan(sheet, brush, p) {
     const { K, lanes, nClumps } = p, HS = 4 + K, H0 = 64, S0 = H0 + (lanes + 1) * HS, SP = 32 + nClumps;
-    const plan = { K, lanes, nClumps, HS, H0, S0, SP, n: 0, cap: 0, x0: this.w, y0: this.h, x1: -1, y1: -1 };
+    const plan = { K, lanes, nClumps, HS, H0, S0, SP, flowWord: 27, n: 0, cap: 0, x0: this.w, y0: this.h, x1: -1, y1: -1 };
     plan.grow = cap => {
       const buf = new ArrayBuffer((S0 + cap * SP) * 4);
       if (plan.F) new Uint8Array(buf).set(new Uint8Array(plan.F.buffer, 0, (S0 + plan.n * SP) * 4));

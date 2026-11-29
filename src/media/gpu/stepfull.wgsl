@@ -1,6 +1,6 @@
 // Fixed pigment remains part of the support that loose grains roll over.
 // Specialised once per sheet by GpuSheet; older layers live in DEP's third plane, liftable top stays in TOP.
-const FIXED_BED: bool = false;
+override FIXED_BED: bool = false;
 // A whole stepBox (sheet.mjs) as gathers on 16x16 tiles: edge distance, drying and absorption, flow with pigment
 // transport, pigment exchange, slide, capillary spread, wet fronts. The JS driver prepends `struct U` and the
 // uniform binding (see stepfull.mjs). Tiles that hold or border water are listed each step (tiles_*), the other kernels
