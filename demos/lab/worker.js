@@ -87,13 +87,21 @@ const scaleReservoirEligible = t => {
   return t.tool === 'flat' && Math.abs(t.water - 1) < 0.001 && Math.abs(H / W - 3 / 4) < 0.005 && diameterIn >= 0.25 && diameterIn <= 0.5;
 };
 
-async function newSheet({ paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, naive = false, surface: kind = surface }) {
+async function newSheet({ paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, naive = false, surface: kind = surface, skipLoad = false }) {
   operation=null;masksDirty=true;replayPoint=null;
   heldTool=null; demoPlaying=null; generation++; dryWait = null; quickDry = false; dryPeak = 0; dryStart = 0; active = null; ticks = 0; simTime = 0; strokes = 0; paperSeed = seed; lastTool = null; wasWet = false; marks = []; stepDebt = 0; lastDt = null; lastWet = false;
   dpi = d; res = naive ? 1 : dpi / REF_DPI; paperIn = [paperW, paperH];
   W = Math.round(paperW * dpi); H = Math.round(paperH * dpi); N = W * H;
   if (gpuCanvas) { gpuCanvas.width = W; gpuCanvas.height = H; }
   surface = SURFACES[kind] ? kind : DEFAULT_SURFACE;
+  if (skipLoad) {
+    graphite = new Float32Array(N);
+    baseR = new Float32Array(N * 3);
+    dirty = true; baseDirty = true; graphiteDirty = true; dryFinishDirty = true; dryCoarseRgba = null;
+    phys?.finish?.invalidate(true);
+    postMessage({ type: 'sheet', width: W, height: H, dpi, paperIn, surface, physics: phys ? 'webgpu' : 'cpu' });
+    return;
+  }
   // a fine sheet's paper takes a second or more to make, and New sheet asks for the same paper again
   const memo = paperKey(surface, W, H, dpi, seed);
   // the paper made while the kernels compiled (configure), when it is this one
@@ -852,7 +860,7 @@ async function liveTape(data,current){
   await locked(async()=>{
     if(!current())return;
     // An imported plan (lab.js, ?import=) states its real size; recorded tapes are 60 dpi.
-    await newSheet({paperW:tape.paperIn?.[0]??tape.w/60,paperH:tape.paperIn?.[1]??tape.h/60,dpi:tape.dpi??60,seed:tape.paper?.seed??9});
+    await newSheet({paperW:tape.paperIn?.[0]??tape.w/60,paperH:tape.paperIn?.[1]??tape.h/60,dpi:tape.dpi??60,seed:tape.paper?.seed??9,skipLoad:true});
     demoPlaying='live';
     PIGS=tape.pigments;NAMES=PIGS.map((_,i)=>`recorded-${i}`);
     paper = phys && !phys.lost ? await makePaperGpu(phys.device, W, H, tape.paper) : makePaper(W, H, tape.paper);
