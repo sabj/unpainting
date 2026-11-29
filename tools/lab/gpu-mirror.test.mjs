@@ -13,29 +13,26 @@ const phase1Block = wgsl => {
   return wgsl.slice(start, wgsl.indexOf('var wn = wv;', start)).replace(/\s+/g, ' ').trim();
 };
 
-test("the lab's WebGPU uniform block keeps the painter's 0.3.1 sheet options (mmPerCell, edgeFlowDepth)", () => {
-  const lab = uniforms(read('demos/lab/gpu/gpu-sheet.js'));
+test("the lab's WebGPU uniform block matches the 0.5 stepfull engine (including mmPerCell, edgeFlowDepth)", () => {
+  const lab = uniforms(read('demos/lab/media/gpu/stepfull.js'));
   for (const k of ['mmPerCell', 'edgeFlowDepth']) assert.ok(lab.includes(k), `lab uniforms lack ${k}`);
-  // every option the CLI's block carries after pinFibre, except its CLI-only scheduler pads, is in the lab's block
-  const cli = uniforms(read('src/media/gpu/stepfull.mjs')), after = cli.slice(cli.indexOf('pinFibre') + 1).filter(k => !/^pad[B-E]$/.test(k));
-  for (const k of after) assert.ok(lab.includes(k), `lab uniforms lack ${k}`);
+  const cli = uniforms(read('src/media/gpu/stepfull.mjs'));
+  assert.deepEqual(lab, cli);
 });
 
-test("the lab's WebGPU sheet dries a pinned edge by the painter's edge feed, not a local rule", async () => {
-  const lab = read('demos/lab/gpu/gpu-wgsl.js'), cli = read('src/media/gpu/stepfull.wgsl');
-  // Exact mode (phase1) keeps no local edge rule; Lab may define a separate ef_realtime kernel for interactive mode.
+test("the lab's WebGPU sheet uses the 0.5 stepfull WGSL and pinned-edge feed", async () => {
+  const lab = read('demos/lab/media/gpu/stepfull.wgsl'), cli = read('src/media/gpu/stepfull.wgsl');
   assert.ok(!/localDryFraction|edgeEvap/.test(phase1Block(lab)) && !/localDryFraction|edgeEvap/.test(cli), 'no local edge rule in exact phase1 or CLI');
-  assert.equal(phase1Block(lab), phase1Block(cli));
-  assert.match(lab, /edgeFeedWgsl\(/);
-  const { WGSL } = await import('../../demos/lab/gpu/gpu-wgsl.js');
-  for (const k of ['fn ef_prep', 'fn ef_apply', 'fn ef_watch', 'fn cap_commit']) assert.ok(WGSL.includes(k), `lab kernels lack ${k}`);
-  const host = read('demos/lab/gpu/gpu-sheet.js');
-  for (const k of ['flowTime(', 'poreTime(', 'edgeGeometry(', 'wetBoxes(']) assert.ok(host.includes(k), `lab sheet lacks ${k}`);
+  assert.equal(lab.replace(/^\/\/ Generated from .*?\n/, ''), cli);
+  const host = read('demos/lab/media/gpu/stepfull.js');
+  assert.match(host, /edgeFeedWgsl\(/);
+  for (const k of ['flowTime(', 'poreTime(', 'wetBoxes(']) assert.ok(host.includes(k), `lab sheet lacks ${k}`);
 });
 
 test("the lab hands the sheet's real cell size to its WebGPU sheet and keeps the default edge depth", () => {
-  const code = read('demos/lab/gpu/gpu-sheet.js');
-  assert.match(code, /mmPerCell: sheet\.paper\?\.mmPerCell/);
+  const adapter = read('demos/lab/gpu/gpu-physics.js');
+  assert.match(adapter, /mmPerCell: sheet\.paper\?\.mmPerCell/);
+  const code = read('demos/lab/media/gpu/stepfull.js');
   assert.match(code, /edgeFlowDepth: o\.edgeFlowDepth \?\? 0\.06/);
 });
 
@@ -49,18 +46,19 @@ test('every file under demos/lab/media is generated from src/media or a named la
 
 
 test('Paint Lab consumes the parallel round arguments and continues before backrun', async () => {
-  const { GpuSheet } = await import('../../demos/lab/gpu/gpu-sheet.js');
+  const { GpuSheet } = await import('../../demos/lab/media/gpu/stepfull.js');
   const { levelBudget } = await import('../../src/media/gpu/film-level-host.mjs');
   const calls = [], pass = {
     setPipeline(name) { this.name = name; }, setBindGroup() {}, end() {},
     dispatchWorkgroups(groups) { calls.push([this.name, 'direct', groups]); },
     dispatchWorkgroupsIndirect(buffer, offset) { calls.push([this.name, buffer, offset]); },
   };
-  const host = { o: { dt: .1, level: 1, optimized: false }, K: 1, n: 256, ntiles: 1, cap: 1, timeChunks: 1,
+  const host = { o: { dt: .1, level: 1 }, K: 1, n: 256, ntiles: 1, cap: 1, timeChunks: 1,
     flowTime: { iters: 0 }, poreTime: { iters: 0 }, act: [0], lv: { ...levelBudget(), iters: 1, subs: 1 },
-    b: { LVI: 'round-arguments' }, p: new Proxy({}, { get: (_, key) => key }), bg: {},
+    b: { LVX: 'boxes', LVI: 'round-arguments' }, p: new Proxy({}, { get: (_, key) => key }), bg: {},
+    lvMm: () => 0.3, lvPipe: (name, c) => `${name}#${JSON.stringify(c)}`,
   };
-  GpuSheet.prototype.encodeSteps.call(host, { beginComputePass: () => pass }, 1);
+  GpuSheet.prototype.lvEncode.call(host, pass);
   const rounds = calls.filter(([name]) => /^lv_s[12]#/.test(name));
   assert.equal(rounds.length, 2);
   for (let r = 0; r < 1; r++) for (let k = 0; k < 2; k++) {

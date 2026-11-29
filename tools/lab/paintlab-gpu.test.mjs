@@ -10,8 +10,7 @@ import { SURFACES, paperOptions, paperReflectance } from '../../demos/lab/media/
 import { createSheet, deposit, dry, fix, step, DEFAULTS } from '../../demos/lab/media/sheet.js';
 import { layerRT } from '../../demos/lab/media/km.js';
 import { BY_KEY } from '../../demos/lab/media/pigments.js';
-import { GpuSheet, openDevice } from '../../demos/lab/gpu/gpu-sheet.js';
-import { GpuPhysics } from '../../demos/lab/gpu/gpu-physics.js';
+import { GpuPhysics, StepfullAdapter, openDevice } from '../../demos/lab/gpu/gpu-physics.js';
 import { GpuFinish } from '../../demos/lab/gpu/gpu-finish.js';
 import { renderSubgridLayers } from '../plate/subcell-finish.mjs';
 import { subcellSpread, SUBCELL_GAIN } from '../../src/media/subcell-grain.mjs';
@@ -216,7 +215,7 @@ test('Paint Lab GpuPhysics GPU foldTop, wetMask, ef_small, lv.light, and dry() m
     assert.equal(r2.foldedOnGpu, true, 'second wash folded Wash 1 directly on GPU');
     assert.equal(phys.composer.baseAhead, true, 'GPU base is ahead until syncAll');
     assert.ok(phys.sheet.lv.tracksWrites, 'lv.tracksWrites enabled for light levelling');
-    assert.ok(phys.sheet.zeroWaterKnown, 'zeroWaterKnown activated during pore-drying tail');
+    assert.ok(phys.sheet.knownDry || phys.sheet.wetTiles === 0, 'dry() completed to zero wet tiles');
 
     // Verify lv.light activates on a thin surface film (0 < W < levelFloor)
     await phys.syncAll(gpuSheet, gpuBase);
@@ -352,9 +351,9 @@ test('fused small runs match parallel GPU exchange across radius changes, NONE/O
     assert.ok(phys.sheet.sectionBrush.smallDispatches > 0 && phys.sheet.sectionBrush.largeSteps > 0);
     const b = createSheet(paper, pigments);
     await phys.load(b, base, graphite);
-    phys.sheet.runSectionStroke = run;
+    const runB = phys.sheet.runSectionStroke.bind(phys.sheet);
     // Build the driver without painting, then encode each step through the four-stage path.
-    await run(plan, { ...info, nSteps: 0 });
+    await runB(plan, { ...info, nSteps: 0 });
     const driver = phys.sheet.sectionBrush;
     driver.encodeRuns = function* (getPass, U, nSteps, sp, s0, pipes) {
       for (let s = 0; s < nSteps; s++) {
@@ -373,7 +372,7 @@ test('fused small runs match parallel GPU exchange across radius changes, NONE/O
         yield { s, flows: 0 };
       }
     };
-    const parallelBrush = await run(plan, info);
+    const parallelBrush = await runB(plan, info);
     await phys.sheet.download(b);
     for (const [x, y] of [[a.W, b.W], [a.s, b.s], [a.M, b.M], [a.ever, b.ever],
       ...a.G.map((x, k) => [x, b.G[k]]), ...a.D.map((x, k) => [x, b.D[k]])]) {
@@ -408,7 +407,7 @@ test('Paint Lab efRefresh uses browser GPU distance and pressure on a 40 mm wash
       return s;
     };
     const cpu = make(), actual = make(), o = { ...DEFAULTS, mmPerCell: mm, edgeEvap: .004, dt: .1, slide: 0 };
-    g = await GpuSheet.create(device, pigments, o); g.attach(actual); g.setOptions(o);
+    g = await StepfullAdapter.create(device, actual, o, { deferPipelines: false });
     await g.advance(2); await g.download(actual);
     step(cpu, o); step(cpu, o);
     assert.ok(g.gpuDistanceBoxes > 0);
@@ -419,11 +418,11 @@ test('Paint Lab efRefresh uses browser GPU distance and pressure on a 40 mm wash
       let error = 0; for (let i = 0; i < a.length; i++) error = Math.max(error, Math.abs(a[i] - b[i]));
       assert.ok(error < 1e-4, `${name}: ${error}`);
     }
-    // Same footprint is served from the Lab geometry cache; detaching releases both GPU solvers.
+    // Same footprint is served from the Lab geometry cache; destroying releases both GPU solvers.
     const pressure = g.dryingPressure, contact = g.contactDistance;
     g.ef.stale = true; await g.efRefresh();
     assert.equal(g.dryingPressure, pressure); assert.equal(g.contactDistance, contact);
-    g.detach(); assert.equal(g.dryingPressure, null); assert.equal(g.contactDistance, null);
+    g.destroy(); assert.equal(g.dryingPressure, null); assert.equal(g.contactDistance, null);
     assert.equal(await device.popErrorScope(), null); assert.deepEqual(errors, []);
     t.diagnostic(JSON.stringify(g.ef.pressureSolve));
   } finally { g?.destroy(); device.destroy(); }

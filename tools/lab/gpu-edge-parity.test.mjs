@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePaper } from '../../demos/lab/media/paper.js';
 import { createSheet, deposit, step, DEFAULTS } from '../../demos/lab/media/sheet.js';
-import { GpuSheet, openDevice } from '../../demos/lab/gpu/gpu-sheet.js';
+import { StepfullAdapter, openDevice } from '../../demos/lab/gpu/gpu-physics.js';
 
 // Both sides of the lab (its CPU copy of the painter's sheet and its own WebGPU kernels) dry a wet blob with a dry bay
 // cut into it: with the edge flow off, and with the pinned-edge feed on (edge-feed.js on the CPU; the same geometry and
@@ -27,8 +27,8 @@ async function device() {
   try { const w = await import('webgpu'); Object.assign(globalThis, w.globals); const gpu = w.create([]); KEEP.push(gpu); const o = await openDevice(gpu); KEEP.push(o.adapter); return o.device; } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return null; }
 }
 async function runGpu(dev, opts, mm) {
-  const sheet = blob(mm), g = await GpuSheet.create(dev, PIGMENTS, { ...DEFAULTS, ...opts });
-  g.attach(sheet); g.setOptions({ ...DEFAULTS, ...opts, mmPerCell: mm }); await g.advance(STEPS); await g.idle(); await g.download(sheet); g.destroy();
+  const sheet = blob(mm), g = await StepfullAdapter.create(dev, sheet, { ...DEFAULTS, ...opts, mmPerCell: mm }, { deferPipelines: false });
+  await g.advance(STEPS); await g.idle(); await g.download(sheet); g.destroy();
   return sheet;
 }
 
@@ -63,10 +63,10 @@ test('the Lab keeps deposited grains still below the connected-film threshold, a
     return s;
   };
   const cpu = make(), gpu = make(), original = cpu.D[0].slice();
-  const g = await GpuSheet.create(dev, PIGMENTS, opts);
+  const g = await StepfullAdapter.create(dev, gpu, opts, { deferPipelines: false });
   try {
     for (let i = 0; i < 8; i++) step(cpu, opts);
-    g.attach(gpu); g.setOptions(opts); await g.advance(8); await g.download(gpu);
+    await g.advance(8); await g.download(gpu);
     assert.equal(worst(cpu.D[0], original), 0, 'the CPU grain cannot roll in disconnected water');
     assert.equal(worst(gpu.D[0], original), 0, 'the GPU grain cannot roll or scour in disconnected water');
     assert.equal(gpu.G[0].reduce((a, b) => a + b, 0), 0, 'flow alone cannot lift the disconnected bed');
@@ -90,10 +90,10 @@ test('the Lab exchanges and sorts mixed grains in a connected pool with the CPU 
   };
   const cpu = make(), gpu = make(), original = cpu.D[1].slice();
   const mass = s => s.G.map((_, k) => s.G[k].reduce((a, b) => a + b, 0) + s.P[k].reduce((a, b) => a + b, 0) + s.D[k].reduce((a, b) => a + b, 0));
-  const before = mass(cpu), g = await GpuSheet.create(dev, pigments, opts);
+  const before = mass(cpu), g = await StepfullAdapter.create(dev, gpu, opts, { deferPipelines: false });
   try {
     for (let i = 0; i < 12; i++) step(cpu, opts);
-    g.attach(gpu); g.setOptions(opts); await g.advance(12); await g.download(gpu);
+    await g.advance(12); await g.download(gpu);
     assert.ok(worst(cpu.D[1], original) > .001, 'the wet grains actually settled or moved');
     assert.ok(worst(cpu.W, gpu.W) < 2e-4);
     for (const key of ['G', 'P', 'D']) for (let k = 0; k < 2; k++) assert.ok(worst(cpu[key][k], gpu[key][k]) < 2e-4, `${key}[${k}]`);

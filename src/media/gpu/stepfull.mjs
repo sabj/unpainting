@@ -203,6 +203,39 @@ function ensureFixedBedPipelines(device, base, async) {
   return null;
 }
 
+function warmExtraPipelines(device, base, afterDone) {
+  if (typeof device.createComputePipelineAsync !== 'function' || base.efWarmStarted) return;
+  base.efWarmStarted = true;
+  Promise.resolve(afterDone).then(() => {
+    const warmExtra = (name, constants, key) => {
+      if (!base.bgl[name] || base.extraP[key]) return;
+      device.createComputePipelineAsync(base.makeDesc(name, constants)).then(pipe => { base.extraP[key] = pipe; }).catch(() => {});
+    };
+    for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
+      for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
+    }
+    const warmLv = (name, constants) => warmExtra(name, constants, `${name}#${JSON.stringify(constants)}`);
+    warmLv('lv_boxes', { LVLIGHT: 1 });
+    for (const LVPAR of [0, 1]) for (const LVMEN of [0, 1]) warmLv('lv_dist', { LVPAR, LVMEN });
+    for (const name of ['lv_cg_a', 'lv_cg_c']) {
+      warmLv(name, { LVPAR: 0, LVK0: 1 });
+      warmLv(name, { LVPAR: 0 });
+      warmLv(name, { LVPAR: 1 });
+    }
+    for (const name of ['lv_cg_d', 'lv_cg_continue']) {
+      warmLv(name, { LVPAR: 0 });
+      warmLv(name, { LVPAR: 1 });
+    }
+    for (let r = 0; r < 16; r++) {
+      warmLv('lv_s1', { LVROUND: r });
+      warmLv('lv_s2', { LVROUND: r });
+    }
+    for (let r = 0; r <= 16; r++) warmLv('lv_transport_continue', { LVROUND: r });
+    GpuDryingPressure.precompile(device).catch(() => {});
+    GpuContactDistance.precompile(device).catch(() => {});
+  }).catch(() => {});
+}
+
 /** Kick off asynchronous shader/pipeline compilation for a device without blocking first paint. */
 function precompilePipelines(device, { sbWords = 4194304, fixedBed = true, out4Cut = 4294967295, lazy = true } = {}) {
   const base = getBaseCache(device, { sbWords, out4Cut, demandReadback: false, async: true, lazy });
@@ -213,40 +246,7 @@ function precompilePipelines(device, { sbWords = 4194304, fixedBed = true, out4C
     if (fb) waits.push(fb);
   }
   const done = waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
-  // Warm parallel edge-feed & film-levelling override pipelines plus pressure/contact-distance
-  // solvers in the background after core pipelines finish so live painting never stalls compiling
-  // override pipelines synchronously on the GPU process main thread.
-  if (typeof device.createComputePipelineAsync === 'function' && !base.efWarmStarted) {
-    base.efWarmStarted = true;
-    done.then(() => {
-      const warmExtra = (name, constants, key) => {
-        if (!base.bgl[name] || base.extraP[key]) return;
-        device.createComputePipelineAsync(base.makeDesc(name, constants)).then(pipe => { base.extraP[key] = pipe; }).catch(() => {});
-      };
-      for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
-        for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
-      }
-      const warmLv = (name, constants) => warmExtra(name, constants, `${name}#${JSON.stringify(constants)}`);
-      warmLv('lv_boxes', { LVLIGHT: 1 });
-      for (const LVPAR of [0, 1]) for (const LVMEN of [0, 1]) warmLv('lv_dist', { LVPAR, LVMEN });
-      for (const name of ['lv_cg_a', 'lv_cg_c']) {
-        warmLv(name, { LVPAR: 0, LVK0: 1 });
-        warmLv(name, { LVPAR: 0 });
-        warmLv(name, { LVPAR: 1 });
-      }
-      for (const name of ['lv_cg_d', 'lv_cg_continue']) {
-        warmLv(name, { LVPAR: 0 });
-        warmLv(name, { LVPAR: 1 });
-      }
-      for (let r = 0; r < 16; r++) {
-        warmLv('lv_s1', { LVROUND: r });
-        warmLv('lv_s2', { LVROUND: r });
-      }
-      for (let r = 0; r <= 16; r++) warmLv('lv_transport_continue', { LVROUND: r });
-      GpuDryingPressure.precompile(device).catch(() => {});
-      GpuContactDistance.precompile(device).catch(() => {});
-    }).catch(() => {});
-  }
+  warmExtraPipelines(device, base, done);
   return done;
 }
 
@@ -352,6 +352,7 @@ export class GpuSheet {
     const waits = [base.ready, fbWait].filter(Boolean);
     if (waits.length) {
       const ready = Promise.all(waits).then(() => finishPipelines());
+      if (this.asyncPipelines) warmExtraPipelines(d, base, ready);
       if (cfg.deferPipelines) {
         this.pipelinesReady = ready;
       } else {
@@ -359,6 +360,7 @@ export class GpuSheet {
       }
     } else {
       finishPipelines();
+      if (this.asyncPipelines) warmExtraPipelines(d, base, null);
     }
     this.upload(sheet);
   }
@@ -1901,5 +1903,5 @@ export class GpuSheet {
     this.device.queue.writeBuffer(this.b.RESIST, 0, u);
   }
 
-  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.dryingPressure?.destroy(); this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.sumRb?.destroy(); this.topRb?.destroy(); this.topSumRb?.destroy(); this.paperReadback?.destroy();this.paperGate?.destroy();this.rectTransfer?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
+  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.contactDistance = null; this.dryingPressure?.destroy(); this.dryingPressure = null; this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.sumRb?.destroy(); this.topRb?.destroy(); this.topSumRb?.destroy(); this.paperReadback?.destroy();this.paperGate?.destroy();this.rectTransfer?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
 }
