@@ -93,7 +93,7 @@ export async function runTape(tape,api,resume=null){
    await operation(kind,()=>api.mutate(()=>{
     const s=api.sheet();
     if(m.k==='r')applyResist(s,mask,m.s?field(m.s,100):null);
-    else if(m.k==='R')liftResist(s);
+    else if(m.k==='R')liftResist(s,{byPlane:true});
     else if(m.k==='b')blot(s,mask,{strength:m.s,pigmentShare:m.p});
     else setClip(s,mask);
    },{kind}),mask??(m.k==='R'?api.sheet().resist:api.sheet().clip));
