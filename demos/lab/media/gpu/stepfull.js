@@ -141,7 +141,7 @@ function getBaseCache(device, { sbWords = 4194304, out4Cut = 4294967295, demandR
   if (base) return base;
   const info = analyse(strokeSource);
   if (globalThis.DEBUG_USES) for (const e of info.entries) console.log(e, info.uses(e).map(b => info.decl.find(x => x.binding === b)?.name).join(','));
-  if (!demandReadback) info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
+  if (!demandReadback || ENV.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
   const kind = Object.fromEntries(info.decl.map(x => [x.binding, x.kind]));
   const names = Object.fromEntries(info.decl.map(x => [x.binding, x.name]));
   const module = device.createShaderModule({ code: ordinarySource });
@@ -655,7 +655,7 @@ export class GpuSheet {
     this.o = { ...this.o, ...o }; o = this.o;
     if (o.edgeLag !== undefined) this.efStrokeLag = o.edgeLag;
     if (o.edgeLagMaxDt !== undefined) this.efLagMaxDt = o.edgeLagMaxDt;
-    if (this.b && (o.edgeEvap > 0) !== !!this.efOn) this.efAlloc(o.edgeEvap > 0);
+    if (this.b?.EF && (o.edgeEvap > 0) !== !!this.efOn && typeof d.createBuffer === 'function') this.efAlloc(o.edgeEvap > 0);
     if (this.b?.LVX && levelOn(o) && !this.lvBig) this.lvAlloc(true);
     const set = (k, v) => { const i = UOFF[k] / 4; if (UF.find(x => x[0] === k)[1] === 'u') U32[i] = v; else F32[i] = v; };
     set('w', this.w); set('h', this.h); set('n', this.n); set('tw', this.tw); set('th', this.th); set('ntiles', this.ntiles); set('K', this.K);
@@ -1359,8 +1359,8 @@ export class GpuSheet {
 
   /** Copy the GPU state back into a CPU sheet (fields the step changes). */
   async download(sheet) {
-    this.flushStrokes();
     await this.lvAdapt?.();
+    this.flushStrokes();
     const { n, K } = this;
     const top = this.hasTop && sheet.layers.length ? sheet.layers[sheet.layers.length - 1] : null;
     const planes = [['W', [sheet.W]], ['S', [sheet.s]], ['M', [sheet.M]], ['EVER', [sheet.ever]],
