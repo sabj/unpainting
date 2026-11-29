@@ -13,6 +13,12 @@ import { FreshMap } from './fresh.js';
 let stepfullMod = null;
 const loadStepfull = () => (stepfullMod ??= import('../media/gpu/stepfull.js'));
 
+/** Precompile the 0.5 stepfull shaders asynchronously on `device` without blocking first paint. */
+export async function precompileStepfull(device, opts = {}) {
+  const sf = await loadStepfull();
+  return sf.precompilePipelines(device, opts);
+}
+
 const PLANES = K => 4 + 3 * K;
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable in Node tests
 
@@ -88,6 +94,7 @@ export class StepfullAdapter {
       persistent: true,
       batch: false,
       edgeLag,
+      maxLvSubs: 16,
       ...cfg,
     });
     return new StepfullAdapter(gs, sheet);

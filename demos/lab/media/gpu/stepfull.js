@@ -214,19 +214,38 @@ function precompilePipelines(device, { sbWords = 4194304, fixedBed = true, out4C
     if (fb) waits.push(fb);
   }
   const done = waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
-  // Warm parallel edge-feed round overrides in the background after core pipelines finish so the
-  // first large wash does not stall compiling 2 * EF_RMAX pipelines synchronously.
+  // Warm parallel edge-feed & film-levelling override pipelines plus pressure/contact-distance
+  // solvers in the background after core pipelines finish so live painting never stalls compiling
+  // override pipelines synchronously on the GPU process main thread.
   if (typeof device.createComputePipelineAsync === 'function' && !base.efWarmStarted) {
     base.efWarmStarted = true;
     done.then(() => {
+      const warmExtra = (name, constants, key) => {
+        if (!base.bgl[name] || base.extraP[key]) return;
+        device.createComputePipelineAsync(base.makeDesc(name, constants)).then(pipe => { base.extraP[key] = pipe; }).catch(() => {});
+      };
       for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
-        if (!base.bgl[kind]) continue;
-        for (let r = 0; r < EF_RMAX; r++) {
-          const k = `${kind}#${r}`;
-          if (base.extraP[k]) continue;
-          device.createComputePipelineAsync(base.makeDesc(kind, { ROUND: r })).then(pipe => { base.extraP[k] = pipe; }).catch(() => {});
-        }
+        for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
       }
+      const warmLv = (name, constants) => warmExtra(name, constants, `${name}#${JSON.stringify(constants)}`);
+      warmLv('lv_boxes', { LVLIGHT: 1 });
+      for (const LVPAR of [0, 1]) for (const LVMEN of [0, 1]) warmLv('lv_dist', { LVPAR, LVMEN });
+      for (const name of ['lv_cg_a', 'lv_cg_c']) {
+        warmLv(name, { LVPAR: 0, LVK0: 1 });
+        warmLv(name, { LVPAR: 0 });
+        warmLv(name, { LVPAR: 1 });
+      }
+      for (const name of ['lv_cg_d', 'lv_cg_continue']) {
+        warmLv(name, { LVPAR: 0 });
+        warmLv(name, { LVPAR: 1 });
+      }
+      for (let r = 0; r < 16; r++) {
+        warmLv('lv_s1', { LVROUND: r });
+        warmLv('lv_s2', { LVROUND: r });
+      }
+      for (let r = 0; r <= 16; r++) warmLv('lv_transport_continue', { LVROUND: r });
+      GpuDryingPressure.precompile(device).catch(() => {});
+      GpuContactDistance.precompile(device).catch(() => {});
     }).catch(() => {});
   }
   return done;
@@ -262,6 +281,8 @@ export class GpuSheet {
     this.persistent = this.resident && (cfg.persistent ?? (ENV.GPU_PERSISTENT !== '0'));
     this.batch = this.resident && (cfg.batch ?? (ENV.GPU_BATCH !== '0')); this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
     this.efStrokeLag = cfg.edgeLag;
+    this.efLagMaxDt = cfg.edgeLagMaxDt ?? 0.25;
+    this.maxLvSubs = cfg.maxLvSubs ?? 0;
     this.asyncPipelines = !!cfg.asyncPipelines;
     this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
@@ -574,6 +595,7 @@ export class GpuSheet {
     const mk = (bytes, usage = 0) => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST | usage });
     for (const k of B.LVX ? ['LVA', 'LVB', 'LVF', 'LVP'] : Object.keys(size)) { B[k]?.destroy(); B[k] = mk(size[k], k === 'LVI' ? GPUBufferUsage.INDIRECT : 0); }
     this.lvBig = on; this.lv ??= levelBudget(this.ntiles); this.lv.tracksWrites = true;
+    if (this.maxLvSubs && this.lv.subs > this.maxLvSubs) this.lv.subs = this.maxLvSubs;
     if (this.bg) for (const name of Object.keys(this.bg)) if (name.startsWith('lv_')) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
   }
   lvMm(o = this.o) { return o.mmPerCell > 0 ? o.mmPerCell : (this.mmPerCell > 0 ? this.mmPerCell : 0.3); }
@@ -608,7 +630,13 @@ export class GpuSheet {
     if (!this.b?.LVS) return;
     const v = status ?? new Uint32Array(await this.readWords('LVS', 48));
     this.device.queue.writeBuffer(this.b.LVS, 12, new Uint32Array(9));
-    if (adaptLevel(this.lv, v, this.lv.epoch !== this.epoch)) this.setOptions({});
+    const changed = adaptLevel(this.lv, v, this.lv.epoch !== this.epoch);
+    let clamped = false;
+    if (this.maxLvSubs) {
+      if (this.lv.subs > this.maxLvSubs) { this.lv.subs = this.maxLvSubs; clamped = true; }
+      if (this.lv.regimes) for (const r of Object.values(this.lv.regimes)) if (r.subs > this.maxLvSubs) r.subs = this.maxLvSubs;
+    }
+    if (changed || clamped) this.setOptions({});
   }
   /** The levelling's counts since the sheet was made (the most CG iterations and substeps a step used, the solves and
    *  boxes that got less than they needed), and the budgets now. */
@@ -624,6 +652,7 @@ export class GpuSheet {
     const edgeBefore = this.ef && edgeRefreshKey(this, this.o, this.poreTime);
     this.o = { ...this.o, ...o }; o = this.o;
     if (o.edgeLag !== undefined) this.efStrokeLag = o.edgeLag;
+    if (o.edgeLagMaxDt !== undefined) this.efLagMaxDt = o.edgeLagMaxDt;
     if (this.b && (o.edgeEvap > 0) !== !!this.efOn) this.efAlloc(o.edgeEvap > 0);
     if (this.b?.LVX && levelOn(o) && !this.lvBig) this.lvAlloc(true);
     const set = (k, v) => { const i = UOFF[k] / 4; if (UF.find(x => x[0] === k)[1] === 'u') U32[i] = v; else F32[i] = v; };
@@ -645,7 +674,10 @@ export class GpuSheet {
         Object.assign(ef, budget); ef.regime = key;
       }
     }
-    if (this.lv) selectLevelRegime(this.lv, dt, this.ntiles);
+    if (this.lv) {
+      selectLevelRegime(this.lv, dt, this.ntiles);
+      if (this.maxLvSubs && this.lv.subs > this.maxLvSubs) this.lv.subs = this.maxLvSubs;
+    }
     this.flowTime = flowTime(sheet, sub); this.poreTime = poreTime(sheet, sub);
     if (this.ef && edgeBefore !== edgeRefreshKey(this, o, this.poreTime)) this.ef.stale = true;
     const fraction = this.flowTime.fraction;
@@ -837,8 +869,8 @@ export class GpuSheet {
   /** Whether a mid-stroke flow may reuse the current edge-feed geometry under GPU_EDGE_LAG (matching efSteps). */
   efCanLag() {
     if (!this.efOn || !this.ef) return false;
-    const efLag = this.efStrokeLag ?? EF_STROKE_LAG;
-    return (this.o.dt ?? 0.1) <= 0.25 && efLag > 0 && this.ef.count > 0
+    const efLag = this.efStrokeLag ?? EF_STROKE_LAG, maxDt = this.efLagMaxDt ?? 0.25;
+    return (this.o.dt ?? 0.1) <= maxDt && efLag > 0 && this.ef.count > 0
       && ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity)) < efLag;
   }
   /** Before a flow inside a stroke: has the wet outline moved since the feed's geometry was made? Then make it again. */
@@ -1121,9 +1153,9 @@ export class GpuSheet {
     // stalling the GPU queue on a synchronous readEdgeStatus round trip or whole-sheet ef_watch scan.
     // Count lag in physical 0.1s step-equivalents and never lag across long ramped steps (dt > 0.25), so a wash's
     // post-stroke settle wait refreshes its full pinned-edge geometry promptly.
-    const efLag = this.efStrokeLag ?? EF_STROKE_LAG;
+    const efLag = this.efStrokeLag ?? EF_STROKE_LAG, maxDt = this.efLagMaxDt ?? 0.25;
     const stepWeight = Math.max(1, Math.round((this.o.dt ?? 0.1) / 0.1));
-    if (!measure && steps > 0 && efLag > 0 && (this.o.dt ?? 0.1) <= 0.25 && this.ef.count > 0 && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag) {
+    if (!measure && steps > 0 && efLag > 0 && (this.o.dt ?? 0.1) <= maxDt && this.ef.count > 0 && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag) {
       const remLag = efLag - ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity));
       const k = Math.min(Math.floor(remLag / stepWeight) || 1, steps);
       this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
@@ -1139,7 +1171,7 @@ export class GpuSheet {
     let batch;
     const minDryBatch = measure && this.dryS?.analyticTail ? 60 : 1;
     for (let done = 0; done < steps;) {
-      const allowLag = !measure && (this.o.dt ?? 0.1) <= 0.25 && efLag > 0 && this.ef.count > 0;
+      const allowLag = !measure && (this.o.dt ?? 0.1) <= maxDt && efLag > 0 && this.ef.count > 0;
       const sinceMade = (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity);
       const lagLeft = allowLag ? Math.max(0, efLag - sinceMade) : 0;
       if (lagLeft > 0 && !batch) {

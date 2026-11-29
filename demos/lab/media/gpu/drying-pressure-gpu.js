@@ -236,14 +236,45 @@ function defect(F) {
   return { relativeResidual, globalResidual: residual, scale };
 }
 
+const PRESSURE_PIPE_CACHE = new WeakMap();
+const STRUCTURED_ENTRIES = [...Object.keys(ENTRIES), 'buildFine', 'buildCoarse', 'buildInverse'];
+
+function pressureCache(device, async = false) {
+  let hit = PRESSURE_PIPE_CACHE.get(device);
+  if (hit) return hit;
+  const module = device.createShaderModule({ label: 'drying pressure MG-PCG', code: dryingPressureWgsl });
+  const structuredModule = device.createShaderModule({ label: 'structured pressure MG-PCG', code: structuredPressureWgsl });
+  const pipelines = {}, structuredPipelines = {};
+  hit = { pipelines, structuredPipelines, ready: null };
+  if (async && typeof device.createComputePipelineAsync === 'function') {
+    const jobs = [
+      ...STRUCTURED_ENTRIES.map(entryPoint =>
+        device.createComputePipelineAsync({ label: 'grid pressure ' + entryPoint, layout: 'auto', compute: { module: structuredModule, entryPoint } })
+          .then(p => { structuredPipelines[entryPoint] = p; })),
+      ...Object.keys(ENTRIES).map(entryPoint =>
+        device.createComputePipelineAsync({ label: 'pressure ' + entryPoint, layout: 'auto', compute: { module, entryPoint } })
+          .then(p => { pipelines[entryPoint] = p; })),
+    ];
+    hit.ready = Promise.all(jobs).then(() => { hit.ready = null; return hit; });
+    hit.ready.catch(() => { if (PRESSURE_PIPE_CACHE.get(device) === hit) PRESSURE_PIPE_CACHE.delete(device); });
+  } else {
+    for (const entryPoint of STRUCTURED_ENTRIES) structuredPipelines[entryPoint] = device.createComputePipeline({ label: 'grid pressure ' + entryPoint, layout: 'auto', compute: { module: structuredModule, entryPoint } });
+    for (const entryPoint of Object.keys(ENTRIES)) pipelines[entryPoint] = device.createComputePipeline({ label: 'pressure ' + entryPoint, layout: 'auto', compute: { module, entryPoint } });
+  }
+  PRESSURE_PIPE_CACHE.set(device, hit);
+  return hit;
+}
+
 export class GpuDryingPressure {
+  static precompile(device) {
+    const hit = pressureCache(device, true);
+    return hit.ready ?? Promise.resolve(hit);
+  }
+
   constructor(device) {
     this.device = device; this.buffers = {}; this.uniforms = []; this.bindings = null;
-    const module = device.createShaderModule({ label: 'drying pressure MG-PCG', code: dryingPressureWgsl });
-    this.pipelines = {}; this.structuredPipelines = {};
-    const structuredModule = device.createShaderModule({ label: 'structured pressure MG-PCG', code: structuredPressureWgsl });
-    for (const entryPoint of [...Object.keys(ENTRIES), 'buildFine', 'buildCoarse', 'buildInverse']) this.structuredPipelines[entryPoint] = device.createComputePipeline({ label: 'grid pressure ' + entryPoint, layout: 'auto', compute: { module: structuredModule, entryPoint } });
-    for (const entryPoint of Object.keys(ENTRIES)) this.pipelines[entryPoint] = device.createComputePipeline({ label: 'pressure ' + entryPoint, layout: 'auto', compute: { module, entryPoint } });
+    const hit = pressureCache(device, false);
+    this.pipelines = hit.pipelines; this.structuredPipelines = hit.structuredPipelines; this._ready = hit.ready;
   }
 
   storage(name, bytes, usage) {
@@ -266,6 +297,7 @@ export class GpuDryingPressure {
     defectMs += performance.now() - defectStart;
     const passResiduals = [];
     if (status.relativeResidual > STOP) {
+      if (this._ready) { await this._ready; this._ready = null; }
       const hierarchyStart = performance.now();
       // At 25% occupancy, 16-byte grid stencils use no more fine-level
       // storage than the compact graph's 64-byte nodes.
