@@ -374,7 +374,7 @@ async function render() {
         if (dryFinishDirty) {
           try {
             await phys.syncAll(sheet, baseR);
-            const res = await phys.finish.render({ sheet, pigments: PIGS, paper, baseR: renderBase(), graphite, wantCoarse: true });
+            const res = await phys.finish.render({ sheet, pigments: PIGS, paper, baseR, graphite, wantCoarse: true });
             dryCoarseRgba = res.coarseRgba;
             dryFinishDirty = false;
           } catch {
@@ -773,7 +773,7 @@ async function snapshot({ native = false } = {}) {
     await phys.syncAll(sheet, baseR);
     if (phys.finish && !native) {
       try {
-        const { fineRgba, fineWidth, fineHeight } = await phys.finish.render({ sheet, pigments: PIGS, paper, baseR: renderBase(), graphite, wantCoarse: false });
+        const { fineRgba, fineWidth, fineHeight } = await phys.finish.render({ sheet, pigments: PIGS, paper, baseR, graphite, wantCoarse: false });
         postMessage({ type: 'snapshot', rgba: fineRgba, width: fineWidth, height: fineHeight }, [fineRgba.buffer]);
         return;
       } catch { /* fall through to 1x WebGPU composer readback */ }
