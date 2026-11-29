@@ -19,12 +19,40 @@ export function contactGrid(box, mm, edgeMm, limits) {
   return { x0, y0, cols, rows, samples, width, radius };
 }
 
+const CONTACT_ENTRIES = ['faces', 'seeds', 'nearestVertical', 'nearestHorizontal', 'edge_flux'];
+const CONTACT_PIPE_CACHE = new WeakMap();
+
+function contactCache(device, async = false) {
+  let hit = CONTACT_PIPE_CACHE.get(device);
+  if (hit) return hit;
+  const module = device.createShaderModule({ label: 'wet-edge contact distance', code: contactDistanceWgsl });
+  const pipelines = new Array(CONTACT_ENTRIES.length);
+  hit = { pipelines, ready: null };
+  if (async && typeof device.createComputePipelineAsync === 'function') {
+    hit.ready = Promise.all(CONTACT_ENTRIES.map((entryPoint, i) =>
+      device.createComputePipelineAsync({ label: entryPoint, layout: 'auto', compute: { module, entryPoint } })
+        .then(p => { pipelines[i] = p; }))).then(() => { hit.ready = null; return hit; });
+    hit.ready.catch(() => { if (CONTACT_PIPE_CACHE.get(device) === hit) CONTACT_PIPE_CACHE.delete(device); });
+  } else {
+    CONTACT_ENTRIES.forEach((entryPoint, i) => {
+      pipelines[i] = device.createComputePipeline({ label: entryPoint, layout: 'auto', compute: { module, entryPoint } });
+    });
+  }
+  CONTACT_PIPE_CACHE.set(device, hit);
+  return hit;
+}
+
 export class GpuContactDistance {
+  static precompile(device) {
+    const hit = contactCache(device, true);
+    return hit.ready ?? Promise.resolve(hit);
+  }
+
   constructor(device) {
     this.device = device;
-    const module = device.createShaderModule({ label: 'wet-edge contact distance', code: contactDistanceWgsl });
-    this.pipelines = ['faces', 'seeds', 'nearestVertical', 'nearestHorizontal', 'edge_flux'].map(entryPoint =>
-      device.createComputePipeline({ label: entryPoint, layout: 'auto', compute: { module, entryPoint } }));
+    const hit = contactCache(device, false);
+    this.pipelines = hit.pipelines;
+    this._ready = hit.ready;
   }
 
   // The packed M/ever mask is the very snapshot the host uses. The scratch can be reused after the
@@ -39,6 +67,7 @@ export class GpuContactDistance {
   }
 
   async run(packed, w, h, geometry, holeSpan, flux = null) {
+    if (this._ready) { await this._ready; this._ready = null; }
     const d = this.device, { x0, y0, cols, rows, samples, width, radius } = geometry;
     if (!this.scratch || this.scratch.samples < samples || this.scratch.cells < cols * rows) {
       this.destroy();

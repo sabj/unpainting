@@ -8812,38 +8812,115 @@ export function nativeWebGpuEnabled(search=''){
   return q.get('physics')!=='cpu'&&q.get('nowebgpu')!=='1';
 }
 
-// CPU brushes remain authoritative. Upload once at the passage boundary, keep
-// drying resident, and download only for visible checkpoints and the next brush.
+// Shared WebGPU device for Spore Studies in this worker: opened once during the
+// first plate's ink animation so stepfull pipelines compile once per session.
+let fungiGpuPromise=null;
+function fungiSharedDevice(){
+  if(!fungiGpuPromise){
+    fungiGpuPromise=(async()=>{
+      const {openDevice,precompileStepfull}=await import('../lab/gpu/gpu-physics.js');
+      const {device}=await openDevice();
+      // Start compiling stepfull pipelines off-thread immediately while ink draws.
+      precompileStepfull(device,{sbWords:4194304,fixedBed:false,lazy:true}).catch(()=>{});
+      device.lost.then(()=>{fungiGpuPromise=null;});
+      return device;
+    })().catch(err=>{fungiGpuPromise=null;throw err;});
+  }
+  return fungiGpuPromise;
+}
+
+const unionBox=(a,b)=>!a?b:!b?a:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];
+const boxToRect=(b,w,h)=>{
+  const x0=Math.max(0,Math.floor(b[0])),y0=Math.max(0,Math.floor(b[1]));
+  const x1=Math.min(w-1,Math.ceil(b[2])),y1=Math.min(h-1,Math.ceil(b[3]));
+  return x1<x0||y1<y0?null:[x0,y0,x1-x0+1,y1-y0+1];
+};
+
+// CPU brushes remain authoritative. Drive the 0.5 stepfull engine via
+// StepfullAdapter: upload only dirty stroke rectangles between flows, reuse
+// edge-feed geometry across strokes within a passage (matching 0.5 fast edge
+// lag), and run full exact edge-feed geometry during passage drying.
 export function browserNativeDry(search=''){
-  let gpu=null,device=null,attached=null,disabled=!nativeWebGpuEnabled(search)||!globalThis.navigator?.gpu;
-  const run=async(sheet,transport,work)=>{
+  let gpu=null,attached=null,verified=false,needsFullUpload=true,pendingDirty=null,passageWetBox=null;
+  let disabled=!nativeWebGpuEnabled(search)||!globalThis.navigator?.gpu;
+  const ensureGpu=async(sheet,transport)=>{
+    const {StepfullAdapter}=await import('../lab/gpu/gpu-physics.js');
+    const device=await fungiSharedDevice();
+    if(attached!==sheet){
+      gpu?.destroy();
+      gpu=await StepfullAdapter.create(device,sheet,{...DEFAULTS,...transport,edgeLag:10000,edgeLagMaxDt:.7},{deferPipelines:false});
+      attached=sheet;needsFullUpload=false;pendingDirty=null;passageWetBox=[0,0,sheet.w-1,sheet.h-1];
+    }
+    return gpu;
+  };
+  const syncCpuToGpu=(g,sheet)=>{
+    if(needsFullUpload){
+      g.upload(sheet);needsFullUpload=false;pendingDirty=null;
+      passageWetBox=[0,0,sheet.w-1,sheet.h-1];
+      return;
+    }
+    if(pendingDirty){
+      const rect=boxToRect(pendingDirty,sheet.w,sheet.h);
+      if(rect){
+        g.syncUp(sheet,rect);
+        passageWetBox=unionBox(passageWetBox,[rect[0],rect[1],rect[0]+rect[2]-1,rect[1]+rect[3]-1]);
+      }
+      pendingDirty=null;
+    }
+  };
+  const syncWetDown=async(g,sheet,pad=10)=>{
+    if(!passageWetBox){await g.download(sheet);return;}
+    const b=[Math.max(0,passageWetBox[0]-pad),Math.max(0,passageWetBox[1]-pad),Math.min(sheet.w-1,passageWetBox[2]+pad),Math.min(sheet.h-1,passageWetBox[3]+pad)];
+    passageWetBox=b;
+    const rect=[b[0],b[1],b[2]-b[0]+1,b[3]-b[1]+1];
+    if(rect[2]*rect[3]>=sheet.n*.65)await g.download(sheet);
+    else await g.syncDown(sheet,rect);
+  };
+  const run=async(sheet,transport,work,{fullDownload=true}={})=>{
     if(disabled)return null;
-    const fields=[sheet.W,sheet.s,sheet.M,sheet.ever,...sheet.G,...sheet.P,...sheet.D,...(sheet.layers.at(-1)??[])];
-    const saved=fields.map(a=>a.slice()),pending=sheet.edgePending?.slice();
+    const fields=verified?null:[sheet.W,sheet.s,sheet.M,sheet.ever,...sheet.G,...sheet.P,...sheet.D,...(sheet.layers.at(-1)??[])];
+    const saved=fields?fields.map(a=>a.slice()):null,pending=fields?sheet.edgePending?.slice():null;
     try{
-      const {GpuSheet,openDevice}=await import('../lab/gpu/gpu-sheet.js');
-      if(!device)device=(await openDevice()).device;
-      if(!gpu)gpu=await GpuSheet.create(device,sheet.pigments,{...DEFAULTS,...transport});
-      gpu.setOptions({...DEFAULTS,...transport});
-      if(attached!==sheet){gpu.attach(sheet);attached=sheet;}else gpu.upload(sheet);
-      const result=await work(gpu);
-      await gpu.download(sheet);
-      sheet._nativeBackend='gpu';return result;
+      const g=await ensureGpu(sheet,transport);
+      syncCpuToGpu(g,sheet);
+      const result=await work(g);
+      if(fullDownload||!passageWetBox)await g.download(sheet);
+      else await syncWetDown(g,sheet,10);
+      verified=true;sheet._nativeBackend='gpu';return result;
     }catch(error){
       if(error.name==='AbortError')throw error;
-      // Restore the operation boundary before replaying the exact CPU schedule.
-      fields.forEach((a,i)=>a.set(saved[i]));sheet.edgePending=pending;sheet.wetDirty=1;
+      if(fields){fields.forEach((a,i)=>a.set(saved[i]));sheet.edgePending=pending;sheet.wetDirty=1;}
       disabled=true;sheet._nativeBackend='cpu';sheet._nativeGpuReason=error.message;return null;
     }
   };
-  const dry=({sheet,transport,maxSteps,checkpoint})=>run(sheet,transport,g=>nativeDrySchedule({maxSteps,batchSize:16,
-    advance:async(count,dt)=>{g.setOptions({...transport,dt});return g.advance(count);},
-    checkpoint:async j=>checkpoint(j,()=>g.download(sheet))}));
+  const dry=({sheet,transport,maxSteps,checkpoint})=>run(sheet,transport,g=>{
+    // Force exact pinned-edge geometry on entry to passage drying, then amortize
+    // subsequent geometry refreshes so live drying frames stay smooth without
+    // stalling on a pressure solve every batch.
+    if(g.ef){g.ef.stale=true;g.ef.madeAt=-Infinity;}
+    return nativeDrySchedule({maxSteps,batchSize:4,
+      advance:async(count,dt)=>{g.setOptions({...DEFAULTS,...transport,dt,edgeLag:160,edgeLagMaxDt:2.5});return g.advance(count);},
+      checkpoint:async j=>checkpoint(j,()=>syncWetDown(g,sheet,16))});
+  },{fullDownload:true});
   dry.flow=async(sheet,transport)=>{
-    const wet=await run(sheet,transport,g=>g.advance(1));
-    return wet===null?step(sheet,transport):wet;
+    const wet=await run(sheet,transport,async g=>{
+      g.setOptions({...DEFAULTS,...transport,edgeLag:10000,edgeLagMaxDt:.7});
+      await g.advance(1,{checkWet:false});
+      return true;
+    },{fullDownload:false});
+    if(wet===null)return step(sheet,transport);
+    // Check wetness from the just-downloaded active box without a second GPU readback.
+    const b=passageWetBox,w=sheet.w,W=sheet.W,M=sheet.M;
+    if(!b)return W.some(v=>v>0)||M.some(v=>v>0);
+    for(let y=b[1];y<=b[3];y++)for(let i=y*w+b[0],e=y*w+b[2];i<=e;i++)if(W[i]>0||M[i]>0)return true;
+    return false;
   };
-  dry.close=()=>{gpu?.destroy();device?.destroy();gpu=null;device=null;attached=null;};
+  dry.noteDirty=box=>{if(box)pendingDirty=unionBox(pendingDirty,box);};
+  dry.noteFixed=()=>{needsFullUpload=true;pendingDirty=null;passageWetBox=null;};
+  dry.wetBox=()=>passageWetBox;
+  dry.warm=()=>{if(!disabled)fungiSharedDevice().catch(()=>{});};
+  dry.device=()=>disabled?Promise.resolve(null):fungiSharedDevice().catch(()=>null);
+  dry.close=()=>{gpu?.destroy();gpu=null;attached=null;needsFullUpload=true;pendingDirty=null;passageWetBox=null;};
   return dry;
 }
 
@@ -8890,6 +8967,12 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
       if(travelTotal>0)deadline=performance.now();
       for(let si=0;si<segments.length;si++){
         const depositAt=performance.now();stroke(brush,sheet,segments[si],{spacing:1.5,lift:si===segments.length-1});timings.depositMs+=performance.now()-depositAt;strokeSegments++;
+        if(onDry?.noteDirty){
+          const reach=Math.ceil(brush.radius*2.2+10);let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+          for(const q of segments[si]){if(q.x<x0)x0=q.x;if(q.x>x1)x1=q.x;if(q.y<y0)y0=q.y;if(q.y>y1)y1=q.y;}
+          if(brush.tip){if(brush.tip.x<x0)x0=brush.tip.x;if(brush.tip.x>x1)x1=brush.tip.x;if(brush.tip.y<y0)y0=brush.tip.y;if(brush.tip.y>y1)y1=brush.tip.y;}
+          onDry.noteDirty([x0-reach,y0-reach,x1+reach,y1+reach]);
+        }
         onBrush?.({brush,segment:segments[si],lifted:si===segments.length-1,palette:mark.palette,sheet});
         await publish(`${gesture.prewet?'Wetting the paper':passage.id} · stroke ${mi+1} of ${passage.marks.length}`, .22+.78*(start+span*.4*(mi+(gi+(si+1)/segments.length)/gestures.length)/passage.marks.length));
         if(travelTotal>0)await travelWait(travelMs*pathLength(segments[si].map(q=>[q.x,q.y]))/travelTotal);
@@ -8904,7 +8987,7 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
     setClip(sheet,null);await publish(`${passage.id} · wet pigment`,.22+.78*(start+span*.4),false,pi===passages.length-1);
     if(passage.flat){
       for(let j=0;j<NATIVE_FLAT_SETTLE.steps;j++)if(!await flow({...transport,dt:NATIVE_FLAT_SETTLE.dt}))break;
-      dryInPlace(sheet);fix(sheet);await publish(`${passage.id} · dry`,.22+.78*(start+span),pi===passages.length-1,true);continue;
+      dryInPlace(sheet);fix(sheet);onDry?.noteFixed?.();await publish(`${passage.id} · dry`,.22+.78*(start+span),pi===passages.length-1,true);continue;
     }
     let dryDone=false;
     if(onDry){
@@ -8926,7 +9009,7 @@ export async function simulateNativePassages(study,{width=NATIVE_PAINT_LIMITS.wi
     if(!dryDone)throw new Error('Native wash is still wet at the time limit; painting remains incomplete');
     // The dried last pass streams once before it is fixed: the same pigment as
     // the settled plate, so the final frame does not jump.
-    fix(sheet);if(pi===passages.length-1)await publish(`${passage.id} · dried`,.22+.78*(start+span*.99),false,true);await publish(`${passage.id} · dry`,.22+.78*(start+span),pi===passages.length-1,true);
+    fix(sheet);onDry?.noteFixed?.();if(pi===passages.length-1)await publish(`${passage.id} · dried`,.22+.78*(start+span*.99),false,true);await publish(`${passage.id} · dry`,.22+.78*(start+span),pi===passages.length-1,true);
   }
   if(!passages.length)await publish('Ink complete',1,true,true);
   return {...stats(),checkpoints,complete:true};
@@ -9544,6 +9627,10 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   const grounded=nativePlateWashes(study),washPassages=planNativePassages(grounded);
   const sheetWidth=nativeSheetWidth(NATIVE_PAINT_LIMITS.width,nativePalette(washPassages)),sheetHeight=Math.round(sheetWidth/1.2);
   const template=payload.paperTemplate,templateFits=template?.materialVersion===NATIVE_PAPER_VERSION&&template.w===sheetWidth&&template.h===sheetHeight;
+  // Open the shared WebGPU device and start async 0.5 shader compilation right
+  // away so shaders compile off-thread while the ink draws (never blocking ink).
+  const gpuDry=browserNativeDry(payload.physicsSearch??globalThis.location?.search??'');
+  gpuDry.warm();
   const composerBoot=nativeComposerBoot(templateFits?null:{w:sheetWidth,h:sheetHeight});
   const weights=inkMarks.map(m=>Math.max(6,pathLength(m.points))),total=weights.reduce((a,b)=>a+b,0),inkStarted=performance.now();let index=0,done=0;
   // Paint playback: an artist's pace, the tool's state with every frame.
@@ -9574,13 +9661,14 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   const inkHash=pixelHash(ink.data);
   // Coverage and region ids depend only on the plan: built once for every frame.
   const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(washPassages.flatMap(p=>p.marks),undefined,W,H);
-  // Wash frames are composed at the settled plate's quality by a second
-  // Worker, so the transport here keeps running while a frame is composed.
-  // Without nested Workers the frame is composed here instead.
-  const composer=nativeFrameComposer({ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome,boot:composerBoot});
   // The paper built alongside the ink is the page's next template too.
   let paperTemplate=templateFits?template:null;
   if(!paperTemplate&&composerBoot){paperTemplate=await composerBoot.paper.catch(()=>null);if(paperTemplate)emit({revision,nativeMaterial:true,paper:paperTemplate});}
+  // Prefer the GPU frame composer (~1.5 ms at 2100x1750); fall back to CPU worker composer when WebGPU is unavailable.
+  const gpuDevice=await gpuDry.device();
+  const gpuComposer=gpuDevice?await createNativeGpuComposer({device:gpuDevice,ink,W,H,scale,sw:sheetWidth,sh:sheetHeight,coverage:frameCoverage,regions:frameRegions,study,genome}).catch(()=>null):null;
+  if(gpuComposer&&composerBoot)composerBoot.worker.terminate();
+  const composer=gpuComposer?null:nativeFrameComposer({ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome,boot:composerBoot});
   let inFlight=null,lastRecordedWash=-Infinity,frameCompleted=false,lastStreamed=null;
   const emitFrame=async(bitmap,frameBlob,stage,progress,metrics)=>{
     await awaitFrame();if(frameCompleted){bitmap.close();return;}renderTimings.frames++;
@@ -9616,6 +9704,12 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
     const ix0=win.x0>0?win.x0+1:0,iy0=win.y0>0?win.y0+1:0,ix1=win.x1<sw-1?win.x1-1:sw-1,iy1=win.y1<sh-1?win.y1-1:sh-1;
     for(const key of ['R','B','T'])for(let y=iy0;y<=iy1;y++)liveFields[key].set(recon[key].subarray(((y-win.y0)*ww+(ix0-win.x0))*3,((y-win.y0)*ww+(ix1-win.x0)+1)*3),(y*sw+ix0)*3);
     const rect=nativePatchRect(cells,sw,sh,W,H);if(!rect.w||!rect.h)return;
+    if(gpuComposer){
+      const {bitmap,ms}=await gpuComposer.updateRows(liveFields,iy0,iy1);
+      renderTimings.livePatches=(renderTimings.livePatches??0)+1;renderTimings.livePatchMs=(renderTimings.livePatchMs??0)+ms;
+      await emitFrame(bitmap,null,stage,progress,frameMetrics(metrics));
+      return;
+    }
     const pr={x:rect.x/scale,y:rect.y/scale,w:rect.w/scale,h:rect.h/scale},letters=letterBoxes.some(b=>pr.x<b.x+b.w&&pr.x+pr.w>b.x&&pr.y<b.y+b.h&&pr.y+pr.h>b.y);
     if(composer){
       const inner={x0:ix0,y0:iy0,x1:ix1,y1:iy1},R=recon.R,B=recon.B,T=recon.T,frame={...frameMetrics(metrics)};
@@ -9635,8 +9729,7 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
     const bitmap=patch.transferToImageBitmap();
     emit({revision,native:true,patch:{x:rect.x,y:rect.y,w:rect.w,h:rect.h},index:frameIndex++,stage,progress,complete:false,blob:null,frameBlob:null,elapsed:performance.now()-started,bitmap,metrics:{...frameMetrics(metrics),renderTimings:{...renderTimings},totalMs:performance.now()-started,fictionalConstruction:!!genome.correspondence}},[bitmap]);
   };
-  const gpuDry=browserNativeDry(payload.physicsSearch??globalThis.location?.search??'');
-  let result;try{result=await simulateNativePassages(grounded,{onDry:gpuDry,onFlow:gpuDry.flow,seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),paperTemplate,onPaper:paper=>emit({revision,nativeMaterial:true,paper}),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?PLAYBACK.frameMs:composer?NATIVE_COMPOSED_FRAME_MS:NATIVE_FULL_FRAME_MS,onCheckpoint:async({sheet,stage,progress,complete,force,metrics})=>{
+  let result;try{result=await simulateNativePassages(grounded,{onDry:gpuDry,onFlow:gpuDry.flow,seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),paperTemplate,onPaper:paper=>emit({revision,nativeMaterial:true,paper}),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?(gpuComposer?10:PLAYBACK.frameMs):(gpuComposer||composer)?NATIVE_COMPOSED_FRAME_MS:NATIVE_FULL_FRAME_MS,onCheckpoint:async({sheet,stage,progress,complete,force,metrics})=>{
     const live=playback&&!nativePlaybackSkip.on;
     if(playback&&!live&&!complete&&!force&&performance.now()-lastFullAt<PLAYBACK.refreshMs)return;
     // After a turn the line drawing is already up: show each passage as it
@@ -9646,22 +9739,50 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
     const opticsAt=performance.now();
     if(complete){
       const fields=nativeReconstructFields(nativeOpticalFields(layersOf(sheet),sheet.pigments,sheet.n),sheet.w,sheet.h);renderTimings.finalOpticsMs+=performance.now()-opticsAt;renderTimings.opticsMs+=performance.now()-opticsAt;
-      const t=performance.now(),coverage=frameCoverage,regions=frameRegions;c.putImageData(composeNativePainting(ink,fields,sheet.w,sheet.h,undefined,{coverage,settling:nativePaperSettling(),regions}),0,0);renderTimings.composeMs+=performance.now()-t;
-      drawNativeLabels(c,study,genome);
+      const t=performance.now(),coverage=frameCoverage,regions=frameRegions;
+      if(gpuComposer){
+        c.putImageData(await gpuComposer.readPixels(fields),0,0);
+      }else{
+        c.putImageData(composeNativePainting(ink,fields,sheet.w,sheet.h,undefined,{coverage,settling:nativePaperSettling(),regions}),0,0);
+        drawNativeLabels(c,study,genome);
+      }
+      renderTimings.composeMs+=performance.now()-t;
       nativeDetailState={painter,inkMarks,fields,sheetW:sheet.w,sheetH:sheet.h,study,genome,revision,scale,coverageWashes:grounded.washes};
       const finalPixels=c.getImageData(0,0,W,H).data;
       // The last streamed frame is on screen before the settled plate arrives.
       if(patchInFlight)await patchInFlight;if(inFlight)await inFlight;frameCompleted=true;await awaitFrame();
       // How far the settled plate is from the last streamed frame (0 = no snap).
-      const snap=composer?await composer.snap(finalPixels):lastStreamed?nativeSnapDiff(finalPixels,lastStreamed):null;composer?.close();
+      const snap=composer?await composer.snap(finalPixels):lastStreamed?nativeSnapDiff(finalPixels,lastStreamed):null;composer?.close();gpuComposer?.close();
       await send(stage,progress,true,{...frameMetrics(metrics),...(snap??{}),finalPixelHash:pixelHash(finalPixels)});
       return;
     }
     // While a brush is moving, patches carry the frames; a full frame every
     // refreshMs picks up the wash that has run beyond the brush.
     if(live&&!force&&dirty&&performance.now()-lastFullAt<PLAYBACK.refreshMs){if(inFlight||patchInFlight)return;await livePatch(sheet,stage,progress,metrics);return;}
-    if(live&&!force&&performance.now()-lastFullAt<PLAYBACK.fullFrameMs)return;
+    if(live&&!force&&performance.now()-lastFullAt<(gpuComposer?PLAYBACK.frameMs:PLAYBACK.fullFrameMs))return;
     if(playback){if(!force&&(inFlight||patchInFlight))return;lastFullAt=performance.now();dirty=null;}
+    if(gpuComposer){
+      const wb=!force&&liveFields?gpuDry.wetBox?.():null;
+      const sw=sheet.w,sh=sheet.h;
+      const wbArea=wb?(wb[2]-wb[0]+1)*(wb[3]-wb[1]+1):sheet.n;
+      const record=!!payload.recordFrames&&performance.now()-lastRecordedWash>=PREPARED_PLATE.recordEveryMs;if(record)lastRecordedWash=performance.now();
+      if(wb&&!record&&wbArea<sheet.n*.6){
+        const m=3,win={x0:Math.max(0,wb[0]-m),y0:Math.max(0,wb[1]-m),x1:Math.min(sw-1,wb[2]+m),y1:Math.min(sh-1,wb[3]+m)},ww=win.x1-win.x0+1,wh=win.y1-win.y0+1;
+        const recon=nativeReconstructFields(nativeOpticalFields(nativeWindowLayers(sheet,win),sheet.pigments,ww*wh),ww,wh);renderTimings.opticsMs+=performance.now()-opticsAt;
+        const ix0=win.x0>0?win.x0+1:0,iy0=win.y0>0?win.y0+1:0,ix1=win.x1<sw-1?win.x1-1:sw-1,iy1=win.y1<sh-1?win.y1-1:sh-1;
+        for(const key of ['R','B','T'])for(let y=iy0;y<=iy1;y++)liveFields[key].set(recon[key].subarray(((y-win.y0)*ww+(ix0-win.x0))*3,((y-win.y0)*ww+(ix1-win.x0)+1)*3),(y*sw+ix0)*3);
+        const {bitmap,ms}=await gpuComposer.updateRows(liveFields,iy0,iy1);
+        renderTimings.fullFrames++;renderTimings.fullFrameMs+=ms;renderTimings.fullFrameMaxMs=Math.max(renderTimings.fullFrameMaxMs,ms);
+        await emitFrame(bitmap,null,stage,progress,frameMetrics(metrics));
+        return;
+      }
+      const fields=nativeReconstructFields(nativeOpticalFields(layersOf(sheet),sheet.pigments,sheet.n),sw,sh);renderTimings.opticsMs+=performance.now()-opticsAt;
+      if(playback)liveFields={R:fields.R.slice(),B:fields.B.slice(),T:fields.T.slice()};
+      const {bitmap,frameBlob,ms}=await gpuComposer.compose(fields,record);
+      renderTimings.fullFrames++;renderTimings.fullFrameMs+=ms;renderTimings.fullFrameMaxMs=Math.max(renderTimings.fullFrameMaxMs,ms);
+      await emitFrame(bitmap,frameBlob,stage,progress,frameMetrics(metrics));
+      return;
+    }
     if(composer){
       // One frame in flight; a newer checkpoint replaces a frame not yet started.
       if(inFlight&&!force)return;if(inFlight)await inFlight;if(patchInFlight)await patchInFlight;
@@ -9682,7 +9803,7 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
     lastStreamed=pc.getImageData(0,0,W,H).data;
     await send(stage,progress,false,frameMetrics(metrics));
   }});
-  }finally{gpuDry.close();}
+  }finally{gpuComposer?.close();gpuDry.close();}
   return {...result,totalMs:performance.now()-started};
 }
 
@@ -9694,6 +9815,297 @@ export function nativeSnapDiff(a,b,width=0){let max=0,over=0,box=null;for(let i=
 // The composer Worker is started with the plate, so its module load and band
 // helpers are ready by the first wash frame; while the ink is drawn it also
 // builds the wash paper (the same seeded material makeNativePaper gives).
+// WebGPU frame composer for Spore Studies: mirrors composeNativePixels (clamped
+// Catmull-Rom upsampling, region/coverage vector-edge resolution, paper settling,
+// KM over-ink, and static lettering overlay) in ~1.5 ms at 2100x1750.
+const FUNGI_COMPOSE_WGSL = /* wgsl */ `
+struct U {
+  ow: u32, oh: u32, w: u32, h: u32,
+  sw: u32, sh: u32, reach: i32, pitch: u32,
+  n3: u32, n6: u32, hasCov: u32, hasReg: u32,
+  kx: f32, ky: f32, invPlateW: f32, invPlateH: f32,
+  rw: f32, rh: f32, hasSettle: u32, pad0: u32,
+}
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> INK: array<u32>;
+@group(0) @binding(2) var<storage, read> LABELS: array<u32>;
+@group(0) @binding(3) var<storage, read> COV: array<u32>;
+@group(0) @binding(4) var<storage, read> REG: array<i32>;
+@group(0) @binding(5) var<storage, read> CELL_IDS: array<i32>;
+@group(0) @binding(6) var<storage, read> SETTLE: array<f32>;
+@group(0) @binding(7) var<storage, read> FIELDS: array<f32>;
+@group(0) @binding(8) var<storage, read_write> OUT: array<u32>;
+
+fn cubicW(t: f32) -> vec4<f32> {
+  let t2 = t * t; let t3 = t2 * t;
+  return vec4<f32>((-t3 + 2.0 * t2 - t) * 0.5, (3.0 * t3 - 5.0 * t2 + 2.0) * 0.5, (-3.0 * t3 + 4.0 * t2 + t) * 0.5, (t3 - t2) * 0.5);
+}
+fn covAt(x: i32, y: i32) -> u32 {
+  let cx = clamp(x, 0, i32(u.ow) - 1); let cy = clamp(y, 0, i32(u.oh) - 1);
+  let i = u32(cy) * u.ow + u32(cx);
+  return (COV[i >> 2u] >> ((i & 3u) * 8u)) & 255u;
+}
+fn idAt(x: i32, y: i32) -> i32 {
+  let cx = clamp(x, 0, i32(u.ow) - 1); let cy = clamp(y, 0, i32(u.oh) - 1);
+  return REG[u32(cy) * u.ow + u32(cx)];
+}
+fn cellDens(cell: u32) -> f32 {
+  let o = u.n6 + cell * 3u;
+  return 3.0 - FIELDS[o] - FIELDS[o + 1u] - FIELDS[o + 2u];
+}
+fn overInk(r: f32, b: f32, t: f32, baseByte: f32) -> f32 {
+  let base = baseByte / 255.0;
+  let denom = max(1e-6, 1.0 - b * base);
+  return floor(clamp(r + t * t * base / denom, 0.0, 1.0) * 255.0 + 0.5);
+}
+fn applySettle(v: f32, base: f32, settle: f32) -> f32 {
+  if (settle != 1.0 && v < base && base > 0.0) {
+    return floor(clamp(base * pow(max(0.0, v / base), settle), 0.0, 255.0) + 0.5);
+  }
+  return v;
+}
+fn sampleCubic(planeOff: u32, c: u32, xt: vec4<u32>, yt: vec4<u32>, wx: vec4<f32>, wy: vec4<f32>, x0: u32, x1: u32, y0: u32, y1: u32) -> f32 {
+  var acc = 0.0;
+  for (var j = 0u; j < 4u; j++) {
+    let rowBase = planeOff + yt[j] * u.w * 3u + c;
+    let v = wx.x * FIELDS[rowBase + xt.x * 3u] + wx.y * FIELDS[rowBase + xt.y * 3u]
+          + wx.z * FIELDS[rowBase + xt.z * 3u] + wx.w * FIELDS[rowBase + xt.w * 3u];
+    acc += wy[j] * v;
+  }
+  let r0 = planeOff + y0 * u.w * 3u + c;
+  let r1 = planeOff + y1 * u.w * 3u + c;
+  let c00 = FIELDS[r0 + x0 * 3u]; let c10 = FIELDS[r0 + x1 * 3u];
+  let c01 = FIELDS[r1 + x0 * 3u]; let c11 = FIELDS[r1 + x1 * 3u];
+  let lo = min(min(c00, c10), min(c01, c11));
+  let hi = max(max(c00, c10), max(c01, c11));
+  return clamp(acc, lo, hi);
+}
+@compute @workgroup_size(8, 8)
+fn compose(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= u.ow || gid.y >= u.oh) { return; }
+  let x = gid.x; let y = gid.y; let idx = y * u.ow + x;
+  let ix = i32(x); let iy = i32(y);
+  let px = (f32(x) + 0.5) * u.rw / f32(u.ow);
+  let py = (f32(y) + 0.5) * u.rh / f32(u.oh);
+  let gx = clamp(px * u.kx - 0.5, 0.0, f32(u.w - 1u));
+  let gy = clamp(py * u.ky - 0.5, 0.0, f32(u.h - 1u));
+  let x0i = i32(floor(gx)); let y0i = i32(floor(gy));
+  let x0 = u32(x0i); let x1 = min(u.w - 1u, x0 + 1u); let fx = gx - f32(x0i);
+  let y0 = u32(y0i); let y1 = min(u.h - 1u, y0 + 1u); let fy = gy - f32(y0i);
+
+  var settle = 1.0;
+  if (u.hasSettle != 0u) {
+    let sgx = clamp(px * f32(u.sw) * u.invPlateW - 0.5, 0.0, f32(u.sw - 1u));
+    let sgy = clamp(py * f32(u.sh) * u.invPlateH - 0.5, 0.0, f32(u.sh - 1u));
+    let sx0 = u32(floor(sgx)); let sx1 = min(u.sw - 1u, sx0 + 1u); let sfx = sgx - f32(sx0);
+    let sy0 = u32(floor(sgy)); let sy1 = min(u.sh - 1u, sy0 + 1u); let sfy = sgy - f32(sy0);
+    let a = SETTLE[sy0 * u.sw + sx0]; let b = SETTLE[sy0 * u.sw + sx1];
+    let d = SETTLE[sy1 * u.sw + sx0]; let e = SETTLE[sy1 * u.sw + sx1];
+    settle = (a + (b - a) * sfx) * (1.0 - sfy) + (d + (e - d) * sfx) * sfy;
+  }
+
+  let inkWord = INK[idx];
+  let baseRGB = vec3<f32>(f32(inkWord & 255u), f32((inkWord >> 8u) & 255u), f32((inkWord >> 16u) & 255u));
+  var outRGB = baseRGB;
+  var resolved = false;
+
+  let c0 = y0 * u.w + x0; let c1 = y0 * u.w + x1; let c2 = y1 * u.w + x0; let c3 = y1 * u.w + x1;
+  let bw = vec4<f32>((1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy);
+
+  if (u.hasReg != 0u) {
+    let id = REG[idx];
+    if (id >= 0 && (idAt(ix - u.reach, iy - u.reach) != id || idAt(ix + u.reach, iy - u.reach) != id
+        || idAt(ix - u.reach, iy + u.reach) != id || idAt(ix + u.reach, iy + u.reach) != id)) {
+      let cells = vec4<u32>(c0, c1, c2, c3);
+      let d0 = cellDens(c0); let d1 = cellDens(c1); let d2 = cellDens(c2); let d3 = cellDens(c3);
+      let dens = vec4<f32>(d0, d1, d2, d3);
+      var top = 0.0;
+      for (var k = 0u; k < 4u; k++) { if (CELL_IDS[cells[k]] == id) { top = max(top, dens[k]); } }
+      var wi = 0.0; var cnt = 0u;
+      var own = vec4<u32>(0u);
+      for (var k = 0u; k < 4u; k++) {
+        if (CELL_IDS[cells[k]] == id && dens[k] > top * 0.45) { own[k] = 1u; wi += bw[k]; cnt += 1u; }
+      }
+      if (cnt > 0u && cnt < 4u && wi > 1e-6) {
+        for (var ch = 0u; ch < 3u; ch++) {
+          var ri = 0.0; var bi = 0.0; var ti = 0.0;
+          for (var k = 0u; k < 4u; k++) {
+            if (own[k] != 0u) {
+              let q = cells[k] * 3u + ch; let wt = bw[k];
+              ri += FIELDS[q] * wt; bi += FIELDS[u.n3 + q] * wt; ti += FIELDS[u.n6 + q] * wt;
+            }
+          }
+          let v = overInk(ri / wi, bi / wi, ti / wi, baseRGB[ch]);
+          outRGB[ch] = applySettle(v, baseRGB[ch], settle);
+        }
+        resolved = true;
+      }
+    }
+  }
+
+  if (!resolved && u.hasCov != 0u) {
+    let a = covAt(ix - u.reach, iy - u.reach); let b = covAt(ix + u.reach, iy - u.reach);
+    let d = covAt(ix - u.reach, iy + u.reach); let e = covAt(ix + u.reach, iy + u.reach);
+    let hiC = max(max(a, b), max(d, e)); let loC = min(min(a, b), min(d, e));
+    if (hiC - loC > 64u) {
+      let cells = vec4<u32>(c0, c1, c2, c3);
+      let d0 = cellDens(c0); let d1 = cellDens(c1); let d2 = cellDens(c2); let d3 = cellDens(c3);
+      let dens = vec4<f32>(d0, d1, d2, d3);
+      let loD = min(min(d0, d1), min(d2, d3)); let hiD = max(max(d0, d1), max(d2, d3));
+      if (hiD - loD > 0.012) {
+        let mid = (loD + hiD) * 0.5;
+        let inside = f32(covAt(ix, iy)) / 255.0;
+        var wi = 0.0; var wo = 0.0;
+        for (var k = 0u; k < 4u; k++) { if (dens[k] > mid) { wi += bw[k]; } else { wo += bw[k]; } }
+        for (var ch = 0u; ch < 3u; ch++) {
+          var ri = 0.0; var bi = 0.0; var ti = 0.0; var ro = 0.0; var bo = 0.0; var to = 0.0;
+          for (var k = 0u; k < 4u; k++) {
+            let q = cells[k] * 3u + ch; let wt = bw[k];
+            if (dens[k] > mid) { ri += FIELDS[q] * wt; bi += FIELDS[u.n3 + q] * wt; ti += FIELDS[u.n6 + q] * wt; }
+            else { ro += FIELDS[q] * wt; bo += FIELDS[u.n3 + q] * wt; to += FIELDS[u.n6 + q] * wt; }
+          }
+          let innerV = overInk(ri / max(1e-6, wi), bi / max(1e-6, wi), ti / max(1e-6, wi), baseRGB[ch]);
+          let outerV = overInk(ro / max(1e-6, wo), bo / max(1e-6, wo), to / max(1e-6, wo), baseRGB[ch]);
+          let v = floor(outerV + (innerV - outerV) * inside + 0.5);
+          outRGB[ch] = applySettle(v, baseRGB[ch], settle);
+        }
+        resolved = true;
+      }
+    }
+  }
+
+  if (!resolved) {
+    let wx = cubicW(fx); let wy = cubicW(fy);
+    let xt = vec4<u32>(u32(clamp(x0i - 1, 0, i32(u.w) - 1)), x0, x1, u32(clamp(x0i + 2, 0, i32(u.w) - 1)));
+    let yt = vec4<u32>(u32(clamp(y0i - 1, 0, i32(u.h) - 1)), y0, y1, u32(clamp(y0i + 2, 0, i32(u.h) - 1)));
+    for (var ch = 0u; ch < 3u; ch++) {
+      let r = sampleCubic(0u, ch, xt, yt, wx, wy, x0, x1, y0, y1);
+      let b = sampleCubic(u.n3, ch, xt, yt, wx, wy, x0, x1, y0, y1);
+      let t = sampleCubic(u.n6, ch, xt, yt, wx, wy, x0, x1, y0, y1);
+      let v = overInk(r, b, t, baseRGB[ch]);
+      outRGB[ch] = applySettle(v, baseRGB[ch], settle);
+    }
+  }
+
+  let lp = LABELS[idx];
+  let la = f32((lp >> 24u) & 255u) / 255.0;
+  if (la > 0.0) {
+    let lr = f32(lp & 255u); let lg = f32((lp >> 8u) & 255u); let lb = f32((lp >> 16u) & 255u);
+    outRGB = floor(clamp(outRGB * (1.0 - la) + vec3<f32>(lr, lg, lb) * la, vec3<f32>(0.0), vec3<f32>(255.0)) + 0.5);
+  }
+  OUT[y * u.pitch + x] = u32(outRGB.x) | (u32(outRGB.y) << 8u) | (u32(outRGB.z) << 16u) | (255u << 24u);
+}
+`;
+const fungiComposeCache=new WeakMap();
+async function createNativeGpuComposer({device,ink,W,H,scale,sw,sh,coverage,regions,study,genome}){
+  if(!device||typeof OffscreenCanvas==='undefined')return null;
+  let shared=fungiComposeCache.get(device);
+  if(!shared){
+    const module=device.createShaderModule({code:FUNGI_COMPOSE_WGSL});
+    const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'compose'}});
+    const settling=nativePaperSettling();
+    const settleBuf=device.createBuffer({size:Math.max(16,settling.field.byteLength),usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(settleBuf,0,settling.field);
+    shared={pipeline,settleBuf,settleW:settling.width,settleH:settling.height};
+    fungiComposeCache.set(device,shared);
+  }
+  const oc=new OffscreenCanvas(W,H),ctx=oc.getContext('webgpu');
+  if(!ctx)return null;
+  ctx.configure({device,format:'rgba8unorm',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT,alphaMode:'opaque'});
+  // Render static plate lettering once onto a transparent layer.
+  const lblCanvas=newCanvas(W,H),lc=lblCanvas.getContext('2d',{willReadFrequently:true});
+  lc.setTransform(scale,0,0,scale,0,0);drawNativeLabels(lc,study,genome);
+  const lblBytes=lc.getImageData(0,0,W,H).data;
+  const n=sw*sh,pitchBytes=Math.ceil(W*4/256)*256,pitch=pitchBytes/4;
+  const mk=(bytes,usage)=>device.createBuffer({size:Math.max(16,bytes),usage});
+  const inkBuf=mk(W*H*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const lblBuf=mk(W*H*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const covLen=Math.ceil(W*H/4)*4,covPad=new Uint8Array(covLen);if(coverage)covPad.set(coverage);
+  const covBuf=mk(covLen,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const regBuf=mk(W*H*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const cellIds=new Int32Array(n).fill(-1);
+  const kx=sw/PLATE_RESOLUTION.width,ky=sh/PLATE_RESOLUTION.height;
+  if(regions)for(let cy=0;cy<sh;cy++)for(let cx=0;cx<sw;cx++){
+    const px=Math.floor(((cx+.5)/kx)*W/PLATE_RESOLUTION.width),py=Math.floor(((cy+.5)/ky)*H/PLATE_RESOLUTION.height);
+    cellIds[cy*sw+cx]=px>=0&&py>=0&&px<W&&py<H?regions[py*W+px]:-1;
+  }
+  const cellIdsBuf=mk(n*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const fieldsBuf=mk(n*9*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+  const outBuf=mk(pitchBytes*H,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC);
+  const ubo=mk(80,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST);
+  device.queue.writeBuffer(inkBuf,0,ink.data);
+  device.queue.writeBuffer(lblBuf,0,lblBytes);
+  device.queue.writeBuffer(covBuf,0,covPad);
+  if(regions)device.queue.writeBuffer(regBuf,0,regions);
+  device.queue.writeBuffer(cellIdsBuf,0,cellIds);
+  // Seed T = 1 so partial row updates start from bare paper.
+  const ones=new Float32Array(n*3).fill(1);device.queue.writeBuffer(fieldsBuf,n*6*4,ones);
+  const uBuf=new ArrayBuffer(80),U32=new Uint32Array(uBuf),I32=new Int32Array(uBuf),F32=new Float32Array(uBuf);
+  U32[0]=W;U32[1]=H;U32[2]=sw;U32[3]=sh;U32[4]=shared.settleW;U32[5]=shared.settleH;
+  I32[6]=Math.max(1,Math.round(3*W/PLATE_RESOLUTION.width));U32[7]=pitch;
+  U32[8]=n*3;U32[9]=n*6;U32[10]=coverage?1:0;U32[11]=regions?1:0;
+  F32[12]=kx;F32[13]=ky;F32[14]=1/PLATE_RESOLUTION.width;F32[15]=1/PLATE_RESOLUTION.height;
+  F32[16]=PLATE_RESOLUTION.width;F32[17]=PLATE_RESOLUTION.height;U32[18]=1;U32[19]=0;
+  device.queue.writeBuffer(ubo,0,uBuf);
+  const group=device.createBindGroup({layout:shared.pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:ubo}},{binding:1,resource:{buffer:inkBuf}},{binding:2,resource:{buffer:lblBuf}},
+    {binding:3,resource:{buffer:covBuf}},{binding:4,resource:{buffer:regBuf}},{binding:5,resource:{buffer:cellIdsBuf}},
+    {binding:6,resource:{buffer:shared.settleBuf}},{binding:7,resource:{buffer:fieldsBuf}},{binding:8,resource:{buffer:outBuf}},
+  ]});
+  let recordCanvas=null,recordCtx=null;
+  const dispatch=async(record=false)=>{
+    const t=performance.now();
+    const enc=device.createCommandEncoder(),pass=enc.beginComputePass();
+    pass.setPipeline(shared.pipeline);pass.setBindGroup(0,group);
+    pass.dispatchWorkgroups(Math.ceil(W/8),Math.ceil(H/8));pass.end();
+    enc.copyBufferToTexture({buffer:outBuf,bytesPerRow:pitchBytes,rowsPerImage:H},{texture:ctx.getCurrentTexture()},{width:W,height:H});
+    device.queue.submit([enc.finish()]);
+    const bitmap=oc.transferToImageBitmap();
+    let frameBlob=null;
+    if(record){
+      if(!recordCanvas){recordCanvas=newCanvas(W,H);recordCtx=recordCanvas.getContext('2d');}
+      recordCtx.drawImage(bitmap,0,0);
+      frameBlob=await recordCanvas.convertToBlob({type:'image/webp',quality:PREPARED_PLATE.frameQuality});
+    }
+    return {bitmap,frameBlob,ms:performance.now()-t};
+  };
+  return {
+    gpu:true,
+    compose:(fields,record=false)=>{
+      device.queue.writeBuffer(fieldsBuf,0,fields.R);
+      device.queue.writeBuffer(fieldsBuf,n*3*4,fields.B);
+      device.queue.writeBuffer(fieldsBuf,n*6*4,fields.T);
+      return dispatch(record);
+    },
+    updateRows:(fields,y0,y1)=>{
+      const start=y0*sw*3,len=(y1-y0+1)*sw*3;
+      device.queue.writeBuffer(fieldsBuf,start*4,fields.R,start,len);
+      device.queue.writeBuffer(fieldsBuf,(n*3+start)*4,fields.B,start,len);
+      device.queue.writeBuffer(fieldsBuf,(n*6+start)*4,fields.T,start,len);
+      return dispatch(false);
+    },
+    readPixels:async fields=>{
+      device.queue.writeBuffer(fieldsBuf,0,fields.R);
+      device.queue.writeBuffer(fieldsBuf,n*3*4,fields.B);
+      device.queue.writeBuffer(fieldsBuf,n*6*4,fields.T);
+      const bytes=pitchBytes*H,rb=device.createBuffer({size:bytes,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+      const enc=device.createCommandEncoder(),pass=enc.beginComputePass();
+      pass.setPipeline(shared.pipeline);pass.setBindGroup(0,group);
+      pass.dispatchWorkgroups(Math.ceil(W/8),Math.ceil(H/8));pass.end();
+      enc.copyBufferToBuffer(outBuf,0,rb,0,bytes);
+      device.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ,0,bytes);
+      const src=new Uint8Array(rb.getMappedRange(0,bytes)),out=new Uint8ClampedArray(W*H*4);
+      const rowBytes=W*4;
+      if(pitchBytes===rowBytes)out.set(src);
+      else for(let y=0;y<H;y++)out.set(src.subarray(y*pitchBytes,y*pitchBytes+rowBytes),y*rowBytes);
+      rb.unmap();rb.destroy();
+      return new ImageData(out,W,H);
+    },
+    close:()=>{for(const b of [inkBuf,lblBuf,covBuf,regBuf,cellIdsBuf,fieldsBuf,outBuf,ubo])try{b.destroy();}catch{}}
+  };
+}
+
 function nativeComposerBoot(paperSize=null){
   let worker;
   try{if(typeof Worker==='undefined')return null;worker=new Worker(import.meta.url,{type:'module'});}catch{return null;}
