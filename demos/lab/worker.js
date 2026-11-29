@@ -836,6 +836,13 @@ const lab = {
   setPerturb: v => { perturb = v; }, setDryer: on => { dryer = on; }, wetNow: () => locked(wetNow), lastWet: () => lastWet, frame: () => frameLocked(false, true),
 };
 
+// The bounding rectangle [x, y, w, h] of a whole-sheet contact's changed cells (water, pigment, wet and ever-wet flags), or null.
+function changedBox(contact, M0, E0) {
+  const { mask } = contact, { M, ever } = sheet;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let i = y * W, e = i + W; i < e; i++) if (mask[i] || M[i] !== M0[i] || ever[i] !== E0[i]) { const x = i - y * W; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+  return x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
 let playbackRequest = 0, livePaused=false, liveCarry=false, liveSpeed=1, replayPoint=null, liveOptions=null;
 async function liveTape(data,current){
   const tape=data.tape;livePaused=false;liveCarry=false;demoPlaying='live';
@@ -886,8 +893,11 @@ async function liveTape(data,current){
         Math.max(0,Math.floor(Math.min(...points.map(p=>p.y))-reach)),0,0];
       if(!phys){rect[2]=Math.max(0,Math.min(W,Math.ceil(Math.max(...points.map(p=>p.x))+reach)+1)-rect[0]);rect[3]=Math.max(0,Math.min(H,Math.ceil(Math.max(...points.map(p=>p.y))+reach)+1)-rect[1]);}
       if(phys)await phys.ensureFresh(sheet,rect);
+      // A whole-sheet contact (mid-stroke flow) uploads only the cells it changed.
+      const whole=phys&&between&&rect[2]*rect[3]===N,M0=whole?Uint8Array.from(sheet.M):null,E0=whole?Uint8Array.from(sheet.ever):null;
       const changed=watchContact(sheet,rect);fn();const contact=changed();
-      if(phys)phys.up(sheet,rect);
+      if(whole)phys.upChanged(sheet,rect,changedBox(contact,M0,E0));
+      else if(phys)phys.up(sheet,rect);
       return contact;
     }),
     present:async(pt,r,done,distance,contact)=>{
