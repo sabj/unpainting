@@ -3,7 +3,7 @@
   <rect x="0.5" y="0.5" width="959" height="414" rx="10" fill="#fbf9f5" stroke="#ded7c8"/>
   <text x="24" y="30" font-size="16" font-weight="700" fill="#22201d">Unpainting 0.5.1 — Craft Quality (% of Original) vs. Human-ness (H%)</text>
   <text x="24" y="48" font-size="11.5" fill="#6b645a">Core 5 means · solid dot = L3 (structured), hollow dot = L4 (shell + Python) · arrows show L3 → L4 drift toward the 65% human-ness gate</text>
-  <rect x="683.6" y="76" width="232.4" height="197.3" fill="#2d9d6f" opacity="0.09"/>
+  <rect x="682.9" y="76" width="233.1" height="197.3" fill="#2d9d6f" opacity="0.09"/>
   <text x="906" y="92" font-size="10.5" font-weight="700" fill="#237d57" text-anchor="end">Above Auto Q, mean H ≥ 65%</text>
   <rect x="68" y="273.3" width="848" height="82.7" fill="#c25e32" opacity="0.06"/>
   <text x="78" y="348" font-size="10.5" font-weight="600" fill="#a84922">Below 65% human gate → Combined score penalized by H / 65</text>
@@ -39,9 +39,9 @@
   <text x="60" y="85.9" font-size="10.5" fill="#7a7267" text-anchor="end">95%</text>
   <line x1="68" y1="273.3" x2="916" y2="273.3" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="5,3"/>
   <text x="908" y="267.3" font-size="10.5" font-weight="700" fill="#c25e32" text-anchor="end">Human-ness gate (H = 65%)</text>
-  <line x1="683.6" y1="76" x2="683.6" y2="356" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
-  <rect x="678.1" y="194.0" width="11" height="11" transform="rotate(45 683.6 199.5)" fill="#c25e32" stroke="#fbf9f5" stroke-width="1.4"/>
-  <text x="693.6" y="203.0" font-size="11" font-weight="700" fill="#c25e32">Auto 0.5 (Q 67.7%, H 76.6%)</text>
+  <line x1="682.9" y1="76" x2="682.9" y2="356" stroke="#c25e32" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <rect x="677.4" y="194.0" width="11" height="11" transform="rotate(45 682.9 199.5)" fill="#c25e32" stroke="#fbf9f5" stroke-width="1.4"/>
+  <text x="692.9" y="203.0" font-size="11" font-weight="700" fill="#c25e32">Auto 0.5 (Q 67.6%, H 76.6%)</text>
   <line x1="729.3" y1="175.3" x2="722.2" y2="236.4" stroke="#2d7ff9" stroke-width="1.5" opacity="0.55" stroke-dasharray="3,2" marker-end="url(#arr)"/>
   <circle cx="722.2" cy="236.4" r="4.6" fill="#fbf9f5" stroke="#2d7ff9" stroke-width="2.0"/>
   <circle cx="729.3" cy="175.3" r="5.6" fill="#2d7ff9" stroke="#fbf9f5" stroke-width="1.4"/>
