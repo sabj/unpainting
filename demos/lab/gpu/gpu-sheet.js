@@ -127,8 +127,10 @@ export class GpuSheet {
     const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * 4), hv = paper.surface || paper.valley || paper.height;
     if (!paper.throat || paper.throat.length !== n) throw new Error('GPU sheet: the paper has no throat (make it with makePaper)');
     for (let i = 0; i < n; i++) {
-      P4.set([paper.capacity[i], paper.grain[i], paper.fdx[i], paper.fdy[i]], i * 4); P2.set([px[i], py[i], 0, 0], i * 4);
-      P3.set([paper.tooth[i], paper.throat[i], hv[i], paper.grainH[i]], i * 4);
+      const j = i * 4;
+      P4[j] = paper.capacity[i]; P4[j + 1] = paper.grain[i]; P4[j + 2] = paper.fdx[i]; P4[j + 3] = paper.fdy[i];
+      P2[j] = px[i]; P2[j + 1] = py[i];
+      P3[j] = paper.tooth[i]; P3[j + 1] = paper.throat[i]; P3[j + 2] = hv[i]; P3[j + 3] = paper.grainH[i];
     }
     put(B.PAPER, P4); put(B.PAPER2, P2); put(B.PAPER3, P3);
     // settling's hollows are worked out from the tooth and the grain field with these (paper.js toothHollow; the
@@ -157,7 +159,8 @@ export class GpuSheet {
       this.b.BPAP = mk(this.n * 16);
       this.b.SECTION_U = d.createBuffer({ size: UBYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       const paper = this.cpuPaper, pp = new Float32Array(this.n * 4);
-      for (let i = 0; i < this.n; i++) pp.set([paper.height[i], paper.tooth[i], (paper.valley || paper.height)[i], paper.proud?.[i] ?? paper.height[i] - (paper.valley || paper.height)[i]], i * 4);
+      const valley = paper.valley || paper.height, proud = paper.proud;
+      for (let i = 0, j = 0; i < this.n; i++, j += 4) { pp[j] = paper.height[i]; pp[j + 1] = paper.tooth[i]; pp[j + 2] = valley[i]; pp[j + 3] = proud?.[i] ?? paper.height[i] - valley[i]; }
       d.queue.writeBuffer(this.b.BPAP, 0, pp);
       d.queue.writeBuffer(this.b.BSTR, this.SB * 4, paper.capacity);
       this.sectionHost = {
@@ -473,10 +476,13 @@ export class GpuSheet {
       if (sheet.W[i] !== 0 && sheet.M[i] !== 1) this.zeroWaterCovered = false;
       if (sheet.M[i] || sheet.s[i] > 0.02 * cap[i]) fl[((y / TILE) | 0) * this.tw + ((x / TILE) | 0)] = 1;
     }
-    const pigments = new Uint32Array(this.ntiles);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, t = ((y / TILE) | 0) * this.tw + ((x / TILE) | 0);
-      for (let k = 0; k < K; k++) if (sheet.G[k][i] || sheet.P[k][i] || sheet.D[k][i] || sheet.layers.at(-1)?.[k][i]) pigments[t] |= 1 << k;
+    const pigments = new Uint32Array(this.ntiles), top = sheet.layers.at(-1);
+    for (let k = 0; k < K; k++) {
+      const G = sheet.G[k], P = sheet.P[k], D = sheet.D[k], T = top?.[k], bit = 1 << k;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (G[i] || P[i] || D[i] || T?.[i]) pigments[((y / TILE) | 0) * this.tw + ((x / TILE) | 0)] |= bit;
+      }
     }
     put(B.PIG, pigments); put(B.FLAGS2, fl); this.epoch++; this.knownDry = false; this.zeroWaterKnown = false; this.surfaceWet = sheet.M.some(v => v);
   }

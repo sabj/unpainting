@@ -226,8 +226,8 @@ body.canvas-focus{overflow:hidden}.canvas-focus :is(.paint-nav,.paint-head,.pane
 <div class="lab">
   <div class="stage">
 
-  <div class="toolbar" id="run-settings"><label>Mode <select id="run-mode" aria-label="Playback mode"><option value="replay" selected>Recording · the painter's real frames</option><option value="live">Live · paint a complete painting here</option></select></label><label id="live-budget" hidden>Painting <select id="stroke-limit" aria-label="Recorded painting"></select></label></div>
-  <p id="mode-note">Recording · original saved frames, stepped without fades. Overlay: stroke path.</p>
+  <div class="toolbar" id="run-settings"><label>Mode <select id="run-mode" aria-label="Playback mode"><option value="live" selected>Live · paint a complete painting here</option><option value="replay">Recording · the painter's real frames</option></select></label><label id="live-budget" hidden>Painting <select id="stroke-limit" aria-label="Recorded painting"></select></label></div>
+  <p id="mode-note">Live paints the recorded strokes here, with water and pigment physics.</p>
 
     <div id="return-sheet" class="toolbar paint-controls" hidden><button id="keep-painting">Keep painting</button><button id="dismiss-return">Start fresh</button></div>
     <div class="sheet" id="sheet"><canvas id="canvas" width="480" height="360" tabindex="0" role="img" aria-label="Paper. Drag to paint."></canvas><canvas id="film" class="film" hidden aria-hidden="true"></canvas><img id="seek-preview" hidden alt="Selected painting state"><div id="welcome"><h2>Drag to paint</h2><div><button data-start="blank">Start fresh</button><button data-start="example">See an example</button><button data-start="technique">See a technique</button></div></div><span id="paint-hint" aria-hidden="true">Drag to paint</span><canvas id="cursor" class="cursor" aria-hidden="true"></canvas></div>

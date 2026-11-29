@@ -95,7 +95,12 @@ async function newSheet({ paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, na
   if (gpuCanvas) { gpuCanvas.width = W; gpuCanvas.height = H; }
   surface = SURFACES[kind] ? kind : DEFAULT_SURFACE;
   // a fine sheet's paper takes a second or more to make, and New sheet asks for the same paper again
-  const memo = `${surface} ${W} ${H} ${dpi} ${seed}`;
+  const memo = paperKey(surface, W, H, dpi, seed);
+  // the paper made while the kernels compiled (configure), when it is this one
+  if (paperMemo?.key === memo && paperMemo.pending) {
+    const pending = paperMemo.pending; paperMemo = null;
+    try { if (phys && !phys.lost && pending.device === phys.device) paperMemo = { key: memo, paper: await pending.paper }; } catch { paperMemo = null; }
+  }
   // mmPerCell tells the brush the cell's real size, for the hand's millimetre-scale wander and the wet rim's tooth
   if (paperMemo?.key !== memo) {
     const opts = paperOptions(surface, dpi, seed);
@@ -110,9 +115,12 @@ async function newSheet({ paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, na
   baseIsBare = true;
   dirty = true; baseDirty = true; graphiteDirty = true; dryFinishDirty = true; dryCoarseRgba = null;
   phys?.finish?.invalidate(true);
-  if (phys) { phys.setOptions({ sizing: SURFACES[surface].sizing, edgeWidth: edgeCells() }); phys.setPigments(PIGS); await phys.load(sheet, baseR, graphite); }
+  // A page showing the sheet draws the blank paper first, then compiles Section (still before any stroke: this holds the lock).
+  const early = Boolean(phys && physCtx && !det);
+  if (phys) { phys.setOptions({ sizing: SURFACES[surface].sizing, edgeWidth: edgeCells() }); phys.setPigments(PIGS); await phys.load(sheet, baseR, graphite, { warm: !early }); }
   else if (gpu && gpuCanvas && (glDims[0] !== W || glDims[1] !== H || glDims[2] !== PIGS.length)) rebuildGl();
   postMessage({ type: 'sheet', width: W, height: H, dpi, paperIn, surface, physics: phys ? 'webgpu' : 'cpu' });
+  if (early) { await render(); dirty = false; await phys.warmSection(sheet); }
 }
 
 // The WebGL2 render is built for the sheet's size and pigment count: either changing means a new one.
@@ -778,10 +786,19 @@ async function snapshot({ native = false } = {}) {
 // ---- start-up ------------------------------------------------------------------------------------------------------
 // The page says what it wants (?physics=cpu, ?nowebgpu=1 for tests); the worker builds the WebGPU physics if it can and
 // reports what this browser offers, so the page knows whether to hand over its canvas and for which kind of drawing.
-async function configure({ physics = 'auto', noWebgpu = false }) {
+const paperKey = (kind, w, h, d, seed) => `${kind} ${w} ${h} ${d} ${seed}`;
+// The first sheet's paper is made on the GPU while the kernels compile; newSheet takes it when the page asks for that sheet.
+function prebuildPaper(device, { paperW = 8, paperH = 6, dpi: d = REF_DPI, seed = 7, surface: kind = DEFAULT_SURFACE } = {}) {
+  if (!SURFACES[kind] || !(d > 0)) return;
+  const w = Math.round(paperW * d), h = Math.round(paperH * d);
+  const paper = makePaperGpu(device, w, h, paperOptions(kind, d, seed)).then(built => ({ ...built, mmPerCell: MM / d }));
+  paper.catch(() => {});
+  paperMemo = { key: paperKey(kind, w, h, d, seed), pending: { device, paper } };
+}
+async function configure({ physics = 'auto', noWebgpu = false, sheetHint = null }) {
   if (physics !== 'cpu' && !noWebgpu) {
     try {
-      phys = await GpuPhysics.create(PIGS, { ...DEFAULTS }, globalThis.navigator?.gpu);
+      phys = await GpuPhysics.create(PIGS, { ...DEFAULTS }, globalThis.navigator?.gpu, { onDevice: device => { if (sheetHint) prebuildPaper(device, sheetHint); } });
       phys.onLost = reason => onFailure(new Error(`WebGPU device lost: ${reason}`)); physName = phys.name;
     } catch (e) { phys = null; physReason = String(e?.message ?? e).slice(0, 200); }
   } else physReason = physics === 'cpu' ? '?physics=cpu' : 'WebGPU switched off';
