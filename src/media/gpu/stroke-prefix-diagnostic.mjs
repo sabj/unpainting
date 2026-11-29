@@ -1,6 +1,6 @@
 // Diagnostic: consume one immutable plan, pause its cursor bound, read the actual state, then resume.
 // Does no stroke replanning and no physical flow or lift.
-import crypto from 'node:crypto';
+const crypto = typeof process !== 'undefined' && process.versions?.node ? (await import('node:crypto')).default : null;
 const hash=bytes=>crypto.createHash('sha256').update(ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):new Uint8Array(bytes)).digest('hex');
 export function validatePrefixPlan(gpu,data,info,request) {
   if(!request?.enabled)throw Error('Explicit stroke-prefix diagnostic enable required');

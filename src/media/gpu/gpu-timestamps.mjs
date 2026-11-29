@@ -1,9 +1,10 @@
 // Sample GPU execution without inserting a queue wait. Query data is mapped only
 // when the caller requests the final profile, after ordinary work was submitted.
+const ENV = typeof process !== 'undefined' ? process.env : {};
 export class GpuTimestamps {
   constructor(device, stride = 64) {
-    this.device = device; this.stride = Math.max(1, Number(process.env.GPU_TIMESTAMP_STRIDE) || stride); this.kernelMode = process.env.GPU_TIMESTAMP_KERNELS === '1'; this.seen = new Map(); this.pages = [];
-    this.enabled = process.env.GPU_TIMESTAMPS === '1' && device.features.has('timestamp-query');
+    this.device = device; this.stride = Math.max(1, Number(ENV.GPU_TIMESTAMP_STRIDE) || stride); this.kernelMode = ENV.GPU_TIMESTAMP_KERNELS === '1'; this.seen = new Map(); this.pages = [];
+    this.enabled = ENV.GPU_TIMESTAMPS === '1' && device.features.has('timestamp-query');
   }
   begin(encoder, label) {
     if (this.enabled && this.kernelMode) return this.kernelPass(encoder, label);
