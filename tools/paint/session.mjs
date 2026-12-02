@@ -60,6 +60,11 @@ export const DEFAULT_WALL_MINUTES = 360, DEFAULT_GRACE_MINUTES = 10;
 export const DEFAULT_STEPS = 1000, STEP_GRACE = 50;
 /** Seconds ./unpaint waits before it says "still working". */
 const WAIT_SECONDS = 50;
+/** While it answers, the painting side touches .requests/alive; when it is older than this many minutes, it has stopped
+ * (its process was killed), and ./unpaint says the session is over instead of "still working" for ever. */
+const ALIVE_MINUTES = 5;
+/** The two files the painting side keeps in .requests/ to say it is answering, and that the session is over. */
+export const HARNESS_MARKS = ['.requests/alive', '.requests/ended'];
 
 /** The most a file of the session's folder may hold when this side reads it (bytes). */
 const MOST_READ = 4 << 20;
@@ -99,13 +104,17 @@ export const UNPAINT_SH = `#!/bin/sh
 # ./unpaint status | plan | look [--until STAGE] [--region x0,y0,x1,y1 | --region FORM] | cost [the same] | show PICTURE | wait
 # (README.md says what each returns)
 d="$(cd "$(dirname "$0")" && pwd)"; r="$d/.requests"
+# the session is over, or the painting side has stopped answering: say so, and pause so a loop around this does not spin
+gone() { echo "the session is over: nothing will answer ./unpaint any more. Stop here: do not wait or ask again."; sleep "\${UNPAINT_GONE_PAUSE:-5}"; exit 3; }
+over() { [ -f "$r/ended" ] || [ -n "$(find "$r/alive" -mmin +${ALIVE_MINUTES} 2>/dev/null)" ]; }
 case "\${1:-}" in
-  status|plan|look|cost|show) id="$(date +%s)-$$"; printf '%s\\n' "$*" > "$r/$id.tmp" && mv "$r/$id.tmp" "$r/$id.req" && printf '%s\\n' "$id" > "$r/last" ;;
-  wait) id="$(cat "$r/last" 2>/dev/null)"; [ -n "$id" ] || { echo "nothing to wait for"; exit 1; } ;;
+  status|plan|look|cost|show) over && gone; id="$(date +%s)-$$"; printf '%s\\n' "$*" > "$r/$id.tmp" && mv "$r/$id.tmp" "$r/$id.req" && printf '%s\\n' "$id" > "$r/last" ;;
+  wait) over && gone; id="$(cat "$r/last" 2>/dev/null)"; [ -n "$id" ] || { echo "nothing to wait for"; exit 1; } ;;
   *) echo "usage: ./unpaint status | plan | look [--until STAGE] [--region BOX or FORM] | cost [--until STAGE] [--region BOX or FORM] | show PICTURE | wait"; exit 2 ;;
 esac
 i=0
 while [ ! -f "$r/$id.ans" ]; do
+  over && gone
   i=$((i+1)); if [ "$i" -gt ${WAIT_SECONDS} ]; then echo "still working. Run: ./unpaint wait   (waiting is not counted in your time)"; exit 0; fi
   sleep 1
 done
@@ -248,6 +257,8 @@ export function sessionServer({ dir, codePlan = true, preparedDrawing = true, sh
   if (!(most > 0) || !(wallMinutes > 0) || !(stepsMost > 0)) throw new Error('session: the budget is a number of look units and of steps, and the safety stop a number of minutes, each above 0');
   const plans = [], cache = new Map(), painted = new Map(), requests = [], good = new Set(), seen = new Map(), reverts = revertCounter(revertsMost, startKey);
   let t0 = now(), waitMs = 0, busy = false, timer = null, lastGood = null, n = 0, pending = null, lastEnd = t0, reached = null, warningsGiven = 0, described = null;
+  // this side is answering: .requests/alive is touched on every tick, even while a look paints (./unpaint reads its age)
+  const alive = () => { try { const f = inside(dir, HARNESS_MARKS[0]), t = new Date(); try { fs.lutimesSync(f, t, t); } catch { safeWrite(dir, HARNESS_MARKS[0], ''); } } catch { /* the folder is gone */ } };
   const note = entry => { const fd = fs.openSync(ledger, 'a'); try { fs.writeSync(fd, JSON.stringify(entry) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } };
   const used = () => ledgerLooks(ledger).length;
   // rendering spent, in look units: what each look cost when it was painted (a ledger line without a cost is a full look)
@@ -435,7 +446,7 @@ export function sessionServer({ dir, codePlan = true, preparedDrawing = true, sh
   }
 
   return {
-    start() { timer = setInterval(() => { tick().catch(() => {}); }, everyMs); }, tick, ownSeconds, wallSeconds, present, looksTaken: used,
+    start() { alive(); timer = setInterval(() => { alive(); tick().catch(() => {}); }, everyMs); }, tick, ownSeconds, wallSeconds, present, looksTaken: used,
     /** The model's command starts now: the clock runs from here (not from when this side was made ready). */
     begin() { t0 = now(); waitMs = 0; lastEnd = Math.max(lastEnd, t0); reached = null;
       // the pictures lie in the folder as the session starts: the first showing of each, free and recorded once
@@ -445,6 +456,8 @@ export function sessionServer({ dir, codePlan = true, preparedDrawing = true, sh
     /** Whether handing over this choice would be a return to an earlier choice past the allowed number. */
     barred: key => reverts.barred(key),
     async stop() { if (timer) clearInterval(timer); while (busy) await new Promise(r => setTimeout(r, 50));
+      // nothing answers from here on: ./unpaint says so at once, and a loop waiting on it ends
+      if (timer) { try { safeWrite(dir, HARNESS_MARKS[1], 'the session is over\n'); } catch { /* the folder is gone */ } timer = null; }
       // the pictures as described when the session ended (a session that never planned is read here)
       if (pictures.length && !described?.ok) { let text = null; try { text = safeRead(dir, 'seen.md'); } catch { /* none */ } described = readSeen(text, pictures); }
       return { looks: ledgerLooks(ledger), showings: ledgerShowings(ledger), plans, requests, ownSeconds: ownSeconds(), wallSeconds: wallSeconds(), waitSeconds: Math.round(waitMs / 1000), lastGood, good, budgetReached: reached, lookUnits: { spent: spent(), budget: most }, steps: { taken: steps(), budget: stepsMost }, reverts: reverts.record(), warningsGiven, pictures: pictures.length ? { handed: pictures, said: described.said, missing: described.missing } : null }; },
@@ -784,9 +797,54 @@ export function runSession(call, { cwd, outFile, errFile, over, env = cleanEnv()
     let closed = false; const out = fs.openSync(outFile, 'w'), err = fs.openSync(errFile, 'w'), close = () => { if (closed) return; closed = true; fs.closeSync(out); fs.closeSync(err); };
     let child, cut = false, killer = null;
     try { child = spawn(call.cmd, call.args, { cwd, env: mine, stdio: ['ignore', out, err], detached: true }); } catch (e) { close(); resolve({ exit: null, ended: 'not started', error: e.message }); return; }
-    const group = sig => { try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* gone */ } } };
-    const timer = setInterval(() => { if (!cut && over()) { cut = true; group('SIGTERM'); killer = setTimeout(() => group('SIGKILL'), graceMs); } }, everyMs);
-    child.on('error', e => { clearInterval(timer); close(); resolve({ exit: null, ended: 'not started', error: `${e.code === 'ENOENT' ? `\`${call.cmd}\` is not installed or not on PATH` : e.message} (needs ${needsOf(call.cmd)})` }); });
-    child.on('close', code => { clearInterval(timer); if (killer) clearTimeout(killer); group('SIGKILL'); close(); resolve({ exit: code, ended: cut ? 'budget reached' : 'done', error: !cut && code !== 0 ? `the model's command ended with exit ${code}` : null }); });
+    const end = sig => endSession(child.pid, cwd, sig);
+    if (child.pid) watchSession(child.pid, cwd);
+    const timer = setInterval(() => { if (!cut && over()) { cut = true; end('SIGTERM'); killer = setTimeout(() => end('SIGKILL'), graceMs); } }, everyMs);
+    child.on('error', e => { clearInterval(timer); if (child.pid) unwatchSession(child.pid); close(); resolve({ exit: null, ended: 'not started', error: `${e.code === 'ENOENT' ? `\`${call.cmd}\` is not installed or not on PATH` : e.message} (needs ${needsOf(call.cmd)})` }); });
+    child.on('close', code => { clearInterval(timer); if (killer) clearTimeout(killer); end('SIGKILL'); unwatchSession(child.pid); close(); resolve({ exit: code, ended: cut ? 'budget reached' : 'done', error: !cut && code !== 0 ? `the model's command ended with exit ${code}` : null }); });
   });
 }
+
+/**
+ * The processes a session leaves behind in its folder. A model's command may run its shell commands in process groups
+ * of their own, so ending its group does not end them, and once it is gone they belong to launchd: a loop on
+ * `./unpaint wait` then runs for days. A process is the session's when its working folder is the session's folder (or
+ * inside it) and it was started by the model's command, or by nothing still alive (its line of parents reaches launchd
+ * through a process in the folder). A shell someone opened in the folder has a terminal above it and is left alone.
+ */
+export function strays(cwd, model) {
+  let real; try { real = fs.realpathSync(cwd); } catch { return []; }
+  const read = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch (e) { return String(e.stdout ?? ''); } };
+  const here = new Set(); let pid = 0;
+  for (const line of read('lsof', ['-n', '-a', '-d', 'cwd', '-Fpn']).split('\n')) {
+    if (line[0] === 'p') pid = Number(line.slice(1));
+    else if (line[0] === 'n' && pid && pid !== process.pid && (line.slice(1) === real || line.slice(1).startsWith(real + path.sep))) here.add(pid);
+  }
+  if (!here.size) return [];
+  const parent = new Map();
+  for (const line of read('ps', ['-A', '-o', 'pid=,ppid=']).split('\n')) { const [a, b] = line.trim().split(/\s+/).map(Number); if (a) parent.set(a, b); }
+  const theirs = p => { for (let at = p, n = 0; at > 1 && n < 64; n++) { if (at === model) return true; const up = parent.get(at); if (up === 1) return here.has(at); if (up == null || up === process.pid) return false; at = up; } return false; };
+  return [...here].filter(theirs);
+}
+
+/** End a session: the model's command's process group, and what it left in the folder in groups of its own. */
+function endSession(model, cwd, sig) {
+  try { process.kill(-model, sig); } catch { try { process.kill(model, sig); } catch { /* gone */ } }
+  for (const p of strays(cwd, model)) { try { process.kill(p, sig); } catch { /* gone */ } }
+}
+
+// The sessions running now. If this program is stopped (Ctrl-C, a kill, a time limit), it ends them first: they were
+// started apart from it (detached) and would otherwise run on with no one to answer them.
+const LIVE = new Map();
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+function onStopSignal(sig) {
+  for (const [model, cwd] of LIVE) endSession(model, cwd, 'SIGTERM');
+  quietSessions(); process.kill(process.pid, sig); // then the signal does what it would have done
+}
+function onExit() { for (const [model, cwd] of LIVE) endSession(model, cwd, 'SIGKILL'); }
+function quietSessions() { for (const s of STOP_SIGNALS) process.removeListener(s, onStopSignal); process.removeListener('exit', onExit); }
+function watchSession(model, cwd) {
+  if (!LIVE.size) { for (const s of STOP_SIGNALS) process.on(s, onStopSignal); process.on('exit', onExit); }
+  LIVE.set(model, cwd);
+}
+function unwatchSession(model) { if (LIVE.delete(model) && !LIVE.size) quietSessions(); }

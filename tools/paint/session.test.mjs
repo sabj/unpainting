@@ -355,6 +355,54 @@ test('pictures the model made itself are found, and the clock ends a session', a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+const gone = (e, msg) => e.status === 3 && /the session is over/.test(String(e.stdout)) || assert.fail(`${msg}: exit ${e.status}, ${e.stdout}`);
+test('./unpaint says the session is over once the painting side has stopped, so a loop waiting on it ends', async () => {
+  const { dir, ledger } = folder(), run = args => execFileSync(path.join(dir, 'unpaint'), args, { cwd: dir, stdio: 'pipe', env: { ...process.env, UNPAINT_GONE_PAUSE: '0' } });
+  const server = sessionServer({ dir, ledger, look: looked, looks: 2, wallMinutes: 85, checkScript: s => s, compile: async () => compiled(1), everyMs: 50 });
+  try {
+    server.start();
+    assert.ok(fs.existsSync(path.join(dir, '.requests/alive')), 'the painting side says it is answering');
+    fs.writeFileSync(path.join(dir, '.requests/last'), '1-1\n');
+    // killed outright: nothing touches .requests/alive any more, and once it is old a wait ends at once
+    await server.stop(); fs.rmSync(path.join(dir, '.requests/ended'));
+    const old = new Date(Date.now() - 10 * 60000); fs.utimesSync(path.join(dir, '.requests/alive'), old, old);
+    assert.throws(() => run(['wait']), e => gone(e, 'a stale heartbeat'));
+    // stopped as it should be: it says so, and no request is written
+    fs.rmSync(path.join(dir, '.requests/alive')); fs.writeFileSync(path.join(dir, '.requests/ended'), '');
+    assert.throws(() => run(['status']), e => gone(e, 'an ended session'));
+    assert.deepEqual(fs.readdirSync(path.join(dir, '.requests')).filter(f => f.endsWith('.req')), []);
+    assert.throws(() => run(['paint']), e => e.status === 2, 'a wrong command is still told how to call it');
+  } finally { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Date.now() - t0 < ms;) await new Promise(r => setTimeout(r, 50)); return ok(); };
+test('a session ends what its command left in its folder in a process group of its own; a process someone else started there is left alone', { skip: process.platform !== 'darwin' && 'reads working folders with lsof' }, async () => {
+  const dir = tmp(), at = f => path.join(dir, f);
+  const other = (await import('node:child_process')).spawn('sleep', ['300'], { cwd: dir, stdio: 'ignore' });
+  try {
+    // the model's command starts a loop in a group of its own and ends: the loop outlives it
+    const leave = `const c = require('child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' }); require('fs').writeFileSync('stray.pid', String(c.pid)); c.unref();`;
+    const done = await runSession({ cmd: process.execPath, args: ['-e', leave], env: {} }, { cwd: dir, outFile: at('o'), errFile: at('e'), over: () => false });
+    assert.equal(done.ended, 'done');
+    assert.ok(await until(() => !alive(Number(fs.readFileSync(at('stray.pid'), 'utf8')))), 'the loop it left is ended');
+    assert.ok(alive(other.pid), 'a process this side started in the folder is not the session\'s');
+  } finally { other.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a program running sessions that is stopped ends them first', async () => {
+  const dir = tmp(), at = f => path.join(dir, f), session = path.join(HERE, 'session.mjs');
+  const host = (await import('node:child_process')).spawn(process.execPath, ['--input-type=module', '-e',
+    `const { runSession } = await import(${JSON.stringify(session)}); await runSession({ cmd: 'sh', args: ['-c', 'echo $$ > model.pid; exec sleep 300'], env: {} }, { cwd: ${JSON.stringify(dir)}, outFile: ${JSON.stringify(at('o'))}, errFile: ${JSON.stringify(at('e'))}, over: () => false });`], { stdio: 'ignore' });
+  try {
+    assert.ok(await until(() => fs.existsSync(at('model.pid')) && fs.readFileSync(at('model.pid'), 'utf8').trim(), 20000), 'the session started');
+    const model = Number(fs.readFileSync(at('model.pid'), 'utf8'));
+    const ended = new Promise(r => host.on('exit', (code, sig) => r(sig))); host.kill('SIGTERM');
+    assert.equal(await ended, 'SIGTERM', 'the program still stops on the signal');
+    assert.ok(await until(() => !alive(model)), 'its session\'s command is ended with it');
+  } finally { host.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('an edited plan: the free answer says what the edit changes, in counts; the record keeps them; a bad edit costs nothing', async () => {
   const { dir, ledger } = folder({ looks: 2 }); let seen = null;
   try {

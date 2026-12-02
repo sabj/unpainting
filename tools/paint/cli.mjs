@@ -29,7 +29,7 @@ import { lookSets, lookCells, lookFromPlan, lookFault, stoppedLookFault, lookSiz
 import { readPlanNote, PLAN_FILE } from '../../src/paint/methods/plan-file.mjs';
 import { toolUseOf, listFiles } from './tool-use.mjs';
 import { PROVIDER_HOSTS, startGate as startNetGate, makeToolbox, toolsText } from './session-net.mjs';
-import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession } from './session.mjs';
+import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession, HARNESS_MARKS } from './session.mjs';
 import { DEFAULT_REVERTS } from './reverts.mjs';
 import { roundsRun } from './rounds-run.mjs';
 import { ROUNDS_CLIS, ROUNDS_AT_ONCE } from './rounds-call.mjs';
@@ -624,7 +624,8 @@ async function sessionRun(r) {
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
       const outside = reachedOutside(seen.commands, deny, [cwd, real]), pictures = ownPictures(cwd);
       // the one disqualification (bench/docs/rules.md): a picture read with code. Refused reads and scripts that name a picture, from the transcript and the folder
-      const endFiles = listFiles(cwd), readOwn = f => { try { return safeRead(cwd, f); } catch { return null; } };
+      // the two marks the painting side keeps in .requests/ are its own, not files the model made
+      const endFiles = listFiles(cwd).filter(f => !HARNESS_MARKS.includes(f)), readOwn = f => { try { return safeRead(cwd, f); } catch { return null; } };
       const guarded = terms.openBook
         ? { guard: { openBook: true }, cheat: { openBook: true, disqualified: false, flagged: false, attemptedReadByCode: false } }
         : guardRecord(pictureReadsByCode({ steps: seen.steps, scripts: endFiles.filter(f => !startFiles.includes(f) && isProgram(f)).map(f => ({ name: f, text: readOwn(f) })), pictures: eyesOnly }), { held: call.eyesHeld });
