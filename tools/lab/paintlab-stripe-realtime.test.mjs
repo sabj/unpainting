@@ -8,7 +8,9 @@ import { chromium } from 'playwright';
 const root = path.resolve(import.meta.dirname, '../../demos');
 const quantile = (a, q) => [...a].sort((a, b) => a - b)[Math.floor((a.length - 1) * q)];
 
-test('Chrome Metal: stale scratch, progressive conservation, native stripe plates and live latency', { timeout: 120000 }, async () => {
+// Chrome is started on Metal: elsewhere (a Linux CI runner) this skips, unless GPU_REQUIRED=1
+const metal = process.platform === 'darwin' || process.env.GPU_REQUIRED === '1';
+test('Chrome Metal: stale scratch, progressive conservation, native stripe plates and live latency', { timeout: 120000, skip: !metal && 'Chrome on Metal: macOS only' }, async () => {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');

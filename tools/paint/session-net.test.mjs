@@ -56,7 +56,7 @@ test('a gated session\'s profile lets out only to loopback; its command gets the
   assert.deepEqual(proxyEnv('u').all_proxy, 'u');
   // nothing of the home folder, other users or other volumes can be listed or read in a gated session, save its own program, settings and toolbox
   const hid = seatbelt({ deny: [], write: ['/home/x/.gemini'], cwd: '/c', gated: true, readable: ['/home/x/venv'], hidden: ['/home/x', '/Users', '/Volumes'] });
-  assert.match(hid, /\(deny file-read\* \(subpath "\/home\/x"\) \(subpath "\/Users"\) \(subpath "\/Volumes"\)\)\n\(allow file-read\* \(subpath "\/home\/x\/\.gemini"\)\)\n\(deny file-read\* file-write\*  \(regex #"\/unpaint-session-"\) \(regex #"\/unpaint-bench-"\)\)\n\(allow file-read\* file-write\* \(subpath "\/c"\)\)\n\(allow file-read\* \(subpath "\/home\/x\/venv"\)\)/);
+  assert.match(hid, /\(deny file-read\* \(subpath "\/home\/x"\) \(subpath "\/Users"\) \(subpath "\/Volumes"\)\)\n\(allow file-read\* \(subpath "\/home\/x\/\.gemini"\)\)\n\(deny file-read\* file-write\*  \(regex #"\/unpaint-session-"\) \(regex #"\/unpaint-bench-"\) \(regex #"\/unpaint-iso-"\)\)\n\(allow file-read\* file-write\* \(subpath "\/c"\)\)\n\(allow file-read\* \(subpath "\/home\/x\/venv"\)\)/);
   const g = sessionCall({ key: 'argon-m', cli: 'agy', id: 'm' }, { prompt: 'P', cwd: '/c', deny: [], gate: { url: 'u' }, toolbox, home: '/home/x' });
   assert.match(g.profile, /\(deny file-read\* \(subpath "\/home\/x"\)/);
 });
@@ -102,9 +102,10 @@ test('a gated Muse session: the whole command under the profile with its own san
   assert.deepEqual(c.probe('/repo/x').args.slice(-2), ['/bin/cat', '/repo/x']);
 });
 
-test('each of the four commands has a gate, and each gate passes its own provider\'s hosts and no other\'s', () => {
+test('each command has a gate, and each gate passes its own provider\'s hosts and no other\'s; the local model\'s passes none', () => {
   const own = { agy: ['daily-cloudcode-pa.googleapis.com', 'lh3.googleusercontent.com'], claude: ['api.anthropic.com'], codex: ['chatgpt.com', 'auth.openai.com', 'api.openai.com'], muse: ['api.meta.ai', 'auth.meta.com'] };
-  assert.deepEqual(Object.keys(PROVIDER_HOSTS).sort(), ['agy', 'claude', 'codex', 'muse']);
+  assert.deepEqual(Object.keys(PROVIDER_HOSTS).sort(), ['agy', 'claude', 'codex', 'mlx', 'muse']);
+  assert.deepEqual(PROVIDER_HOSTS.mlx, []); for (const h of Object.values(own).flat()) assert.ok(!allowed(h, PROVIDER_HOSTS.mlx), `mlx does not reach ${h}`);
   for (const [cli, hosts] of Object.entries(own)) {
     for (const h of hosts) assert.ok(allowed(h, PROVIDER_HOSTS[cli]), `${cli} reaches ${h}`);
     for (const [other, theirs] of Object.entries(own)) if (other !== cli) for (const h of theirs) assert.ok(!allowed(h, PROVIDER_HOSTS[cli]), `${cli} does not reach ${other}'s ${h}`);

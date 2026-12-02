@@ -537,7 +537,7 @@ export function seatbelt({ deny, write, cwd, ownDirs = [], local = false, gated 
  * prompts off inside it; its transcript is the log it keeps (`log`, transcriptFile). With a `gate` (session-net.mjs)
  * each of the four is let out only through it and sees of the home folder only what it needs to sign in and run.
  */
-export function sessionCall(author, { prompt, cwd, deny = [], images = [], home = os.homedir(), tmp = os.tmpdir(), sessionHome = null, gate = null, toolbox = null, eyesOnly = null }) {
+export function sessionCall(author, { prompt, cwd, deny = [], images = [], home = os.homedir(), tmp = os.tmpdir(), sessionHome = null, gate = null, toolbox = null, eyesOnly = null, findViewers = viewersOf }) {
   const real = d => { try { return fs.realpathSync(d); } catch { return d; } }, all = [...new Set(deny.flatMap(d => [d, real(d)]))];
   // Per-session isolated tmp/home dir (outside cwd so dotfiles never pollute the session record or anti-cheat scan).
   // Kept in ownDirs so it is allowed AFTER closedOff denies all other /unpaint-iso-* and /unpaint-session-* folders.
@@ -549,7 +549,7 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
   const tmpEnv = isoTmp ? { TMPDIR: isoTmp } : {};
   // eyesOnly: the folder's pictures that are for looking at (eyes-only.mjs): under a profile of this harness only the
   // model command's own program reads them. A command that is not installed has no viewer to name: it is not started.
-  const eyes = eyesOnly ? { pictures: eyesOnly, viewers: viewersOf(author.cli) } : null;
+  const eyes = eyesOnly ? { pictures: eyesOnly, viewers: findViewers(author.cli) } : null;
   const HELD = eyes ? '; its pictures (the subject, the studies, an earlier painting, a look\'s pictures) are read by the model command\'s own program only, to look at: every other program is refused them' : '';
   if ((author.cli === 'claude' || author.cli === 'mlx') && gate) {
     const isMlx = author.cli === 'mlx';

@@ -7,7 +7,9 @@ function device() {
   globalThis.GPUBufferUsage = { COPY_SRC: 1, COPY_DST: 2, MAP_READ: 4 };
   globalThis.GPUMapMode = { READ: 1 };
   return {
-    queue: { submit() {}, async onSubmittedWorkDone() {} },
+    // writeBuffer: every real GPUQueue has it, and queueStroke stages plans through it; without it the fake takes the
+    // per-stroke upload fallback, whose buffers flushStrokes retires on onSubmittedWorkDone (counted as a queue wait)
+    queue: { submit() {}, writeBuffer() {}, async onSubmittedWorkDone() {} },
     createBuffer({ size }) { const data = new ArrayBuffer(size); return { size, async mapAsync() {}, getMappedRange(offset = 0, bytes = size) { return data.slice(offset, offset + bytes); }, unmap() {}, destroy() {} }; },
     createCommandEncoder() { return { copyBufferToBuffer() {}, finish() { return {}; }, beginComputePass() { return { setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, dispatchWorkgroupsIndirect() {}, end() {} }; } }; },
   };
@@ -23,6 +25,7 @@ test('production resident stroke+flow batches add zero awaits until a state deci
     const out = await GpuSheet.prototype.runStroke.call(h, data, { planFloats: 40, nSteps: 1, sp: 8, s0: 40, lift: true, slot: i, seq: i + 1, state: i });
     assert.equal(out, null);
   }
+  assert.ok(h.batchStaging, 'plans go through the shared staging buffer, as on a real device');
   assert.equal(telemetry.waits, 0, '32 strokes and their flow steps must not map or await the GPU queue');
   assert.equal(telemetry.submissions, 1); assert.equal(telemetry.dispatches, 128);
   const state = await GpuSheet.prototype.brushState.call(h, 31, 32);
