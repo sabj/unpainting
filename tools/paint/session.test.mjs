@@ -348,7 +348,7 @@ test('pictures the model made itself are found, and the clock ends a session', a
     assert.deepEqual(ownPictures(dir), ['notes/mine.PNG', 'render.svg']);
     const at = f => path.join(dir, f); let asked = 0;
     // a command that ignores the first signal and has started a child of its own: both are ended
-    const cut = await runSession({ cmd: 'sh', args: ['-c', 'trap "" TERM; sleep 31 & echo $! > child.pid; sleep 30'], env: {} }, { cwd: dir, outFile: at('o'), errFile: at('e'), over: () => ++asked > 1, everyMs: 30, graceMs: 200 });
+    const cut = await runSession({ cmd: 'sh', args: ['-c', 'trap "" TERM; sleep 31 & echo $! > child.pid; sleep 30'], env: {} }, { cwd: dir, outFile: at('o'), errFile: at('e'), over: () => fs.existsSync(at('child.pid')) && ++asked > 1, everyMs: 30, graceMs: 200 }); // (ended once the child is written: a loaded machine may be slow to start it)
     assert.equal(cut.ended, 'budget reached'); await new Promise(r => setTimeout(r, 100));
     assert.throws(() => process.kill(Number(fs.readFileSync(at('child.pid'), 'utf8')), 0), /ESRCH/, 'the child it started is gone too');
     const done = await runSession({ cmd: 'sh', args: ['-c', 'echo hi'], env: {} }, { cwd: dir, outFile: at('o'), errFile: at('e'), over: () => false });
