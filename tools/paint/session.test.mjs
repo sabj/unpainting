@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { levelOf, OWN_SCRIPT_ONLY } from './levels.mjs';
 import { shapesHanded, checkWithheld, WITHHELD, autoHanded, AUTO_GIVEN_FOLDER } from './level4.mjs';
@@ -357,15 +358,18 @@ test('pictures the model made itself are found, and the clock ends a session', a
 
 const gone = (e, msg) => e.status === 3 && /the session is over/.test(String(e.stdout)) || assert.fail(`${msg}: exit ${e.status}, ${e.stdout}`);
 test('./unpaint says the session is over once the painting side has stopped, so a loop waiting on it ends', async () => {
-  const { dir, ledger } = folder(), run = args => execFileSync(path.join(dir, 'unpaint'), args, { cwd: dir, stdio: 'pipe', env: { ...process.env, UNPAINT_GONE_PAUSE: '0' } });
+  const { dir, ledger } = folder(), run = args => execFileSync(path.join(dir, 'unpaint'), args, { cwd: dir, stdio: 'pipe', env: { ...process.env, UNPAINT_GONE_PAUSE: '0', UNPAINT_RECHECK: '0' } });
   const server = sessionServer({ dir, ledger, look: looked, looks: 2, wallMinutes: 85, checkScript: s => s, compile: async () => compiled(1), everyMs: 50 });
+  const beat = path.join(dir, '.requests/alive'), old = new Date(Date.now() - 10 * 60000);
   try {
     server.start();
-    assert.ok(fs.existsSync(path.join(dir, '.requests/alive')), 'the painting side says it is answering');
+    assert.ok(fs.existsSync(beat), 'the painting side says it is answering');
+    fs.utimesSync(beat, old, old); await new Promise(r => setTimeout(r, 300));
+    assert.ok(Date.now() - fs.statSync(beat).mtimeMs < 5000, 'and goes on saying so while it runs');
     fs.writeFileSync(path.join(dir, '.requests/last'), '1-1\n');
     // killed outright: nothing touches .requests/alive any more, and once it is old a wait ends at once
     await server.stop(); fs.rmSync(path.join(dir, '.requests/ended'));
-    const old = new Date(Date.now() - 10 * 60000); fs.utimesSync(path.join(dir, '.requests/alive'), old, old);
+    fs.utimesSync(beat, old, old);
     assert.throws(() => run(['wait']), e => gone(e, 'a stale heartbeat'));
     // stopped as it should be: it says so, and no request is written
     fs.rmSync(path.join(dir, '.requests/alive')); fs.writeFileSync(path.join(dir, '.requests/ended'), '');
@@ -375,24 +379,41 @@ test('./unpaint says the session is over once the painting side has stopped, so 
   } finally { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('./unpaint reads an old heartbeat again before it says the session is over: a computer waking from sleep runs it before the painting side touches it', async () => {
+  const { dir, ledger } = folder(), beat = path.join(dir, '.requests/alive'), old = new Date(Date.now() - 10 * 60000);
+  const server = sessionServer({ dir, ledger, look: looked, looks: 2, wallMinutes: 85, checkScript: s => s, compile: async () => compiled(1), everyMs: 50 });
+  try {
+    fs.writeFileSync(beat, ''); fs.utimesSync(beat, old, old);
+    const asked = promisify(execFile)(path.join(dir, 'unpaint'), ['status'], { cwd: dir, env: { ...process.env, UNPAINT_GONE_PAUSE: '0', UNPAINT_RECHECK: '2' } });
+    await new Promise(r => setTimeout(r, 500)); server.start();
+    assert.match((await asked).stdout, /rendering units spent/);
+  } finally { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Date.now() - t0 < ms;) await new Promise(r => setTimeout(r, 50)); return ok(); };
 test('a session ends what its command left in its folder in a process group of its own; a process someone else started there is left alone', { skip: process.platform !== 'darwin' && 'reads working folders with lsof' }, async () => {
   const dir = tmp(), at = f => path.join(dir, f);
-  const other = (await import('node:child_process')).spawn('sleep', ['300'], { cwd: dir, stdio: 'ignore' });
+  const other = spawn('sleep', ['300'], { cwd: dir, stdio: 'ignore' });
+  // someone's shell in the folder whose own parent, outside it, has been adopted by launchd (as a terminal's shell is)
+  spawnSync('sh', ['-c', `sh -c 'echo $$ > "$2"; (cd "$1" && exec sleep 300) & echo $! >> "$2"; wait' _ "$1" "$2" &`, '_', dir, at('user.pid')], { cwd: '/', stdio: 'ignore' });
+  const users = () => { try { return fs.readFileSync(at('user.pid'), 'utf8').trim().split('\n').map(Number).filter(Boolean); } catch { return []; } };
   try {
+    assert.ok(await until(() => users().length === 2 && users().every(alive)), 'the shell is running');
     // the model's command starts a loop in a group of its own and ends: the loop outlives it
     const leave = `const c = require('child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' }); require('fs').writeFileSync('stray.pid', String(c.pid)); c.unref();`;
     const done = await runSession({ cmd: process.execPath, args: ['-e', leave], env: {} }, { cwd: dir, outFile: at('o'), errFile: at('e'), over: () => false });
     assert.equal(done.ended, 'done');
     assert.ok(await until(() => !alive(Number(fs.readFileSync(at('stray.pid'), 'utf8')))), 'the loop it left is ended');
     assert.ok(alive(other.pid), 'a process this side started in the folder is not the session\'s');
-  } finally { other.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+    assert.ok(users().every(alive), 'nor is a shell someone opened there');
+  } finally { other.kill('SIGKILL'); for (const p of users()) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } } fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a program running sessions that is stopped ends them first', async () => {
   const dir = tmp(), at = f => path.join(dir, f), session = path.join(HERE, 'session.mjs');
-  const host = (await import('node:child_process')).spawn(process.execPath, ['--input-type=module', '-e',
+  fs.mkdirSync(at('.requests'));
+  const host = spawn(process.execPath, ['--input-type=module', '-e',
     `const { runSession } = await import(${JSON.stringify(session)}); await runSession({ cmd: 'sh', args: ['-c', 'echo $$ > model.pid; exec sleep 300'], env: {} }, { cwd: ${JSON.stringify(dir)}, outFile: ${JSON.stringify(at('o'))}, errFile: ${JSON.stringify(at('e'))}, over: () => false });`], { stdio: 'ignore' });
   try {
     assert.ok(await until(() => fs.existsSync(at('model.pid')) && fs.readFileSync(at('model.pid'), 'utf8').trim(), 20000), 'the session started');
@@ -400,6 +421,7 @@ test('a program running sessions that is stopped ends them first', async () => {
     const ended = new Promise(r => host.on('exit', (code, sig) => r(sig))); host.kill('SIGTERM');
     assert.equal(await ended, 'SIGTERM', 'the program still stops on the signal');
     assert.ok(await until(() => !alive(model)), 'its session\'s command is ended with it');
+    assert.ok(fs.existsSync(at('.requests/ended')), 'and ./unpaint is told the session is over');
   } finally { host.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

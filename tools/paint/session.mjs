@@ -106,7 +106,9 @@ export const UNPAINT_SH = `#!/bin/sh
 d="$(cd "$(dirname "$0")" && pwd)"; r="$d/.requests"
 # the session is over, or the painting side has stopped answering: say so, and pause so a loop around this does not spin
 gone() { echo "the session is over: nothing will answer ./unpaint any more. Stop here: do not wait or ask again."; sleep "\${UNPAINT_GONE_PAUSE:-5}"; exit 3; }
-over() { [ -f "$r/ended" ] || [ -n "$(find "$r/alive" -mmin +${ALIVE_MINUTES} 2>/dev/null)" ]; }
+# an old heartbeat is read again a few seconds later: a computer waking from sleep can run this before the painting side touches it
+stale() { [ -n "$(find "$r/alive" -mmin +${ALIVE_MINUTES} 2>/dev/null)" ]; }
+over() { [ -f "$r/ended" ] && return 0; stale || return 1; sleep "\${UNPAINT_RECHECK:-5}"; [ -f "$r/ended" ] || stale; }
 case "\${1:-}" in
   status|plan|look|cost|show) over && gone; id="$(date +%s)-$$"; printf '%s\\n' "$*" > "$r/$id.tmp" && mv "$r/$id.tmp" "$r/$id.req" && printf '%s\\n' "$id" > "$r/last" ;;
   wait) over && gone; id="$(cat "$r/last" 2>/dev/null)"; [ -n "$id" ] || { echo "nothing to wait for"; exit 1; } ;;
@@ -797,7 +799,7 @@ export function runSession(call, { cwd, outFile, errFile, over, env = cleanEnv()
     let closed = false; const out = fs.openSync(outFile, 'w'), err = fs.openSync(errFile, 'w'), close = () => { if (closed) return; closed = true; fs.closeSync(out); fs.closeSync(err); };
     let child, cut = false, killer = null;
     try { child = spawn(call.cmd, call.args, { cwd, env: mine, stdio: ['ignore', out, err], detached: true }); } catch (e) { close(); resolve({ exit: null, ended: 'not started', error: e.message }); return; }
-    const end = sig => endSession(child.pid, cwd, sig);
+    const end = sig => endSession(child.pid, cwd, sig, child.exitCode === null && child.signalCode === null);
     if (child.pid) watchSession(child.pid, cwd);
     const timer = setInterval(() => { if (!cut && over()) { cut = true; end('SIGTERM'); killer = setTimeout(() => end('SIGKILL'), graceMs); } }, everyMs);
     child.on('error', e => { clearInterval(timer); if (child.pid) unwatchSession(child.pid); close(); resolve({ exit: null, ended: 'not started', error: `${e.code === 'ENOENT' ? `\`${call.cmd}\` is not installed or not on PATH` : e.message} (needs ${needsOf(call.cmd)})` }); });
@@ -814,7 +816,8 @@ export function runSession(call, { cwd, outFile, errFile, over, env = cleanEnv()
  */
 export function strays(cwd, model) {
   let real; try { real = fs.realpathSync(cwd); } catch { return []; }
-  const read = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch (e) { return String(e.stdout ?? ''); } };
+  // with a time limit: this also runs as the program is being stopped, and lsof can hang on a dead network mount
+  const read = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20, timeout: 10000 }); } catch (e) { return String(e.stdout ?? ''); } };
   const here = new Set(); let pid = 0;
   for (const line of read('lsof', ['-n', '-a', '-d', 'cwd', '-Fpn']).split('\n')) {
     if (line[0] === 'p') pid = Number(line.slice(1));
@@ -827,10 +830,15 @@ export function strays(cwd, model) {
   return [...here].filter(theirs);
 }
 
-/** End a session: the model's command's process group, and what it left in the folder in groups of its own. */
-function endSession(model, cwd, sig) {
-  try { process.kill(-model, sig); } catch { try { process.kill(model, sig); } catch { /* gone */ } }
+/** End a session: the model's command's process group, and what it left in the folder in groups of its own. The
+ * command's own pid is signalled alone only while it has not exited: once it has, that pid may be someone else's. */
+function endSession(model, cwd, sig, running = true) {
+  try { process.kill(-model, sig); } catch { if (running) try { process.kill(model, sig); } catch { /* gone */ } }
   for (const p of strays(cwd, model)) { try { process.kill(p, sig); } catch { /* gone */ } }
+}
+/** Marks a session's folder as ended, so ./unpaint says so at once instead of once the heartbeat is old. */
+function markEnded(cwd) {
+  try { if (fs.statSync(path.join(cwd, '.requests')).isDirectory()) safeWrite(cwd, HARNESS_MARKS[1], 'the session is over\n'); } catch { /* not a session's folder, or gone */ }
 }
 
 // The sessions running now. If this program is stopped (Ctrl-C, a kill, a time limit), it ends them first: they were
@@ -838,10 +846,10 @@ function endSession(model, cwd, sig) {
 const LIVE = new Map();
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 function onStopSignal(sig) {
-  for (const [model, cwd] of LIVE) endSession(model, cwd, 'SIGTERM');
+  for (const [model, cwd] of LIVE) { markEnded(cwd); endSession(model, cwd, 'SIGTERM'); }
   quietSessions(); process.kill(process.pid, sig); // then the signal does what it would have done
 }
-function onExit() { for (const [model, cwd] of LIVE) endSession(model, cwd, 'SIGKILL'); }
+function onExit() { for (const [model, cwd] of LIVE) { markEnded(cwd); endSession(model, cwd, 'SIGKILL'); } }
 function quietSessions() { for (const s of STOP_SIGNALS) process.removeListener(s, onStopSignal); process.removeListener('exit', onExit); }
 function watchSession(model, cwd) {
   if (!LIVE.size) { for (const s of STOP_SIGNALS) process.on(s, onStopSignal); process.on('exit', onExit); }
