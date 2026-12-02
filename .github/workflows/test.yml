@@ -16,6 +16,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 25
+      # ffmpeg: the drawing harness films each painting; zsh: the Mac mini's setup and the preparation scripts
+      - name: ffmpeg and zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh
       - run: npm ci --no-audit --no-fund
       - name: Node tests
         run: npm test

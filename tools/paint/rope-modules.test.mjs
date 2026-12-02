@@ -37,16 +37,17 @@ test('handed pictures: a line each in seen.md; what a command\'s log can show of
 });
 
 test('each level starts fresh with its 0.5.1 inputs', () => {
-  assert.deepEqual(Object.keys(LEVELS), ['L1', 'L2', 'L3', 'L4', 'L4-retry']); assert.deepEqual(BENCHMARK_LEVELS, ['L1', 'L2', 'L3', 'L4']); assert.throws(() => levelOf('L9'), /one of L1, L2, L3, L4, L4-retry/); assert.equal(DEFAULT_RETRIES, 1);
+  assert.deepEqual(Object.keys(LEVELS), ['L1', 'L2', 'L3', 'L4', 'L4b', 'L4-retry']); assert.deepEqual(BENCHMARK_LEVELS, ['L1', 'L2', 'L3', 'L4']); assert.throws(() => levelOf('L9'), /one of L1, L2, L3, L4, L4b, L4-retry/); assert.equal(DEFAULT_RETRIES, 1);
   const blank = {
     previous: false, plan: false, autoPlan: false, auto: false, shapes: false,
-    studiesOnly: false, preparedDrawing: false, namedForms: false,
+    studiesOnly: false, preparedDrawing: false, namedForms: false, openBook: false,
   };
   const prepared = { ...blank, autoPlan: true, auto: true, shapes: true, preparedDrawing: 'opt-in', namedForms: true };
   assert.deepEqual(handedAt(levelOf('L1'), {}), { ...blank, noInputs: true });
   assert.deepEqual(handedAt(levelOf('L2'), {}), { ...blank, studiesOnly: true });
   assert.deepEqual(handedAt(levelOf('L3'), {}), prepared);
   assert.deepEqual(handedAt(levelOf('L4'), { work: 'session' }), handedAt(levelOf('L3'), { work: 'rounds' }), 'L4: L3\'s inputs exactly');
+  assert.deepEqual(handedAt(levelOf('L4b'), { work: 'session' }), { ...prepared, openBook: true }, 'L4b: L4\'s inputs, open book');
   assert.deepEqual(BENCHMARK_LEVELS.map(l => LEVELS[l].work), ['rounds', 'rounds', 'rounds', 'session'], 'L1 to L3 fixed rounds, L4 an open session with tools');
   assert.throws(() => handedAt(levelOf('L4'), { work: 'rounds' }), /L4 is an open session with tools \(--work session\)/); assert.throws(() => handedAt(levelOf('L3'), { work: 'session' }), /L3 is fixed rounds/);
   assert.ok(Object.values(LEVELS).every(l => l.codePlan === false), 'no level hands over the code\'s plan as a choice');

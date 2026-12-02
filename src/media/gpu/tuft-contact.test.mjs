@@ -15,7 +15,9 @@ const pigment=b=>b.resP[0]+b.hairs.reduce((s,h)=>s+h.pig[0],0);
 // measured on the paper's relief in micrometres (paper-relief.mjs, 2026-11), with the tooth read in the height's own
 // units under the hairs (brush.mjs groundAt): a nearly dry tuft touches the crests of the coarse hills it rides
 // re-measured at rc8-next, where the brush meets the paper's valley (wash physics) on the relief in micrometres (grain)
-const expected={0.75:[723.9210211366153,723.913535467851,0,600.8653998099107],0.18:[0.07320902775973082,0.073233692208305,0,143.96505085714844]};
+// Water and pigment re-measured after the relief strength swing narrowed from .5 to .35 (paper-relief.mjs
+// STRENGTH_SWING, e0276330 in 0.5): the tuft's contact with the relief changed. Swing .5 reproduces the previous pins.
+const expected={0.75:[723.7336306696561,723.7262316932247,0,601.0410399101238],0.18:[0.12397018913179636,0.12400974333286285,0,147.45230499002503]};
 for(const load of [.75,.18]) test('native tuft matches measured contact contract with load '+load,()=>{
  const a=sheet(),ba=createBrush(options);dip(ba,{water:load,conc:[1]});
  const beforeW=water(ba),beforeP=pigment(ba);

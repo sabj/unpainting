@@ -25,6 +25,9 @@ async function getGpu() {
     Object.assign(globalThis, w.globals);
     const gpu = w.create([]);
     KEEP.push(gpu);
+    // a machine without a GPU (a CI runner) has no adapter, or only a software one: these tests skip there
+    const adapter = await gpu.requestAdapter(), info = adapter?.info ?? {};
+    if (!adapter || adapter.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`)) throw new Error('no hardware WebGPU adapter');
     return gpu;
   } catch (e) {
     if (process.env.GPU_REQUIRED === '1') throw e;

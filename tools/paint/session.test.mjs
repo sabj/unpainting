@@ -292,8 +292,9 @@ test('a session is started with a shell held to its folder; a model without a sh
   // muse: the same profile with its own sandbox off, also without a gate (the check of an author before a run), and eyes-only held when asked
   const wonder = sessionCall({ key: 'wonderfull-m', id: 'muse-wonder-full-1.0', effort: 'medium', cli: 'muse' }, { prompt: 'P', cwd: '/tmp/s', deny: ['/repo'], home: '/home/x', tmp: '/tmp' });
   assert.equal(wonder.cmd, 'sandbox-exec'); assert.deepEqual(wonder.args.slice(2, 4), ['muse', 'exec']); assert.ok(wonder.args.includes('--disable-sandbox')); assert.match(wonder.profile, /\(deny file-read\* file-write\* \(subpath "\/repo"\)/); assert.match(wonder.profile, /remote tcp "\*:443"/);
-  const wonderEyes = sessionCall({ key: 'wonderfull-m', id: 'muse-wonder-full-1.0', effort: 'medium', cli: 'muse' }, { prompt: 'P', cwd: '/tmp/s', deny: ['/repo'], home: '/home/x', tmp: '/tmp', eyesOnly: ['inputs/source.png'] });
-  assert.equal(wonderEyes.eyesHeld, true); assert.match(wonderEyes.profile, /\(deny file-read-data/);
+  // (muse's programs as viewersOf finds them, so this holds on a machine without muse; the darwin test below finds the real ones)
+  const wonderEyes = sessionCall({ key: 'wonderfull-m', id: 'muse-wonder-full-1.0', effort: 'medium', cli: 'muse' }, { prompt: 'P', cwd: '/tmp/s', deny: ['/repo'], home: '/home/x', tmp: '/tmp', eyesOnly: ['inputs/source.png'], findViewers: cli => [`/opt/${cli}/${cli}`, `/opt/${cli}/${cli}-bin-1`] });
+  assert.equal(wonderEyes.eyesHeld, true); assert.match(wonderEyes.profile, /\(deny file-read-data .*\(require-not \(require-any \(process-path "\/opt\/muse\/muse"\) \(process-path "\/opt\/muse\/muse-bin-1"\)\)\)/);
   assert.throws(() => sessionCall({ key: 'other', cli: 'ollama' }, { prompt: 'P', cwd: '/x' }), /needs a shell/);
   assert.match(seatbelt({ deny: ['/a "b'], write: ['/w'], cwd: '/c' }), /\(subpath "\/a \\"b"\)/);
   assert.deepEqual(cleanEnv({ HOME: '/h', PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', X_GRADE: '1', OPENAI_API_KEY: 'k', LC_ALL: 'C' }), { HOME: '/h', PATH: '/bin', OPENAI_API_KEY: 'k', LC_ALL: 'C' });

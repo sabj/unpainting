@@ -13,8 +13,9 @@ import { rasterizeRings, isFill } from '../../src/paint/methods/ink-vectors.mjs'
 // line, two bars a narrow gap apart, a blot, a thick branch.
 // (the segmentation python as the painter finds it: a git worktree without its own uses its main checkout's)
 const root = fileURLToPath(new URL('../../', import.meta.url)), python = segPythonFor(root);
+const skipNoPy = process.env.CI && !fs.existsSync(python) ? 'requires .venv-seg Python (not installed in Node-only CI)' : false;
 
-test('ink-vectors.py: a thin line thin and dark, a narrow gap open, a blot a fill, a thick branch a line, nothing drawn across a gap', async () => {
+test('ink-vectors.py: a thin line thin and dark, a narrow gap open, a blot a fill, a thick branch a line, nothing drawn across a gap', { skip: skipNoPy }, async () => {
   assert.ok(fs.existsSync(python), `the segmentation Python environment is missing (${python}); run npm run doctor`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-vectors-')), W = 160, H = 120, mm = 0.2;
   try {

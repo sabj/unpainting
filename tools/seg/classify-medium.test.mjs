@@ -12,8 +12,9 @@ import { segPythonFor } from '../paint/run.mjs';
 // a fitted stroke on a source line is ink, on a source edge a graphite lay-in, on blank paper dropped (tag-medium.py).
 // (the segmentation python as the painter finds it: a git worktree without its own uses its main checkout's)
 const root = fileURLToPath(new URL('../../', import.meta.url)), python = segPythonFor(root);
+const skipNoPy = process.env.CI && !fs.existsSync(python) ? 'requires .venv-seg Python (not installed in Node-only CI)' : false;
 
-test('classify-medium.py and drawing-fidelity.py: ink, pencil and none told apart; an invented background rejected', () => {
+test('classify-medium.py and drawing-fidelity.py: ink, pencil and none told apart; an invented background rejected', { skip: skipNoPy }, () => {
   assert.ok(fs.existsSync(python), `the segmentation Python environment is missing (${python}); run npm run doctor`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'classify-'));
   try {

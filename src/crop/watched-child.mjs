@@ -2,14 +2,28 @@
 // for ever; wall time alone cannot tell that from a slow CPU run, so the child's CPU time is sampled and only a child
 // whose CPU time has not moved for `idleMs` is killed. No retry, no other device: the caller fails the run.
 import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 
 export const IDLE_MS = 10 * 60 * 1000;
 const POLL_MS = 5000;
 // A child counts as busy when its CPU time grew by more than this share of the wall time since the last sample.
 const BUSY_SHARE = 0.01;
 
-/** CPU seconds (user + system) the process has used so far, from `ps -o cputime=` ([[dd-]hh:]mm:ss[.ff]); null if gone. */
+let ticksPerSecond = null;
+/** Linux: from /proc/PID/stat (utime and stime, in clock ticks). Its `ps` prints whole seconds, so a child busy for
+ * less than a second between two samples would read as idle. */
+function procCpuSeconds(pid) {
+  let text;
+  try { text = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); } catch { return null; }
+  const f = text.slice(text.lastIndexOf(')') + 2).split(' '); // the name, in parentheses, may hold spaces
+  ticksPerSecond ??= Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim()) || 100;
+  return (Number(f[11]) + Number(f[12])) / ticksPerSecond;
+}
+
+/** CPU seconds (user + system) the process has used so far, from `ps -o cputime=` ([[dd-]hh:]mm:ss[.ff]) on macOS and
+ * from /proc on Linux; null if gone. */
 export function psCpuSeconds(pid) {
+  if (process.platform === 'linux') return procCpuSeconds(pid);
   let text;
   try { text = execFileSync('ps', ['-o', 'cputime=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(text);
