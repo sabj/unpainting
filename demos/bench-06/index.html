@@ -1,73 +1,348 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Unpainting 0.6 Benchmark · Viewer</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Unpainting 0.6 benchmark · Viewer</title><link rel="icon" href="data:,">
 <style>
-  :root{color-scheme:dark;--bg:#1c1c1f;--panel:#26262a;--bd:#3a3a42;--tx:#f4f4f5;--mut:#a1a1aa;--acc:#ffb27a}
-  .nav{position:fixed;top:0;left:0;right:0;height:38px;background:#262629;border-bottom:1px solid #3f3f46;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:99;font-size:13px}
-  .nav a{color:var(--mut);text-decoration:none;padding:10px 0}
-  .nav a.on{color:#fff;border-bottom:2px solid var(--acc)}
-  *{box-sizing:border-box}
-  body{margin:0;padding-top:46px;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,sans-serif}
-  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--bd);position:sticky;top:38px;z-index:50}
-  .btn{background:#323238;color:#e4e4e7;border:1px solid #484852;border-radius:6px;padding:5px 11px;cursor:pointer;font-size:12.5px}
-  .btn.on{background:var(--acc);color:#18181b;border-color:var(--acc);font-weight:600}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;padding:14px 16px}
-  .card{background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
-  .card.ref{border-color:var(--acc)}
-  .card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#141416;cursor:zoom-in}
-  .card .fail{width:100%;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;background:#141416;color:var(--mut);font-size:12.5px;padding:12px;text-align:center}
-  .sec-hd{padding:14px 16px 4px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);display:flex;align-items:center;gap:10px}
-  .sec-hd::after{content:"";flex:1;height:1px;background:var(--bd)}
-  .ref-grid{display:grid;grid-template-columns:repeat(2,minmax(260px,380px));gap:14px;padding:6px 16px 12px}
-  .meta{padding:9px 11px;display:flex;flex-direction:column;gap:3px}
-  .nm{font-weight:700;font-size:13.5px;color:#fff;line-height:1.25}
-  .sc{font-size:12.5px;color:#d4d4d8;line-height:1.25}
-  .sc b{color:var(--acc);font-weight:700}
-  .note{padding:8px 16px 0;color:var(--mut);font-size:12.5px;max-width:1100px}
-  #lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:999;cursor:zoom-out}
-  #lb img{max-width:94vw;max-height:86vh;object-fit:contain}
+/* Adapted from Unpainting Studio's viewer: every painting of one subject on one screen, one shared zoom, one clock. */
+:root{--bg:#3a3a3d;--side:#29292c;--fg:#f4f4f5;--dim:#d2d2d7;--mut:#a9a9b1;--line:#55555c;--btn:#3d3d42;--hov:#4a4a50;--on:#f0f0f2;--onfg:#1b1b1e;--acc:#ffb27a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg)}
+body{color:var(--fg);font:14px/20px -apple-system,system-ui,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+a{color:var(--acc)}
+button,select{font:inherit;color:var(--fg);background:var(--btn);border:1px solid var(--line);border-radius:5px;padding:0 7px;height:26px;font-size:12.5px;font-weight:600}
+button{cursor:pointer;white-space:nowrap}button:hover{background:var(--hov)}
+button.on{background:var(--on);border-color:var(--on);color:var(--onfg)}
+button:disabled{color:#8b8b93;background:transparent;cursor:default}
+select{font-weight:500;padding:0 4px;cursor:pointer}
+input[type=range]{accent-color:var(--on);margin:0;height:20px}
+label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12.5px;color:var(--dim)}
+input[type=checkbox]{accent-color:var(--on);margin:0}
+#nav{flex:none;height:38px;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+#nav a{color:var(--dim);text-decoration:none}#nav a:hover{color:#fff}
+#nav .brand{color:#fff;font-weight:700}#nav .here{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+#nav .ext{margin-left:auto;font-weight:500}
+#top,#bar{flex:none;display:flex;align-items:center;gap:6px;padding:4px 8px;flex-wrap:wrap;row-gap:4px}
+.grp{display:flex}.grp button{border-radius:0;margin-left:-1px;padding:0 7px}.grp button:first-child{border-radius:5px 0 0 5px;margin-left:0}.grp button:last-child{border-radius:0 5px 5px 0}
+.grp button small{font-size:10px;opacity:.7;font-weight:500;margin-left:3px}
+.sp{flex:1;min-width:4px}
+#zread,#posread{min-width:2.6em;text-align:right;color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums}
+#scrub{flex:1 1 140px;min-width:80px}
+#main{flex:1;min-height:0;position:relative;overflow:hidden}
+#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:4px;gap:0}
+.ref-col,.mod-grid{display:grid;gap:5px;flex:none}
+.ref-col{padding-right:9px;margin-right:9px;border-right:1px solid var(--line)}
+.cell{min-width:0;display:flex;flex-direction:column}
+.vp{position:relative;overflow:hidden;background:var(--bg);cursor:grab;touch-action:none;flex:none}
+.vp.drag{cursor:grabbing}
+.vp img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;-webkit-user-drag:none}
+.vp img.px{image-rendering:pixelated}
+.vp .fail{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);background:#46464b;font-size:13px;padding:8px}
+.strip{height:34px;flex:none;padding:1px 3px;text-align:center;font-size:12.5px;line-height:16px;cursor:default}
+.strip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .l1{font-weight:700;color:#fff}
+.strip .l1 small{font-weight:500;color:var(--dim);font-size:12px}
+.strip .l2{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.strip .l2 b{color:var(--acc)}
+.slim .qp{display:none}
+#help{position:absolute;right:10px;top:6px;z-index:5;max-width:min(420px,calc(100% - 20px));background:#29292c;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:19px;color:var(--dim)}
+#help p{margin:0 0 6px}#help p:last-child{margin:0}
+/* phone: a scrolling two-column grid, the same strips */
+body.narrow #stage{position:static;display:grid;grid-template-columns:1fr 1fr;align-items:start;padding:4px;gap:6px 5px}
+body.narrow #main{overflow-y:auto}
+body.narrow .ref-col,body.narrow .mod-grid{display:contents}
+body.narrow .vp{width:100%!important}
+body.narrow #top .hidenarrow,body.narrow #bar .hidenarrow{display:none}
+body.narrow .vp{touch-action:pan-y}body.narrow.zoomed .vp{touch-action:none}
+@media (max-width:640px){#nav{gap:14px;padding:0 10px;font-size:13px}#nav .long{display:none}}
 </style></head><body>
-<nav class="nav">
-  <strong>Unpainting 0.6 Benchmark</strong>
-  <a class="on" href="./index.html">Viewer</a>
-  <a href="./graphs.html">Graphs</a>
-  <a href="./sources.html">Sources &amp; Elo</a>
-  <a href="https://github.com/sabj/unpainting/blob/0.6/bench/README.md" style="margin-left:auto">Docs &amp; Replicate ↗</a>
-</nav>
-<div class="bar" id="subjBar"></div>
-<p class="note">135 model paintings (1 failure, a lost match), 135 matches against Auto, 409 head-to-head. Numbers on a card are its painter&#x27;s Elo at that level (Auto 0.6 = 1000); &#x27;won N% vs Auto&#x27; is this painting&#x27;s share of quality readings won against Auto&#x27;s painting. Superseded runs are removed and not shown.</p>
-<div class="sec-hd">Reference · Original or target &amp; Auto 0.6</div><div class="ref-grid" id="refGrid"></div><div class="sec-hd">Models · ranked by Combined Elo</div><div class="grid" id="grid"></div>
-<p class="note" id="removed"></p>
-<div id="lb" onclick="this.style.display='none'"><img id="lbImg"><div id="lbCap" style="color:#e4e4e7;font-size:13px"></div></div>
+<nav id="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><a class="here" href="./index.html">Viewer</a><a href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a><a class="ext" href="https://github.com/sabj/unpainting/tree/main/bench#readme"><span class="long">Benchmark </span>README ↗</a></nav>
+<div id="top">
+ <div class="grp" id="subjGrp"></div>
+ <div class="grp" id="lvlGrp" title="Autonomy level"></div>
+ <select id="sortSel" title="Sort"><option value="elo">Sort: Elo</option><option value="q">Sort: Quality</option><option value="p">Sort: Process</option><option value="fam">Sort: Model</option></select>
+ <span class="sp"></span>
+ <button id="zout" class="hidenarrow" title="Zoom out">&minus;</button><button id="zin" class="hidenarrow" title="Zoom in">+</button><span id="zread"></span><button id="fit" title="Fit (F)">Fit</button>
+ <button id="helpBtn" title="What the numbers mean">?</button>
+</div>
+<div id="main"><div id="stage"></div>
+ <div id="help" hidden>
+  <p>Every painting of one subject, from the fair 0.6 run set. Scroll on any painting (double-tap on a phone) to zoom; all of them zoom and pan together. Click one to see it alone. Play runs every painting from blank paper to finished, together, by how far along each one is.</p>
+  <p>Elo is this painting's own rating from every match it played (against Auto 0.6, which is 1000, and against other models' paintings of the same subject). Q is quality, P is process; Elo combines them. The painter's rating over all five subjects is on <a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a>.</p>
+  <p id="credit"></p>
+ </div>
+</div>
+<div id="bar">
+ <button id="play" title="Play (Space)">Play</button>
+ <button id="back" title="Step back (,)">&#x2039;</button><button id="fwd" title="Step on (.)">&#x203a;</button>
+ <input id="scrub" type="range" min="0" max="23" value="23" step="1" aria-label="How far along the painting is">
+ <span id="posread"></span>
+ <select id="speed" aria-label="Speed" class="hidenarrow"><option value="2">Slow</option><option value="4" selected>Normal</option><option value="8">Fast</option></select>
+ <label class="hidenarrow"><input type="checkbox" id="loop">Loop</label>
+</div>
+<script src="data.js"></script>
 <script>
-const DATA = [{"id": "mittens-closeup-qs", "title": "Mittens", "credit": "photo by Sam Jackson, made into a watercolour image with an image generator", "ref": "Target", "orig": "./img/mittens--original.webp", "auto": "./img/mittens--auto--Auto.webp", "cards": [{"label": "Codex Astra 6.3 [Med] · L3", "level": "L3", "img": "./img/mittens--astra63-m--L3.webp", "failed": false, "elo": 1334, "q": 1443, "p": 1271, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L4", "level": "L4", "img": "./img/mittens--astra63-m--L4.webp", "failed": false, "elo": 1210, "q": 1329, "p": 1143, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L2", "level": "L2", "img": "./img/mittens--astra63-m--L2.webp", "failed": false, "elo": 1137, "q": 1414, "p": 956, "w": 100.0}, {"label": "Codex Sol 6.2 [Med] · L2", "level": "L2", "img": "./img/mittens--sol62-m--L2.webp", "failed": false, "elo": 1089, "q": 1165, "p": 1032, "w": 75.0}, {"label": "Gemini 4 Carbon [Hi] · L3", "level": "L3", "img": "./img/mittens--carbon-high--L3.webp", "failed": false, "elo": 1053, "q": 1090, "p": 1027, "w": 75.0}, {"label": "Gemini 4 Carbon [Med] · L4", "level": "L4", "img": "./img/mittens--carbon-m--L4.webp", "failed": false, "elo": 1021, "q": 1012, "p": 1032, "w": 75.0}, {"label": "Gemini 4 Carbon [Hi] · L2", "level": "L2", "img": "./img/mittens--carbon-high--L2.webp", "failed": false, "elo": 1019, "q": 960, "p": 1071, "w": 50.0}, {"label": "Codex Sol 6.1 [Med] · L3", "level": "L3", "img": "./img/mittens--sol-m--L3.webp", "failed": false, "elo": 1016, "q": 1071, "p": 975, "w": 50.0}, {"label": "Gemini 4 Carbon [Hi] · L1", "level": "L1", "img": "./img/mittens--carbon-high--L1.webp", "failed": false, "elo": 1011, "q": 974, "p": 1049, "w": 50.0}, {"label": "Codex Astra 6.2 [Med] · L2", "level": "L2", "img": "./img/mittens--astra-m--L2.webp", "failed": false, "elo": 996, "q": 1123, "p": 873, "w": 75.0}, {"label": "Claude Fable 5.2 [Med] · L4", "level": "L4", "img": "./img/mittens--fable-m--L4.webp", "failed": false, "elo": 988, "q": 964, "p": 1010, "w": 50.0}, {"label": "Codex Astra 6.2 [Med] · L4", "level": "L4", "img": "./img/mittens--astra-m--L4.webp", "failed": false, "elo": 980, "q": 1081, "p": 888, "w": 87.5}, {"label": "Claude Opus 5.5 [Med] · L3", "level": "L3", "img": "./img/mittens--opus-m--L3.webp", "failed": false, "elo": 969, "q": 997, "p": 942, "w": 0.0}, {"label": "Gemini 4 Neon [Med] · L4", "level": "L4", "img": "./img/mittens--neon-m--L4.webp", "failed": false, "elo": 968, "q": 882, "p": 1043, "w": 25.0}, {"label": "Codex Sol 6.1 [Med] · L2", "level": "L2", "img": "./img/mittens--sol-m--L2.webp", "failed": false, "elo": 938, "q": 926, "p": 946, "w": 75.0}, {"label": "Gemini 4 Neon [Med] · L2", "level": "L2", "img": "./img/mittens--neon-m--L2.webp", "failed": false, "elo": 912, "q": 799, "p": 1000, "w": 12.5}, {"label": "Claude Opus 5.5 [Med] · L4", "level": "L4", "img": "./img/mittens--opus-m--L4.webp", "failed": false, "elo": 896, "q": 779, "p": 987, "w": 50.0}, {"label": "Claude Opus 5.5 [Med] · L2", "level": "L2", "img": "./img/mittens--opus-m--L2.webp", "failed": false, "elo": 862, "q": 786, "p": 910, "w": 0.0}, {"label": "Codex Sol 6.2 [Med] · L3", "level": "L3", "img": "./img/mittens--sol62-m--L3.webp", "failed": false, "elo": 852, "q": 855, "p": 836, "w": 50.0}, {"label": "Gemini 4 Neon [Med] · L3", "level": "L3", "img": "./img/mittens--neon-m--L3.webp", "failed": false, "elo": 826, "q": 739, "p": 886, "w": 50.0}, {"label": "Gemini 4 Neon [Med] · L1", "level": "L1", "img": "./img/mittens--neon-m--L1.webp", "failed": false, "elo": 805, "q": 745, "p": 842, "w": 37.5}, {"label": "Codex Sol 6.2 [Med] · L4", "level": "L4", "img": "./img/mittens--sol62-m--L4.webp", "failed": false, "elo": 781, "q": 694, "p": 834, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L3", "level": "L3", "img": "./img/mittens--sonnet-m--L3.webp", "failed": false, "elo": 748, "q": 563, "p": 865, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L3", "level": "L3", "img": "./img/mittens--wonderfull-m--L3.webp", "failed": false, "elo": 708, "q": 493, "p": 851, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L2", "level": "L2", "img": "./img/mittens--wonderfull-m--L2.webp", "failed": false, "elo": 628, "q": 585, "p": 611, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L4", "level": "L4", "img": "./img/mittens--sonnet-m--L4.webp", "failed": false, "elo": 560, "q": 327, "p": 686, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L2", "level": "L2", "img": "./img/mittens--sonnet-m--L2.webp", "failed": false, "elo": 509, "q": 268, "p": 639, "w": 0.0}], "removed": 6, "removedWhy": {"L4 not at medium effort (Astra 6.2 high, n=1)": 1, "superseded: L4 without the starting pictures": 4, "Sol 6.1 L4 n=1 (Sol 6.2 replaces Sol 6.1)": 1}}, {"id": "turner-esseillon-qs", "title": "Turner · L'Esseillon", "credit": "Joseph Mallord William Turner, The Fort of L'Esseillon, Val de la Maurienne, France, 1835–36 · The Metropolitan Museum of Art", "ref": "Original", "orig": "./img/turner--original.webp", "auto": "./img/turner--auto--Auto.webp", "cards": [{"label": "Codex Astra 6.3 [Med] · L3", "level": "L3", "img": "./img/turner--astra63-m--L3.webp", "failed": false, "elo": 1334, "q": 1443, "p": 1271, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L4", "level": "L4", "img": "./img/turner--astra63-m--L4.webp", "failed": false, "elo": 1210, "q": 1329, "p": 1143, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L2", "level": "L2", "img": "./img/turner--astra63-m--L2.webp", "failed": false, "elo": 1137, "q": 1414, "p": 956, "w": 100.0}, {"label": "Codex Sol 6.2 [Med] · L2", "level": "L2", "img": "./img/turner--sol62-m--L2.webp", "failed": false, "elo": 1089, "q": 1165, "p": 1032, "w": 100.0}, {"label": "Gemini 4 Carbon [Hi] · L3", "level": "L3", "img": "./img/turner--carbon-high--L3.webp", "failed": false, "elo": 1053, "q": 1090, "p": 1027, "w": 100.0}, {"label": "Gemini 4 Carbon [Med] · L4", "level": "L4", "img": "./img/turner--carbon-m--L4.webp", "failed": false, "elo": 1021, "q": 1012, "p": 1032, "w": 100.0}, {"label": "Gemini 4 Carbon [Hi] · L2", "level": "L2", "img": "./img/turner--carbon-high--L2.webp", "failed": false, "elo": 1019, "q": 960, "p": 1071, "w": 50.0}, {"label": "Codex Sol 6.1 [Med] · L3", "level": "L3", "img": "./img/turner--sol-m--L3.webp", "failed": false, "elo": 1016, "q": 1071, "p": 975, "w": 87.5}, {"label": "Gemini 4 Carbon [Hi] · L1", "level": "L1", "img": "./img/turner--carbon-high--L1.webp", "failed": false, "elo": 1011, "q": 974, "p": 1049, "w": 50.0}, {"label": "Codex Astra 6.2 [Med] · L2", "level": "L2", "img": "./img/turner--astra-m--L2.webp", "failed": false, "elo": 996, "q": 1123, "p": 873, "w": 100.0}, {"label": "Claude Fable 5.2 [Med] · L4", "level": "L4", "img": "./img/turner--fable-m--L4.webp", "failed": false, "elo": 988, "q": 964, "p": 1010, "w": 87.5}, {"label": "Codex Astra 6.2 [Med] · L4", "level": "L4", "img": "./img/turner--astra-m--L4.webp", "failed": false, "elo": 980, "q": 1081, "p": 888, "w": 75.0}, {"label": "Claude Opus 5.5 [Med] · L3", "level": "L3", "img": "./img/turner--opus-m--L3.webp", "failed": false, "elo": 969, "q": 997, "p": 942, "w": 100.0}, {"label": "Gemini 4 Neon [Med] · L4", "level": "L4", "img": "./img/turner--neon-m--L4.webp", "failed": false, "elo": 968, "q": 882, "p": 1043, "w": 50.0}, {"label": "Codex Sol 6.1 [Med] · L2", "level": "L2", "img": "./img/turner--sol-m--L2.webp", "failed": false, "elo": 938, "q": 926, "p": 946, "w": 75.0}, {"label": "Gemini 4 Neon [Med] · L2", "level": "L2", "img": "./img/turner--neon-m--L2.webp", "failed": false, "elo": 912, "q": 799, "p": 1000, "w": 50.0}, {"label": "Claude Opus 5.5 [Med] · L4", "level": "L4", "img": "./img/turner--opus-m--L4.webp", "failed": false, "elo": 896, "q": 779, "p": 987, "w": 50.0}, {"label": "Claude Opus 5.5 [Med] · L2", "level": "L2", "img": "./img/turner--opus-m--L2.webp", "failed": false, "elo": 862, "q": 786, "p": 910, "w": 100.0}, {"label": "Codex Sol 6.2 [Med] · L3", "level": "L3", "img": "./img/turner--sol62-m--L3.webp", "failed": false, "elo": 852, "q": 855, "p": 836, "w": 75.0}, {"label": "Gemini 4 Neon [Med] · L3", "level": "L3", "img": "./img/turner--neon-m--L3.webp", "failed": false, "elo": 826, "q": 739, "p": 886, "w": 75.0}, {"label": "Gemini 4 Neon [Med] · L1", "level": "L1", "img": "./img/turner--neon-m--L1.webp", "failed": false, "elo": 805, "q": 745, "p": 842, "w": 0.0}, {"label": "Codex Sol 6.2 [Med] · L4", "level": "L4", "img": "./img/turner--sol62-m--L4.webp", "failed": false, "elo": 781, "q": 694, "p": 834, "w": 25.0}, {"label": "Claude Sonnet 5.5 [Med] · L3", "level": "L3", "img": "./img/turner--sonnet-m--L3.webp", "failed": false, "elo": 748, "q": 563, "p": 865, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L3", "level": "L3", "img": "./img/turner--wonderfull-m--L3.webp", "failed": false, "elo": 708, "q": 493, "p": 851, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L2", "level": "L2", "img": "./img/turner--wonderfull-m--L2.webp", "failed": false, "elo": 628, "q": 585, "p": 611, "w": 12.5}, {"label": "Claude Sonnet 5.5 [Med] · L4", "level": "L4", "img": "./img/turner--sonnet-m--L4.webp", "failed": false, "elo": 560, "q": 327, "p": 686, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L2", "level": "L2", "img": "./img/turner--sonnet-m--L2.webp", "failed": false, "elo": 509, "q": 268, "p": 639, "w": 0.0}], "removed": 4, "removedWhy": {"superseded: L4 without the starting pictures": 4}}, {"id": "manet-morisot-fan-crop-qs", "title": "Manet · Morisot", "credit": "Édouard Manet, Portrait of Berthe Morisot with a Fan, 1874 (detail) · Art Institute of Chicago", "ref": "Original", "orig": "./img/manet--original.webp", "auto": "./img/manet--auto--Auto.webp", "cards": [{"label": "Codex Astra 6.3 [Med] · L3", "level": "L3", "img": "./img/manet--astra63-m--L3.webp", "failed": false, "elo": 1334, "q": 1443, "p": 1271, "w": 87.5}, {"label": "Codex Astra 6.3 [Med] · L4", "level": "L4", "img": "./img/manet--astra63-m--L4.webp", "failed": false, "elo": 1210, "q": 1329, "p": 1143, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L2", "level": "L2", "img": "./img/manet--astra63-m--L2.webp", "failed": false, "elo": 1137, "q": 1414, "p": 956, "w": 100.0}, {"label": "Codex Sol 6.2 [Med] · L2", "level": "L2", "img": "./img/manet--sol62-m--L2.webp", "failed": false, "elo": 1089, "q": 1165, "p": 1032, "w": 87.5}, {"label": "Gemini 4 Carbon [Hi] · L3", "level": "L3", "img": "./img/manet--carbon-high--L3.webp", "failed": false, "elo": 1053, "q": 1090, "p": 1027, "w": 50.0}, {"label": "Gemini 4 Carbon [Med] · L4", "level": "L4", "img": "./img/manet--carbon-m--L4.webp", "failed": false, "elo": 1021, "q": 1012, "p": 1032, "w": 100.0}, {"label": "Gemini 4 Carbon [Hi] · L2", "level": "L2", "img": "./img/manet--carbon-high--L2.webp", "failed": false, "elo": 1019, "q": 960, "p": 1071, "w": 75.0}, {"label": "Codex Sol 6.1 [Med] · L3", "level": "L3", "img": "./img/manet--sol-m--L3.webp", "failed": false, "elo": 1016, "q": 1071, "p": 975, "w": 0.0}, {"label": "Gemini 4 Carbon [Hi] · L1", "level": "L1", "img": "./img/manet--carbon-high--L1.webp", "failed": false, "elo": 1011, "q": 974, "p": 1049, "w": 75.0}, {"label": "Codex Astra 6.2 [Med] · L2", "level": "L2", "img": "./img/manet--astra-m--L2.webp", "failed": false, "elo": 996, "q": 1123, "p": 873, "w": 25.0}, {"label": "Claude Fable 5.2 [Med] · L4", "level": "L4", "img": "./img/manet--fable-m--L4.webp", "failed": false, "elo": 988, "q": 964, "p": 1010, "w": 25.0}, {"label": "Codex Astra 6.2 [Med] · L4", "level": "L4", "img": "./img/manet--astra-m--L4.webp", "failed": false, "elo": 980, "q": 1081, "p": 888, "w": 75.0}, {"label": "Claude Opus 5.5 [Med] · L3", "level": "L3", "img": "./img/manet--opus-m--L3.webp", "failed": false, "elo": 969, "q": 997, "p": 942, "w": 100.0}, {"label": "Gemini 4 Neon [Med] · L4", "level": "L4", "img": "./img/manet--neon-m--L4.webp", "failed": false, "elo": 968, "q": 882, "p": 1043, "w": 25.0}, {"label": "Codex Sol 6.1 [Med] · L2", "level": "L2", "img": "./img/manet--sol-m--L2.webp", "failed": false, "elo": 938, "q": 926, "p": 946, "w": 50.0}, {"label": "Gemini 4 Neon [Med] · L2", "level": "L2", "img": "./img/manet--neon-m--L2.webp", "failed": false, "elo": 912, "q": 799, "p": 1000, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L4", "level": "L4", "img": "./img/manet--opus-m--L4.webp", "failed": false, "elo": 896, "q": 779, "p": 987, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L2", "level": "L2", "img": "./img/manet--opus-m--L2.webp", "failed": false, "elo": 862, "q": 786, "p": 910, "w": 0.0}, {"label": "Codex Sol 6.2 [Med] · L3", "level": "L3", "img": "./img/manet--sol62-m--L3.webp", "failed": false, "elo": 852, "q": 855, "p": 836, "w": 25.0}, {"label": "Gemini 4 Neon [Med] · L3", "level": "L3", "img": "./img/manet--neon-m--L3.webp", "failed": false, "elo": 826, "q": 739, "p": 886, "w": 0.0}, {"label": "Gemini 4 Neon [Med] · L1", "level": "L1", "img": "./img/manet--neon-m--L1.webp", "failed": false, "elo": 805, "q": 745, "p": 842, "w": 25.0}, {"label": "Codex Sol 6.2 [Med] · L4", "level": "L4", "img": "./img/manet--sol62-m--L4.webp", "failed": false, "elo": 781, "q": 694, "p": 834, "w": 25.0}, {"label": "Claude Sonnet 5.5 [Med] · L3", "level": "L3", "img": "./img/manet--sonnet-m--L3.webp", "failed": false, "elo": 748, "q": 563, "p": 865, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L3", "level": "L3", "img": "./img/manet--wonderfull-m--L3.webp", "failed": false, "elo": 708, "q": 493, "p": 851, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L2", "level": "L2", "img": "./img/manet--wonderfull-m--L2.webp", "failed": false, "elo": 628, "q": 585, "p": 611, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L4", "level": "L4", "img": "./img/manet--sonnet-m--L4.webp", "failed": false, "elo": 560, "q": 327, "p": 686, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L2", "level": "L2", "img": "./img/manet--sonnet-m--L2.webp", "failed": false, "elo": 509, "q": 268, "p": 639, "w": 0.0}], "removed": 4, "removedWhy": {"superseded: L4 without the starting pictures": 4}}, {"id": "prout-laundresses-qs", "title": "Prout · Laundresses", "credit": "Samuel Prout, Laundresses before the Wasserturm, Nuremberg · National Gallery of Art, Washington", "ref": "Original", "orig": "./img/prout--original.webp", "auto": "./img/prout--auto--Auto.webp", "cards": [{"label": "Codex Astra 6.3 [Med] · L3", "level": "L3", "img": "./img/prout--astra63-m--L3.webp", "failed": false, "elo": 1334, "q": 1443, "p": 1271, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L4", "level": "L4", "img": "./img/prout--astra63-m--L4.webp", "failed": false, "elo": 1210, "q": 1329, "p": 1143, "w": 100.0}, {"label": "Codex Astra 6.3 [Med] · L2", "level": "L2", "img": "./img/prout--astra63-m--L2.webp", "failed": false, "elo": 1137, "q": 1414, "p": 956, "w": 100.0}, {"label": "Codex Sol 6.2 [Med] · L2", "level": "L2", "img": "./img/prout--sol62-m--L2.webp", "failed": false, "elo": 1089, "q": 1165, "p": 1032, "w": 50.0}, {"label": "Gemini 4 Carbon [Hi] · L3", "level": "L3", "img": "./img/prout--carbon-high--L3.webp", "failed": false, "elo": 1053, "q": 1090, "p": 1027, "w": 25.0}, {"label": "Gemini 4 Carbon [Med] · L4", "level": "L4", "img": "./img/prout--carbon-m--L4.webp", "failed": false, "elo": 1021, "q": 1012, "p": 1032, "w": 0.0}, {"label": "Gemini 4 Carbon [Hi] · L2", "level": "L2", "img": "./img/prout--carbon-high--L2.webp", "failed": false, "elo": 1019, "q": 960, "p": 1071, "w": 50.0}, {"label": "Codex Sol 6.1 [Med] · L3", "level": "L3", "img": "./img/prout--sol-m--L3.webp", "failed": false, "elo": 1016, "q": 1071, "p": 975, "w": 50.0}, {"label": "Gemini 4 Carbon [Hi] · L1", "level": "L1", "img": "./img/prout--carbon-high--L1.webp", "failed": false, "elo": 1011, "q": 974, "p": 1049, "w": 50.0}, {"label": "Codex Astra 6.2 [Med] · L2", "level": "L2", "img": "./img/prout--astra-m--L2.webp", "failed": false, "elo": 996, "q": 1123, "p": 873, "w": 25.0}, {"label": "Claude Fable 5.2 [Med] · L4", "level": "L4", "img": "./img/prout--fable-m--L4.webp", "failed": false, "elo": 988, "q": 964, "p": 1010, "w": 50.0}, {"label": "Codex Astra 6.2 [Med] · L4", "level": "L4", "img": "./img/prout--astra-m--L4.webp", "failed": false, "elo": 980, "q": 1081, "p": 888, "w": 75.0}, {"label": "Claude Opus 5.5 [Med] · L3", "level": "L3", "img": "./img/prout--opus-m--L3.webp", "failed": false, "elo": 969, "q": 997, "p": 942, "w": 75.0}, {"label": "Gemini 4 Neon [Med] · L4", "level": "L4", "img": "./img/prout--neon-m--L4.webp", "failed": false, "elo": 968, "q": 882, "p": 1043, "w": 50.0}, {"label": "Codex Sol 6.1 [Med] · L2", "level": "L2", "img": "./img/prout--sol-m--L2.webp", "failed": false, "elo": 938, "q": 926, "p": 946, "w": 37.5}, {"label": "Gemini 4 Neon [Med] · L2", "level": "L2", "img": "./img/prout--neon-m--L2.webp", "failed": false, "elo": 912, "q": 799, "p": 1000, "w": 25.0}, {"label": "Claude Opus 5.5 [Med] · L4", "level": "L4", "img": "./img/prout--opus-m--L4.webp", "failed": false, "elo": 896, "q": 779, "p": 987, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L2", "level": "L2", "img": "./img/prout--opus-m--L2.webp", "failed": false, "elo": 862, "q": 786, "p": 910, "w": 50.0}, {"label": "Codex Sol 6.2 [Med] · L3", "level": "L3", "img": null, "failed": true, "elo": 852, "q": 855, "p": 836, "w": null}, {"label": "Gemini 4 Neon [Med] · L3", "level": "L3", "img": "./img/prout--neon-m--L3.webp", "failed": false, "elo": 826, "q": 739, "p": 886, "w": 0.0}, {"label": "Gemini 4 Neon [Med] · L1", "level": "L1", "img": "./img/prout--neon-m--L1.webp", "failed": false, "elo": 805, "q": 745, "p": 842, "w": 25.0}, {"label": "Codex Sol 6.2 [Med] · L4", "level": "L4", "img": "./img/prout--sol62-m--L4.webp", "failed": false, "elo": 781, "q": 694, "p": 834, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L3", "level": "L3", "img": "./img/prout--sonnet-m--L3.webp", "failed": false, "elo": 748, "q": 563, "p": 865, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L3", "level": "L3", "img": "./img/prout--wonderfull-m--L3.webp", "failed": false, "elo": 708, "q": 493, "p": 851, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L2", "level": "L2", "img": "./img/prout--wonderfull-m--L2.webp", "failed": false, "elo": 628, "q": 585, "p": 611, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L4", "level": "L4", "img": "./img/prout--sonnet-m--L4.webp", "failed": false, "elo": 560, "q": 327, "p": 686, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L2", "level": "L2", "img": "./img/prout--sonnet-m--L2.webp", "failed": false, "elo": 509, "q": 268, "p": 639, "w": 0.0}], "removed": 4, "removedWhy": {"superseded: L4 without the starting pictures": 4}}, {"id": "white-ships-1488-qs", "title": "Sargent · White Ships", "credit": "John Singer Sargent, White Ships, 1908 · Brooklyn Museum", "ref": "Original", "orig": "./img/ships--original.webp", "auto": "./img/ships--auto--Auto.webp", "cards": [{"label": "Codex Astra 6.3 [Med] · L3", "level": "L3", "img": "./img/ships--astra63-m--L3.webp", "failed": false, "elo": 1334, "q": 1443, "p": 1271, "w": 75.0}, {"label": "Codex Astra 6.3 [Med] · L4", "level": "L4", "img": "./img/ships--astra63-m--L4.webp", "failed": false, "elo": 1210, "q": 1329, "p": 1143, "w": 50.0}, {"label": "Codex Astra 6.3 [Med] · L2", "level": "L2", "img": "./img/ships--astra63-m--L2.webp", "failed": false, "elo": 1137, "q": 1414, "p": 956, "w": 62.5}, {"label": "Codex Sol 6.2 [Med] · L2", "level": "L2", "img": "./img/ships--sol62-m--L2.webp", "failed": false, "elo": 1089, "q": 1165, "p": 1032, "w": 0.0}, {"label": "Gemini 4 Carbon [Hi] · L3", "level": "L3", "img": "./img/ships--carbon-high--L3.webp", "failed": false, "elo": 1053, "q": 1090, "p": 1027, "w": 0.0}, {"label": "Gemini 4 Carbon [Med] · L4", "level": "L4", "img": "./img/ships--carbon-m--L4.webp", "failed": false, "elo": 1021, "q": 1012, "p": 1032, "w": 0.0}, {"label": "Gemini 4 Carbon [Hi] · L2", "level": "L2", "img": "./img/ships--carbon-high--L2.webp", "failed": false, "elo": 1019, "q": 960, "p": 1071, "w": 0.0}, {"label": "Codex Sol 6.1 [Med] · L3", "level": "L3", "img": "./img/ships--sol-m--L3.webp", "failed": false, "elo": 1016, "q": 1071, "p": 975, "w": 25.0}, {"label": "Gemini 4 Carbon [Hi] · L1", "level": "L1", "img": "./img/ships--carbon-high--L1.webp", "failed": false, "elo": 1011, "q": 974, "p": 1049, "w": 0.0}, {"label": "Codex Astra 6.2 [Med] · L2", "level": "L2", "img": "./img/ships--astra-m--L2.webp", "failed": false, "elo": 996, "q": 1123, "p": 873, "w": 25.0}, {"label": "Claude Fable 5.2 [Med] · L4", "level": "L4", "img": "./img/ships--fable-m--L4.webp", "failed": false, "elo": 988, "q": 964, "p": 1010, "w": 0.0}, {"label": "Codex Astra 6.2 [Med] · L4", "level": "L4", "img": "./img/ships--astra-m--L4.webp", "failed": false, "elo": 980, "q": 1081, "p": 888, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L3", "level": "L3", "img": "./img/ships--opus-m--L3.webp", "failed": false, "elo": 969, "q": 997, "p": 942, "w": 12.5}, {"label": "Gemini 4 Neon [Med] · L4", "level": "L4", "img": "./img/ships--neon-m--L4.webp", "failed": false, "elo": 968, "q": 882, "p": 1043, "w": 0.0}, {"label": "Codex Sol 6.1 [Med] · L2", "level": "L2", "img": "./img/ships--sol-m--L2.webp", "failed": false, "elo": 938, "q": 926, "p": 946, "w": 0.0}, {"label": "Gemini 4 Neon [Med] · L2", "level": "L2", "img": "./img/ships--neon-m--L2.webp", "failed": false, "elo": 912, "q": 799, "p": 1000, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L4", "level": "L4", "img": "./img/ships--opus-m--L4.webp", "failed": false, "elo": 896, "q": 779, "p": 987, "w": 0.0}, {"label": "Claude Opus 5.5 [Med] · L2", "level": "L2", "img": "./img/ships--opus-m--L2.webp", "failed": false, "elo": 862, "q": 786, "p": 910, "w": 0.0}, {"label": "Codex Sol 6.2 [Med] · L3", "level": "L3", "img": "./img/ships--sol62-m--L3.webp", "failed": false, "elo": 852, "q": 855, "p": 836, "w": 25.0}, {"label": "Gemini 4 Neon [Med] · L3", "level": "L3", "img": "./img/ships--neon-m--L3.webp", "failed": false, "elo": 826, "q": 739, "p": 886, "w": 0.0}, {"label": "Gemini 4 Neon [Med] · L1", "level": "L1", "img": "./img/ships--neon-m--L1.webp", "failed": false, "elo": 805, "q": 745, "p": 842, "w": 0.0}, {"label": "Codex Sol 6.2 [Med] · L4", "level": "L4", "img": "./img/ships--sol62-m--L4.webp", "failed": false, "elo": 781, "q": 694, "p": 834, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L3", "level": "L3", "img": "./img/ships--sonnet-m--L3.webp", "failed": false, "elo": 748, "q": 563, "p": 865, "w": 12.5}, {"label": "Muse Wonder Full [Med] · L3", "level": "L3", "img": "./img/ships--wonderfull-m--L3.webp", "failed": false, "elo": 708, "q": 493, "p": 851, "w": 0.0}, {"label": "Muse Wonder Full [Med] · L2", "level": "L2", "img": "./img/ships--wonderfull-m--L2.webp", "failed": false, "elo": 628, "q": 585, "p": 611, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L4", "level": "L4", "img": "./img/ships--sonnet-m--L4.webp", "failed": false, "elo": 560, "q": 327, "p": 686, "w": 0.0}, {"label": "Claude Sonnet 5.5 [Med] · L2", "level": "L2", "img": "./img/ships--sonnet-m--L2.webp", "failed": false, "elo": 509, "q": 268, "p": 639, "w": 0.0}], "removed": 6, "removedWhy": {"superseded: L4 without the starting pictures": 6}}];
-const LV = ["ALL","L4","L3","L2","L1"];
-const _qp = new URLSearchParams(location.search || location.hash.replace(/^#/, ""));
-const _s = _qp.get("s") || _qp.get("subject");
-let cur = Math.max(0, DATA.findIndex(d => d.id === _s));
-let lvl = LV.includes((_qp.get("lvl") || _qp.get("level") || "").toUpperCase()) ? (_qp.get("lvl") || _qp.get("level")).toUpperCase() : "ALL";
-function syncUrl(){ try{ const u=new URLSearchParams(); u.set("s",DATA[cur].id); if(lvl!=="ALL") u.set("lvl",lvl); history.replaceState(null,"","?"+u.toString()); }catch(e){} }
-function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]); }
-function render() {
-  const s = DATA[cur];
-  document.getElementById("subjBar").innerHTML = DATA.map((x, i) => `<button class="btn ${i===cur?'on':''}" onclick="cur=${i};render()">${esc(x.title)}</button>`).join("")
-    + `<span style="margin-left:auto;color:var(--mut);font-size:12px">Level:</span>`
-    + LV.map(l => `<button class="btn ${l===lvl?'on':''}" onclick="lvl='${l}';render()">${l}</button>`).join("");
-  document.getElementById("refGrid").innerHTML =
-    `<div class="card ref"><img src="${s.orig}" data-cap="${esc(s.ref + ' · ' + s.title + ' (' + s.credit + ')')}"><div class="meta"><span class="nm">${s.ref} · ${esc(s.title)}</span><span class="sc"><b>Reference</b> · ${esc(s.credit)}</span></div></div>`
-  + `<div class="card ref"><img src="${s.auto}" data-cap="Auto 0.6 · Elo 1000"><div class="meta"><span class="nm">Auto 0.6 (house baseline)</span><span class="sc"><b>1000</b> by definition · $0 API</span></div></div>`;
-  let h = "";
-  for (const c of s.cards.filter(c => lvl === "ALL" || c.level === lvl)) {
-    const sc = c.elo == null ? "not on the ladder" : `<b>${c.elo}</b> Combined · Q ${c.q} · P ${c.p}` + (c.w != null ? ` · won ${Math.round(c.w)}% vs Auto` : "");
-    const pic = c.img ? `<img loading="lazy" src="${c.img}" data-cap="${esc(c.label + ' · Combined ' + c.elo)}">` : `<div class="fail">${c.failed ? "Failed run (no painting): counts as a lost match" : "painting not found"}</div>`;
-    h += `<div class="card">${pic}<div class="meta"><span class="nm">${esc(c.label)}</span><span class="sc">${sc}</span></div></div>`;
-  }
-  document.getElementById("grid").innerHTML = h;
-  document.getElementById("removed").textContent = s.removed ? `Removed, not shown: ${Object.entries(s.removedWhy).map(([w,n]) => n + " " + w).join("; ")}.` : "";
-  syncUrl();
+(function(){
+"use strict";
+var D = window.BENCH06, SUB = D.subjects, STEPS = D.steps, LAST = STEPS - 1;
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function mk(tag, cls, parent){ var e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
+function each(sel, f){ Array.prototype.forEach.call(document.querySelectorAll(sel), f); }
+function delay(ms){ return new Promise(function(ok){ setTimeout(ok, ms); }); }
+
+var st = { si: 0, lvl: "4", sort: "elo", solo: null };
+var V = { z: 1, x: 0, y: 0 };         // the shared view: zoom, and pan as a fraction of the picture
+var pos = LAST, playing = false, playId = 0, buildId = 0;
+var panels = [];                       // {card, vp, img, url, W, H, prep}
+var stage = $("stage"), main = $("main");
+
+function subj(){ return SUB[st.si]; }
+function AR(){ var s = subj(); return s.w / s.h; }
+function lvlOk(c){ return st.lvl === "" || c.lvl === st.lvl; }
+function score(c){ return c.failed ? -1 : st.sort === "q" ? c.q : st.sort === "p" ? c.pe : c.elo; }
+function models(){
+  return subj().cards.filter(lvlOk).sort(function(a, b){
+    if (st.sort === "fam") return a.fam - b.fam || (+b.lvl) - (+a.lvl);
+    return (score(b) || 0) - (score(a) || 0) || (b.q || 0) - (a.q || 0);
+  });
 }
-document.addEventListener("click", e => { const im = e.target.closest("img[data-cap]"); if (!im) return; document.getElementById("lbImg").src = im.src; document.getElementById("lbCap").textContent = im.dataset.cap; document.getElementById("lb").style.display = "flex"; });
-render();
+function urlAt(c, i){ if (!c.dir) return null; return i >= LAST || !c.seq ? c.dir + "/still.webp" : c.dir + "/f" + String(c.seq[i]).padStart(2, "0") + ".webp"; }
+
+// ---------- controls ----------
+function syncControls(){
+  var s = subj();
+  $("subjGrp").innerHTML = ""; SUB.forEach(function(x, i){ var b = mk("button", i === st.si ? "on" : "", $("subjGrp")); b.textContent = x.title.split(" · ")[0]; b.title = x.title; b.onclick = function(){ pickSubject(i); }; });
+  var cnt = { "": s.cards.length }; s.cards.forEach(function(c){ cnt[c.lvl] = (cnt[c.lvl] || 0) + 1; });
+  $("lvlGrp").innerHTML = "";
+  ["", "1", "2", "3", "4"].forEach(function(l){ var b = mk("button", l === st.lvl ? "on" : "", $("lvlGrp")); b.innerHTML = (l ? "L" + l : "All") + "<small>" + (cnt[l] || 0) + "</small>"; b.onclick = function(){ st.lvl = l; st.solo = null; build(); }; });
+  $("sortSel").value = st.sort;
+  $("credit").innerHTML = "<b>" + esc(s.ref) + ":</b> " + esc(s.credit) + ".";
+  try { var q = new URLSearchParams(); q.set("s", s.id); if (st.lvl !== "4") q.set("lvl", st.lvl ? "L" + st.lvl : "all"); if (st.sort !== "elo") q.set("sort", st.sort); history.replaceState(null, "", "?" + q.toString()); } catch (e) {}
+}
+function pickSubject(i){ st.si = (i + SUB.length) % SUB.length; st.solo = null; V = { z: 1, x: 0, y: 0 }; build(); }
+
+// ---------- build ----------
+function strip(cell, c, kind){
+  var d = mk("div", "strip", cell), l1 = mk("div", "l1", d), l2 = mk("div", "l2", d), s = subj();
+  if (kind === "target") { l1.textContent = s.ref + " · " + s.title; l2.textContent = s.credit; d.title = s.ref + ": " + s.credit; }
+  else if (kind === "auto") { l1.textContent = "Auto 0.6"; l2.innerHTML = "Elo <b>1000</b> · baseline"; d.title = "Unpainting's own painter, no model"; }
+  else if (c.failed) { l1.innerHTML = esc(c.label) + " <small>L" + c.lvl + "</small>"; l2.textContent = "failed run"; d.title = "Failed run: no painting. It counts as a lost match."; }
+  else {
+    l1.innerHTML = esc(c.label) + " <small>L" + c.lvl + "</small>";
+    l2.innerHTML = c.elo != null ? "Elo <b>" + c.elo + "</b><span class=qp> · Q " + c.q + " · P " + c.pe + "</span>" : "";
+    d.title = c.label + " L" + c.lvl + (c.elo != null ? "\nElo " + c.elo + " · Quality " + c.q + " · Process " + c.pe + " · " + c.n + " matches" : "");
+  }
+}
+function panel(host, c, kind){
+  var cell = mk("div", "cell", host), vp = mk("div", "vp", cell), p = { card: c, kind: kind, vp: vp, img: null, url: null, prep: {}, W: 0, H: 0 };
+  if (c && c.failed) { mk("div", "fail", vp).textContent = "Failed run: no painting"; }
+  strip(cell, c, kind); bindVp(p); clickSolo(p); return p;
+}
+function want(p, i){ return p.kind === "target" ? subj().target : urlAt(p.card, i); }
+function build(){
+  var my = ++buildId; stopPlay(); syncControls();
+  var s = subj(), el = document.createElement("div"); el.id = "stage";
+  var list = st.solo ? [st.solo] : [["target", null], ["auto", s.auto]].concat(models().map(function(c){ return ["model", c]; }));
+  var P = [], refN = 0;
+  if (!st.solo) {
+    var refCol = mk("div", "ref-col", el), grid = mk("div", "mod-grid", el); refN = 2;
+    list.forEach(function(x, k){ P.push(panel(k < 2 ? refCol : grid, x[1], x[0])); });
+  } else { var g1 = mk("div", "mod-grid", el); P.push(panel(g1, st.solo[1], st.solo[0])); }
+  el.dataset.refN = refN;
+  stage.replaceWith(el); stage = el; panels = P;
+  arrange(); layoutAll();
+  P.forEach(function(p){ var u = want(p, pos); if (u) show(p, u); });
+  updatePlayUI();
+}
+
+// ---------- layout: the largest pictures that fit the screen (Studio's arrange) ----------
+var GAP = 5, SPLIT = 19, STRIP = 34, PAD = 4;
+function narrow(){ return innerWidth < 640; }
+function arrange(){
+  document.body.classList.toggle("narrow", narrow());
+  var ar = AR(), n = panels.length;
+  if (narrow()) {
+    var w = Math.floor((main.clientWidth - 2 * PAD - GAP) / (n === 1 ? 1 : 2));
+    if (n === 1) w = main.clientWidth - 2 * PAD;
+    stage.style.gridTemplateColumns = n === 1 ? "1fr" : "1fr 1fr";
+    panels.forEach(function(p){ p.W = w; p.H = Math.round(w / ar); p.vp.style.height = p.H + "px"; p.vp.style.width = w + "px"; p.vp.parentNode.classList.toggle("slim", w < 175); });
+    return;
+  }
+  stage.style.gridTemplateColumns = "";
+  var W = main.clientWidth - 2 * PAD, H = main.clientHeight - 2 * PAD, refN = +stage.dataset.refN, m = n - refN, cand = [], bw = 0;
+  var refW = 0;
+  if (refN) {
+    var refCol = stage.querySelector(".ref-col");
+    var refHMax = (H - (refN - 1) * GAP) / refN - STRIP;
+    refW = Math.max(72, Math.floor(Math.min(refHMax * ar, W * 0.22)));
+    var refH = Math.round(refW / ar);
+    refCol.style.gridTemplateColumns = refW + "px"; refCol.style.gridAutoRows = (refH + STRIP) + "px";
+    panels.slice(0, refN).forEach(function(p){ p.W = refW; p.H = refH; });
+  }
+  var mW = refN ? W - refW - SPLIT : W;
+  for (var c = 1; c <= Math.max(1, m); c++) {
+    var r = Math.ceil(m / c), w2 = Math.min((mW - GAP * (c - 1)) / c, ((H - GAP * (r - 1)) / r - STRIP) * ar);
+    cand.push({ c: c, w: w2, empty: r * c - m }); if (w2 > bw) bw = w2;
+  }
+  cand = cand.filter(function(x){ return x.w >= 0.97 * bw; }).sort(function(a, b){ return a.empty - b.empty || b.w - a.w; });
+  var best = cand[0], mw = Math.max(60, Math.floor(best.w)), mh = Math.round(mw / ar), grid = stage.querySelector(".mod-grid");
+  grid.style.gridTemplateColumns = "repeat(" + best.c + "," + mw + "px)"; grid.style.gridAutoRows = (mh + STRIP) + "px";
+  panels.slice(refN).forEach(function(p){ p.W = mw; p.H = mh; });
+  panels.forEach(function(p){ p.vp.style.width = p.W + "px"; p.vp.style.height = p.H + "px"; p.vp.parentNode.classList.toggle("slim", p.W < 175); });
+}
+function layout(p){
+  var im = p.img; if (!im || !p.W) return;
+  var W = p.W, H = p.H, r = im.naturalWidth / im.naturalHeight || AR(), lw = Math.min(W, H * r), lh = lw / r;
+  if (Math.abs(r / (W / H) - 1) < 0.012) { lw = W; lh = H; }
+  im.style.width = lw + "px"; im.style.height = lh + "px";
+  im.style.transform = "translate(" + ((W - lw) / 2 + V.x * lw) + "px," + ((H - lh) / 2 + V.y * lh) + "px) scale(" + V.z + ")";
+  im.classList.toggle("px", V.z * lw * (devicePixelRatio || 1) / im.naturalWidth > 1.001);
+}
+function layoutAll(){ panels.forEach(layout); document.body.classList.toggle("zoomed", V.z > 1.001); $("zread").textContent = Math.abs(V.z - 1) < 0.005 ? "" : V.z.toFixed(1) + "×"; $("fit").classList.toggle("on", Math.abs(V.z - 1) < 0.005 && !V.x && !V.y); }
+
+// ---------- pictures: decoded off the page, then swapped in one step (never blank) ----------
+function prep(p, url){
+  if (!p.prep[url]) {
+    var im = new Image(); im.decoding = "async"; im.draggable = false; im.alt = ""; im.src = url;
+    p.prep[url] = im.decode().then(function(){ return im; }, function(){ delete p.prep[url]; return null; });   // a failed load is tried again next time
+  }
+  return p.prep[url];
+}
+function place(p, im, url){
+  if (!im || p.url === url) return;
+  im.alt = p.kind === "target" ? subj().ref : p.card ? p.card.label : "";
+  if (p.img) p.vp.replaceChild(im, p.img); else p.vp.insertBefore(im, p.vp.firstChild);
+  p.img = im; p.url = url; delete p.prep[url]; layout(p);
+}
+function show(p, url){ p.want = url; return prep(p, url).then(function(im){ if (p.want === url) place(p, im, url); }); }
+// Every film panel to step i together: those decoded within `wait` ms change in the same instant; a slow one follows.
+function showAll(i, wait){
+  var jobs = [];
+  panels.forEach(function(p){
+    if (p.kind === "target" || !p.card || !p.card.dir) return;
+    var u = urlAt(p.card, i); p.want = u; if (p.url === u) return;
+    var j = { p: p, u: u, im: null, done: false }; j.pr = prep(p, u).then(function(im){ j.im = im; j.done = true; }); jobs.push(j);
+  });
+  if (!jobs.length) return Promise.resolve();
+  return Promise.race([Promise.all(jobs.map(function(j){ return j.pr; })), delay(wait)]).then(function(){
+    jobs.forEach(function(j){ if (j.done) { if (j.p.want === j.u) place(j.p, j.im, j.u); } else j.pr.then(function(){ if (j.p.want === j.u) place(j.p, j.im, j.u); }); });
+  });
+}
+function ahead(i){ panels.forEach(function(p){ if (p.card && p.card.dir && p.kind !== "target") for (var k = 1; k <= 3; k++) if (i + k <= LAST) prep(p, urlAt(p.card, i + k)); }); }
+
+// ---------- playback: one clock for every panel ----------
+function updatePlayUI(){
+  $("play").textContent = playing ? "Pause" : "Play"; $("play").classList.toggle("on", playing);
+  if (document.activeElement !== $("scrub")) $("scrub").value = pos;
+  $("posread").textContent = Math.round(100 * pos / LAST) + "%";
+  $("posread").title = "step " + (pos + 1) + " of " + STEPS;
+}
+function stopPlay(){ playing = false; playId++; updatePlayUI(); }
+function run(my){
+  if (my !== playId) return;
+  var fps = +$("speed").value || 4, i = pos + 1, t0 = performance.now();
+  ahead(i);
+  showAll(i, Math.max(400, 2500 / fps)).then(function(){
+    if (my !== playId) return;
+    pos = i; updatePlayUI();
+    if (pos >= LAST) {
+      if ($("loop").checked) { setTimeout(function(){ if (my === playId) { pos = 0; showAll(0, 800).then(function(){ updatePlayUI(); setTimeout(function(){ run(my); }, 500); }); } }, 1500); return; }
+      playing = false; updatePlayUI(); return;
+    }
+    setTimeout(function(){ run(my); }, Math.max(0, t0 + 1000 / fps - performance.now()));
+  });
+}
+function togglePlay(){
+  if (playing) { stopPlay(); return; }
+  playing = true; var my = ++playId; updatePlayUI();
+  if (pos >= LAST) { pos = 0; ahead(0); showAll(0, 1500).then(function(){ if (my !== playId) return; updatePlayUI(); setTimeout(function(){ run(my); }, 400); }); }
+  else run(my);
+}
+var seekBusy = false, seekNext = null;
+function seek(i){
+  if (playing) stopPlay();
+  pos = Math.max(0, Math.min(LAST, i)); updatePlayUI();
+  if (seekBusy) { seekNext = pos; return; }
+  seekBusy = true;
+  showAll(pos, 300).then(function(){ seekBusy = false; if (seekNext != null) { var g = seekNext; seekNext = null; seek(g); } });
+}
+
+// ---------- shared zoom: wheel, pinch, drag; every panel shows the same place ----------
+function zoomAt(p, mx, my, nz){
+  nz = Math.max(1, Math.min(40, nz));
+  var fw = Math.min(p.W, p.H * AR()), fh = fw / AR(), ox = (p.W - fw) / 2, oy = (p.H - fh) / 2;
+  var u = (mx - ox - V.x * fw) / (fw * V.z), v = (my - oy - V.y * fh) / (fh * V.z);
+  V.x = (mx - ox - u * fw * nz) / fw; V.y = (my - oy - v * fh * nz) / fh; V.z = nz;
+  if (nz === 1) { V.x = 0; V.y = 0; }
+  layoutAll();
+}
+function zoomBy(k){ var p = panels[panels.length > 2 ? 2 : 0]; if (p) zoomAt(p, p.W / 2, p.H / 2, V.z * k); }
+function bindVp(p){
+  var vp = p.vp, pts = {}, pinch = null;
+  vp.addEventListener("wheel", function(e){
+    e.preventDefault(); var r = vp.getBoundingClientRect();
+    zoomAt(p, e.clientX - r.left, e.clientY - r.top, V.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  vp.addEventListener("pointerdown", function(e){
+    if (e.button) return; vp.setPointerCapture(e.pointerId); pts[e.pointerId] = [e.clientX, e.clientY];
+    var ids = Object.keys(pts);
+    if (ids.length === 2) {
+      var a = pts[ids[0]], b = pts[ids[1]], r = vp.getBoundingClientRect();
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: V.z, cx: (a[0] + b[0]) / 2 - r.left, cy: (a[1] + b[1]) / 2 - r.top };
+      return;
+    }
+    vp.classList.add("drag"); var sx = e.clientX, sy = e.clientY, x0 = V.x, y0 = V.y;
+    vp.onpointermove = function(ev){
+      if (!pts[ev.pointerId]) return; pts[ev.pointerId] = [ev.clientX, ev.clientY];
+      var k = Object.keys(pts);
+      if (pinch && k.length === 2) { var a = pts[k[0]], b = pts[k[1]]; zoomAt(p, pinch.cx, pinch.cy, pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); return; }
+      if (V.z <= 1) return;
+      var fw = Math.min(p.W, p.H * AR()); V.x = x0 + (ev.clientX - sx) / fw; V.y = y0 + (ev.clientY - sy) / (fw / AR()); layoutAll();
+    };
+  });
+  function up(e){ delete pts[e.pointerId]; if (Object.keys(pts).length < 2) pinch = null; if (!Object.keys(pts).length) { vp.onpointermove = null; vp.classList.remove("drag"); } }
+  vp.addEventListener("pointerup", up); vp.addEventListener("pointercancel", up);
+  vp.addEventListener("dblclick", function(e){ var r = vp.getBoundingClientRect(); zoomAt(p, e.clientX - r.left, e.clientY - r.top, V.z > 1.01 ? 1 : 3); });
+}
+function clickSolo(p){   // a click (not a drag) shows that painting alone; a click again, or Esc, goes back
+  var x0 = 0, y0 = 0, moved = false, timer = null;
+  p.vp.addEventListener("pointerdown", function(e){ x0 = e.clientX; y0 = e.clientY; moved = false; }, true);
+  p.vp.addEventListener("pointermove", function(e){ if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 5) moved = true; }, true);
+  p.vp.addEventListener("click", function(e){
+    if (moved || e.detail > 1) { clearTimeout(timer); return; }
+    timer = setTimeout(function(){ if (st.solo) { st.solo = null; build(); } else if (panels.length > 1) { st.solo = [p.kind, p.card]; build(); } }, 260);
+  });
+}
+
+// ---------- wiring ----------
+$("sortSel").onchange = function(){ this.blur(); st.sort = this.value; build(); };
+$("fit").onclick = function(){ V = { z: 1, x: 0, y: 0 }; layoutAll(); };
+$("zin").onclick = function(){ zoomBy(1.5); }; $("zout").onclick = function(){ zoomBy(1 / 1.5); };
+$("helpBtn").onclick = function(){ $("help").hidden = !$("help").hidden; $("helpBtn").classList.toggle("on", !$("help").hidden); };
+$("play").onclick = togglePlay;
+$("back").onclick = function(){ seek(pos - 1); }; $("fwd").onclick = function(){ seek(pos + 1); };
+$("scrub").max = LAST; $("scrub").oninput = function(){ seek(+this.value); }; $("scrub").onchange = function(){ this.blur(); };
+document.addEventListener("click", function(e){ if (e.target.tagName === "BUTTON") e.target.blur(); });
+var rz = null; addEventListener("resize", function(){ clearTimeout(rz); rz = setTimeout(function(){ arrange(); layoutAll(); }, 60); });
+addEventListener("keydown", function(e){
+  var tg = (e.target.tagName || "").toLowerCase();
+  if (e.metaKey || e.ctrlKey || e.altKey || tg === "select") return;
+  if (e.key === " ") { e.preventDefault(); if (!e.repeat) togglePlay(); }
+  else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); pickSubject(st.si - 1); }
+  else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); pickSubject(st.si + 1); }
+  else if (e.key === ",") seek(pos - (e.shiftKey ? 6 : 1));
+  else if (e.key === ".") seek(pos + (e.shiftKey ? 6 : 1));
+  else if (e.key === "f" || e.key === "F") $("fit").onclick();
+  else if (e.key === "Escape") { if (st.solo) { st.solo = null; build(); } else $("help").hidden = true; }
+});
+
+// ?s=SUBJECT&lvl=L4|all&sort=elo|q|p|fam
+var q = new URLSearchParams(location.search || location.hash.replace(/^#/, ""));
+var s0 = (q.get("s") || q.get("subject") || "").toLowerCase();
+SUB.forEach(function(s, i){ if (s0 && (s.id === s0 || s.id.indexOf(s0) === 0)) st.si = i; });
+var l0 = (q.get("lvl") || q.get("level") || "").toLowerCase().replace(/^l/, "");
+if (/^[1-4]$/.test(l0)) st.lvl = l0; else if (l0 === "all" || l0 === "0") st.lvl = "";
+if (["elo", "q", "p", "fam"].indexOf(q.get("sort")) >= 0) st.sort = q.get("sort");
+build();
+window.__viewer = { st: st, V: function(){ return V; }, pos: function(){ return pos; }, playing: function(){ return playing; }, panels: function(){ return panels; } };
+})();
 </script></body></html>
