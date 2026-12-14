@@ -25,6 +25,6 @@ for (const suite of ['source', 'bench']) test(`${suite} test launcher lets Node 
 test('test launcher rejects an unknown suite before starting Node tests', () => {
   const result = spawnSync(process.execPath, [runner, 'unknown'], { encoding: 'utf8', timeout: 10000 });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /choose source, physics, rest or bench/);
+  assert.match(result.stderr, /choose source, physics, lab, rest or bench/);
   assert.equal(result.stdout, '');
 });
