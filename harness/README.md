@@ -37,6 +37,8 @@ node harness/rebench.mjs --vms root@203.0.113.7,root@203.0.113.8 --out work/rebe
 
 Start the VM as root from an image with PyTorch and CUDA, with `NVIDIA_DRIVER_CAPABILITIES=all` in its environment. `vm-sync.mjs` installs what else it needs (`vm-setup.sh`) and fails unless the VM has this checkout's `src/` tree and WebGPU reports the NVIDIA GPU. Sync again after any commit that changes `src/`. The checkout goes to `/root/unpainting`; `UNPAINT_VM_REPO` moves it.
 
+Checked on a RunPod pod (RTX 4090, `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404`): the first sync took 82 s and Auto's Mittens 17 minutes.
+
 A VM that cannot be reached is waited out for up to `UNPAINT_VM_WAIT_MINUTES` (default 30) while its painting goes on.
 
 A run with a provider's command line can outlive the credential it started with. `vm-call.mjs` then asks again every minute for up to `UNPAINT_VM_AUTH_WAIT_MINUTES` (default 240). To hand it fresh credentials:
