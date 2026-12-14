@@ -18,14 +18,32 @@ permissions:
   contents: read
 
 jobs:
+  # The physics tests are slow on the runner's software GPU (about 25 minutes), so they run only when the physics,
+  # Paint Lab, the packages or this workflow changed, and on a run started by hand.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      physics: ${{ steps.diff.outputs.physics }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^(src/physics/|demos/lab/|package(-lock)?\.json$|scripts/test-runner\.mjs$|\.github/workflows/test\.yml$)'; then
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "physics=false" >> "$GITHUB_OUTPUT"
+          fi
+
   node:
     runs-on: ubuntu-latest
-    # on the runner's software GPU the suite takes about 40 minutes of machine time: two halves side by side
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,16 +56,31 @@ jobs:
       # the preparation scripts' Python (line tracing, study simplification); SAM's torch is left out
       - name: Python environment
         run: python3 -m venv .venv-seg && .venv-seg/bin/pip install -q numpy scipy scikit-image Pillow opencv-python-headless
-      - name: WebGPU adapter
-        run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
-      - name: Node tests
-        run: npm test -- --test-shard=${{ matrix.shard }}/2
+      - name: Node tests, all but the physics
+        run: node scripts/test-runner.mjs rest
       - name: Benchmark records and generated results
-        if: matrix.shard == 1
         run: npm run bench:test
       - name: Stroke-plan example
-        if: matrix.shard == 1
         run: npm run example:plan
+
+  physics:
+    needs: changes
+    if: needs.changes.outputs.physics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      # ffmpeg films each painting; zsh runs the preparation scripts; the Mesa Vulkan driver gives WebGPU a software adapter
+      - name: ffmpeg, zsh and a software Vulkan driver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh mesa-vulkan-drivers libvulkan1
+      - run: npm ci --no-audit --no-fund
+      - name: WebGPU adapter
+        run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
+      - name: Physics tests
+        run: node scripts/test-runner.mjs physics
 
   # Spore Studies' own suite: one serial file of about 8 min here, an
   # estimated 12-16 min on a hosted runner, in parallel with the job above.
