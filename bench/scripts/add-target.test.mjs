@@ -22,9 +22,9 @@ test('coarseMap reproduces the shape and values of a published coarse map', asyn
 test('addTarget writes the target, its coarse map, its crops.json entry and its V4/V5 subject', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'add-target-'));
   try {
-    fs.mkdirSync(path.join(root, 'v2'), { recursive: true }); fs.mkdirSync(path.join(root, 'v4v5'));
+    fs.mkdirSync(path.join(root, 'v2'), { recursive: true });
     fs.copyFileSync(path.join(V2, 'crops.json'), path.join(root, 'v2', 'crops.json'));
-    fs.copyFileSync(path.join(BENCH, 'v4v5', 'subjects.json'), path.join(root, 'v4v5', 'subjects.json'));
+    fs.copyFileSync(path.join(BENCH, 'subjects.json'), path.join(root, 'subjects.json'));
     const { entry } = await addTarget({ image: path.join(V2, 'targets', 'sargent.png'), task: 'harbour', name: 'Harbour',
       style: 'loose watercolor: boats at a harbour wall', medium: 'none', source: 'test image', licence: 'public domain', crop: [0, 0, 200, 150], width: 160, root });
     assert.deepEqual([entry.width, entry.height], [160, 120]);
@@ -32,7 +32,7 @@ test('addTarget writes the target, its coarse map, its crops.json entry and its 
     const map = readJson(path.join(root, 'v2', 'targets', 'harbour-coarse.json'));
     assert.equal(map.cols * map.rows, map.cells.length);
     assert.equal(readJson(path.join(root, 'v2', 'crops.json')).crops.at(-1).task, 'harbour');
-    const subject = readJson(path.join(root, 'v4v5', 'subjects.json')).subjects.harbour;
+    const subject = readJson(path.join(root, 'subjects.json')).subjects.harbour;
     assert.equal(subject.taskStyle, 'loose watercolor');
     // the subject is painted at source scale: the target's own width, at the crops' 0.259 mm a cell
     assert.deepEqual([subject.width, subject.sheetmm], [160, 41.44]);

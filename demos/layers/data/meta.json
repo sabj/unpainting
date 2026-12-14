@@ -17,7 +17,9 @@
     "data/f0010.webp",
     "data/f0011.webp",
     "data/f0012.webp",
-    "data/f0013.webp"
+    "data/f0013.webp",
+    "data/f0014.webp",
+    "data/f0015.webp"
   ],
   "labels": "data/subjects.png",
   "subjects": [
@@ -35,6 +37,8 @@
     "left garden bed",
     "right garden bed",
     "paved path",
+    "tree shadow on wall",
+    "path shadow",
     "left stone wall",
     "right stone wall",
     "wall lamp left",
@@ -45,45 +49,63 @@
   ],
   "stages": [
     {
-      "key": "drawing-1",
+      "key": "frisket-1",
+      "group": "frisket",
+      "label": "Reserve lights",
+      "frames": [
+        1,
+        1
+      ]
+    },
+    {
+      "key": "drawing-2",
       "group": "drawing",
       "label": "Ink drawing",
       "frames": [
-        1,
-        2
+        2,
+        3
       ],
       "ink": true
     },
     {
-      "key": "paint-0-3",
+      "key": "paint-0-4",
       "group": "paint-0",
       "label": "First washes",
       "frames": [
-        3,
-        6
+        4,
+        7
       ]
     },
     {
-      "key": "paint-1-7",
+      "key": "paint-1-8",
       "group": "paint-1",
-      "label": "Windows & shadow",
+      "label": "Building color",
       "frames": [
-        7,
-        9
+        8,
+        10
       ]
     },
     {
-      "key": "paint-2-10",
+      "key": "paint-2-11",
       "group": "paint-2",
-      "label": "Foliage & final washes",
+      "label": "Final washes",
       "frames": [
-        10,
-        13
+        11,
+        14
+      ]
+    },
+    {
+      "key": "finished-15",
+      "group": "finished",
+      "label": "Finished sheet",
+      "frames": [
+        15,
+        15
       ]
     }
   ],
   "source": {
-    "code": "e027633009f5306f8acacdebf60f43984aa1f54d",
+    "code": "efb032864f95031fe6853eb28d3cd8fad32c04dc",
     "dirty": false,
     "brush": "section",
     "backend": {
@@ -113,81 +135,93 @@
       },
       {
         "savedFrame": 1,
+        "stage": "frisket",
+        "value": null,
+        "sha256": "8c65811532d21aef0b8e4cf86fb9fc0922631b65b609a3e13338b404085d84a6"
+      },
+      {
+        "savedFrame": 2,
         "stage": "drawing",
         "value": null,
-        "sha256": "77c34ef2901cd8c97091ccb79c2d25f3eea23a0192becd56bcb3ac27176e2100"
+        "sha256": "88b7ab1be2bbe8e9ca79db0d4c7c97fe897f5b1cf2b1313f5823fd07850fc003"
       },
       {
-        "savedFrame": 10,
+        "savedFrame": 3,
         "stage": "drawing",
         "value": null,
-        "sha256": "0c5930552db9f0e771e046327028e8824bd0b8a029645d61dfc12f3461682f21"
+        "sha256": "e13014985af44c253cc5ba5c20eb0b02a4cad937e1ee1bd92ede8ef688ecacdf"
       },
       {
-        "savedFrame": 11,
+        "savedFrame": 4,
         "stage": "paint",
         "value": 1,
-        "sha256": "6b95e5d83db58465b9e16a7815891440915b4ff92413accc318ba2fc42e55b03"
+        "sha256": "3e17c97e129a7abcf77df55bdd84f00d17bfba323b8f158c3b47eeac922d4e56"
       },
       {
-        "savedFrame": 21,
+        "savedFrame": 14,
         "stage": "paint",
         "value": 1,
-        "sha256": "d14f7b0e66091c00c43dcdc536562dd0071252edbab31a9c30223ec75b398e03"
+        "sha256": "fdc3d80499d40fff755b2ae8f3633192a1288b0e14650e6954acd427c7ef6029"
       },
       {
-        "savedFrame": 54,
-        "stage": "paint",
-        "value": 1,
-        "sha256": "5ec1ee95baeec1fe053271e584ec1bfabed2fba6acbd2f2202db49c4fe8687ec"
-      },
-      {
-        "savedFrame": 84,
+        "savedFrame": 36,
         "stage": "paint",
         "value": 3,
-        "sha256": "9b2532c532cc17576229f67e724298103bf3f5488d8af3ddc59a38f411251ce1"
+        "sha256": "aba944f87ffc55b5ba0c16bff89aa286a370598d0b824ea3c557ffbee9328865"
       },
       {
-        "savedFrame": 85,
-        "stage": "paint",
-        "value": 3,
-        "sha256": "a0e1453974b5dfeb779abfcb33970a0db6e62e9252bbcdeece262772d11fd8c2"
-      },
-      {
-        "savedFrame": 109,
-        "stage": "paint",
-        "value": 1,
-        "sha256": "a858d2b6c149a8059876b97cf6a5533d59839a28a00f9e4cc9b8e0592f16272e"
-      },
-      {
-        "savedFrame": 139,
-        "stage": "paint",
-        "value": 3,
-        "sha256": "4eff8d654b4d5d3f38beeca348e597340c610abc20157f2888e4057bca8349e5"
-      },
-      {
-        "savedFrame": 140,
-        "stage": "paint",
-        "value": 3,
-        "sha256": "ec9579a41fcb70ed56da0356de4714207fdab3ceddec485ce1f33181312d6d99"
-      },
-      {
-        "savedFrame": 163,
-        "stage": "paint",
-        "value": 3,
-        "sha256": "6e9c0d7e8238a244354c09c6c666dee13fe5bd71799aa445035624f5abd4e42a"
-      },
-      {
-        "savedFrame": 196,
-        "stage": "paint",
-        "value": 3,
-        "sha256": "8b2fd119d4c9dbee164cef0f4ed81fb994eed4147275f90e65263987c8515ca8"
-      },
-      {
-        "savedFrame": 217,
+        "savedFrame": 65,
         "stage": "paint",
         "value": 5,
-        "sha256": "acb9538448b9f3ef0f858c503918affcdaccd3d9b661cfc77db377d9a196aaf8"
+        "sha256": "a04e63a066adf8c58be9969eaaac12c9d7fc03063095638098999ea152a962ed"
+      },
+      {
+        "savedFrame": 66,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "7ae7b6dd498ba5ca8d8e6db1be09aea1523dd45aca164aaf66544ff7aec3eeb2"
+      },
+      {
+        "savedFrame": 73,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "240aaeb7b235ff18f130c2888c0fde15151ae1bc289d7605e351f78ec5ffed97"
+      },
+      {
+        "savedFrame": 106,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "2d9dc93b7f0ef8c34198f0a723869a02b0051ac2121779418994e44600ca536f"
+      },
+      {
+        "savedFrame": 107,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "bdf2f854d4f82883b2c7dfa94b6fc92571ee144b8a3ea008f6c737d8ca1d70c2"
+      },
+      {
+        "savedFrame": 110,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "29d8a811bbdc000a713cecaa1a2aa237ea2ae4091115eed6ecaf714eaf79bc6e"
+      },
+      {
+        "savedFrame": 132,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "87c988d1d223b4c467e746232ae1c5feff1e5d4ce36b3a10f7b1378240251095"
+      },
+      {
+        "savedFrame": 146,
+        "stage": "paint",
+        "value": 5,
+        "sha256": "30cadda58b6c0dcf8b7ba6f2e3e6ace818d6d59ac7c9f7a2fa608d8f58eadad8"
+      },
+      {
+        "savedFrame": 147,
+        "stage": "finished",
+        "value": null,
+        "sha256": "12f23bacc90c2a8d44dffd712849d0b338eafbf73c4f7061234f6512b2d29971"
       }
     ]
   }

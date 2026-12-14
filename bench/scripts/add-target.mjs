@@ -18,7 +18,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
 import { BENCH, readJson, writeJson, round2 } from './lib.mjs';
-import { SUBJECT_MEDIA } from './pipeline/plan-args.mjs';
+const SUBJECT_MEDIA = Object.freeze(['none', 'pencil', 'pen']);
 
 const COLS = 24, COLOURS = 8;
 
@@ -66,7 +66,7 @@ export async function addTarget({ image, task, name, style, medium, source, lice
   for (const [k, v] of Object.entries({ name, style, source, licence })) if (!v) throw new Error(`--${k} is required`);
   // the drawing medium a person sees in the target: it decides whether a plan may draw in ink (plan-args.mjs)
   if (!SUBJECT_MEDIA.includes(medium)) throw new Error(`--medium is required: ${SUBJECT_MEDIA.join(', ')} (the drawing medium seen in the target)`);
-  const cropsFile = path.join(root, 'v2', 'crops.json'), subjectsFile = path.join(root, 'v4v5', 'subjects.json');
+  const cropsFile = path.join(root, 'v2', 'crops.json'), subjectsFile = path.join(root, 'subjects.json');
   const spec = readJson(cropsFile), subjects = readJson(subjectsFile);
   if (spec.crops.some(c => c.task === task) || subjects.subjects[task]) throw new Error(`target ${task} already exists`);
   let img = sharp(image).rotate().removeAlpha();

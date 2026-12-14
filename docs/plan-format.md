@@ -1,9 +1,9 @@
 # Plan format
 
-A stroke plan is a JSON file of brush strokes in painting order: each names a brush, its paint and water, how wet it expects the paper to be, and its path. A whole painting is written as a [painting script](painting-script.md) instead.
+A stroke plan is a JSON list of brush strokes in order: brush, paint and water, how wet the paper should be, and the path. For a whole painting, write a [painting script](painting-script.md) instead.
 
 ```sh
-node tools/run-plan.mjs examples/plans/graded-wash.json --out work/plan-graded-wash
+node src/painter/run-plan.mjs examples/plans/graded-wash.json --out work/plan-graded-wash
 ```
 
 This writes `result.png`, the dried sheet, and `run.json`.
@@ -12,7 +12,7 @@ This writes `result.png`, the dried sheet, and `run.json`.
 
 ## Units
 
-Positions are 0 to 1 of the sheet; brush widths (`widthMm`) and contact radii (`rMm`) are millimetres. The sheet's size is fixed in millimetres. So a plan painted with half as many cells keeps every stroke in the same place and at the same real size.
+Positions are 0 to 1 of the sheet. Brush widths (`widthMm`) and contact radii (`rMm`) are millimetres, so a plan painted with fewer cells keeps every stroke the same real size.
 
 ## Top level
 
@@ -22,7 +22,7 @@ Positions are 0 to 1 of the sheet; brush widths (`widthMm`) and contact radii (`
 | `grid` | `{w, h, mmPerCell}`. A cell is one small square of the sheet. 384 × 160 cells at 0.125 mm is a sheet of 48 × 20 mm |
 | `paperRGB` | `[r, g, b]` of bare paper |
 | `paper`, `paperSeed` | `fibres` and `tooth` (0 to 1), and optionally `coldPress`. The seed sets the paper texture and the brush hairs |
-| `palette` | pigment keys from `src/crop/box.mjs` |
+| `palette` | pigment keys from `src/palette/box.mjs` |
 | `commands` | strokes and drying steps, in order |
 
 ## Commands
@@ -46,15 +46,15 @@ Positions are 0 to 1 of the sheet; brush widths (`widthMm`) and contact radii (`
 - `operation`: `stroke`, or `dry`. `dry` dries everything and fixes the wash as its own layer. The sheet is always dried before rendering.
 - `requiredPaper`: `dry`, `wet` or `any`. The runner checks the paper first and warns if it is not as required.
 - `role`: `paint`, or `clean-water`, which wets the paper with a clean brush.
-- `brush`: `kind` (`flat` or `round`), `widthMm`, and `orientation`: `follow` turns the brush with every segment. `sweep` holds it square to the direction of the stroke. `free`, `feed`, `film` and `wetMix` are passed to `createBrush` in `src/media/brush.mjs`.
+- `brush`: `kind` (`flat` or `round`), `widthMm`, and `orientation`: `follow` turns the brush with every segment. `sweep` holds it square to the direction of the stroke. `free`, `feed`, `film` and `wetMix` are passed to `createBrush` in `src/physics/brush.mjs`.
 - `load`: `capacityMm3` is what the brush can hold. `waterQuantityMm3` is what it holds after dipping. `concentration` is the amount of each paint, by palette key, and is empty for clean water.
 - `paths`: polylines of `x`, `y`, pressure `p` (0 to 1) and contact radius `rMm`.
 
-`--stroke-gate reject` refuses a plan that fills large areas with tiny dabs ([stroke sizes](judging.md#stroke-sizes)).
+`--stroke-gate reject` refuses a plan that fills large areas with tiny dabs (`src/painter/stroke-gate.mjs`).
 
 ## Line files
 
-A drawing file is `STEM-lines.json` (or `.json.gz`), given to the painter as `--drawingfile STEM`. `tools/seg/trace-drawing.py` writes it from a clean line drawing and `tools/seg/order-strokes.mjs` orders it ([tools/seg](../tools/seg/README.md)); [examples/drawings/](../examples/drawings/) holds one.
+A drawing file is `STEM-lines.json` (or `.json.gz`), given to the painter as `--drawingfile STEM`. `prepare/vision/trace-drawing.py` writes it from a clean line drawing and `prepare/vision/order-strokes.mjs` orders it ([prepare/vision](../prepare/vision/README.md)); [examples/drawings/](../examples/drawings/) holds one.
 
 | Field | Meaning |
 |---|---|
@@ -66,8 +66,4 @@ A drawing file is `STEM-lines.json` (or `.json.gz`), given to the painter as `--
 
 ## Value plans
 
-`--valueplan FILE` sets the sheet, the drawing steps, the paints and the order of the parts for `tools/paint-plate.mjs`. The washes still come from the studies. `src/paint/plan-keys.mjs` lists every key it reads, and [examples/plans/white-ships.json](../examples/plans/white-ships.json) is one.
-
-## The V6 draft plan
-
-[bench/v6/TASK.md](../bench/v6/TASK.md) drafts a plan for a whole painting, to be written by a model. It is not run.
+`--valueplan FILE` sets the sheet, the drawing steps, the paints and the order of the parts for `src/painter/paint-plate.mjs`. The washes still come from the studies. `src/planner/config/plan-keys.mjs` lists every key it reads, and [examples/plans/white-ships.json](../examples/plans/white-ships.json) is one.

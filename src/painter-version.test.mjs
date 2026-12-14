@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { release, commit, versionStamp, versionLine, PAINTER_VERSION, SIM_VERSION, PAINTER_RE, SIM_RE } from './painter-version.mjs';
+import { release, commit, versionStamp, versionLine, PAINTER_VERSION, SIM_VERSION, PAINTER_RE, SIM_RE } from './planner/config/painter-version.mjs';
 
 test('the release is the package.json semver', () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

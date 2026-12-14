@@ -3,7 +3,7 @@ import {OPERATION_NAMES, footprint, handToolOperation, watchContact} from './wor
 import { runTape, SHEET_FIELDS } from './worker/live-tape.js';
 import { contactAudit } from './worker/contact-audit.js';
 import { releasePath } from './ui/contact.js';
-import { handBrushOptions, needsRedip } from './brush-load.js';
+import { handBrushOptions, needsRedip, penNeedsRedip } from './brush-load.js';
 // The paint lab's simulation: a sheet of paper, water and pigment, and the instruments that touch it. Runs off the
 // page's thread; the page sends strokes and settings, and receives the sheet as pixels or draws into the canvas itself.
 //
@@ -39,6 +39,7 @@ import { markStats, brushPigment } from './worker/marks.js';
 import { KernelTimer } from './gpu/gpu-timer.js';
 import { savedSheet, saveSheet } from './worker/autosave.js';
 import { encodeState, decodeState } from './worker/history.js';
+import { createHistoryEncoder } from './worker/history-encoder.js';
 import { runEquiv, runDpi } from './worker/checks.js';
 
 // Pigments (pigments.js): K and S per channel with density, staining power and granulation. A sheet carries only the
@@ -201,11 +202,14 @@ async function touching(points, reach, work) {
     await phys.sectionPending;
     phys.sectionWrote = false;
     phys.sectionGpuOnly = true;
+    phys.sectionProgress = demoPlaying ? null : async () => {
+      await render(); dirty = false; lastInputDraw = performance.now();
+    };
     try {
       work();
       if (!phys.sectionWrote && points.some(p => Math.hypot(p.x - points[0].x, p.y - points[0].y) >= 0.4))
         throw new Error('Section GPU contact did not submit paint');
-    } finally { phys.sectionGpuOnly = false; phys.sectionWrote = false; }
+    } finally { phys.sectionGpuOnly = false; phys.sectionWrote = false; phys.sectionProgress = null; }
   } else { const rect = phys.rect(points, reach); await phys.ensureFresh(sheet, rect); work(); phys.up(sheet, rect); }
   strokeMs += performance.now() - t0;
 }
@@ -251,6 +255,9 @@ async function begin(pt, t) {
     const dryerTool = createDryer({ radius: (t.sizeMm / MM) * dpi, res });
     active = { kind: 'dryer', dryer: dryerTool, last: pt };
     nameOperation('dryer',footprint(W,H,pt,pt,dryerTool.radius));
+    // Show the nozzle's contact immediately; the first CPU blow also has to
+    // bring its wet footprint back from the GPU and initialize its scratch.
+    if (!demoPlaying) { await render(); dirty = false; lastInputDraw = performance.now(); }
     await touching([pt], dryerReach(dryerTool), () => blow(dryerTool, sheet, pt, TICK)); dirty = true;
     return;
   }
@@ -260,7 +267,13 @@ async function begin(pt, t) {
   const mixture=painting&&t.mixture ? normalizeMix(t.mixture) : null;
   if (painting) await takePigments(mixture?Object.keys(mixture):[paintKey]);
   const signature=JSON.stringify({...t,auditPoints:undefined,autoRedip:undefined});
-  if(!demoPlaying&&heldTool?.signature===signature&&!(heldTool.kind==='brush'&&needsRedip(heldTool.brush,t.autoRedip!==false))){active={...heldTool,last:pt,mark:{mm:t.sizeMm,paint:0,before:toolLoad()?.pigment||0}};marks.push(active.mark);strokes++;return;}
+  const autoRedip=t.autoRedip!==false;
+  if(!demoPlaying&&heldTool?.signature===signature&&!(heldTool.kind==='brush'&&needsRedip(heldTool.brush,autoRedip))){
+    const {pen}=heldTool;
+    if(pen&&penNeedsRedip(pen,autoRedip))dipPen(pen,pen.conc);
+    const mark={mm:pen?heldTool.mark.mm:t.sizeMm,paint:0,before:pen?(pen.ink+pen.drop)*7:toolLoad()?.pigment||0};
+    active={...heldTool,last:pt,mark};marks.push(mark);strokes++;return;
+  }
   heldTool=null;
   dryPeak = 0; dryStart = ticks;
   strokes++;
@@ -437,10 +450,31 @@ async function probe({ runs = 5 }) {
 // ---- time ----------------------------------------------------------------------------------------------------------
 // One frame: the steps the speed setting asks for, a fix when the sheet has just dried, and a render when anything changed.
 // The time step shrinks and the steps multiply with the square of the resolution, so a finer sheet dries on the same clock.
+const handInterrupted = new Error('idle work interrupted by input');
+let lastInputYield = 0;
+const yieldToInput = async () => {
+  if (performance.now() - lastInputYield >= 2) {
+    await sleep(0); // a promise microtask alone cannot deliver worker messages
+    lastInputYield = performance.now();
+  }
+  if (pendingInput || active || !inputQuiet()) throw handInterrupted;
+};
+const yieldPhysicsToInput = async () => {
+  await yieldToInput();
+  if (inputArrived || paused) throw handInterrupted;
+};
 async function frame(force = false, exact = false) {
   // A timer already queued ahead of pointerdown must not start another long drying frame.
   if (!sheet || (!exact && (pendingInput || demoPlaying === 'live'))) return;
-  // Section contacts stay on the GPU, so wet physics can run under the brush.
+  // A held hand and its lift/next-stroke grace period own the GPU queue. A
+  // single physics step can rebuild edge geometry, far exceeding its budget;
+  // checking elapsed time after that step cannot make the brush responsive.
+  // Recorded/scripted passages retain their own flow and drying schedule.
+  if (!force && !exact && !demoPlaying && (active || !inputQuiet())) {
+    if (dirty && !skipRender) { await render(); dirty = false; }
+    return;
+  }
+  // Scripted Section contacts stay on the GPU, so their wet physics can run under the brush.
   // CPU tools still require a quiet hand before stepping invalidates their copy.
   const realtime = Boolean(phys && quality === 'fast' && !det && (!demoPlaying || fastScript || Boolean(dryWait)) && !exact);
   if (phys && phys.sheet.o?.realtime !== realtime) phys.setOptions({ realtime });
@@ -487,8 +521,13 @@ async function frame(force = false, exact = false) {
       const n = exact ? run : Math.min(run - steps, wave, realtime || mode === 'stroke' ? 1 : Math.max(1, Math.floor(chunkSteps)));
       const measured = !ph.sheet.knownDry, t2 = performance.now();
       let ran = n;
-      if (surfaceBatch) { const result = await ph.stepSurface(n, boundary); wet = result.wet; ran = result.steps; }
-      else wet = await ph.step(n, { checkWet: !(realtime && active) });
+      try {
+        if (surfaceBatch) { const result = await ph.stepSurface(n, boundary); wet = result.wet; ran = result.steps; }
+        else wet = await ph.step(n, { checkWet: !(realtime && active), yieldControl: !force && !exact && !demoPlaying ? yieldPhysicsToInput : null });
+      } catch (error) {
+        if (error !== handInterrupted) throw error;
+        wet = lastWet; break; // geometry preparation was cancelled before a physical step
+      }
       any = true; steps += ran; ticks += ran;
       if (measured && !exact) chunkSteps = nextChunkSteps(chunkSteps, ran, performance.now() - t2, fastDry ? DRY_CHUNK_MS : CHUNK_MS);
       // Present about two drying frames per second; every physics step still runs. Yielding at
@@ -589,6 +628,7 @@ async function play(name, deterministic = false, allowed = () => true) {
 // Ten undoable actions. Each lift captures an exact boundary, but readback,
 // compression and IndexedDB wait until the hand has rested for 250 ms.
 let history = [], historyAt = -1, autosaveEnabled = false, savedTick = -1, saving = false;
+let historyEncoder = null;
 const INPUT_IDLE_MS = 250;
 let checkpointTimer = null, lastInteractiveInput = -Infinity;
 const inputQuiet = () => performance.now() - lastInteractiveInput >= INPUT_IDLE_MS;
@@ -599,18 +639,23 @@ function appendHistory(entry) {
   if (history.length > 11) history.shift().capture?.dispose();
   historyAt = history.length - 1; historyStatus();
 }
-async function materializeCheckpoint(at) {
-  const entry = history[at];
-  if (!entry || entry instanceof Uint8Array) return entry;
+async function downloadCheckpoint(entry, yieldControl = null) {
   if (entry.capture) {
-    const snapshot = await entry.capture.read();
+    const snapshot = await entry.capture.read(yieldControl);
     const top = snapshot.fields.layers; delete snapshot.fields.layers;
     Object.assign(entry.value.fields, snapshot.fields);
     if (top) entry.value.fields.layers.push(top);
     if (snapshot.baseR) entry.value.baseR = snapshot.baseR;
     entry.capture = null;
   }
-  const bytes = await encodeState(entry.value); history[at] = bytes;
+}
+async function materializeCheckpoint(at, yieldControl = null) {
+  const entry = history[at];
+  if (!entry || entry instanceof Uint8Array) return entry;
+  await downloadCheckpoint(entry, yieldControl);
+  const job = entry.encoding ??= (historyEncoder ??= createHistoryEncoder()).encode(entry.value);
+  if (yieldControl) while (!job.done) await yieldControl();
+  const bytes = await job.promise; history[at] = bytes;
   return bytes;
 }
 async function flushCheckpoints(idle = false) {
@@ -619,7 +664,10 @@ async function flushCheckpoints(idle = false) {
   for (let i = 0; i < history.length; i++) {
     if (idle && (active || pendingInput || !inputQuiet())) { deferCheckpoints(); return; }
     if (i === historyAt) capturedTick = history[i]?.value?.ticks;
-    if (!(history[i] instanceof Uint8Array)) await materializeCheckpoint(i);
+    if (!(history[i] instanceof Uint8Array)) {
+      try { await materializeCheckpoint(i, idle ? yieldToInput : null); }
+      catch (error) { if (error !== handInterrupted) throw error; deferCheckpoints(); return; }
+    }
   }
   if (history[historyAt] && (!idle || (!active && !pendingInput && inputQuiet()))) await autosave(history[historyAt], capturedTick);
 }
@@ -642,7 +690,10 @@ async function deferStrokeCheckpoint() {
     // Reserve before allocating: even a transient third capture can exhaust GPU memory.
     while (history.some(e => e.capture) && (pendingCaptureBytes() + bytes > MAX_PENDING_CAPTURE_BYTES
       || history.filter(e => e.capture).length >= 2)) {
-      await materializeCheckpoint(history.findIndex(e => e.capture));
+      // Free the old GPU staging allocation now, but keep its exact CPU
+      // snapshot for idle encoding. Gzip must not hold the next pointerdown
+      // behind a rapid sequence of lifts that fills the two-capture pool.
+      await downloadCheckpoint(history.find(e => e.capture));
     }
     if (bytes > MAX_PENDING_CAPTURE_BYTES) {
       // A single oversized sheet cannot use staging within this budget.
@@ -1080,14 +1131,16 @@ onmessage = ({ data }) => {
     await render();
   });
   else if (data.type === 'step') { paused = true; dirty = true; run(() => frame(true)); }
-  else if (data.type === 'down') input(async () => { await begin(data.pt, data.tool); if (dirty && sheet) { await render(); dirty = false; lastInputDraw = performance.now(); } });
+  else if (data.type === 'down') input(async () => { await begin(data.pt, data.tool); if (sheet) { await render(); dirty = false; lastInputDraw = performance.now(); } });
   else if (data.type === 'move') input(async () => {
     // Keep every contact sample in order; present the latest batch at least every 16 ms
     // of completed processing, or immediately when the queued input catches up.
     // Rendering each stale batch (and awaiting its GPU completion) compounds cursor lag.
     for (const pt of data.pts) await move(pt);
     if (Number.isFinite(data.t)) moveT = data.t;
-    if (dirty && sheet && (pendingInput === 1 || performance.now() - lastInputDraw >= 14)) { await render(); dirty = false; lastInputDraw = performance.now(); }
+    // A reversal can quantize to the previous tip for one sample. Still present
+    // the processed contact/cursor state at the input cadence while physics rests.
+    if (sheet && (pendingInput === 1 || performance.now() - lastInputDraw >= 14)) { await render(); dirty = false; lastInputDraw = performance.now(); }
   });
   else if (data.type === 'up') input(async () => {
     if (!active) return;

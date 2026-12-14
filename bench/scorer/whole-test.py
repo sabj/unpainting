@@ -82,6 +82,25 @@ class Whole(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'score_painting': remote}), self.assertRaisesRegex(ValueError, 'JUDGE_ROUTE=local'):
             wh.compare(f, f, f, 'wash')
 
+    def test_json_fallback_when_local_server_omits_logprobs(self):
+        sp = local_sp('m1')
+        d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__('shutil').rmtree(d, ignore_errors=True))
+        files = {}
+        for name, level in (('source', 120), ('auto', 110), ('p', 230)):
+            files[name] = os.path.join(d, name + '.png'); Image.new('RGB', (40, 30), (level,) * 3).save(files[name])
+        # Server returns explicit JSON choice with no logprobs (rapid-mlx vision behavior); prefers Painting (b) in both orders
+        calls = []
+        def post(model, messages):
+            calls.append(len(calls))
+            order_is_ab = (len(calls) % 2 == 1)
+            return ('{"choice":3}' if order_is_ab else '{"choice":2}'), {'logprobs': None}
+        with mock.patch.dict(sys.modules, {'score_painting': sp}), mock.patch.object(sp.local_route, 'record', return_value={'judgeVersion': 'J3'}):
+            r = wh.compare(files['source'], files['auto'], files['p'], 'wash', post=post)
+        self.assertTrue(r['complete'])
+        self.assertEqual(r['questions']['faithful']['forPainting'], 1)
+        self.assertEqual(r['questions']['skill']['forPainting'], 1)
+        self.assertTrue(all(c.get('via') == 'json' for c in r['calls']))
+
 
 if __name__ == '__main__':
     unittest.main()

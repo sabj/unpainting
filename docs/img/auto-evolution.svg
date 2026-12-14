@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 830" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="15"><rect width="980" height="830" fill="#faf8f3"/>
+<text x="20" y="32" font-size="19" font-weight="700" fill="#2b2620">How Auto got better, 0.1 → 0.6</text>
+<line x1="70" x2="700" y1="300" y2="300" stroke="#e7e1d6"/><text x="62" y="304" text-anchor="end" fill="#8a8275" font-size="12">400</text>
+<line x1="70" x2="700" y1="266" y2="266" stroke="#e7e1d6"/><text x="62" y="270" text-anchor="end" fill="#8a8275" font-size="12">500</text>
+<line x1="70" x2="700" y1="231" y2="231" stroke="#e7e1d6"/><text x="62" y="235" text-anchor="end" fill="#8a8275" font-size="12">600</text>
+<line x1="70" x2="700" y1="197" y2="197" stroke="#e7e1d6"/><text x="62" y="201" text-anchor="end" fill="#8a8275" font-size="12">700</text>
+<line x1="70" x2="700" y1="163" y2="163" stroke="#e7e1d6"/><text x="62" y="167" text-anchor="end" fill="#8a8275" font-size="12">800</text>
+<line x1="70" x2="700" y1="129" y2="129" stroke="#e7e1d6"/><text x="62" y="133" text-anchor="end" fill="#8a8275" font-size="12">900</text>
+<line x1="70" x2="700" y1="94" y2="94" stroke="#e7e1d6"/><text x="62" y="98" text-anchor="end" fill="#8a8275" font-size="12">1000</text>
+<line x1="70" x2="700" y1="60" y2="60" stroke="#e7e1d6"/><text x="62" y="64" text-anchor="end" fill="#8a8275" font-size="12">1100</text>
+<text x="70" y="330" text-anchor="middle" fill="#4a453d">0.1</text>
+<text x="70" y="352" text-anchor="middle" fill="#a0453a" font-size="11.5">⚑ can’t see</text><text x="70" y="367" text-anchor="middle" fill="#a0453a" font-size="11.5">the target</text>
+<text x="196" y="330" text-anchor="middle" fill="#4a453d">0.2.1</text>
+<text x="322" y="330" text-anchor="middle" fill="#4a453d">0.3</text>
+<text x="448" y="330" text-anchor="middle" fill="#4a453d">0.4</text>
+<text x="448" y="352" text-anchor="middle" fill="#a0453a" font-size="11.5">⚑ washes only from</text><text x="448" y="367" text-anchor="middle" fill="#a0453a" font-size="11.5">studies, not target</text>
+<text x="574" y="330" text-anchor="middle" fill="#4a453d">0.5.2</text>
+<text x="574" y="352" text-anchor="middle" fill="#a0453a" font-size="11.5">⚑ no pixel help</text><text x="574" y="367" text-anchor="middle" fill="#a0453a" font-size="11.5">for model scripts</text>
+<text x="700" y="330" text-anchor="middle" fill="#4a453d">0.6</text>
+<text x="700" y="352" text-anchor="middle" fill="#a0453a" font-size="11.5">⚑ L4 can look, can't read</text><text x="700" y="367" text-anchor="middle" fill="#a0453a" font-size="11.5">pixels; same pictures for all</text>
+<text x="960" y="352" text-anchor="end" fill="#a0453a" font-size="11.5">⚑ = anti-cheating fix</text>
+<polyline fill="none" stroke="#3a6ea5" stroke-width="3" points="70,255 196,260 322,276 448,101 574,97 700,94"/>
+<circle cx="70" cy="255" r="5" fill="#3a6ea5"/>
+<circle cx="196" cy="260" r="5" fill="#3a6ea5"/>
+<circle cx="322" cy="276" r="5" fill="#3a6ea5"/>
+<circle cx="448" cy="101" r="5" fill="#3a6ea5"/>
+<circle cx="574" cy="97" r="5" fill="#3a6ea5"/>
+<circle cx="700" cy="94" r="5" fill="#3a6ea5"/>
+<polyline fill="none" stroke="#c0763a" stroke-width="3" points="70,214 196,151 322,152 448,127 574,116 700,94"/>
+<circle cx="70" cy="214" r="5" fill="#c0763a"/>
+<circle cx="196" cy="151" r="5" fill="#c0763a"/>
+<circle cx="322" cy="152" r="5" fill="#c0763a"/>
+<circle cx="448" cy="127" r="5" fill="#c0763a"/>
+<circle cx="574" cy="116" r="5" fill="#c0763a"/>
+<circle cx="700" cy="94" r="5" fill="#c0763a"/>
+<text x="716" y="86" fill="#3a6ea5" font-weight="600">Painting quality</text><text x="716" y="108" fill="#c0763a" font-weight="600">Paints like a person</text><text x="716" y="130" fill="#8a8275" font-size="12">Elo (0.6 = 1000)</text>
+<text x="20" y="460" font-size="19" font-weight="700" fill="#2b2620">What each change was worth</text>
+<text x="520" y="488" fill="#3a6ea5" font-weight="600" text-anchor="middle">Painting quality</text><text x="800" y="488" fill="#c0763a" font-weight="600" text-anchor="middle">Paints like a person</text>
+<rect x="12" y="500" width="956" height="38" fill="#f2eee6"/>
+<rect x="22" y="512" width="12" height="12" rx="2" fill="#9a958c"/><text x="44" y="524" fill="#2b2620">Early versions (0.1 → 0.3)</text>
+<rect x="500" y="509" width="20" height="18" rx="2" fill="#3a6ea5"/>
+<text x="493" y="523" fill="#2b2620" font-size="13" text-anchor="end">-63</text>
+<rect x="800" y="509" width="58" height="18" rx="2" fill="#c0763a"/>
+<text x="865" y="523" fill="#2b2620" font-size="13" text-anchor="start">+181</text>
+<rect x="22" y="550" width="12" height="12" rx="2" fill="#5d7d5a"/><text x="44" y="562" fill="#2b2620">0.4: new paint engine</text>
+<rect x="520" y="547" width="49" height="18" rx="2" fill="#3a6ea5"/>
+<text x="576" y="561" fill="#2b2620" font-size="13" text-anchor="start">+154</text>
+<rect x="721" y="547" width="79" height="18" rx="2" fill="#c0763a"/>
+<text x="714" y="561" fill="#2b2620" font-size="13" text-anchor="end">-247</text>
+<rect x="12" y="576" width="956" height="38" fill="#f2eee6"/>
+<rect x="22" y="588" width="12" height="12" rx="2" fill="#8a5cc2"/><text x="44" y="600" fill="#2b2620">0.4: real studies, forms, drawing</text>
+<rect x="520" y="585" width="114" height="18" rx="2" fill="#3a6ea5"/>
+<text x="641" y="599" fill="#2b2620" font-size="13" text-anchor="start">+356</text>
+<rect x="800" y="585" width="102" height="18" rx="2" fill="#c0763a"/>
+<text x="909" y="599" fill="#2b2620" font-size="13" text-anchor="start">+320</text>
+<rect x="22" y="626" width="12" height="12" rx="2" fill="#5d7d5a"/><text x="44" y="638" fill="#2b2620">0.5: new paint engine</text>
+<rect x="520" y="623" width="4" height="18" rx="2" fill="#3a6ea5"/>
+<text x="531" y="637" fill="#2b2620" font-size="13" text-anchor="start">+14</text>
+<rect x="800" y="623" width="10" height="18" rx="2" fill="#c0763a"/>
+<text x="817" y="637" fill="#2b2620" font-size="13" text-anchor="start">+32</text>
+<rect x="12" y="652" width="956" height="38" fill="#f2eee6"/>
+<rect x="22" y="664" width="12" height="12" rx="2" fill="#8a5cc2"/><text x="44" y="676" fill="#2b2620">0.6: new drawing</text>
+<rect x="513" y="661" width="7" height="18" rx="2" fill="#3a6ea5"/>
+<text x="506" y="675" fill="#2b2620" font-size="13" text-anchor="end">-21</text>
+<rect x="800" y="661" width="24" height="18" rx="2" fill="#c0763a"/>
+<text x="831" y="675" fill="#2b2620" font-size="13" text-anchor="start">+74</text>
+<rect x="22" y="702" width="12" height="12" rx="2" fill="#5d7d5a"/><text x="44" y="714" fill="#2b2620">0.6: new paint engine</text>
+<rect x="520" y="699" width="9" height="18" rx="2" fill="#3a6ea5"/>
+<text x="536" y="713" fill="#2b2620" font-size="13" text-anchor="start">+28</text>
+<rect x="796" y="699" width="4" height="18" rx="2" fill="#c0763a"/>
+<text x="789" y="713" fill="#2b2620" font-size="13" text-anchor="end">-11</text>
+<line x1="12" x2="968" y1="740" y2="740" stroke="#b9b2a5" stroke-dasharray="4,3"/>
+<text x="22" y="754" fill="#8a8275" font-size="12.5" font-style="italic">For scale: a model upgrade, not a change to Auto</text>
+<rect x="12" y="758" width="956" height="38" fill="#f2eee6"/>
+<rect x="22" y="770" width="12" height="12" rx="2" fill="#b5443a"/><text x="44" y="782" fill="#2b2620">A newer model (Astra 6.2 → 6.3)</text>
+<rect x="520" y="767" width="79" height="18" rx="2" fill="#3a6ea5"/>
+<text x="606" y="781" fill="#2b2620" font-size="13" text-anchor="start">+248</text>
+<rect x="800" y="767" width="82" height="18" rx="2" fill="#c0763a"/>
+<text x="889" y="781" fill="#2b2620" font-size="13" text-anchor="start">+255</text>
+<line x1="520" x2="520" y1="498" y2="794" stroke="#a9a294"/>
+<line x1="800" x2="800" y1="498" y2="794" stroke="#a9a294"/>
+<rect x="22" y="813" width="12" height="12" rx="2" fill="#5d7d5a"/><text x="40" y="824" fill="#4a453d" font-size="13">paint engine</text>
+<rect x="257" y="813" width="12" height="12" rx="2" fill="#8a5cc2"/><text x="275" y="824" fill="#4a453d" font-size="13">prepared studies and drawings</text>
+<rect x="492" y="813" width="12" height="12" rx="2" fill="#b5443a"/><text x="510" y="824" fill="#4a453d" font-size="13">a better model</text>
+<rect x="727" y="813" width="12" height="12" rx="2" fill="#9a958c"/><text x="745" y="824" fill="#4a453d" font-size="13">several changes at once</text>
+</svg>

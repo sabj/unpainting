@@ -36,11 +36,11 @@ None of these is committed. Check each model's licence before redistributing its
 
 | model | used by | licence |
 |---|---|---|
-| Segment Anything ViT-B (Kirillov et al. 2023) | `tools/seg/segments.py`, `sam-points.py`, `subject-regions.py`, `select-drawing.py` | Apache-2.0 |
-| torchvision keypointrcnn_resnet50_fpn, COCO weights | `tools/seg/face-mask.py` | BSD-3-Clause |
-| U2-Net ONNX | `tools/seg/segment.py` | Apache-2.0 |
-| Informative Drawings contour ONNX (Chan, Durand and Isola 2022) | `tools/seg/lines.py` | MIT |
-| torchvision Mask R-CNN v2, COCO weights | `tools/seg/subject-regions.py` (via `pp/models.py`) | BSD-3-Clause |
+| Segment Anything ViT-B (Kirillov et al. 2023) | `prepare/vision/segments.py`, `sam-points.py`, `subject-regions.py`, `select-drawing.py` | Apache-2.0 |
+| torchvision keypointrcnn_resnet50_fpn, COCO weights | `prepare/vision/face-mask.py` | BSD-3-Clause |
+| U2-Net ONNX | `prepare/vision/segment.py` | Apache-2.0 |
+| Informative Drawings contour ONNX (Chan, Durand and Isola 2022) | `prepare/vision/lines.py` | MIT |
+| torchvision Mask R-CNN v2, COCO weights | `prepare/vision/subject-regions.py` (via `pp/models.py`) | BSD-3-Clause |
 
 ## Ideas, constants and data credited in the code
 
@@ -48,24 +48,23 @@ These projects and sources informed the code. No code from them is included.
 
 | source | licence | where credited | what was used |
 |---|---|---|---|
-| [Sudo Aquarelle](https://sudoaquarelle.com/) by Lionel Mora | none stated | `src/media/brush.mjs` (wash splats), `tools/paint-plate.mjs` (`--washsplat`, `--relief`, `--papergrain`), `src/media/km.mjs` (`--micro`) | ideas and a few constants: splat spacing and falloff, a lit paper relief, a paper grain amplitude; reimplemented in this project's own structure |
-| [Inkwash](https://github.com/johnowhitaker/inkwash) by Jonathan Whitaker | MIT | `.agents/skills/watercolor-technique/references/SOURCES.md` | the idea of a sharp ink core with a soft bleed. `src/crop/inkwash.mjs` is unrelated and only shares the name |
-| [pencil-rendering](https://github.com/kylemcdonald/pencil-rendering) by Kyle McDonald | none stated | `src/media/pencil.mjs` | the idea of a directional bite for graphite |
-| Curtis et al. 1997, Figure 5 | paper | `src/crop/box.test.mjs` | Kubelka-Munk K and S values for several pigments |
-| Bruce MacEvoy, [Guide to Watercolor Pigments](https://www.handprint.com/HP/WCL/waterfs.html), handprint.com | facts cited | `src/crop/box.mjs`, `src/crop/ciecam.mjs` | pigment masstones as CIECAM02 J, C, h, and mix recipes |
-| CIECAM02 (CIE 159:2004; Moroney et al. 2002) | standard | `src/crop/ciecam.mjs` | colour appearance model constants |
+| [Sudo Aquarelle](https://sudoaquarelle.com/) by Lionel Mora | none stated | `src/physics/brush.mjs` (wash splats), `src/painter/paint-plate.mjs` (`--washsplat`, `--relief`, `--papergrain`), `src/physics/km.mjs` (`--micro`) | ideas and a few constants: splat spacing and falloff, a lit paper relief, a paper grain amplitude; reimplemented in this project's own structure |
+| [Inkwash](https://github.com/johnowhitaker/inkwash) by Jonathan Whitaker | MIT | `.agents/skills/watercolor-technique/references/SOURCES.md` | the idea of a sharp ink core with a soft bleed. `src/planner/drawing/inkwash.mjs` is unrelated and only shares the name |
+| [pencil-rendering](https://github.com/kylemcdonald/pencil-rendering) by Kyle McDonald | none stated | `src/physics/pencil.mjs` | the idea of a directional bite for graphite |
+| Curtis et al. 1997, Figure 5 | paper | `src/palette/box.test.mjs` | Kubelka-Munk K and S values for several pigments |
+| Bruce MacEvoy, [Guide to Watercolor Pigments](https://www.handprint.com/HP/WCL/waterfs.html), handprint.com | facts cited | `src/palette/box.mjs`, `src/palette/ciecam.mjs` | pigment masstones as CIECAM02 J, C, h, and mix recipes |
+| CIECAM02 (CIE 159:2004; Moroney et al. 2002) | standard | `src/palette/ciecam.mjs` | colour appearance model constants |
 
 ## Papers the code implements or follows
 
-- Curtis, Anderson, Seims, Fleischer and Salesin, "Computer-Generated Watercolor", SIGGRAPH 1997. Water, pigment and paper layers (`src/media/sheet.mjs`, `paper.mjs`), and Kubelka-Munk glazing (`src/media/km.mjs`).
+- Curtis, Anderson, Seims, Fleischer and Salesin, "Computer-Generated Watercolor", SIGGRAPH 1997. Water, pigment and paper layers (`src/physics/sheet.mjs`, `paper.mjs`), and Kubelka-Munk glazing (`src/physics/km.mjs`).
 - Kubelka and Munk, 1931; Kubelka, "New contributions to the optics of intensely light-scattering materials, part II", JOSA 1954. Haase and Meyer, "Modeling pigmented materials for realistic image synthesis", ACM TOG 1992.
-- Deegan et al., "Capillary flow as the cause of ring stains from dried liquid drops", Nature 1997 (`src/media/sheet.mjs`, `wash.mjs`).
-- Chu and Tai, "MoXi: Real-time ink dispersion in absorbent paper", SIGGRAPH 2005 (`src/media/sheet.mjs`).
-- Kim, Moon, Lee, Mahadevan and Kim, "Hydrodynamics of Writing with Ink", Physical Review Letters 2011 (`src/media/pen.mjs`).
-- Sousa and Buchanan, "Observational models of graphite pencil materials", Computer Graphics Forum 2000 (`src/media/pencil.mjs`).
-- Chen et al., "Inverse Painting: Reconstructing the Painting Process", SIGGRAPH Asia 2024 (`src/paint/tuned/mass-plan.mjs`).
-- Kirillov et al., "Segment Anything", ICCV 2023 (`tools/seg/`).
-- Felzenszwalb and Huttenlocher, "Distance Transforms of Sampled Functions", 2012 (`src/eval/morph.mjs`).
-- Ramer-Douglas-Peucker line simplification (`src/crop/simplify.mjs`, `src/util.js`), and Otsu's threshold (`src/eval/field.mjs`, `tools/seg/lines.py`).
+- Deegan et al., "Capillary flow as the cause of ring stains from dried liquid drops", Nature 1997 (`src/physics/sheet.mjs`, `wash.mjs`).
+- Chu and Tai, "MoXi: Real-time ink dispersion in absorbent paper", SIGGRAPH 2005 (`src/physics/sheet.mjs`).
+- Kim, Moon, Lee, Mahadevan and Kim, "Hydrodynamics of Writing with Ink", Physical Review Letters 2011 (`src/physics/pen.mjs`).
+- Sousa and Buchanan, "Observational models of graphite pencil materials", Computer Graphics Forum 2000 (`src/physics/pencil.mjs`).
+- Chen et al., "Inverse Painting: Reconstructing the Painting Process", SIGGRAPH Asia 2024 (`src/planner/tuned/mass-plan.mjs`).
+- Kirillov et al., "Segment Anything", ICCV 2023 (`prepare/vision/`).
+- Ramer-Douglas-Peucker line simplification (`src/palette/simplify.mjs`), and Otsu's threshold (`prepare/vision/lines.py`).
 
 The technique guide's own reading list is `.agents/skills/watercolor-technique/references/SOURCES.md`. The full literature review is in Part 1 of "What's a painting, anyway?": https://samjackson.org/writing/whats-a-painting-anyway-part-1/#reference-literature-review

@@ -16,7 +16,7 @@ import { closeTurn, closable, probe, guardLog } from './pipeline/closed.mjs';
 const V3 = path.join(BENCH, 'v3');
 // The session's clock: 60 minutes (the owner, 23 Nov: "level 1 should be cheap and strict so yeah 60min for now is
 // fine"). It is the wall clock of the one attempt and so includes the time its paintings take. BENCH_V3_ATTEMPT_MIN
-// states another (10 to 360); 360, the six-hour stop of levels 2 to 4 (tools/paint/session.mjs DEFAULT_WALL_MINUTES),
+// states another (10 to 360); 360, the six-hour stop of levels 2 to 4 (harness/session.mjs DEFAULT_WALL_MINUTES),
 // stays the most any session may run. The brief says the limit in force and the run record keeps it
 // (settings.sessionCapMin).
 export const LEVEL_ONE_MINUTES = 60, SAFETY_STOP_MINUTES = 360;

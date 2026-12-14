@@ -94,7 +94,7 @@ def post(cfg, model, messages, max_tokens=MAX_PREDICT, timeout=600, retries=3, o
     opener = opener or urllib.request.urlopen
     is_openai = cfg.get("api") == "openai"
     if is_openai:
-        extra_room = 4096 if isinstance(think, str) else 0
+        extra_room = 8192 if isinstance(think, str) else 0
         payload = {"model": model, "messages": messages, "stream": False, "temperature": 0,
                    "max_tokens": min(max_tokens, max_predict) + extra_room}
         if isinstance(think, str):

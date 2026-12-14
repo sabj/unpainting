@@ -10,7 +10,7 @@
 
 <p align="center"><img src="docs/img/hero-rosewalk.webp" alt="Yale Rosewalk: original photo, stylized target, and the painting building from blank paper through ink drawing and washes to the finished painting"></p>
 
-<p align="center">Yale Rosewalk.</p>
+<p align="center">Yale Rosewalk. Target made with an image generator from a photo by Carol M. Highsmith (Library of Congress).</p>
 
 Try the [quick start](#try-it), paint by hand in [Paint Lab](https://sabj.github.io/unpainting/demos/lab/), watch mushrooms paint themselves in [Spore Studies](https://sabj.github.io/unpainting/demos/fungi/), or take a painting apart [layer by layer](https://sabj.github.io/unpainting/demos/layers/). This is just a side experiment, so caveat emptor. And apologies for some Git repo slop, stale claims, or weird overfittings -- this is 99.9% AI code and 99% AI documentation so, you know, good luck.
 
@@ -36,11 +36,13 @@ Try the [quick start](#try-it), paint by hand in [Paint Lab](https://sabj.github
 1. Make a line drawing and colour studies. An open image model (Qwen-Image-Edit) turns the target into a clean line drawing and three flat colour block-in studies. SAM cuts out named forms ([ink & studies](docs/ink.md)).
 2. Paint it with code alone. This is Auto. It traces the drawing into ordered pen or pencil lines on cold-press paper. Then it lays overlapping wet-in-wet and dry-brush washes, light to dark, on the GPU with WebGPU. A guard keeps the target's pixels sealed while it paints ([how it paints](docs/how-it-paints.md), [the guard](docs/honesty.md)).
 3. Give the same brushes to models, at levels L1 to L4. Frontier LLMs get some or all of those inputs plus painting tips. They write their own scripts from bare paper and check half-size test paintings as they work ([what the model gets](docs/what-the-model-gets.md)).
-4. Judge the results. Two open-weight vision judges, Qwen 3.8 27B and Gemma 4 31B (together called `open2`), run locally on Apple Silicon with MLX for $0 or through OpenRouter. They give a quality score (Q), judged blind against Auto and shown as a percentage of each picture's original, with raw 0–100 scores alongside. They give a human-likeness score (H) from 10 frames of the replay. Model API cost is shown beside the score, never inside it ([scoring](bench/docs/scoring.md)).
+4. Judge the results. Two open-weight vision judges, Qwen 3.8 27B and Gemma 4 31B, run locally or through OpenRouter. They compare two paintings of the same picture at a time: the finished paintings for quality, the build-ups for process. The matches give an Elo ladder with Auto 0.6 = 1000 ([scoring](bench/docs/scoring.md)).
 
-<p align="center"><a href="docs/how-it-paints.md"><img src="docs/img/pipeline-summary.webp" width="900" alt="Unpainting 0.5.1 four-step flow on Mittens: 01 Studies and Drawing, 02 Automated Painting on WebGPU, 03 Hand to Models (L1–L4), and 04 Blind Judging (open2)"></a></p>
+<p align="center"><a href="docs/how-it-paints.md"><img src="docs/img/pipeline-summary.webp" width="900" alt="Unpainting 0.6 four-step flow on Mittens: 01 Studies and Drawing, 02 Automated Painting on WebGPU, 03 Hand to Models (L1–L4), and 04 Blind Judging"></a></p>
 
-<p align="center"><img src="docs/img/cheat-white-ships.webp" width="912" alt="Sargent's White Ships four times: the target; cheat #1, a hill-climber that keeps random dabs only when they match the photo better; cheat #2, strokes replayed with paint sampled from the photo's pixels; and Fair Mode (0.5), building up stroke by stroke with zero target pixel reads."></p>
+A big goal is to paint in a way that looks human. We try to stop many forms of cheating, like these two ([the guard](docs/honesty.md)):
+
+<p align="center"><img src="docs/img/cheat-white-ships.webp" width="912" alt="Sargent's White Ships four times: the target; cheat #1, a hill-climber that keeps random dabs only when they match the photo better; cheat #2, strokes replayed with paint sampled from the photo's pixels; and Fair Mode (0.6), building up stroke by stroke with zero target pixel reads."></p>
 
 ## Try it
 
@@ -48,10 +50,10 @@ Start with a picture already in watercolor or ink-and-wash style. A photo gives 
 
 | Task | What you need |
 |---|---|
-| Bundled examples (`quick-start`, `example:*`) | [Node.js 25+](https://nodejs.org/en/download) + `npm ci` (WebGPU on Apple Silicon / NVIDIA, or `--gpu auto` for CPU) |
+| Bundled examples (`quick-start`, `example:*`) | [Node.js 25+](https://nodejs.org/en/download) + `npm ci` (a WebGPU GPU, or `--gpu auto` for CPU) |
 | MP4 replay videos | `ffmpeg` (optional; pass `--video 0` to skip) |
 | Own pictures, tracing, SAM & scoring | Python 3 + `pip install -r` [`requirements.txt`](requirements.txt) (+ `sam_vit_b_01ec64.pth` for SAM) |
-| Model benchmark runs | Model CLIs signed in (`claude`, `codex`, `agy`, `muse`) + `OPENROUTER_API_KEY` (or local Apple Silicon MLX for $0 scoring) |
+| Model benchmark runs | A model CLI: `claude` or `codex` (signed in or with an API key), `agy` or `muse` (signed in). For judging, `OPENROUTER_API_KEY` or local models |
 
 ```sh
 git clone https://github.com/sabj/unpainting.git
@@ -62,20 +64,17 @@ npm run example:animal       # Tiepolo, Punchinello Riding a Camel (bundled draw
 npm run example:portrait     # Sargent, A Tramp (bundled study, no drawing)
 ```
 
-<p align="center"><img src="docs/img/build-white-ships.webp" width="560" alt="Sargent's White Ships beside Auto’s 0.5 painting building from blank paper through pencil and washes, then rewinding"></p>
-
-The command-line tools for painting, render pools across machines or rented pods, model sessions and scoring are in [`tools/`](tools/README.md) (`npm run unpaint`, `tools/paint/`, `tools/cloud/`, `bench/scorer/`). They read credentials only from environment variables (`OPENROUTER_API_KEY`, `RUNPOD_API_KEY`). See [getting started](docs/running.md) and [benchmark setup](bench/README.md#run-it):
+Layout: [`src/`](src/README.md) · [`prepare/`](prepare/README.md) · [`harness/`](harness/README.md) · [`bench/`](bench/README.md) · [`demos/`](demos/README.md) · [`scripts/`](scripts/README.md) ([getting started](docs/running.md), [benchmark setup](bench/README.md#run-it)).
 
 ```sh
-npm run unpaint -- --help
-npm run unpaint -- paint mittens-closeup-qs plan                     # plan or paint a prepared picture
-npm run unpaint -- benchmark --out work/bench-05 --set core --pool local   # preview commands; add --start to run
-npm run unpaint -- status work/bench-05                              # progress of runs
+npm run unpaint -- paint mittens-closeup-qs plan                     # plan or paint a prepared subject
+npm run unpaint -- benchmark --out work/bench-06 --set core --pool local
+npm run unpaint -- status work/bench-06
 ```
 
 ## Benchmark
 
-[unpaint-bench](bench/README.md) gives AI models the simulator's brush and pen on 15 pictures: 5 Core pictures at L1–L4 and 10 Extended at L2 ([credits](bench/PICTURES.md)). Models can look at the target but never read its pixels. The two judges from step 4 score them, and the combined score is `Combined = Q × min(1, H / 65)`. A painting keeps its full quality score at 65% human-likeness or above, and loses a share of it below.
+[unpaint-bench](bench/README.md) gives AI models the simulator's brush and pen on the 5 Core pictures ([credits](bench/PICTURES.md)). Models can look at the target but never read its pixels. The two judges from step 4 compare paintings two at a time, and the matches give an Elo rating with Auto 0.6 = 1000.
 
 | Level | Inputs given to the model | Mode |
 |---|---|---|
@@ -86,13 +85,15 @@ npm run unpaint -- status work/bench-05                              # progress 
 
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
-<p align="center"><a href="bench/README.md"><img src="docs/img/bench-chart.svg" width="920" alt="Unpainting 0.5.1 overall benchmark ranking: All 15 pictures at L2 and Core 5 across autonomy levels L1 to L4"></a></p>
+<p align="center"><a href="bench/README.md"><img src="docs/img/bench-elo-06.svg" width="900" alt="Unpainting 0.6 L4 leaderboard: Combined Elo with 95% intervals, plus Quality and Process Elo, against Auto 0.6 at 1000"></a></p>
 
-<p align="center"><a href="bench/README.md"><img src="docs/img/bench-pareto.svg" width="920" alt="Unpainting 0.5.1 cost versus quality Pareto frontier on Core 5 (model API cost per painting, log scale)"></a></p>
+<p align="center"><picture><source srcset="docs/img/mittens-process-l4.webp" type="image/webp"><img src="docs/img/mittens-process-l4.gif" width="820" alt="Mittens animated from blank paper to finish: the target, Auto 0.6 and Auto 0.5.2 on the top row; Codex, Gemini and Claude flagships in the middle row and their mid tiers below, each at L4 with its Elo"></picture></p>
 
-<p align="center"><a href="bench/README.md"><img src="docs/img/benchmark-overview.webp" width="1200" alt="Two rows of 0.5.1 paintings. Top: each model's best painting across all 15 pictures (Core 5 + Extended 10), ranked by difficulty-adjusted score versus picture mean. Bottom: Sargent's White Ships target, Auto 0.5 baseline, and each model's best 0.5.1 run."></a></p>
+<p align="center">Mittens, v0.6. Top: target and Auto. Middle: each family's flagship; bottom: its mid tier. All L4 [Med]; number = Elo (Auto 0.6 = 1000). Target: photo by Sam Jackson made into a watercolour image with an image generator.</p>
 
-Full tables, findings, and setup: [unpaint-bench](bench/README.md) · [what the model gets](docs/what-the-model-gets.md) · [rules](bench/docs/rules.md) · [scoring](bench/docs/scoring.md) · [changelog](CHANGELOG.md). Older V1–V5 rounds: [leaderboard](bench/results/leaderboard.md), [gallery](bench/results/gallery.md) (tag `v0.3.2`).
+<p align="center"><a href="https://sabj.github.io/unpainting/demos/bench-06/"><img src="docs/img/benchmark-overview.webp" width="1200" alt="Mittens and Prout's Laundresses: the target or original, Auto 0.6, and paintings by the top five L4 painters"></a></p>
+
+Full tables, findings, and setup: [unpaint-bench](bench/README.md) · [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/) · [what the model gets](docs/what-the-model-gets.md) · [rules](bench/docs/rules.md) · [scoring](bench/docs/scoring.md) · [changelog](CHANGELOG.md) ([how Auto improved, 0.1 → 0.6](CHANGELOG.md#how-auto-improved-01--06)). Older V1–V5 rounds: [leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md).
 
 ## References and license
 

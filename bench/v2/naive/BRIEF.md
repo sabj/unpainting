@@ -22,7 +22,7 @@ tool at `TARGET_DIR/<task>.png`. Do them in the order above.
 - Paint only from the box: colours come from `kit.mix()` over the brush paints in `kit.BRUSH_PAINTS`; the pen takes
   `sepia` or `lampblack` under the protocol. The toolkit enforces mixtures made by `kit.mix()` and a total concentration
   limit of 8 for the pen; it does not enforce the protocol's ink choices.
-- Import only `bench/kit.mjs` in your painting scripts (it wraps `src/media/`); you may read any source to learn how
+- Import only `bench/kit.mjs` in your painting scripts (it wraps `src/physics/`); you may read any source to learn how
   the brush, pen and sheet behave.
 - Paint like a person: light before dark, broad before detail, washes and strokes rather than pixel fills. Stage
   frames use the next available snapshot for 10%, 25%, 50% and 75% of counted strokes, plus the final image.

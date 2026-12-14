@@ -6,6 +6,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import sharp from "sharp";
 import { BENCH, readJson, writeJson, loadRuns } from "./lib.mjs";
+
+const hasV4Hills = loadRuns().some(e => e.run.round === "V4" && e.run.crops.hills);
 import { benchmarkProfile } from "./profiles.mjs";
 import { scorePython } from "./preflight.mjs";
 
@@ -76,7 +78,7 @@ if (s === "score_painting.py") {
   return python;
 }
 
-test("score.mjs attaches crop.fullsize non-blockingly", async () => {
+test("score.mjs attaches crop.fullsize non-blockingly", async t => { if (!hasV4Hills) return t.skip('bench/runs is purged; no V4 hills try to build on');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "score-fullsize-test-"));
   try {
     const { dir, raw } = await makeTryFolder(root);
@@ -104,7 +106,7 @@ test("score.mjs attaches crop.fullsize non-blockingly", async () => {
   }
 });
 
-test("score.mjs reads the sheet from subjects.json for a try that records none", async () => {
+test("score.mjs reads the sheet from subjects.json for a try that records none", async t => { if (!hasV4Hills) return t.skip('bench/runs is purged; no V4 hills try to build on');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "score-fullsize-subject-"));
   try {
     const { dir, raw } = await makeTryFolder(root, { sheet: null });
@@ -112,14 +114,14 @@ test("score.mjs reads the sheet from subjects.json for a try that records none",
       path.join(BENCH, "scripts", "score.mjs"), dir, "--raw", raw, "--python", makeMockPython(root), "--no-fullsize-vision"
     ], { encoding: "utf8", env: { ...process.env, TOGETHER_API_KEY: "mock-key" } });
     assert.equal(r.status, 0, r.stderr);
-    const subject = readJson(path.join(BENCH, "v4v5", "subjects.json")).subjects.hills;
+    const subject = readJson(path.join(BENCH, "subjects.json")).subjects.hills;
     assert.equal(readJson(path.join(dir, "run.json")).crops.hills.fullsize.plateMm, subject.sheetmm);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("score.mjs handles fullsize.py failure non-blockingly without failing the run", async () => {
+test("score.mjs handles fullsize.py failure non-blockingly without failing the run", async t => { if (!hasV4Hills) return t.skip('bench/runs is purged; no V4 hills try to build on');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "score-fullsize-fail-"));
   try {
     const { dir, raw } = await makeTryFolder(root);
@@ -141,7 +143,7 @@ test("score.mjs handles fullsize.py failure non-blockingly without failing the r
   }
 });
 
-test("score.mjs --no-fullsize flag skips fullsize evaluation", async () => {
+test("score.mjs --no-fullsize flag skips fullsize evaluation", async t => { if (!hasV4Hills) return t.skip('bench/runs is purged; no V4 hills try to build on');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "score-fullsize-skip-"));
   try {
     const { dir, raw } = await makeTryFolder(root);
@@ -163,7 +165,7 @@ test("score.mjs --no-fullsize flag skips fullsize evaluation", async () => {
   }
 });
 
-test("score.mjs invokes real fullsize.py and attaches genuine craft measures", async t => {
+test("score.mjs invokes real fullsize.py and attaches genuine craft measures", { skip: !hasV4Hills }, async t => {
   // The scorer's own interpreter: --python, else BENCH_SCORE_PYTHON, else python3 (preflight.mjs). Without the scorer's
   // packages the real measures cannot run here, and the test is reported as skipped, not passed.
   const realPy = scorePython(null);

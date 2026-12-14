@@ -1,7 +1,7 @@
 // closeLocal must set exactly the cells close() sets: random blobs, edge-touching masks, fractional and whole radii,
 // empty masks.   node src/raster.closelocal.test.mjs
 import assert from 'node:assert/strict';
-import { close, closeLocal } from './raster.js';
+import { close, closeLocal } from './planner/config/raster.js';
 
 let s = 12345; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 let cases = 0;

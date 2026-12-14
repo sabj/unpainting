@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boundsOf } from './mask-bounds.mjs';
+import { boundsOf } from './planner/config/mask-bounds.mjs';
 
 const plain = (M, w, h) => {
   let x0 = w, y0 = h, x1 = -1, y1 = -1;

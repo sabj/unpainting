@@ -1,4 +1,4 @@
-// Level 1's model command, closed the way a level 2 to 4 session is (tools/paint/session.mjs, session-net.mjs): the
+// Level 1's model command, closed the way a level 2 to 4 session is (harness/session.mjs, session-net.mjs): the
 // whole process tree runs under this harness's seatbelt profile, out only through a gate on loopback that passes the
 // model's own service, with the fixed toolbox first on PATH and a clean environment. What it keeps: its attempt's
 // folder (the worktree with the kit, the tips and its outputs, the target picture to look at, its temporary folder),
@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { REPO } from '../lib.mjs';
-import { seatbelt, cleanEnv, museFiles, SIGN_IN_EXPOSURE } from '../../../tools/paint/session.mjs';
-import { PROVIDER_HOSTS, startGate, makeToolbox, proxyEnv } from '../../../tools/paint/session-net.mjs';
-import { mainCheckoutOf, segPythonFor } from '../../../tools/paint/run.mjs';
+import { seatbelt, cleanEnv, museFiles, SIGN_IN_EXPOSURE } from '../../../harness/session.mjs';
+import { PROVIDER_HOSTS, startGate, makeToolbox, proxyEnv } from '../../../harness/session-net.mjs';
+import { mainCheckoutOf, segPythonFor } from '../../../harness/run.mjs';
 
 const real = d => { try { return fs.realpathSync(d); } catch { return d; } };
 const above = d => { const out = []; for (let p = path.dirname(d); p !== path.dirname(p); p = path.dirname(p)) out.push(p); return out; };
@@ -20,7 +20,7 @@ const which = cli => { try { return real(execFileSync('/usr/bin/which', [cli], {
 /** The runners level 1 can close: the ones whose service the gate knows. Any other is refused before it starts. */
 export function closable(runner) {
   if (runner === 'dry-run' || PROVIDER_HOSTS[runner]) return;
-  throw new Error(`level 1 runs closed (no network but the model's own service, nothing readable outside its folder), and the ${runner} runner has no gate yet: its service's hosts are not in tools/paint/session-net.mjs PROVIDER_HOSTS (${Object.keys(PROVIDER_HOSTS).join(', ')} have them). It is not started open`);
+  throw new Error(`level 1 runs closed (no network but the model's own service, nothing readable outside its folder), and the ${runner} runner has no gate yet: its service's hosts are not in harness/session-net.mjs PROVIDER_HOSTS (${Object.keys(PROVIDER_HOSTS).join(', ')} have them). It is not started open`);
 }
 
 /** What one runner's command reads and writes of the home folder to sign in and run (as session.mjs sessionCall). */
@@ -112,7 +112,7 @@ export function guardLog(tmp, kept) {
   return { file, kept, stop, rules: [`(deny file-write* (subpath ${JSON.stringify(dir)}))`, `(allow file-write-data (literal ${JSON.stringify(file)}))`] };
 }
 
-/** The profile tried before the model is started (as tools/paint/cli.mjs does): a file of the repository must not be readable, the brief must be. */
+/** The profile tried before the model is started (as harness/cli.mjs does): a file of the repository must not be readable, the brief must be. */
 export function probe(turn, { repoFile = path.join(REPO, 'package.json'), ownFile }) {
   if (turn.can(repoFile)) throw new Error('level 1\'s sandbox does not hold: a file of the repository can be read under it; the model is not started');
   if (!turn.can(ownFile)) throw new Error(`level 1's sandbox cannot be started on this machine (${ownFile}, in the attempt's own folder, is not readable under it); the model is not started`);

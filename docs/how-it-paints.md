@@ -1,66 +1,39 @@
 # How it paints
 
-Auto plans its washes from flat colour studies and a traced drawing. A model starts from bare paper and writes its own [painting script](painting-script.md). Both use the same cold-press paper, bristle brush, dip pen and physics simulator. The simulator runs on the GPU through WebGPU (Metal on Apple Silicon, Vulkan on NVIDIA).
+Auto painting Mittens, start to finish. All pictures are from the 0.6 run (commit `e73ecdc4`). A model's [painting script](painting-script.md) picks its own paints, washes, strokes and drawing; the rest is the same.
 
-![Yale Rosewalk, from photograph and watercolour target to Auto’s ink and washes](img/hero-rosewalk.webp)
+**1. Studies.** An image model turns the picture into three flat colour studies (big masses, shadows, finer forms) and a pencil drawing, traced into strokes. `prepare/studies.sh`
 
-## The 0.5.1 architecture
+![The target, then studies 1, 2 and 3](img/how-it-paints/1-target-and-studies.webp)
 
-![Unpainting 0.5.1 architecture flow from target and studies through dual Auto 0.5 and Model L1–L4 tracks, across the Target Guard into the shared WebGPU paper engine and blind open2 judging](img/pipeline-flow.svg)
+**2. Named forms.** A local vision model names the things in the picture and SAM cuts each one out. `prepare/named_forms.py`
 
-## Paper, water, and brush physics
+![Named forms on Mittens: face, ears, eyes, chest fur, paw, background](img/how-it-paints/2-named-forms.webp)
 
-Each cell of the sheet tracks five things: water on the surface (W), pigment floating in that water (G), pigment that has settled (D), water held in the paper's pores (s), and pigment soaked in as stain (P). Between passages the simulator waits until the water has actually evaporated, not for a fixed time.
+**3. Seal the target.** From the first mark on, the painter can't read the target's pixels ([honesty](honesty.md)). `bench/guard/no-target.mjs`
 
-![Cross-section of a cold-press paper cell and the three wetness states: wet-on-dry, wet-into-wet, and damp edge](img/paper-cell-diagram.svg)
+**4. Pick paints** from a box of 16. `src/palette/boxpick.mjs`
 
-| Paper state | What happens on the sheet |
-|---|---|
-| Dry | Sized fibres hold the wash in place, so the edge is crisp (`edges: found`). A brush with little water skips the low spots in the paper, which gives dry brush. |
-| Wet | The paper is wet first with clean water, or the paint goes `into` a still-wet wash. Pigments spread, blend on the sheet and bloom. |
-| Damp | A clean damp brush softens edges (`edges: lost`) without washing out the shape. |
+**5. Plan the washes.** The studies get cut into shapes along the named forms. Whites stay bare paper, and small lights get masking fluid. Each wash gets a mix. Mittens: 189 shapes, 770 washes. `src/planner/coarse/coarse-plan.mjs`
 
-![Winslow Homer’s wash beside simulated flat and graded washes on cold-press paper](img/paper-texture.webp)
+<img src="img/how-it-paints/3-plan.webp" width="45%" alt="Every planned wash of Mittens as a flat shape of its mix, without water">
 
-## Washes, drying, and glazes
+**6. Plan the strokes.** Each wash gets the widest brush that fits: side-by-side lanes, then a round brush along the outline. Mittens: 8,080 strokes. Arrows run from landing to lift, blue first, red last. `src/planner/washes/wash-strokes.mjs`
 
-A wash is laid in overlapping brush lanes: 30% overlap for Auto, 30–55% for scripts. A slight wrist tilt and bow in each lane lets the wet beads merge into one pass instead of stripes. Once a wash dries, it stays fixed as a see-through layer, coloured by the Kubelka–Munk model ([pigments and paper](pigments-and-paper.md)). So blue glazed over dry yellow looks different from green mixed in the dish.
+![Every stroke as an arrow: the whole sheet, and a close-up of the forehead stripes and eye](img/how-it-paints/4-strokes-in-order.webp)
 
-![Four simulated wash behaviours: flat wash, graded wash, wet-into-wet colour meeting, and stacked glazes](img/technique-washes.webp)
+**7. Test on scrap.** Each wash is tried with one of its own strokes on a scrap of the same paper, to get the dried value right. `src/painter/calibration.mjs`
 
-| Drying between passages | Optical glazing |
-|---|---|
-| ![Too wet versus dry between layers](img/drying.webp) | ![Three translucent glazes stacked wet-over-dry](img/glazes.webp) |
-| Skipping drying bleeds edges into earlier paint; waiting locks crisp boundaries and granulation. | Each dried layer stays fixed while new water lifts only a trace (staining pigments lift least). |
+**8. Draw.** The pencil lay-in goes down before the first wash, other lines just before the wash that needs them. A pen drawing is inked whole first ([ink](ink.md)). `src/planner/drawing/drawing-phases.mjs`
 
-## Pen and pencil
+**9. Paint.** The brush puts down water and paint. Each cell of paper tracks water on top and in its pores, and paint floating, settled or soaked in, which gives soft edges, dark rims and granulation. It runs on the GPU ([pigments and paper](pigments-and-paper.md)). `src/physics/sheet.mjs`
 
-A dip-pen line gets wider or darker with pressure, speed and how much ink is left on the nib ([ink](ink.md)). Waterproof ink stays put under later washes. Soluble ink runs into clean water. Pencil goes down in stages, just before the washes that need it.
+**10. Dry, then glaze.** Between sittings the paper dries for real. Each dried wash becomes a see-through layer under the next. `src/physics/km.mjs`
 
-![Dip-pen lines varying with speed, soluble ink pulled by water, and ink drawn over a dried wash](img/technique-inking.webp)
+![8 of the run's 48 frames](img/how-it-paints/5-replay.webp)
 
-## Auto vs. model scripts
+**11. Finish.** The masking fluid comes off and any closing pen lines go on. `src/painter/stages/finish.mjs`
 
-![What a model sees at L2: Mittens and three colour block-in studies, followed by its finished painting](img/auto-vs-model-inputs.webp)
+![Auto's painting beside the target](img/how-it-paints/6-final-beside-target.webp)
 
-Auto 0.5 splits the picture into regions with SAM, reads block-in studies in three values, orders the washes from light to dark, and tests its colours on scrap paper before painting.
-
-Model scripts (L1–L4) write each passage directly (`region`, `mix`, `brush`, `edges`, `lights`). Once painting starts, the guard seals the target's pixels ([honesty](honesty.md)).
-
-## Rules & current limits
-
-There is no pixel copying and no tuning for one picture. `npm test` blocks constants written for particular benchmark pictures (`src/paint/overfit.test.mjs`). Strict mode (`--notargetlooks 1`) never reads the target after planning.
-
-Current limits: lifting dried paint is weak. Erasing works on pencil only. A single passage has one edge style (`lost` or `found`). Only the wash just before can still be wet.
-
-## Where the code lives
-
-`tools/paint-plate.mjs` runs seven stages in `tools/plate/` (`load-order.mjs`):
-
-| Stage | Module | Role |
-|---|---|---|
-| 1–2 | `setup.mjs`, `plan.mjs` | Options, target guard, palette, wash plan / script |
-| 3–5 | `sheet.mjs`, `pen.mjs`, `drawing.mjs` | Cold-press sheet, scrap swatches, video frames, line phases |
-| 6–7 | `paint.mjs`, `finish.mjs` | WebGPU paint loop (`src/media/gpu/stepfull.wgsl`), mask lift, outputs |
-
-See [honesty](honesty.md) for the target guard, [judging](judging.md) for how runs are scored, and [scoring](../bench/docs/scoring.md) for the full benchmark rubric.
+Entry point: `src/painter/paint-plate.mjs`. To run it: [getting started](running.md).

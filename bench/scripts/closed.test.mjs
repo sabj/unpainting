@@ -10,9 +10,9 @@ import { REPO, loadModels } from './lib.mjs';
 import { closeTurn, closable, probe, guardLog } from './pipeline/closed.mjs';
 import { runTurn } from './pipeline/harness.mjs';
 import { turnCommand } from './runners.mjs';
-import { PROVIDER_HOSTS, allowed } from '../../tools/paint/session-net.mjs';
-import { loadRunSets } from '../../tools/paint/run-sets.mjs';
-import { segPythonFor } from '../../tools/paint/run.mjs';
+import { PROVIDER_HOSTS, allowed } from '../../harness/session-net.mjs';
+import { loadRunSets } from '../../harness/run-sets.mjs';
+import { segPythonFor } from '../../harness/run.mjs';
 
 const PY = segPythonFor(REPO);
 const skip = process.platform !== 'darwin' ? 'the profile is macOS seatbelt' : !fs.existsSync(PY) ? `the toolbox's Python is not at ${PY} (set PAINTER_SEG_PYTHON)` : false;

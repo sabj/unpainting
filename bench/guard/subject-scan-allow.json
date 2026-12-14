@@ -1,0 +1,35 @@
+{
+  "note": "Hits of bench/guard/subject-scan.mjs that have been reviewed. Each entry: file, rule, count (hits allowed in that file), reason. Fewer hits than count also fails, so a fixed entry must be deleted.",
+  "allow": [
+    {
+      "file": "bench/scripts/lib.mjs",
+      "rule": "name",
+      "count": 2,
+      "reason": "V1 to V3 target list and the per-crop copy ceilings of the published tries. Scoring only. A crop with no ceiling (mittens, h36a, h34a) falls back to the loosest one (0.152, Trumbull's): recorded in the overfit review."
+    },
+    {
+      "file": "scripts/readme/bench06-release.py",
+      "rule": "name",
+      "count": 23,
+      "reason": "Release docs generator: names the Core 5 pictures for captions and credits, and the Mittens process grid. Reporting only; it never runs in the painter."
+    },
+    {
+      "file": "src/planner/washes/marks-kinds.mjs",
+      "rule": "name",
+      "count": 1,
+      "reason": "Human-readable prompt prose describing the 'touch' stroke kind ('Homer's and Sargent's leaf and twig touches'); never a branch."
+    },
+    {
+      "file": "harness/args.mjs",
+      "rule": "name",
+      "count": 1,
+      "reason": "CLI usage help example naming variant syntax ('h36:approved'); never a painting branch."
+    },
+    {
+      "file": "prepare/register.py",
+      "rule": "name",
+      "count": 3,
+      "reason": "Subject registry onboarding tool: maps museum catalog metadata (medium/source records) for registered subjects; never runs in the painter."
+    }
+  ]
+}

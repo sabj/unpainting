@@ -1,20 +1,20 @@
 {
  "schema": "unpaint-inputs@1",
- "written": "2026-11-24",
- "what": "The inputs of the benchmark's pictures: every file with its sha256. Paths are relative to the inputs' root (the folder of the subject list). node tools/prepare/manifest.mjs verify checks a copy against it.",
+ "written": "2026-12-07",
+ "what": "The inputs of the benchmark's pictures: every file with its sha256. Paths are relative to the inputs' root (the folder of the subject list). node prepare/manifest.mjs verify checks a copy against it.",
  "pictures": [
   {
    "id": "manet-morisot-fan-crop-qs",
    "title": "Manet, Morisot with a Fan (the approved crop)",
-   "registered": false,
-   "listedFrom": "manet-morisot-fan-crop",
+   "registered": true,
+   "listedFrom": "manet-morisot-fan-crop-qs",
    "inputId": "manet-morisot-fan-crop",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 319.8,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 355.42,
+    "heightMm": 299.06,
+    "cellsAcross": 1367
    },
    "sourcePx": [
     2100,
@@ -29,11 +29,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=23.81, 7=26.76 rejected: s3L8 values off the picture (quantile difference 11.3 L*, painted ratio 0.94), 11=18.04); judged on its source",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "not registered under the sheet rule: listed from the earlier registration manet-morisot-fan-crop"
+    "line classification: classify/manet-morisot-fan-crop.json is not on disk",
+    "drawing picture: guides/manet-morisot-fan-crop-layin.png is not on disk",
+    "line map: classify/manet-morisot-fan-crop-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -46,7 +48,8 @@
      "role": "line classification",
      "path": "classify/manet-morisot-fan-crop.json",
      "sha256": "d6790027c3783270a912c7bb2ba3039d36c01ec56d5420a93be5839667aa42b8",
-     "bytes": 2210
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -60,29 +63,31 @@
       "chosenFrom": "guides/manet-morisot-fan-crop-layin-l1L8-s7.png",
       "record": "none found"
      },
-     "bytes": 3050362
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/manet-morisot-fan-crop-std-layin-v2-lines.json",
-     "sha256": "f0ea5d664c83d9763f99e15f7c5f5951e927f472cc6d7c1176df977346c77131",
-     "bytes": 1102271
+     "path": "replay/vectors/manet-morisot-fan-crop-qs-std-layin-v2-lines.json",
+     "sha256": "cf3d9d9d746df0d472c292784f8295e9d4703dee89f8b455b40295de27ee5422",
+     "bytes": 1100462
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/manet-morisot-fan-crop-std-layin-v2-vectors.json",
-     "sha256": "09abcfca53b6edb26faad45280776f2081882be5cd69061d15887b5622be211d",
-     "bytes": 10909792
+     "path": "replay/vectors/manet-morisot-fan-crop-qs-std-layin-v2-vectors.json",
+     "sha256": "7cd1a3c2c95e5a0dedcdca3c86400393ff9b61756c175dec9ed982fc51e146a0",
+     "bytes": 9051564
     },
     {
      "role": "line map",
      "path": "classify/manet-morisot-fan-crop-linemap.png",
      "sha256": "a52188c5c66b307333423a6e64679ece8aadbc96ad95562e0dab96ec23b3b419",
-     "bytes": 4251
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/manet-morisot-fan-crop-study-s3L8-s11.png",
+     "role": "study_1",
+     "path": "studies/manet-morisot-fan-crop-study_1.png",
      "sha256": "4ef637cbe263d30df86b86df7549e840b7cb57138340be50410c9cd410bb50c9",
      "made": {
       "prompt": "not recorded",
@@ -94,21 +99,8 @@
      "bytes": 1189639
     },
     {
-     "role": "study 2",
-     "path": "studies/manet-morisot-fan-crop-study-s1L8-s11.png",
-     "sha256": "cffba7998bd052bc23a1e3a8aaf7c62f2b2c800daeace530173fb3e875b97ab6",
-     "made": {
-      "prompt": "not recorded",
-      "seed": "not recorded",
-      "steps": "not recorded",
-      "host": "not recorded",
-      "record": "none found"
-     },
-     "bytes": 4508034
-    },
-    {
-     "role": "study 3",
-     "path": "studies/manet-morisot-fan-crop-study-s4L8-s11.png",
+     "role": "study_2",
+     "path": "studies/manet-morisot-fan-crop-study_2.png",
      "sha256": "b483b0cf86b8913cccf78739378cb83cd2ed60fcbb61c5b54312bf2098d5dd0f",
      "made": {
       "prompt": "not recorded",
@@ -120,6 +112,19 @@
      "bytes": 4521149
     },
     {
+     "role": "study_3",
+     "path": "studies/manet-morisot-fan-crop-study_3.png",
+     "sha256": "cffba7998bd052bc23a1e3a8aaf7c62f2b2c800daeace530173fb3e875b97ab6",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 4508034
+    },
+    {
      "role": "labels",
      "path": "labels/manet-morisot-fan-crop.json",
      "sha256": "7d60551d1b8790e2447fc321c13948ff40f1b0ba0cff04d3ded72e28382f5938",
@@ -127,19 +132,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/manet-morisot-fan-crop/receipt.json",
+     "path": "named-forms/manet-morisot-fan-crop-qs/receipt.json",
      "sha256": "5323cad159bf0e1d63828a41b9078eed2790f2bf584a0508cbd1d644b59d5365",
      "bytes": 1457
     },
     {
      "role": "named forms",
-     "path": "named-forms/manet-morisot-fan-crop/named-sam.png",
+     "path": "named-forms/manet-morisot-fan-crop-qs/named-sam.png",
      "sha256": "694c8625156c3628fdb6bcf7385e3b190d18625ec9de7ad0b88f196407878a54",
      "bytes": 40202
     },
     {
      "role": "named forms",
-     "path": "named-forms/manet-morisot-fan-crop/labels.json",
+     "path": "named-forms/manet-morisot-fan-crop-qs/labels.json",
      "sha256": "b3964a1b13041eccba91b5f2053ca81fff126e3e4429ab5fccbbee384a7064d3",
      "bytes": 1338
     }
@@ -148,15 +153,15 @@
   {
    "id": "tiepolo-bacchus-qs",
    "title": "Tiepolo, Bacchus and Ariadne",
-   "registered": false,
-   "listedFrom": "tiepolo-bacchus",
+   "registered": true,
+   "listedFrom": "tiepolo-bacchus-qs",
    "inputId": "tiepolo-bacchus",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 298.74,
-    "heightMm": 380.12,
-    "cellsAcross": 1149
+    "rule": "quarter-sheet-area",
+    "widthMm": 289.12,
+    "heightMm": 367.72,
+    "cellsAcross": 1112
    },
    "sourcePx": [
     1600,
@@ -171,12 +176,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the seed sets (42=24.62, 7=34.09, 11=34.12); judged on the whole picture. Seed 42 here is the RunPod twin (-s42r) of studies first made on the Mac, so all three seeds come from one backend",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "line classification: classify/tiepolo-bacchus.json is not the file the subject list pins (4208f0e4e646, pinned 6739a99fe491)",
-    "not registered under the sheet rule: listed from the earlier registration tiepolo-bacchus"
+    "line classification: classify/tiepolo-bacchus.json is not on disk",
+    "drawing picture: guides/tiepolo-bacchus-orig-line.png is not on disk",
+    "line map: classify/tiepolo-bacchus-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -188,8 +194,9 @@
     {
      "role": "line classification",
      "path": "classify/tiepolo-bacchus.json",
-     "sha256": "4208f0e4e646ddbef8ee88d86c3d89ce779cbf72c5ddbc3d5056b6e2d82f7286",
-     "bytes": 8097
+     "sha256": "6739a99fe491153183e198fe241ccfccfc527a488d41ef1e1cd04a8c98b82d36",
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -199,46 +206,66 @@
       "host": "this Mac",
       "record": "SUBJECT-SET.md:230 (b819 note)"
      },
-     "bytes": 927892
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/tiepolo-bacchus-std-ink-lines.json",
-     "sha256": "cf7a97918f7f00fc7b7f14a0d9596f66306cd9c97ab417b244b271bec11e0cca",
-     "bytes": 1217355
+     "path": "replay/vectors/tiepolo-bacchus-qs-std-ink-v2-lines.json",
+     "sha256": "fffd89c4800339b994a051ba699b1997fef0d1528be348278361e5c0233ddc63",
+     "bytes": 1223479
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/tiepolo-bacchus-std-ink-vectors.json",
-     "sha256": "9f500f4bbb1938498915cf27874a10e0ec47e7848688b3e18696382b8c2c1406",
-     "bytes": 13822142
+     "path": "replay/vectors/tiepolo-bacchus-qs-std-ink-v2-vectors.json",
+     "sha256": "030da2f9d85d44675eb1ca3fb727085fe887d3cf87cb3b987f111bc802a83199",
+     "bytes": 11903636
     },
     {
      "role": "line map",
      "path": "classify/tiepolo-bacchus-linemap.png",
      "sha256": "df95ee4f8c4784bf2343cc89900e6027fc988395330ca70c58d0e5d02b3c7bfd",
-     "bytes": 7642
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/tiepolo-bacchus-study-s3L8-s42r-c4.png",
+     "role": "study_1",
+     "path": "studies/tiepolo-bacchus-study_1.png",
      "sha256": "f1bdb69924c0a994efea01c022ec3ff742b27dd9fb56b75e9092648ff32dede5",
-     "made": {},
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
      "bytes": 1192381
     },
     {
-     "role": "study 2",
-     "path": "studies/tiepolo-bacchus-study-s1vL8-s42-k3-c4-f1.png",
-     "sha256": "f794e8c5ffbc0f314bf7726566742c3773ff7805c72bb36400c8a447720f3646",
-     "made": {},
-     "bytes": 3490424
+     "role": "study_2",
+     "path": "studies/tiepolo-bacchus-study_2.png",
+     "sha256": "b4fc6f8e0317468292f13da6c5b3eb8d52082d3a7c086720554fe1603051b69b",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 3537998
     },
     {
-     "role": "study 3",
-     "path": "studies/tiepolo-bacchus-study-s4vL8-s42-k3-c4-f1.png",
-     "sha256": "b4fc6f8e0317468292f13da6c5b3eb8d52082d3a7c086720554fe1603051b69b",
-     "made": {},
-     "bytes": 3537998
+     "role": "study_3",
+     "path": "studies/tiepolo-bacchus-study_3.png",
+     "sha256": "f794e8c5ffbc0f314bf7726566742c3773ff7805c72bb36400c8a447720f3646",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 3490424
     },
     {
      "role": "labels",
@@ -248,19 +275,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/tiepolo-bacchus/receipt.json",
+     "path": "named-forms/tiepolo-bacchus-qs/receipt.json",
      "sha256": "c058adf9a989dac033d4fb82efdfc10bc0282c6d232cd4f0554b53d2bd77bdeb",
      "bytes": 2880
     },
     {
      "role": "named forms",
-     "path": "named-forms/tiepolo-bacchus/named-sam.png",
+     "path": "named-forms/tiepolo-bacchus-qs/named-sam.png",
      "sha256": "1d4ede4732986bd1fd57b867b7921903898aea5d190a7c3def1544ade7948ec2",
      "bytes": 41550
     },
     {
      "role": "named forms",
-     "path": "named-forms/tiepolo-bacchus/labels.json",
+     "path": "named-forms/tiepolo-bacchus-qs/labels.json",
      "sha256": "591bcd37873dff7f7e1481e3090b41c84312abc67826c761f330771717c19ceb",
      "bytes": 1863
     }
@@ -269,15 +296,15 @@
   {
    "id": "homer-water-fan-qs",
    "title": "Homer, The Water Fan",
-   "registered": false,
-   "listedFrom": "homer-water-fan",
+   "registered": true,
+   "listedFrom": "homer-water-fan-qs",
    "inputId": "homer-water-fan",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 264.68,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 390.78,
+    "heightMm": 272.11,
+    "cellsAcross": 1503
    },
    "sourcePx": [
     3000,
@@ -292,11 +319,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=26.53 rejected: s3L8 values off the picture (quantile difference 14.1 L*, painted ratio 0.98), 7=21.78 rejected: s3L8 values off the picture (quantile difference 11.4 L*, painted ratio 1.01), 11=17.11); judged on its source",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "not registered under the sheet rule: listed from the earlier registration homer-water-fan"
+    "line classification: classify/homer-water-fan.json is not on disk",
+    "drawing picture: guides/homer-water-fan-layin.png is not on disk",
+    "line map: classify/homer-water-fan-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -309,7 +338,8 @@
      "role": "line classification",
      "path": "classify/homer-water-fan.json",
      "sha256": "939441a5b64efc36bb5c93e8a6f0903cb8edfbf674f34ce0b77f7eecea287fff",
-     "bytes": 2097
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -323,29 +353,31 @@
       "chosenFrom": "guides/homer-water-fan-layin-l1L8-s11.png",
       "record": "guides/tools/qwen-local-water-fan-tyrol.log:115"
      },
-     "bytes": 4298352
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/homer-water-fan-std-layin-v2-lines.json",
-     "sha256": "7671f39adc9fc601112380b98cd6b876a074840f40c30dfdb9ffa48d784c1a8e",
-     "bytes": 1764812
+     "path": "replay/vectors/homer-water-fan-qs-std-layin-v2-lines.json",
+     "sha256": "0355c3b3100ebb8eff99a424a91ff710cfa3cfe6e5792c5ebae559f002593bf7",
+     "bytes": 1766298
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/homer-water-fan-std-layin-v2-vectors.json",
-     "sha256": "4ffed37e4f2972b18257bb2849c99c36005302fd17ef047bc518b6269f1e3088",
-     "bytes": 22947044
+     "path": "replay/vectors/homer-water-fan-qs-std-layin-v2-vectors.json",
+     "sha256": "962fc7eb5c9687312ca1fcfc331c37eb016a5e1c7e61cd98686664a87f3f12bc",
+     "bytes": 15393326
     },
     {
      "role": "line map",
      "path": "classify/homer-water-fan-linemap.png",
      "sha256": "54ccc91d0dcd390f472e2fb409af334ef77125d6c6fca5be48e742135517b562",
-     "bytes": 6418
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/homer-water-fan-study-s3L8-s11.png",
+     "role": "study_1",
+     "path": "studies/homer-water-fan-study_1.png",
      "sha256": "16e559486c624f055f47d18bb2e5af067963830a1191ca6244b666124c55dc77",
      "made": {
       "prompt": "s3",
@@ -357,8 +389,8 @@
      "bytes": 1995034
     },
     {
-     "role": "study 2",
-     "path": "studies/homer-water-fan-study-s1L8-s11.png",
+     "role": "study_2",
+     "path": "studies/homer-water-fan-study_2.png",
      "sha256": "d36a8115de770aec3a4728df5e035382bbb19429582d1693a5fca54e57f4243f",
      "made": {
       "prompt": "s1",
@@ -370,8 +402,8 @@
      "bytes": 6272642
     },
     {
-     "role": "study 3",
-     "path": "studies/homer-water-fan-study-s4L8-s11.png",
+     "role": "study_3",
+     "path": "studies/homer-water-fan-study_3.png",
      "sha256": "db695e3288898dab6d2a150954146f03bb5f282c4b48db6422364ef19617d601",
      "made": {
       "prompt": "s4",
@@ -390,19 +422,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/homer-water-fan/receipt.json",
+     "path": "named-forms/homer-water-fan-qs/receipt.json",
      "sha256": "b2730d5e9a377933554d109fba092edd70f9a23414ce7b582ac22f3cafe47c2d",
      "bytes": 1581
     },
     {
      "role": "named forms",
-     "path": "named-forms/homer-water-fan/named-sam.png",
+     "path": "named-forms/homer-water-fan-qs/named-sam.png",
      "sha256": "2a1c2ff2839963b82f824c8641dd66f8b48d3cbe8a46920791b565a79f0abc0a",
      "bytes": 36048
     },
     {
      "role": "named forms",
-     "path": "named-forms/homer-water-fan/labels.json",
+     "path": "named-forms/homer-water-fan-qs/labels.json",
      "sha256": "57a27e74d87c1b3a7cb3f4bd4685208a682e0cf7b160ca96002458f9145db483",
      "bytes": 1639
     }
@@ -411,43 +443,36 @@
   {
    "id": "prout-laundresses-qs",
    "title": "Prout, Laundresses before the Wasserturm, Nuremberg",
-   "registered": false,
-   "listedFrom": "prout-laundresses",
+   "registered": true,
+   "listedFrom": "prout-laundresses-qs",
    "inputId": "prout-laundresses",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 273.26,
-    "heightMm": 380.12,
-    "cellsAcross": 1051
+    "rule": "quarter-sheet-area",
+    "widthMm": 276.38,
+    "heightMm": 384.38,
+    "cellsAcross": 1063
    },
    "sourcePx": [
     2902,
     4036
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
+    "chosen": 42,
+    "final": true,
     "seedsMade": [
+     7,
+     11,
      42
     ],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=11.41, 7=12.5, 11=16.08); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "drawing picture: guides/prout-laundresses-layin.png is not on disk",
-    "drawing vectors: replay/vectors/prout-laundresses-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/prout-laundresses-std-layin-vectors.json is not on disk",
-    "study 1: studies/prout-laundresses-study-s3L8.png is on disk but not pinned in the subject list",
-    "study 2: studies/prout-laundresses-study-s1L8.png is on disk but not pinned in the subject list",
-    "study 3: studies/prout-laundresses-study-s4L8.png is on disk but not pinned in the subject list",
-    "labels: labels/prout-laundresses.json is not on disk",
-    "named forms: named-forms/prout-laundresses/receipt.json is not on disk",
-    "named forms: named-forms/prout-laundresses/named-sam.png is not on disk",
-    "named forms: named-forms/prout-laundresses/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration prout-laundresses"
+    "line classification: classify/prout-laundresses.json is not on disk",
+    "drawing picture: guides/prout-laundresses-inkprep.png is not on disk",
+    "line map: classify/prout-laundresses-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -460,98 +485,120 @@
      "role": "line classification",
      "path": "classify/prout-laundresses.json",
      "sha256": "eedf765de4fee5b5af2df4e4d21414b102ad0aa486f8faff6a3e08e7d56e248f",
-     "bytes": 2187
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
-     "path": "guides/prout-laundresses-layin.png",
-     "sha256": null,
+     "path": "guides/prout-laundresses-inkprep.png",
+     "sha256": "7236e6d4db0114e357ab1a815f376ca233b5f8e22f42e6d583922bd935fec11e",
+     "made": {
+      "prompt": "e6",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/prout-laundresses-inkprep-e6L8-s7.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/prout-laundresses-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/prout-laundresses-qs-std-ink-v2-lines.json",
+     "sha256": "82f32a7e9edd0bfbfa7a2016dab05f34c2832759876e01cccc7e4fff171d6ff3",
+     "bytes": 9517340
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/prout-laundresses-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/prout-laundresses-qs-std-ink-v2-vectors.json",
+     "sha256": "325cf13cbe4f7a45c4d3f1fd55ca67b1ed1b60ea2d92b38ea41c7aa808b1a08e",
+     "bytes": 71956218
     },
     {
      "role": "line map",
      "path": "classify/prout-laundresses-linemap.png",
      "sha256": "b99efe02c0245528a29fd251885e003394ce1b42c5a68c224c0c9ba473f37fbb",
-     "bytes": 7583
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/prout-laundresses-study-s3L8.png",
+     "role": "study_1",
+     "path": "studies/prout-laundresses-study_1.png",
      "sha256": "9d3478b661c1250dcd97c9c57b7530c00759924a41738b540c6a0f3182c73e09",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
      "bytes": 2612295
     },
     {
-     "role": "study 2",
-     "path": "studies/prout-laundresses-study-s1L8.png",
+     "role": "study_2",
+     "path": "studies/prout-laundresses-study_2.png",
      "sha256": "88b6dede0df71f3841f669c30cc822477684aa5bc47c4d3df11d42fc3556f7db",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
      "bytes": 7835207
     },
     {
-     "role": "study 3",
-     "path": "studies/prout-laundresses-study-s4L8.png",
+     "role": "study_3",
+     "path": "studies/prout-laundresses-study_3.png",
      "sha256": "65051c1fb1d197a56268ecb85dd09a1ea6712487efe70c91220ae7b4ff187cd6",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
      "bytes": 9241459
     },
     {
      "role": "labels",
      "path": "labels/prout-laundresses.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "sha256": "a3d9ecfbf2c43fc9e4078cd85321233c7db1928199cafdb0345c50b3c5ade9d9",
+     "bytes": 7537
     },
     {
      "role": "named forms",
-     "path": "named-forms/prout-laundresses/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/prout-laundresses-qs/receipt.json",
+     "sha256": "b39ff3ed867f70738315f6a3d22908862e9fab058bec2b6a909011dcb2f74698",
+     "bytes": 3356
     },
     {
      "role": "named forms",
-     "path": "named-forms/prout-laundresses/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/prout-laundresses-qs/named-sam.png",
+     "sha256": "65c3d7e6d5554bed375aa5e5a987fad24063ffabb79a57f4fa262be922734be6",
+     "bytes": 123450
     },
     {
      "role": "named forms",
-     "path": "named-forms/prout-laundresses/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/prout-laundresses-qs/labels.json",
+     "sha256": "f843c39262862e053f68baaefcf694729398b6fb57f4920da81e14c734e05710",
+     "bytes": 3994
     }
    ]
   },
   {
    "id": "guardi-qs",
    "title": "Guardi, a colonnade",
-   "registered": false,
-   "listedFrom": "guardi",
+   "registered": true,
+   "listedFrom": "guardi-qs",
    "inputId": "guardi",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 254.02,
-    "heightMm": 380.12,
-    "cellsAcross": 977
+    "rule": "quarter-sheet-area",
+    "widthMm": 266.5,
+    "heightMm": 398.75,
+    "cellsAcross": 1025
    },
    "sourcePx": [
     1600,
@@ -566,12 +613,16 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the seed sets (42=12.02, 7=17.45, 11=14.43); judged on the whole picture. Seed 42 here is the RunPod twin (-s42r) of studies first made on the Mac, so all three seeds come from one backend",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "line classification: classify/guardi.json is not the file the subject list pins (b347f028e628, pinned 18c16cbb921f)",
-    "not registered under the sheet rule: listed from the earlier registration guardi"
+    "line classification: classify/guardi.json is not on disk",
+    "drawing picture: guides/guardi-orig-line.png is not on disk",
+    "line map: classify/guardi-linemap.png is not on disk",
+    "named forms: named-forms/guardi-qs/receipt.json is not on disk",
+    "named forms: named-forms/guardi-qs/named-sam.png is not on disk",
+    "named forms: named-forms/guardi-qs/labels.json is not on disk"
    ],
    "files": [
     {
@@ -583,8 +634,9 @@
     {
      "role": "line classification",
      "path": "classify/guardi.json",
-     "sha256": "b347f028e6281a478425bdcb0427e16cf5d47f5940d32fb005f94085797faab1",
-     "bytes": 9134
+     "sha256": "18c16cbb921fefbde0ecb88631fcf3d8fdccd3b115381d3572f32e7b931a932f",
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -594,29 +646,31 @@
       "host": "this Mac",
       "record": "SUBJECT-SET.md:230 (b819 note)"
      },
-     "bytes": 1570112
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/guardi-std-ink-lines.json",
-     "sha256": "302f6552279283bead3f7a63ed8afc02cd4a105c5159efc5804d013f2b9d031d",
-     "bytes": 2987272
+     "path": "replay/vectors/guardi-qs-std-ink-v2-lines.json",
+     "sha256": "1bde5b9a72763697ba5394c441d034b2235ee251351aa8b496adea287e092d1e",
+     "bytes": 3398923
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/guardi-std-ink-vectors.json",
-     "sha256": "606cd77d2a594ef4cdc8ea90fc996b4cd4de5532964962530938328eb312fe26",
-     "bytes": 39910163
+     "path": "replay/vectors/guardi-qs-std-ink-v2-vectors.json",
+     "sha256": "de65eb9f33f23db687bb527857d21f701bf1aa80d40a8c0c874efa3c1cee1588",
+     "bytes": 33095478
     },
     {
      "role": "line map",
      "path": "classify/guardi-linemap.png",
      "sha256": "93c7c4f91f6da23bbeb0f5c9189756fa19a02871286cc134890dbc4e955cefb9",
-     "bytes": 6950
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/guardi-study-s3L8-s42r.png",
+     "role": "study_1",
+     "path": "studies/guardi-study_1.png",
      "sha256": "c169ffdbecacd93a68811bc9916088d4deab19fcf4a7c39ea3780941ce6ba729",
      "made": {
       "prompt": "s3",
@@ -628,8 +682,8 @@
      "bytes": 1861125
     },
     {
-     "role": "study 2",
-     "path": "studies/guardi-study-s1L8-s42r.png",
+     "role": "study_2",
+     "path": "studies/guardi-study_2.png",
      "sha256": "dea4278c3b16b5ea71e8489ef5c3065e684251f144f7f5d8c05333942eac7546",
      "made": {
       "prompt": "s1",
@@ -641,8 +695,8 @@
      "bytes": 4803522
     },
     {
-     "role": "study 3",
-     "path": "studies/guardi-study-s4L8.png",
+     "role": "study_3",
+     "path": "studies/guardi-study_3.png",
      "sha256": "eaaf2a2b43ea7a19d595f4fc0d4b8c13f7402fde57b1061005e4a1ff419ed9e3",
      "made": {
       "prompt": "s4",
@@ -661,62 +715,63 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/guardi/receipt.json",
-     "sha256": "9d0dff94a06f0e4fb27e080165ac9930256afe965bf2bd476c3bb44b21178148",
-     "bytes": 3462
+     "path": "named-forms/guardi-qs/receipt.json",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "named forms",
-     "path": "named-forms/guardi/named-sam.png",
-     "sha256": "e64e24fe315eddfcd874eae2a4d7e7681844ac8f68602db689d17fe978885a16",
-     "bytes": 74402
+     "path": "named-forms/guardi-qs/named-sam.png",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "named forms",
-     "path": "named-forms/guardi/labels.json",
-     "sha256": "68196b8d8deead01bc6d3bc73b5a5c4907803499e2e0700e2163bb36bb617850",
-     "bytes": 2340
+     "path": "named-forms/guardi-qs/labels.json",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     }
    ]
   },
   {
    "id": "bonington-french-town-qs",
    "title": "Bonington, French Town, Buildings and River",
-   "registered": false,
-   "listedFrom": "bonington-french-town",
+   "registered": true,
+   "listedFrom": "bonington-french-town-qs",
    "inputId": "bonington-french-town",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 300.56,
-    "heightMm": 380.12,
-    "cellsAcross": 1156
+    "rule": "quarter-sheet-area",
+    "widthMm": 289.9,
+    "heightMm": 366.56,
+    "cellsAcross": 1115
    },
    "sourcePx": [
     1664,
     2104
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
-    "seedsMade": [],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "chosen": 11,
+    "final": true,
+    "seedsMade": [
+     7,
+     11,
+     42
+    ],
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=14.39, 7=19.71, 11=13.78); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
+    "line classification: classify/bonington-french-town.json is not on disk",
     "drawing picture: guides/bonington-french-town-layin.png is not on disk",
-    "drawing vectors: replay/vectors/bonington-french-town-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/bonington-french-town-std-layin-vectors.json is not on disk",
-    "study 1: studies/bonington-french-town-study-s3L8.png is not on disk",
-    "study 2: studies/bonington-french-town-study-s1L8.png is not on disk",
-    "study 3: studies/bonington-french-town-study-s4L8.png is not on disk",
-    "labels: labels/bonington-french-town.json is not on disk",
-    "named forms: named-forms/bonington-french-town/receipt.json is not on disk",
-    "named forms: named-forms/bonington-french-town/named-sam.png is not on disk",
-    "named forms: named-forms/bonington-french-town/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration bonington-french-town"
+    "line map: classify/bonington-french-town-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -729,101 +784,120 @@
      "role": "line classification",
      "path": "classify/bonington-french-town.json",
      "sha256": "71c0c44e31baabde205c0badbffc9d00a37be430fec70444fe40aeb20f005c6a",
-     "bytes": 2154
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
      "path": "guides/bonington-french-town-layin.png",
-     "sha256": null,
+     "sha256": "49f7ef14eb951c13830507a93a7751703cd0751bc85805ecbffa97033169a78c",
+     "made": {
+      "prompt": "l1",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/bonington-french-town-layin-l1L8-s11.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/bonington-french-town-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/bonington-french-town-qs-std-layin-v2-lines.json",
+     "sha256": "1d9c02148469545789e1c510df3a610875d8dd407cb70beab4086a02b04db3bc",
+     "bytes": 2087854
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/bonington-french-town-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/bonington-french-town-qs-std-layin-v2-vectors.json",
+     "sha256": "08f9600188c7d866603d0cd8a34c1a78b773a11491666b5d85af37a52406576b",
+     "bytes": 17696091
     },
     {
      "role": "line map",
      "path": "classify/bonington-french-town-linemap.png",
      "sha256": "af7ebc373dfb337261ca74687ffcc6f9daf8583b9dc000cc2df2a3e5b96c4053",
-     "bytes": 7686
-    },
-    {
-     "role": "study 1",
-     "path": "studies/bonington-french-town-study-s3L8.png",
-     "sha256": null,
      "bytes": null,
      "absent": true
     },
     {
-     "role": "study 2",
-     "path": "studies/bonington-french-town-study-s1L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_1",
+     "path": "studies/bonington-french-town-study_1.png",
+     "sha256": "8e0adb970879d9dde06ac63a3aca7c65d14ebb4b21b47ebc76da681b8eac26cb",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 1847225
     },
     {
-     "role": "study 3",
-     "path": "studies/bonington-french-town-study-s4L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_2",
+     "path": "studies/bonington-french-town-study_2.png",
+     "sha256": "78371267415ce02f7f1112fd55b26665b39d5acf91cbdda40ed63479a0d28056",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 3641122
+    },
+    {
+     "role": "study_3",
+     "path": "studies/bonington-french-town-study_3.png",
+     "sha256": "c1cde9a5d93fe52a0be1ebe139e04f27571d2b8cfe482f46486b9dfc7109b73e",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 4004859
     },
     {
      "role": "labels",
      "path": "labels/bonington-french-town.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "sha256": "dda10f12959c3df0a6057383613f9c3168924016fa5d29c8be5d12baf6cd5f5b",
+     "bytes": 5431
     },
     {
      "role": "named forms",
-     "path": "named-forms/bonington-french-town/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/bonington-french-town-qs/receipt.json",
+     "sha256": "4bff88efffd47e69858a3d5f154be5d6806b62a0d3adbcbf56499d82dc9c8ea8",
+     "bytes": 2333
     },
     {
      "role": "named forms",
-     "path": "named-forms/bonington-french-town/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/bonington-french-town-qs/named-sam.png",
+     "sha256": "bd63718f43a2901bcb93519e7d70bd45961fc0acfcb35f2ffc7d9b5700faad7b",
+     "bytes": 54228
     },
     {
      "role": "named forms",
-     "path": "named-forms/bonington-french-town/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/bonington-french-town-qs/labels.json",
+     "sha256": "f9a65625b176addd42ca67b1377138ac0e45af96ca2314815350fb94bc3ba8ee",
+     "bytes": 2842
     }
    ]
   },
   {
    "id": "turner-esseillon-qs",
    "title": "Turner, The Fort of L'Esseillon",
-   "registered": false,
-   "listedFrom": "turner-esseillon",
+   "registered": true,
+   "listedFrom": "turner-esseillon-qs",
    "inputId": "turner-esseillon",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 260.26,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 393.9,
+    "heightMm": 269.71,
+    "cellsAcross": 1515
    },
    "sourcePx": [
     3451,
@@ -838,11 +912,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=21.82, 7=18.4, 11=17.27); judged on its source",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "not registered under the sheet rule: listed from the earlier registration turner-esseillon"
+    "line classification: classify/turner-esseillon.json is not on disk",
+    "drawing picture: guides/turner-esseillon-layin.png is not on disk",
+    "line map: classify/turner-esseillon-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -855,7 +931,8 @@
      "role": "line classification",
      "path": "classify/turner-esseillon.json",
      "sha256": "f06c838795eab3f657f8900964fc8c123b0029bb94b59bbd357b807dada070c0",
-     "bytes": 2100
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -869,29 +946,31 @@
       "chosenFrom": "guides/turner-esseillon-layin-l1L8-s7.png",
       "record": "guides/tools/onboard-local-driver.log:220"
      },
-     "bytes": 3762835
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/turner-esseillon-std-layin-v2-lines.json",
-     "sha256": "66360782507ec15da0ffde08db48e0146c271f8c03fa9af14c82fc24e4c18f2e",
-     "bytes": 2657802
+     "path": "replay/vectors/turner-esseillon-qs-std-layin-v2-lines.json",
+     "sha256": "981f3203738e5bc3100e8cef7c7158f9765f3978c7c27c2fda9953b1ea966128",
+     "bytes": 2667597
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/turner-esseillon-std-layin-v2-vectors.json",
-     "sha256": "81ee0f292483f3a3bb9e445c1188740220fcb1500c9cc4362bb7efb11dea89a0",
-     "bytes": 33589742
+     "path": "replay/vectors/turner-esseillon-qs-std-layin-v2-vectors.json",
+     "sha256": "fd86e1082b82498f8ecb63532eb86cae01c40738a9580a8a8a0c1f632b1a2520",
+     "bytes": 23996495
     },
     {
      "role": "line map",
      "path": "classify/turner-esseillon-linemap.png",
      "sha256": "b884402353d8ddb1ab0dbff23be91ac5776a6793ba1dcb62623bcb43807e7b29",
-     "bytes": 2576
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/turner-esseillon-study-s3L8-s11.png",
+     "role": "study_1",
+     "path": "studies/turner-esseillon-study_1.png",
      "sha256": "19d0f0b6ddb40a0e2d63768fe3cd4c1ef9198070e9b6278d5f670d2915f9c9c3",
      "made": {
       "prompt": "s3",
@@ -903,8 +982,8 @@
      "bytes": 1440393
     },
     {
-     "role": "study 2",
-     "path": "studies/turner-esseillon-study-s1L8-s11.png",
+     "role": "study_2",
+     "path": "studies/turner-esseillon-study_2.png",
      "sha256": "53590a11ef28ea4e23b2d8e63397cc25c5aaa599010d0ee2e0edf0cccba9d5f6",
      "made": {
       "prompt": "s1",
@@ -916,8 +995,8 @@
      "bytes": 4566510
     },
     {
-     "role": "study 3",
-     "path": "studies/turner-esseillon-study-s4L8-s11.png",
+     "role": "study_3",
+     "path": "studies/turner-esseillon-study_3.png",
      "sha256": "a035094e2c11af69e5479b4c7a9cf0162c83bf788aba9144252479122dd86fec",
      "made": {
       "prompt": "s4",
@@ -936,19 +1015,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/turner-esseillon/receipt.json",
+     "path": "named-forms/turner-esseillon-qs/receipt.json",
      "sha256": "7fcf55163f6006330115bb75c65628049c00c02f800467604709b08fa908918c",
      "bytes": 2759
     },
     {
      "role": "named forms",
-     "path": "named-forms/turner-esseillon/named-sam.png",
+     "path": "named-forms/turner-esseillon-qs/named-sam.png",
      "sha256": "8e7ac1319d369ea36a9ba0034b8a6647791cf5962d2e3d16ce5416c359725f8c",
      "bytes": 72534
     },
     {
      "role": "named forms",
-     "path": "named-forms/turner-esseillon/labels.json",
+     "path": "named-forms/turner-esseillon-qs/labels.json",
      "sha256": "e8c8741704af54c820d0b7d72320a8ec04427a9a332527b21f9037bfcf7bedb9",
      "bytes": 3430
     }
@@ -957,15 +1036,15 @@
   {
    "id": "sargent-tyrol-qs",
    "title": "Sargent, In Austrian Tyrol",
-   "registered": false,
-   "listedFrom": "sargent-tyrol",
+   "registered": true,
+   "listedFrom": "sargent-tyrol-qs",
    "inputId": "sargent-tyrol",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 254.28,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 398.58,
+    "heightMm": 266.76,
+    "cellsAcross": 1533
    },
    "sourcePx": [
     3332,
@@ -980,11 +1059,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=13.88, 7=17.82, 11=22.15); judged on its source",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "not registered under the sheet rule: listed from the earlier registration sargent-tyrol"
+    "line classification: classify/sargent-tyrol.json is not on disk",
+    "drawing picture: guides/sargent-tyrol-layin.png is not on disk",
+    "line map: classify/sargent-tyrol-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -997,7 +1078,8 @@
      "role": "line classification",
      "path": "classify/sargent-tyrol.json",
      "sha256": "adee283969a056cb003891687f37c3d64953a3d79664fad8c2106ac25fae3b2c",
-     "bytes": 2215
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -1011,29 +1093,31 @@
       "chosenFrom": "guides/sargent-tyrol-layin-l1L8-s7.png",
       "record": "guides/tools/qwen-local-water-fan-tyrol.log:211"
      },
-     "bytes": 6947585
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/sargent-tyrol-std-layin-v2-lines.json",
-     "sha256": "2592402fc7b4ec216038bf5a3f8831c7acad37dd5bea851bf32b8901aa133163",
-     "bytes": 2155476
+     "path": "replay/vectors/sargent-tyrol-qs-std-layin-v2-lines.json",
+     "sha256": "b92fc666cf0d034de851a166c6a18b4ee4278cc73453d5a0a35c274e4fed33a9",
+     "bytes": 2172054
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/sargent-tyrol-std-layin-v2-vectors.json",
-     "sha256": "2ad651e37051c2c2541119740f8bff294cf18d55efae2af1c8f054bbd15c8c13",
-     "bytes": 29488824
+     "path": "replay/vectors/sargent-tyrol-qs-std-layin-v2-vectors.json",
+     "sha256": "522cfe342de3e84dea12b8eb9a6edd0d85b5b1df40764bb23b207721b42d49db",
+     "bytes": 16512464
     },
     {
      "role": "line map",
      "path": "classify/sargent-tyrol-linemap.png",
      "sha256": "2edb9df74d0ec590ab9d99ddc89d1eeff27211f1e2023c725026e789ca5f6811",
-     "bytes": 6800
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/sargent-tyrol-study-s3L8.png",
+     "role": "study_1",
+     "path": "studies/sargent-tyrol-study_1.png",
      "sha256": "0c2356d69dfb7f83b2f5a11e5c118077aecfbcbd2af82962ce271587fad693a1",
      "made": {
       "prompt": "s3",
@@ -1045,8 +1129,8 @@
      "bytes": 2252713
     },
     {
-     "role": "study 2",
-     "path": "studies/sargent-tyrol-study-s1L8.png",
+     "role": "study_2",
+     "path": "studies/sargent-tyrol-study_2.png",
      "sha256": "b7451958e488e9a94bf39aa76031973faff3eee985479ad7456d1e01fdcbe9b1",
      "made": {
       "prompt": "s1",
@@ -1058,8 +1142,8 @@
      "bytes": 7718992
     },
     {
-     "role": "study 3",
-     "path": "studies/sargent-tyrol-study-s4L8.png",
+     "role": "study_3",
+     "path": "studies/sargent-tyrol-study_3.png",
      "sha256": "a38e1f0985e625f1c4147170b510dc57c48488cfbf100dbd1d59c6b03ff30117",
      "made": {
       "prompt": "s4",
@@ -1078,19 +1162,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/sargent-tyrol/receipt.json",
+     "path": "named-forms/sargent-tyrol-qs/receipt.json",
      "sha256": "787f1b17d174b9095ad29cc706ff0fc6d9fc5aaf4850b315e7db978b715180fb",
      "bytes": 2053
     },
     {
      "role": "named forms",
-     "path": "named-forms/sargent-tyrol/named-sam.png",
+     "path": "named-forms/sargent-tyrol-qs/named-sam.png",
      "sha256": "a706f350dec998ccb9677bb476a84dc84cf9090bf348e807686f4e5a9fdb6873",
      "bytes": 86170
     },
     {
      "role": "named forms",
-     "path": "named-forms/sargent-tyrol/labels.json",
+     "path": "named-forms/sargent-tyrol-qs/labels.json",
      "sha256": "10155485d1d3db5cf32ad1bc10a3d8adf9620f86de1f70500ebef39acf3624ea",
      "bytes": 2149
     }
@@ -1099,43 +1183,36 @@
   {
    "id": "ender-mountain-valley-qs",
    "title": "Ender, Mountain Valley",
-   "registered": false,
-   "listedFrom": "ender-mountain-valley",
+   "registered": true,
+   "listedFrom": "ender-mountain-valley-qs",
    "inputId": "ender-mountain-valley",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 277.94,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 381.42,
+    "heightMm": 278.77,
+    "cellsAcross": 1467
    },
    "sourcePx": [
     3437,
     2512
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
+    "chosen": 7,
+    "final": true,
     "seedsMade": [
+     7,
+     11,
      42
     ],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=22.64, 7=14.73, 11=22.69); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
+    "line classification: classify/ender-mountain-valley.json is not on disk",
     "drawing picture: guides/ender-mountain-valley-layin.png is not on disk",
-    "drawing vectors: replay/vectors/ender-mountain-valley-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/ender-mountain-valley-std-layin-vectors.json is not on disk",
-    "study 1: studies/ender-mountain-valley-study-s3L8.png is on disk but not pinned in the subject list",
-    "study 2: studies/ender-mountain-valley-study-s1L8.png is on disk but not pinned in the subject list",
-    "study 3: studies/ender-mountain-valley-study-s4L8.png is on disk but not pinned in the subject list",
-    "labels: labels/ender-mountain-valley.json is on disk but not pinned in the subject list",
-    "named forms: named-forms/ender-mountain-valley/receipt.json is not on disk",
-    "named forms: named-forms/ender-mountain-valley/named-sam.png is not on disk",
-    "named forms: named-forms/ender-mountain-valley/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration ender-mountain-valley"
+    "line map: classify/ender-mountain-valley-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1148,52 +1225,81 @@
      "role": "line classification",
      "path": "classify/ender-mountain-valley.json",
      "sha256": "79636102e387b46f9b829d84038947b489ac38cda700076b78e70f67d43272e6",
-     "bytes": 2199
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
      "path": "guides/ender-mountain-valley-layin.png",
-     "sha256": null,
+     "sha256": "59d05c7e1251703bfd37c8aabb511197d7c31f7fa95d3386433300a4753ba22f",
+     "made": {
+      "prompt": "l1",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/ender-mountain-valley-layin-l1L8-s7.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/ender-mountain-valley-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/ender-mountain-valley-qs-std-layin-v2-lines.json",
+     "sha256": "e31927e56a46e62c69a54a803d4b873e9038354be4414f7deb46936862609ead",
+     "bytes": 3023651
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/ender-mountain-valley-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/ender-mountain-valley-qs-std-layin-v2-vectors.json",
+     "sha256": "51bd0eb6b5b6d0ea4d54080680774ce56d2ab751a266008b4220efaadf8c16ef",
+     "bytes": 27981990
     },
     {
      "role": "line map",
      "path": "classify/ender-mountain-valley-linemap.png",
      "sha256": "0505ccd28ba34628e7bd9b99df4e0eb3fc97cdea9b5c58039dea51472d5316e3",
-     "bytes": 7494
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/ender-mountain-valley-study-s3L8.png",
-     "sha256": "926a014a8c5bd36ca60d9b137bfb2fa5a727d2618cfb17149c74dadcece5ed7e",
-     "bytes": 2753008
+     "role": "study_1",
+     "path": "studies/ender-mountain-valley-study_1.png",
+     "sha256": "3a6ae7ba3a73f523692888fa559f7dca87924509692bd83aa7bc0d7acf03235b",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 2119556
     },
     {
-     "role": "study 2",
-     "path": "studies/ender-mountain-valley-study-s1L8.png",
-     "sha256": "ccdae475390223dbea5c8f0eaa5ec58607df27911588e2dc25be7fc11ca0783d",
-     "bytes": 7131548
+     "role": "study_2",
+     "path": "studies/ender-mountain-valley-study_2.png",
+     "sha256": "17746a322ea5bad6dc073fe718739d490c481a3f65d6c2afc1405fe943d91940",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 6153040
     },
     {
-     "role": "study 3",
-     "path": "studies/ender-mountain-valley-study-s4L8.png",
-     "sha256": "b4043f1968583fd8649122fd807dfa9498103411176b55201840f591b50c5535",
-     "bytes": 8445009
+     "role": "study_3",
+     "path": "studies/ender-mountain-valley-study_3.png",
+     "sha256": "06297412d72ce2798c03ade4725b35298fa50e86a96619f037d23b313712d307",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 8033377
     },
     {
      "role": "labels",
@@ -1203,68 +1309,57 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/ender-mountain-valley/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/ender-mountain-valley-qs/receipt.json",
+     "sha256": "1a547bf0b76de402a3ae77a29e368bd7b457a79c40eb14ff2172e1b32ab02179",
+     "bytes": 1965
     },
     {
      "role": "named forms",
-     "path": "named-forms/ender-mountain-valley/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/ender-mountain-valley-qs/named-sam.png",
+     "sha256": "17f5faf50574820543f060c829a651acd18cbc7c384093bd2a4d8308010fc3bd",
+     "bytes": 84283
     },
     {
      "role": "named forms",
-     "path": "named-forms/ender-mountain-valley/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/ender-mountain-valley-qs/labels.json",
+     "sha256": "2dd2b6e37696c112422216331e18b20332a2c6b9d6eb80219c1fd4b895efdcb8",
+     "bytes": 1975
     }
    ]
   },
   {
    "id": "white-ships-1488-qs",
    "title": "Sargent, White Ships",
-   "registered": false,
-   "listedFrom": "white-ships-1488",
+   "registered": true,
+   "listedFrom": "white-ships-1488-qs",
    "inputId": "white-ships-1488",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 270.14,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 386.88,
+    "heightMm": 274.82,
+    "cellsAcross": 1488
    },
    "sourcePx": [
     1488,
     1057
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
-    "seedsMade": [],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "chosen": 42,
+    "final": true,
+    "seedsMade": [
+     7,
+     11,
+     42
+    ],
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=18.87, 7=28.85, 11=21.0); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
+    "line classification: classify/white-ships-1488.json is not on disk",
     "drawing picture: guides/white-ships-1488-layin.png is not on disk",
-    "drawing vectors: replay/vectors/white-ships-1488-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/white-ships-1488-std-layin-vectors.json is not on disk",
-    "study 1: studies/white-ships-1488-study-s3L8.png is not on disk",
-    "study 2: studies/white-ships-1488-study-s1L8.png is not on disk",
-    "study 3: studies/white-ships-1488-study-s4L8.png is not on disk",
-    "labels: labels/white-ships-1488.json is not on disk",
-    "named forms: named-forms/white-ships-1488/receipt.json is not on disk",
-    "named forms: named-forms/white-ships-1488/named-sam.png is not on disk",
-    "named forms: named-forms/white-ships-1488/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration white-ships-1488"
+    "line map: classify/white-ships-1488-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1277,127 +1372,141 @@
      "role": "line classification",
      "path": "classify/white-ships-1488.json",
      "sha256": "4d6f275d8260d9a1c0fccb52d08442482ffe8f523708a61d5cef1ead036e445a",
-     "bytes": 2245
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
      "path": "guides/white-ships-1488-layin.png",
-     "sha256": null,
+     "sha256": "082293edcc95d940c45c3a3537cfaffd9a4267b866ab0c46d935a5ff2f838eda",
+     "made": {
+      "prompt": "l1",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/white-ships-1488-layin-l1L8-s7.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/white-ships-1488-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/white-ships-1488-qs-std-layin-v2-lines.json",
+     "sha256": "0f775f9523fdb6ae8a25475487c23c7d0c8dbfa5ed81fbc8a2e3879d2e3c5e78",
+     "bytes": 1354553
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/white-ships-1488-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/white-ships-1488-qs-std-layin-v2-vectors.json",
+     "sha256": "e3848f98aee9519541c4f119a05e961779f04e2210386caf7131c9a4a424dca7",
+     "bytes": 14209295
     },
     {
      "role": "line map",
      "path": "classify/white-ships-1488-linemap.png",
      "sha256": "1e444a24affd18ddb2ab0d94949ce09753882c060f4ab08cdfbf598e40859619",
-     "bytes": 11730
-    },
-    {
-     "role": "study 1",
-     "path": "studies/white-ships-1488-study-s3L8.png",
-     "sha256": null,
      "bytes": null,
      "absent": true
     },
     {
-     "role": "study 2",
-     "path": "studies/white-ships-1488-study-s1L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_1",
+     "path": "studies/white-ships-1488-study_1.png",
+     "sha256": "49ccbd5e4ce33576265604b17364ea869c4d161abb501af5c094f5c9ae204fbd",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 1118318
     },
     {
-     "role": "study 3",
-     "path": "studies/white-ships-1488-study-s4L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_2",
+     "path": "studies/white-ships-1488-study_2.png",
+     "sha256": "e50adbe152918f04581a83f68614a3010453316aaaf275837d93ceed23122586",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 2087857
+    },
+    {
+     "role": "study_3",
+     "path": "studies/white-ships-1488-study_3.png",
+     "sha256": "5750bf16ca64bf692951db73ecfb69b89eef350044f390d5f59596380ed359ff",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 2246675
     },
     {
      "role": "labels",
      "path": "labels/white-ships-1488.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "sha256": "6390ce1781d3c87f613c01ba1b556702ac0a35ce62cf3527860fef5154db3f83",
+     "bytes": 5161
     },
     {
      "role": "named forms",
-     "path": "named-forms/white-ships-1488/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/white-ships-1488-qs/receipt.json",
+     "sha256": "234204e6d31b6ad07e5f748bace7bea058a52a60eaffeca386a9b40b19b9a91a",
+     "bytes": 2348
     },
     {
      "role": "named forms",
-     "path": "named-forms/white-ships-1488/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/white-ships-1488-qs/named-sam.png",
+     "sha256": "769f17be7fce030b546589b91d9c309ed8433e0c423418849a5c1133088c4d48",
+     "bytes": 49009
     },
     {
      "role": "named forms",
-     "path": "named-forms/white-ships-1488/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/white-ships-1488-qs/labels.json",
+     "sha256": "8d770755e00329bb7a65440c15d09471ceb9c5a0c265baef6c3a38395a271b8e",
+     "bytes": 2702
     }
    ]
   },
   {
    "id": "morisot-avenue-du-bois-qs",
    "title": "Morisot, A Woman Seated at a Bench on the Avenue du Bois",
-   "registered": false,
-   "listedFrom": "morisot-avenue-du-bois",
+   "registered": true,
+   "listedFrom": "morisot-avenue-du-bois-qs",
    "inputId": "morisot-avenue-du-bois",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 350.48,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 339.56,
+    "heightMm": 312.97,
+    "cellsAcross": 1306
    },
    "sourcePx": [
     3193,
     2943
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
-    "seedsMade": [],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "chosen": 11,
+    "final": true,
+    "seedsMade": [
+     7,
+     11,
+     42
+    ],
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=6.02 rejected: s3L8 not a block-in (flat share 0.36 against the picture's 0.21), 7=16.92, 11=16.79); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
+    "line classification: classify/morisot-avenue-du-bois.json is not on disk",
     "drawing picture: guides/morisot-avenue-du-bois-layin.png is not on disk",
-    "drawing vectors: replay/vectors/morisot-avenue-du-bois-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/morisot-avenue-du-bois-std-layin-vectors.json is not on disk",
-    "study 1: studies/morisot-avenue-du-bois-study-s3L8.png is not on disk",
-    "study 2: studies/morisot-avenue-du-bois-study-s1L8.png is not on disk",
-    "study 3: studies/morisot-avenue-du-bois-study-s4L8.png is not on disk",
-    "labels: labels/morisot-avenue-du-bois.json is not on disk",
-    "named forms: named-forms/morisot-avenue-du-bois/receipt.json is not on disk",
-    "named forms: named-forms/morisot-avenue-du-bois/named-sam.png is not on disk",
-    "named forms: named-forms/morisot-avenue-du-bois/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration morisot-avenue-du-bois"
+    "line map: classify/morisot-avenue-du-bois-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1410,127 +1519,141 @@
      "role": "line classification",
      "path": "classify/morisot-avenue-du-bois.json",
      "sha256": "57ff6f1223e02f5c8e49a511df2a06cd63e33ad2105b5c8cf7d8562143b6aeeb",
-     "bytes": 2103
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
      "path": "guides/morisot-avenue-du-bois-layin.png",
-     "sha256": null,
+     "sha256": "ff7025251ecd607420cdeeb9462c7fbddb0b19f63cd6ba2cd36543de575d0827",
+     "made": {
+      "prompt": "l1",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/morisot-avenue-du-bois-layin-l1L8.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/morisot-avenue-du-bois-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/morisot-avenue-du-bois-qs-std-layin-v2-lines.json",
+     "sha256": "a7ff53998fec193121f7300aaa4b95c39c970e693887ec9fe4908f09c2b03101",
+     "bytes": 2416527
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/morisot-avenue-du-bois-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/morisot-avenue-du-bois-qs-std-layin-v2-vectors.json",
+     "sha256": "057f9046e461c8c5bb6e766c1a1880af20901bb50c0ea2f74ff0064aa2f18d24",
+     "bytes": 42896944
     },
     {
      "role": "line map",
      "path": "classify/morisot-avenue-du-bois-linemap.png",
      "sha256": "e7b651fa365607827df84065b2516394dcf8b436320141a1390161bbeda27213",
-     "bytes": 11391
-    },
-    {
-     "role": "study 1",
-     "path": "studies/morisot-avenue-du-bois-study-s3L8.png",
-     "sha256": null,
      "bytes": null,
      "absent": true
     },
     {
-     "role": "study 2",
-     "path": "studies/morisot-avenue-du-bois-study-s1L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_1",
+     "path": "studies/morisot-avenue-du-bois-study_1.png",
+     "sha256": "6763ff66d1a657047e8658ced1436349faa4e70fc48659cb7f330200e3dd466b",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 4655824
     },
     {
-     "role": "study 3",
-     "path": "studies/morisot-avenue-du-bois-study-s4L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_2",
+     "path": "studies/morisot-avenue-du-bois-study_2.png",
+     "sha256": "6b0ca0e18a0e2cd1721942bba8c7412a912dcfdad38c4a2423c2d882aa9d1dd8",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 8349910
+    },
+    {
+     "role": "study_3",
+     "path": "studies/morisot-avenue-du-bois-study_3.png",
+     "sha256": "bd38483891ee39f74a117d187dab112950335b8a3cebc36c7e41d8227d4d99cd",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 8659480
     },
     {
      "role": "labels",
      "path": "labels/morisot-avenue-du-bois.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "sha256": "a72cca5a9a837bafd5eb10f5937427cf6228b7c34ff7ac5f23664e5b3078693f",
+     "bytes": 4231
     },
     {
      "role": "named forms",
-     "path": "named-forms/morisot-avenue-du-bois/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/morisot-avenue-du-bois-qs/receipt.json",
+     "sha256": "70623f0b4994512505889e62c43ec814e7ca26e6c9c70538a6b2145b23f27791",
+     "bytes": 1871
     },
     {
      "role": "named forms",
-     "path": "named-forms/morisot-avenue-du-bois/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/morisot-avenue-du-bois-qs/named-sam.png",
+     "sha256": "05e8db8d874e44c0c68bfc796ee562a6debeef70a432c6761bf416331d97c179",
+     "bytes": 106565
     },
     {
      "role": "named forms",
-     "path": "named-forms/morisot-avenue-du-bois/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/morisot-avenue-du-bois-qs/labels.json",
+     "sha256": "1b5f7d94fd8c3a6506e9816166c264fc19d54dc247cf7aae955be2ad38457792",
+     "bytes": 2173
     }
    ]
   },
   {
    "id": "cezanne-bathers-bridge-qs",
    "title": "Cezanne, Bathers Under a Bridge",
-   "registered": false,
-   "listedFrom": "cezanne-bathers-bridge",
+   "registered": true,
+   "listedFrom": "cezanne-bathers-bridge-qs",
    "inputId": "cezanne-bathers-bridge",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 294.06,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 370.76,
+    "heightMm": 286.69,
+    "cellsAcross": 1426
    },
    "sourcePx": [
     3859,
     2984
    ],
    "studySeed": {
-    "chosen": null,
-    "final": false,
-    "seedsMade": [],
-    "why": null,
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "chosen": 7,
+    "final": true,
+    "seedsMade": [
+     7,
+     11,
+     42
+    ],
+    "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=13.03 rejected: s3L8 not a block-in (flat share 0.16 against the picture's 0.04), 7=13.14, 11=14.32 rejected: s3L8 not a block-in (flat share 0.13 against the picture's 0.04)); judged on its source",
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
+    "line classification: classify/cezanne-bathers-bridge.json is not on disk",
     "drawing picture: guides/cezanne-bathers-bridge-layin.png is not on disk",
-    "drawing vectors: replay/vectors/cezanne-bathers-bridge-std-layin-lines.json is not on disk",
-    "drawing vectors: replay/vectors/cezanne-bathers-bridge-std-layin-vectors.json is not on disk",
-    "study 1: studies/cezanne-bathers-bridge-study-s3L8.png is not on disk",
-    "study 2: studies/cezanne-bathers-bridge-study-s1L8.png is not on disk",
-    "study 3: studies/cezanne-bathers-bridge-study-s4L8.png is not on disk",
-    "labels: labels/cezanne-bathers-bridge.json is not on disk",
-    "named forms: named-forms/cezanne-bathers-bridge/receipt.json is not on disk",
-    "named forms: named-forms/cezanne-bathers-bridge/named-sam.png is not on disk",
-    "named forms: named-forms/cezanne-bathers-bridge/labels.json is not on disk",
-    "the study seed is not final (pending (no entry in segaudit/seed-choice.json; seed 42 is NOT a default))",
-    "not registered under the sheet rule: listed from the earlier registration cezanne-bathers-bridge"
+    "line map: classify/cezanne-bathers-bridge-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1543,98 +1666,117 @@
      "role": "line classification",
      "path": "classify/cezanne-bathers-bridge.json",
      "sha256": "87e48d9022ba90cb3bba654f258af051705ca13ed1bdaaaf0b7d5c0362d884ba",
-     "bytes": 2203
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
      "path": "guides/cezanne-bathers-bridge-layin.png",
-     "sha256": null,
+     "sha256": "9ee1f492f0981f0d6ea2450f73362d865cb9a58fd2f85409b4875ad83fa40388",
+     "made": {
+      "prompt": "l1",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "chosenFrom": "guides/cezanne-bathers-bridge-layin-l1L8-s11.png",
+      "record": "none found"
+     },
      "bytes": null,
      "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/cezanne-bathers-bridge-std-layin-lines.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/cezanne-bathers-bridge-qs-std-layin-v2-lines.json",
+     "sha256": "04931bf270da54d02267b8ba41057be99a6bf2f01e42e3d2edee8cc80ac9ad3f",
+     "bytes": 4118044
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/cezanne-bathers-bridge-std-layin-vectors.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "path": "replay/vectors/cezanne-bathers-bridge-qs-std-layin-v2-vectors.json",
+     "sha256": "bab4ad94c72541669dace2e7e945b96225a31d7c5533abb6652bbb3d28162b02",
+     "bytes": 37026714
     },
     {
      "role": "line map",
      "path": "classify/cezanne-bathers-bridge-linemap.png",
      "sha256": "d8ee0321d6015764eb0cf3fada662277521c2b019dd4b2d0fe31fe17346aab34",
-     "bytes": 11324
-    },
-    {
-     "role": "study 1",
-     "path": "studies/cezanne-bathers-bridge-study-s3L8.png",
-     "sha256": null,
      "bytes": null,
      "absent": true
     },
     {
-     "role": "study 2",
-     "path": "studies/cezanne-bathers-bridge-study-s1L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_1",
+     "path": "studies/cezanne-bathers-bridge-study_1.png",
+     "sha256": "15e29884cc03300ca6236ea134dd2789841c3c18bd4494d7ad799ee7e9b5f9bc",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 3670053
     },
     {
-     "role": "study 3",
-     "path": "studies/cezanne-bathers-bridge-study-s4L8.png",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "role": "study_2",
+     "path": "studies/cezanne-bathers-bridge-study_2.png",
+     "sha256": "42ee688b14c00e166f7ba68e596072cc2a90adb26c4bf7d96774a45817517ab5",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 7499615
+    },
+    {
+     "role": "study_3",
+     "path": "studies/cezanne-bathers-bridge-study_3.png",
+     "sha256": "c0303cbfdafc61c7016c6d22379908dad820a8fe2eaa8fcb3815186fdfeaa0d0",
+     "made": {
+      "prompt": "not recorded",
+      "seed": "not recorded",
+      "steps": "not recorded",
+      "host": "not recorded",
+      "record": "none found"
+     },
+     "bytes": 8852860
     },
     {
      "role": "labels",
      "path": "labels/cezanne-bathers-bridge.json",
-     "sha256": null,
-     "bytes": null,
-     "absent": true
+     "sha256": "026ef3cc60af2c0d89ff3f630c564239ad138f3cdc7ba5ce4eb1e7697d70276d",
+     "bytes": 2903
     },
     {
      "role": "named forms",
-     "path": "named-forms/cezanne-bathers-bridge/receipt.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/cezanne-bathers-bridge-qs/receipt.json",
+     "sha256": "8e92ae3ca292d61220bb7ef49ea7f0aab97ed905eda84a377a4734113d64cd88",
+     "bytes": 1501
     },
     {
      "role": "named forms",
-     "path": "named-forms/cezanne-bathers-bridge/named-sam.png",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/cezanne-bathers-bridge-qs/named-sam.png",
+     "sha256": "4805d6d66205055461725913b33212ee991cb6a25bd4c5f1c266f94c8481a794",
+     "bytes": 107213
     },
     {
      "role": "named forms",
-     "path": "named-forms/cezanne-bathers-bridge/labels.json",
-     "sha256": null,
-     "unpinnedInRegistry": true,
-     "bytes": null,
-     "absent": true
+     "path": "named-forms/cezanne-bathers-bridge-qs/labels.json",
+     "sha256": "96654201f584e6b79f7f6727201f23a5f08cb79b4ef6280107ef31acc52b13e4",
+     "bytes": 1447
     }
    ]
   },
   {
    "id": "mittens-closeup-qs",
    "title": "Mittens, close-up",
-   "registered": false,
-   "listedFrom": "mittens-closeup",
+   "registered": true,
+   "listedFrom": "mittens-closeup-qs",
    "inputId": "mittens-closeup-v2",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
+    "rule": "quarter-sheet-area",
     "widthMm": 282.36,
     "heightMm": 376.48,
     "cellsAcross": 1086
@@ -1652,11 +1794,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the candidate sets (42=27.39, 7=9.43, 11=7.79, 42-strict=48.38, 7-strict=24.32, 11-strict=37.85 rejected: s3L8, 42-astra=55.74 rejected: s3L8; s3L8 not a block-in (flat share 0.26 against the picture's 0.27), 7-astra=28.7 rejected: s3L8; s3L8 not a block-in (flat share 0.27 against the picture's 0.27), 11-astra=37.8 rejected: s3L8; s3L8 not a block-in (flat share 0.30 against the picture's 0.27), 42-astra-m=22.37, 7-astra-m=5.74 rejected: s3L8 not a block-in (flat share 0.44 against the picture's 0.27), 11-astra-m=3.16 rejected: s3L8 not a block-in (flat share 0.38 against the picture's 0.27), 42-strict-n=39.02, 7-strict-n=18.33, 11-strict-n=19.02); judged on its source",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "not registered under the sheet rule: listed from the earlier registration mittens-closeup"
+    "line classification: classify/mittens-closeup-v2.json is not on disk",
+    "drawing picture: guides/mittens-closeup-v2-layin.png is not on disk",
+    "line map: classify/mittens-closeup-v2-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1669,7 +1813,8 @@
      "role": "line classification",
      "path": "classify/mittens-closeup-v2.json",
      "sha256": "ff21c99b388107db86b44a51900d5afa0e6bdddd45e50735a14d8e91b835e98c",
-     "bytes": 5366
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -1683,7 +1828,8 @@
       "chosenFrom": "guides/mittens-closeup-v2-layin-l1L8-s7.png",
       "record": "guides/tools/qwen-runpod.log:456"
      },
-     "bytes": 3381344
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
@@ -1701,11 +1847,12 @@
      "role": "line map",
      "path": "classify/mittens-closeup-v2-linemap.png",
      "sha256": "6aac61675d9b19b3abd7d994eddce1781efc44cc0c803e7c217b8c3173b3467b",
-     "bytes": 5693
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/mittens-closeup-v2-study-s3L8-s11.png",
+     "role": "study_1",
+     "path": "studies/mittens-closeup-v2-study_1.png",
      "sha256": "b253187db469e54726f75cf3b552e86b9bc7de6156d4bea083fe88191b923a4f",
      "made": {
       "prompt": "s3",
@@ -1717,8 +1864,8 @@
      "bytes": 1104021
     },
     {
-     "role": "study 2",
-     "path": "studies/mittens-closeup-v2-study-s1L8-s11.png",
+     "role": "study_2",
+     "path": "studies/mittens-closeup-v2-study_2.png",
      "sha256": "2c89d7269a47d3e490637184e9c4f3e0ff15683ef060b0c72c0a925ba42aaff5",
      "made": {
       "prompt": "s1",
@@ -1730,8 +1877,8 @@
      "bytes": 1544861
     },
     {
-     "role": "study 3",
-     "path": "studies/mittens-closeup-v2-study-s4L8-s11.png",
+     "role": "study_3",
+     "path": "studies/mittens-closeup-v2-study_3.png",
      "sha256": "d12d92f090f87f89cf248a6e49c933fd1c4eb76fafef73cc439cd90b4568247c",
      "made": {
       "prompt": "s4",
@@ -1750,19 +1897,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/mittens-closeup/receipt.json",
+     "path": "named-forms/mittens-closeup-qs/receipt.json",
      "sha256": "e3d3a9fcef5ddac09766e13757234347e863fff8dde56a6f5742ebf0d7486d1f",
      "bytes": 2062
     },
     {
      "role": "named forms",
-     "path": "named-forms/mittens-closeup/named-sam.png",
+     "path": "named-forms/mittens-closeup-qs/named-sam.png",
      "sha256": "fced4520aa36a17a74e55bad199cb901eec3570c04b5ecc15f5d6b0490937367",
      "bytes": 28198
     },
     {
      "role": "named forms",
-     "path": "named-forms/mittens-closeup/labels.json",
+     "path": "named-forms/mittens-closeup-qs/labels.json",
      "sha256": "0d6821d4b906f6f60b4fb2d1b415004566a2a331f98fa595741ec558733a2126",
      "bytes": 3369
     }
@@ -1771,15 +1918,15 @@
   {
    "id": "kasha-portrait-qs",
    "title": "Kasha portrait",
-   "registered": false,
-   "listedFrom": "kasha-portrait",
+   "registered": true,
+   "listedFrom": "kasha-portrait-qs",
    "inputId": "kasha-portrait",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 232.96,
-    "heightMm": 312,
-    "cellsAcross": 896
+    "rule": "quarter-sheet-area",
+    "widthMm": 281.84,
+    "heightMm": 377.46,
+    "cellsAcross": 1084
    },
    "sourcePx": [
     896,
@@ -1794,12 +1941,13 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the seed sets (42=10.38, 7=13.55, 11=9.99); judged on the whole picture",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "line classification: classify/kasha-portrait.json is not the file the subject list pins (0dc6d6c5faf4, pinned 029922c88f7a)",
-    "not registered under the sheet rule: listed from the earlier registration kasha-portrait"
+    "line classification: classify/kasha-portrait.json is not on disk",
+    "drawing picture: guides/kasha-portrait-inkprep.png is not on disk",
+    "line map: classify/kasha-portrait-linemap.png is not on disk"
    ],
    "files": [
     {
@@ -1811,8 +1959,9 @@
     {
      "role": "line classification",
      "path": "classify/kasha-portrait.json",
-     "sha256": "0dc6d6c5faf4e7f425757414409bd393e6f60dfd8b95393a4f6d889bd12b516b",
-     "bytes": 5043
+     "sha256": "029922c88f7aeceabc9a883a2e4a59dd7aeb332e24edcccdcd892cbac82dff30",
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -1826,29 +1975,31 @@
       "chosenFrom": "guides/kasha-portrait-inkprep-e6L8-s11.png",
       "record": "guides/tools/qwen-runpod.log:153"
      },
-     "bytes": 4637042
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/kasha-portrait-std-ink-v3-lines.json",
-     "sha256": "36c42b5a077f06fcc86a302fe08e9e203ede3de984db1b5eaf4f0c969c90c93a",
-     "bytes": 7341355
+     "path": "replay/vectors/kasha-portrait-qs-std-ink-v2-lines.json",
+     "sha256": "780f0a6f0e152d9204419304c0f950b7498dd56af742db0b32f8284b9c14032b",
+     "bytes": 9289595
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/kasha-portrait-std-ink-v3-vectors.json",
-     "sha256": "e965ce59b57bfd50c1a1f0a67417c3c47dde768d63d355f79d2acecfa28802a9",
-     "bytes": 71400312
+     "path": "replay/vectors/kasha-portrait-qs-std-ink-v2-vectors.json",
+     "sha256": "acd7844108d78ddab9916c2c290baf8345a2b40f9c1f8e1b2ddd9cbbd4571c58",
+     "bytes": 57053545
     },
     {
      "role": "line map",
      "path": "classify/kasha-portrait-linemap.png",
      "sha256": "ff905cecc6a6130797ed8422290d932e6179be5d13e7157c909b06948dc69dfb",
-     "bytes": 7549
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/kasha-portrait-study-s3L8-s11.png",
+     "role": "study_1",
+     "path": "studies/kasha-portrait-study_1.png",
      "sha256": "b984d4649742abcb9a778edc7b9aca2962e36741d6b92a9dfe7b4e04852c1f1e",
      "made": {
       "prompt": "s3",
@@ -1860,8 +2011,8 @@
      "bytes": 2032351
     },
     {
-     "role": "study 2",
-     "path": "studies/kasha-portrait-study-s1L8-s11.png",
+     "role": "study_2",
+     "path": "studies/kasha-portrait-study_2.png",
      "sha256": "05ef56aa38d4decf39b8cfc3c74f69909642ad10b3896866a7216fbeac4cb4e9",
      "made": {
       "prompt": "s1",
@@ -1873,8 +2024,8 @@
      "bytes": 3662289
     },
     {
-     "role": "study 3",
-     "path": "studies/kasha-portrait-study-s4L8-s11.png",
+     "role": "study_3",
+     "path": "studies/kasha-portrait-study_3.png",
      "sha256": "f617ccaa23eea17db708f7ea80a4ab937354c979b429f8556b8a50ec59edc4ce",
      "made": {
       "prompt": "s4",
@@ -1893,19 +2044,19 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/kasha-portrait/receipt.json",
+     "path": "named-forms/kasha-portrait-qs/receipt.json",
      "sha256": "c30865e5a11fac13e3a528d7d1aa92e9a822155099a677915ebddabd6adc26dc",
      "bytes": 1692
     },
     {
      "role": "named forms",
-     "path": "named-forms/kasha-portrait/named-sam.png",
+     "path": "named-forms/kasha-portrait-qs/named-sam.png",
      "sha256": "34a9e91c2ac3d3c1f7139c307363ae8497b1314eea5f4efb87bb69064dc3c701",
      "bytes": 17727
     },
     {
      "role": "named forms",
-     "path": "named-forms/kasha-portrait/labels.json",
+     "path": "named-forms/kasha-portrait-qs/labels.json",
      "sha256": "5dd04fd0934533ec7addf7d1aa9211a74aec5e8dec785e99e34ec4d10945f513",
      "bytes": 970
     }
@@ -1914,15 +2065,15 @@
   {
    "id": "h36-qs",
    "title": "Yale Rosewalk",
-   "registered": false,
-   "listedFrom": "h36",
+   "registered": true,
+   "listedFrom": "h36-qs",
    "inputId": "h36",
-   "underRule": false,
+   "underRule": true,
    "sheet": {
-    "rule": "as registered, before the one-area rule",
-    "widthMm": 380.12,
-    "heightMm": 253.5,
-    "cellsAcross": 1462
+    "rule": "quarter-sheet-area",
+    "widthMm": 399.36,
+    "heightMm": 266.24,
+    "cellsAcross": 1536
    },
    "sourcePx": [
     1536,
@@ -1937,12 +2088,16 @@
      42
     ],
     "why": "automatic rule (segaudit/pick.py), lowest penalty of the seed sets (42=12.5, 7=16.64, 11=15.28); judged on the whole picture",
-    "rule": "the auditor's rule (segaudit/pick.py): studies are made at seeds 42, 7 and 11; the seed whose s3/s1/s4 colours and values are closest to the picture (dE10, false whites, false darks) is used"
+    "rule": "Seed selected by source agreement; levels assigned by measured detail."
    },
    "prepared": false,
    "absent": [
-    "line classification: classify/h36.json is not the file the subject list pins (416ea33b004b, pinned cad98a1205ff)",
-    "not registered under the sheet rule: listed from the earlier registration h36"
+    "line classification: classify/h36.json is not on disk",
+    "drawing picture: guides/h36-inkprep.png is not on disk",
+    "line map: classify/h36-linemap.png is not on disk",
+    "named forms: named-forms/h36-qs/receipt.json is not on disk",
+    "named forms: named-forms/h36-qs/named-sam.png is not on disk",
+    "named forms: named-forms/h36-qs/labels.json is not on disk"
    ],
    "files": [
     {
@@ -1954,8 +2109,9 @@
     {
      "role": "line classification",
      "path": "classify/h36.json",
-     "sha256": "416ea33b004b689081f8d748390c314439238428c9f0aa5e86176146aadc326c",
-     "bytes": 8852
+     "sha256": "cad98a1205ff6718824a89511df83b64eaff35b28d0156ca96abb6275d9f7cb3",
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing picture",
@@ -1969,29 +2125,31 @@
       "chosenFrom": "guides/h36-inkprep-e6L8.png",
       "record": "guides/README.md:72-78 (run header; subject h36 named at :77; no per-file line)"
      },
-     "bytes": 1933759
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/h36-std-ink-v3-lines.json",
-     "sha256": "016c2c1392205b9d146620ef70cbfd5fee3fa4ff0e598465e615d34a897a1e5b",
-     "bytes": 4625431
+     "path": "replay/vectors/h36-qs-std-ink-v2-lines.json",
+     "sha256": "003c03b5bfec323a578e029454b4500b7ee2668ceb4b043f3efbfe1199ad7d08",
+     "bytes": 4878472
     },
     {
      "role": "drawing vectors",
-     "path": "replay/vectors/h36-std-ink-v3-vectors.json",
-     "sha256": "5847ede5fba088ea9fef0e9546d31d82e94f7a55a3055077dd397e213ffadfe4",
-     "bytes": 48571911
+     "path": "replay/vectors/h36-qs-std-ink-v2-vectors.json",
+     "sha256": "f19ff8241161cb190cba66e7051bce712cd7efb875a1405fe8d88acb1c3a00cc",
+     "bytes": 35765038
     },
     {
      "role": "line map",
      "path": "classify/h36-linemap.png",
      "sha256": "438ddf4aca77630255722fdc1764ec1d82162b8d59c66cc3cd145c209f0e6a81",
-     "bytes": 5889
+     "bytes": null,
+     "absent": true
     },
     {
-     "role": "study 1",
-     "path": "studies/h36-study-s3L8.png",
+     "role": "study_1",
+     "path": "studies/h36-study_1.png",
      "sha256": "e3d50a14cf5d3c7483436a65faddb3c316ff3d2b3dc20f28fa82407be47741db",
      "made": {
       "prompt": "s3",
@@ -2003,8 +2161,8 @@
      "bytes": 1099126
     },
     {
-     "role": "study 2",
-     "path": "studies/h36-study-s1L8.png",
+     "role": "study_2",
+     "path": "studies/h36-study_2.png",
      "sha256": "85e4072ae606eecf4e66afcbf026b99cf28c0c208be0361ea61695c9fcdda11d",
      "made": {
       "prompt": "s1",
@@ -2016,8 +2174,8 @@
      "bytes": 1555923
     },
     {
-     "role": "study 3",
-     "path": "studies/h36-study-s4L8.png",
+     "role": "study_3",
+     "path": "studies/h36-study_3.png",
      "sha256": "d41715e132f6f59b92884c6788ebdd68498bdc2f65b1bb9b2e1f4abb2b603eb3",
      "made": {
       "prompt": "s4",
@@ -2036,26 +2194,32 @@
     },
     {
      "role": "named forms",
-     "path": "named-forms/h36/receipt.json",
-     "sha256": "6aa3983ce8b595c2a482d9074e1e390c0de1a40d0e309721ae6f395d9bc29230",
-     "bytes": 4024
+     "path": "named-forms/h36-qs/receipt.json",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "named forms",
-     "path": "named-forms/h36/named-sam.png",
-     "sha256": "b7e34adf15e36b4a7f4aecb0468c5933974509d55c40a8e768017b318e0b7138",
-     "bytes": 32484
+     "path": "named-forms/h36-qs/named-sam.png",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     },
     {
      "role": "named forms",
-     "path": "named-forms/h36/labels.json",
-     "sha256": "0d43994802d6344ce7abe3264f9744132e1236c936b2760882c43f3becf26998",
-     "bytes": 2980
+     "path": "named-forms/h36-qs/labels.json",
+     "sha256": null,
+     "unpinnedInRegistry": true,
+     "bytes": null,
+     "absent": true
     }
    ]
   }
  ],
  "prepared": 0,
  "of": 15,
- "totalBytes": 523324518
+ "totalBytes": 716777029
 }

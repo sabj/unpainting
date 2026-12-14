@@ -14,10 +14,6 @@ credits: THIRD_PARTY_NOTICES.md.
      Four-step pipeline summary strip made from Sam Jackson's Mittens
      close-up (line drawing, colour study, traced shapes, Auto 0.5 and
      Argon L3 paintings).
-   docs/img/example-luce.webp
-   docs/img/progress-luce.webp
-     Luce Hall, Yale University: photograph, stylized target and saved
-     painting states.
    bench/v2/targets/mittens.png
    bench/crops/img/mittens.webp
    bench/v2/targets/hills.png
@@ -49,9 +45,6 @@ credits: THIRD_PARTY_NOTICES.md.
 
    examples/targets/trumbull.jpg
    examples/output/trumbull-360.jpg
-   docs/img/hero-trumbull.webp
-   docs/img/example-trumbull.webp
-   docs/img/progress-trumbull.webp
    demos/thumbs/layers.webp
    demos/thumbs/layers-spread.webp
    demos/layers/data/*
@@ -66,7 +59,7 @@ credits: THIRD_PARTY_NOTICES.md.
 
    Public domain.
 
-   docs/img/build-white-ships.webp and docs/img/wipe-white-ships.webp, original panels
+   docs/img/wipe-white-ships.webp, original panels
    examples/targets/white-ships.jpg
      John Singer Sargent, White Ships, 1908, Brooklyn Museum (09.846), public
      domain, via Wikimedia Commons. The Commons reproduction is marked
@@ -137,10 +130,6 @@ credits: THIRD_PARTY_NOTICES.md.
      Giovanni Domenico Tiepolo, The Burial of Punchinello, ca. 1800, The
      Metropolitan Museum of Art (1975.1.473). Public domain (Open Access).
      Scaled down to 1600 px wide. bench/ink-heavy/README.md has the table.
-
-   docs/img/future-oil-mona.webp, source
-     Leonardo da Vinci, Mona Lisa, ca. 1503-1519, Musee du Louvre. Public
-     domain. The paintings in the figure are painter output (section 3).
 
    The Met's Open Access images are released under CC0:
    https://www.metmuseum.org/hubs/open-access

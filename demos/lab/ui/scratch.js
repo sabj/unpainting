@@ -5,7 +5,7 @@ import {createBrush,dip,stroke} from '../media/brush.js';
 import {createPen,dipPen,penStroke} from '../media/pen.js';
 import {PIGMENTS} from '../media/pigments.js';
 import {paperOptions} from '../media/papers.js';
-import {handBrushOptions,needsRedip} from '../brush-load.js';
+import {handBrushOptions,needsRedip,penNeedsRedip} from '../brush-load.js';
 export function setupScratch(canvas,settings){
  const g=canvas.getContext('2d');let pointer=null,last=null,tool=null,signature=null,sheet=null,born=0,timer=0,colour,waterOnly=false;
  const scale=.4;
@@ -31,11 +31,12 @@ export function setupScratch(canvas,settings){
   if(e.button!==0||blocked(e)||pointer!==null)return;
   const s=settings();if(!sheet)reset(s);waterOnly=s.tool==='water';colour=waterOnly?[120,160,190]:s.tool==='pen'?[72,45,31]:s.tool==='pencil'?[70,70,70]:s.colour;const conc=PIGMENTS.map(p=>(s.mixture?.[p.key]??(p.key===s.pigment?1:0))*s.amount);
   const nextSignature=JSON.stringify({...s,autoRedip:undefined,colour:undefined});
-  if(signature!==nextSignature||!tool||(!tool.isPen&&needsRedip(tool,s.autoRedip!==false))){
+  const autoRedip=s.autoRedip!==false;
+  if(signature!==nextSignature||!tool||(!tool.isPen&&needsRedip(tool,autoRedip))){
    tool=s.tool==='pen'?createPen({reservoir:70,reach:4}):createBrush(handBrushOptions(s,{dpi:s.scratchDpi*scale,seed:17}));
    if(s.tool==='pen')dipPen(tool,PIGMENTS.map(p=>p.key==='walnut'?7:0));else dip(tool,{water:s.water,conc:s.tool==='water'?conc.map(()=>0):conc});
    signature=nextSignature;
-  }
+  }else if(tool.isPen&&penNeedsRedip(tool,autoRedip))dipPen(tool,tool.conc);
   tool.isPen=s.tool==='pen';pointer=e.pointerId;last=point(e);born=performance.now();clearTimeout(timer);draw();e.target.setPointerCapture?.(e.pointerId);e.preventDefault();
  },{passive:false});
  document.addEventListener('pointermove',e=>{if(e.pointerId!==pointer)return;if(blocked(e)){last=null;return;}const pt=point(e);if(!last){last=pt;return;}if(tool.isPen)penStroke(tool,sheet,[last,pt]);else stroke(tool,sheet,[last,pt],{lift:false});last=pt;born=performance.now();e.preventDefault();},{passive:false});

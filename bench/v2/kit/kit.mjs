@@ -8,7 +8,7 @@
 //   kit.wait(sheet, 20);                         // let the wet strokes run together a while; kit.dryAll(sheet) dries
 //   kit.dryAll(sheet); kit.work(); await kit.finish('note');
 // The water: the kit moves it for you. While a brush or pen is on the paper the sheet steps for the brush time that
-//   passed, on the main painter's cadence (src/media/water-clock.mjs); a script gives no `between` and calls no step.
+//   passed, on the main painter's cadence (src/physics/water-clock.mjs); a script gives no `between` and calls no step.
 //   kit.wait(sheet, moments) lets time pass with the brush off the paper; kit.dryAll(sheet) dries the sheet.
 // What is charged: the paintings you run. Each run of a script that lays anything (kit.open, then a mark, to finish or
 //   to a stop) is one full-size painting of the whole sheet, at a fixed price of 1, whatever is in it (the levels 2 to 4
@@ -33,16 +33,16 @@
 //   400 frames evenly through the painting: out/<task>/film/frames.json plus fNNNN.webp, the layout the Studio plays. It only
 //   reads the sheet. BENCH_NO_FILM=1 turns it off.
 // The pencil: kit.createPencil({ grade: 'HB' | '2B', width }) and kit.pencilStroke(pencil, sheet, pts) lay the session
-//   painter's graphite dry on the sheet (src/media/kit-graphite.mjs). The eraser: kit.erase(sheet, pts, { width }) rubs
+//   painter's graphite dry on the sheet (src/physics/kit-graphite.mjs). The eraser: kit.erase(sheet, pts, { width }) rubs
 //   graphite off dry paper (much less of it under dried paint; a trace of paint and soluble ink; no waterproof ink), and
 //   refuses a wet sheet. Both count as strokes, go in the stroke log (tool 'pencil', 'eraser') and in the film.
 //   The sheet keeps the two graphite grades in two pans the kit does not offer (cadred, paynes), so nothing else moves.
 // The pen's ink is soluble (a wash over it rewets it) unless you ask for waterproof ink: kit.open(task, { ink: 'waterproof' }).
 // The paper's colour is your choice: kit.open(task, { paper: 'white' }) (the default) or a tone, { paper: [r, g, b] }
 //   (0..255; a buff sheet is about [228, 214, 186]). It tints the sheet under everything; paint only darkens it.
-// The engine: the main painter's own (tools/paint-plate.mjs in its default native mode, 'fast'). Every brush is the
-//   painter's section brush (tools/plate/painter-brush.mjs); the GPU runs with the painter's settings (resident sheet,
-//   demand-window reads: tools/painter/native-gpu-env.mjs); a drying takes the painter's fast tail (nativeDryOptions);
+// The engine: the main painter's own (src/painter/paint-plate.mjs in its default native mode, 'fast'). Every brush is the
+//   painter's section brush (src/painter/stages/painter-brush.mjs); the GPU runs with the painter's settings (resident sheet,
+//   demand-window reads: src/painter/runtime.mjs); a drying takes the painter's fast tail (nativeDryOptions);
 //   a broad wash stroke (radius 4 mm or more, dipped at water 0.5 or more) is laid at the painter's wash spacing of 1.4
 //   cells (nativeBodyCadence), the water stepping after the same brush travel. A stroke here costs what the same
 //   stroke costs the painter.
@@ -61,19 +61,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
-import { makePaper } from '../src/media/paper.mjs';
-import * as S from '../src/media/sheet.mjs';
-import { renderLayers } from '../src/media/km.mjs';
-import * as BR from '../src/media/brush.mjs';
-import * as PEN from '../src/media/pen.mjs';
-import * as GR from '../src/media/kit-graphite.mjs';
-import { BOX, boxPigment } from '../src/crop/box.mjs';
-import { attachGpu } from '../src/media/gpu/link.mjs';
-import { waterClock } from '../src/media/water-clock.mjs';
-import { painterBrushOptions } from '../tools/plate/painter-brush.mjs';
-import { nativeDryOptions } from '../tools/painter/native-paint-mode.mjs';
-import { nativeBodyCadence } from '../tools/painter/native-body-cadence.mjs';
-import { applyNativeFastGpuEnv } from '../tools/painter/native-gpu-env.mjs';
+import { makePaper } from '../src/physics/paper.mjs';
+import * as S from '../src/physics/sheet.mjs';
+import { renderLayers } from '../src/physics/km.mjs';
+import * as BR from '../src/physics/brush.mjs';
+import * as PEN from '../src/physics/pen.mjs';
+import * as GR from '../src/physics/kit-graphite.mjs';
+import { BOX, boxPigment } from '../src/palette/box.mjs';
+import { attachGpu } from '../src/physics/gpu/link.mjs';
+import { waterClock } from '../src/physics/water-clock.mjs';
+import { painterBrushOptions } from '../src/painter/stages/painter-brush.mjs';
+import { nativeDryOptions } from '../src/painter/runtime.mjs';
+import { nativeBodyCadence } from '../src/painter/runtime.mjs';
+import { applyNativeFastGpuEnv } from '../src/painter/runtime.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PROTOCOL = 'v2';
@@ -207,7 +207,7 @@ export async function open(task, { seed = +(process.env.BENCH_SEED || 1), gpu = 
 }
 
 /** A brush: the painter's section brush. radius (cells), flat, capacity, bristles, speed (mm/s), bladeAngle (degrees) and
- *  the rest of src/media/brush.mjs createBrush's options. */
+ *  the rest of src/physics/brush.mjs createBrush's options. */
 export function createBrush(opts = {}) {
   if (opts.model !== undefined && opts.model !== 'section') reject(`createBrush: the kit's brushes are the painter's section brush; leave out model ("${opts.model}")`);
   try { return BR.createBrush(painterBrushOptions(opts)); } catch (e) { reject(`createBrush: ${e.message}`); }
@@ -237,7 +237,7 @@ function counted(kind) {
   if (n % SNAP_EVERY === 0) snap(n);
   if (n > 1 && (n - 1) % FILM_EVERY === 0) film('painting', n - 1, st.strokes - (kind === 'brush' ? 1 : 0));   // the sheet as it stands before this stroke is laid: after strokes 2, 4, ...
 }
-// A stroke's own options: the kit moves the water (src/media/water-clock.mjs), so `between` and the step cadence are not the script's.
+// A stroke's own options: the kit moves the water (src/physics/water-clock.mjs), so `between` and the step cadence are not the script's.
 function own(options, what) {
   if (options == null) return {};
   if (typeof options !== 'object') reject(`${what} options must be an object`);
@@ -245,7 +245,7 @@ function own(options, what) {
   for (const k of ['between', 'flowEvery', 'gpuBetween']) if (k in options) reject(`${what}: leave out "${k}". The kit moves the water itself while the brush is on the paper; to let time pass call kit.wait(sheet, moments), to dry call kit.dryAll(sheet)`);
   return options;
 }
-// The painter's spacing for this stroke: 1.4 cells for a broad wash, 0.7 otherwise (tools/painter/native-body-cadence.mjs).
+// The painter's spacing for this stroke: 1.4 cells for a broad wash, 0.7 otherwise (src/painter/runtime.mjs).
 const spacingOf = brush => nativeBodyCadence({ mode: 'fast', enabled: true, technique: (DIPS.get(brush)?.water ?? 0) >= 0.5 ? 'wet on dry' : 'dry brush', radiusCells: brush.radius, mmPerCell: MM, every: 24 }).spacing;
 export function stroke(brush, sheet, pts, options) {
   if (!Array.isArray(pts) || pts.length < 2) reject('a stroke needs a path of at least 2 points');
@@ -357,7 +357,7 @@ export function look() {
 const png = (rgb, file) => sharp(Buffer.from(rgb.buffer, rgb.byteOffset, rgb.byteLength), { raw: { width: st.W, height: st.H, channels: 3 } }).png().toFile(file);
 // The film (see the header). A frame is the sheet as look() gives it, written lossless in the background; nothing is painted.
 // Each frame records the strokes on the sheet it shows and how many of them are brush strokes (`brush`): the judges' ten
-// snapshots start at the first wash, which the scorer reads from this record (bench/scorer/s04_readings.py first_wash).
+// snapshots start at the first wash, which the scorer reads from this record (bench/scorer/readings.py first_wash).
 const FILM_EVERY = 2, FILM_MOST = 400, FILM = !process.env.BENCH_NO_FILM;
 function film(stage, after = used(), brush = st?.strokes ?? 0) {
   if (!FILM || !st) return;

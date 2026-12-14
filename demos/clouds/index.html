@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#eeece4"><title>Cloud Studies</title>
+  <meta name="description" content="Seeded watercolour skies painted live, stroke by stroke, on the Unpainting physical watercolour sheet.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%235f7f9e' d='M10 34a8 8 0 0 1 2-15.7A11 11 0 0 1 33 15a9 9 0 0 1 5 19Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body data-state="idle" data-backend="">
+  <header class="masthead">
+    <a class="wordmark" href="./">Cloud Studies</a>
+    <nav class="links"><a href="../" class="source-link">All demos</a><a class="source-link" href="https://github.com/sabj/unpainting/tree/main/demos/clouds" aria-label="Source code">↗</a></nav>
+  </header>
+  <main>
+    <aside class="studio" aria-label="Sky controls">
+      <section class="field">
+        <span class="control-label" id="regime-label">Clouds</span>
+        <div class="choice regime" role="group" aria-labelledby="regime-label">
+          <button type="button" data-regime="auto" aria-pressed="true">Auto</button>
+          <button type="button" data-regime="cumulus" aria-pressed="false">Cumulus</button>
+          <button type="button" data-regime="strato" aria-pressed="false">Stratocumulus</button>
+          <button type="button" data-regime="storm" aria-pressed="false">Storm</button>
+          <button type="button" data-regime="breaking" aria-pressed="false">Breaking</button>
+        </div>
+      </section>
+      <section class="field">
+        <label class="control-label" for="land">Landscape</label>
+        <select id="land">
+          <option value="auto">Auto</option>
+          <option value="downs">Downs</option>
+          <option value="sea">Sea</option>
+          <option value="mountains">Mountains</option>
+        </select>
+      </section>
+      <section class="field">
+        <label class="control-label" for="seed">Seed</label>
+        <div class="seed-row"><input id="seed" value="7" maxlength="24" spellcheck="false" autocomplete="off" inputmode="numeric"><button id="dice" type="button" class="dice" aria-label="Random sky" title="Random sky">⚄</button></div>
+      </section>
+      <section class="field">
+        <label class="control-label" for="resolution">Resolution</label>
+        <select id="resolution">
+          <option value="fast">Fast · 1440 × 960 (0.25 mm native)</option>
+          <option value="live" selected>Standard · 2000 × 1334 (0.18 mm native)</option>
+          <option value="hires">High · 2770 × 1846 (0.13 mm native)</option>
+          <option value="ultra">Ultra · 3600 × 2400 (0.10 mm native)</option>
+        </select>
+      </section>
+      <div class="actions">
+        <button id="paint" type="button" class="button primary">Paint sky</button>
+        <button id="hires" type="button" class="button secondary" title="Paint this sky at High resolution (3600 × 2400)">High-res</button>
+      </div>
+      <p class="note">Every mark is a physical brush, tissue or damp-brush lift on simulated cold-press paper: water and pigment flow, settle and dry, and the colour is Kubelka-Munk mixing of ten paints.</p>
+      <details class="references">
+        <summary>How it is painted</summary>
+        <ol>
+          <li>Warm under-glaze, dried</li>
+          <li>Blue cut in round the clouds</li>
+          <li>Clean water into the cloud bodies</li>
+          <li>Shadow charged wet-in-wet</li>
+          <li>Crumpled tissue on the lit crowns</li>
+          <li>Landscape; light shafts lifted</li>
+        </ol>
+        <p>Storms: a soaked graded glow, then the bank on damp paper with lit rims and indigo cores.</p>
+        <p>After Constable's cloud studies, Sargent's <i>Mount Pilatus</i> and A. W. Hunt's Snowdon.</p>
+      </details>
+      <p class="version">Unpainting 0.6 · <span id="backend-note">starting…</span></p>
+    </aside>
+    <section class="gallery" aria-label="Sky painting">
+      <div class="heading">
+        <div class="title"><h1 id="title">Cloud study</h1><p id="subtitle" class="subtitle"></p></div>
+        <div class="art-tools">
+          <button id="download" class="icon-button" type="button" aria-label="Download PNG" title="Download PNG" disabled><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg><span>PNG</span></button>
+        </div>
+      </div>
+      <div class="art-sheet">
+        <div class="paper"><canvas id="painting" width="600" height="400" role="img" aria-label="Watercolour sky"></canvas><canvas id="cursor" width="600" height="400" aria-hidden="true"></canvas></div>
+        <progress id="progress" max="1" value="0" aria-label="Painting progress"></progress>
+      </div>
+      <div class="plate-bottom">
+        <span class="stage"><span class="live-dot" aria-hidden="true"></span><span id="stage" role="status" aria-live="polite">Opening the paint box…</span></span>
+        <span id="clock" class="clock"></span>
+      </div>
+      <dl id="facts" class="facts"></dl>
+    </section>
+  </main>
+  <noscript><p class="no-script">JavaScript is required.</p></noscript>
+  <script type="module" src="./clouds.mjs"></script>
+</body>
+</html>

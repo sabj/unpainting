@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { codeState } from '../../src/paint/code-state.mjs';
-import { sourceScale } from '../../tools/plate/source-scale.mjs';
+import { codeState } from '../../src/planner/config/code-state.mjs';
+import { sourceScale } from '../../src/painter/stages/source-scale.mjs';
 
 export const scorePython = (explicit, env = process.env) => explicit || env.BENCH_SCORE_PYTHON || 'python3';
 
@@ -27,7 +27,7 @@ export function preflight({ root, python, env = process.env, run = spawnSync, ex
 //
 // Source scale: the render width never exceeds the source width, and plates are compared at source scale. A run must
 // record both widths, and its sheet may have at most maxSourceScale cells across for each source pixel across (1: the
-// painter's own rule, tools/plate/source-scale.mjs). There is no least width: a 300 px target painted 300 cells wide
+// painter's own rule, src/painter/stages/source-scale.mjs). There is no least width: a 300 px target painted 300 cells wide
 // passes, and so does every target in bench/v2/targets at its own width. width, when given, is the width the subject
 // specifies, and the run must have been painted exactly that wide.
 export function verifyComparisonRun(runDir, { requireGpu = true, requireSegments = false, requireStages = false, requireDistinctStages = true, maxSourceScale = 1, width: specWidth = null, readFile = p => fs.readFileSync(p, 'utf8'), readBytes = p => fs.readFileSync(p), exists = fs.existsSync } = {}) {

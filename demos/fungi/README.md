@@ -17,4 +17,4 @@ The palette button opens the plate in [Paint Lab](https://sabj.github.io/unpaint
 
 Code: `mushrooms.mjs`. Tests: `node --test demos/fungi/mushrooms.test.mjs`.
 
-`npm run bench:render` paints six seeded plates on the CPU and GPU sheets and reports time, memory, CPU against GPU agreement and a fingerprint per plate (`tools/render-bench/`).
+`npm run bench:render` paints six seeded plates on the CPU and GPU sheets and reports time, memory, CPU against GPU agreement and a fingerprint per plate (`the retired render-bench/`).

@@ -10,8 +10,8 @@ Scoring, judge version `J1`: Kimi-K3, GLM-5.3-Flash and Qwen3.5-9B each saw the 
 
 - A try is `bench/runs/<round>/<model>/<try>/` (`v1-naive`, `v2-skill`, `v3-informed`, `v4-pipeline`, `v5-self-study`): `run.json`, each painting as `<target>.webp` and its five stage frames as `<target>-stages.webp`. `validateRun` in `bench/scripts/lib.mjs` defines the record's format (`unpaint-bench/run@2`), and `npm run bench:test` checks every committed try. The kit also wrote a stroke log, `<target>-strokes.jsonl.gz`, with one JSON object per line in painting order.
 - [Leaderboard](../results/leaderboard.md), [gallery](../results/gallery.md), [findings](../results/FINDINGS.md) and `bench/results/results.json` are built by `npm run bench:build`. `npm run bench:test` fails if they are out of date. Never edit them by hand.
-- Inputs: the kit, briefs and guard in [v2](../v2/README.md), the freehand session in [v3](../v3/README.md), the plan task in `bench/v4v5/`. To add a target for these rounds, run `npm run bench:add-target -- IMAGE --task ID --name NAME --style TEXT --medium pen|pencil|none --source CREDIT --licence LICENCE`.
+- Inputs: the kit, briefs and guard in [v2](../v2/README.md), the freehand session in [v3](../v3/README.md), the plan task in `bench/`. To add a target for these rounds, run `npm run bench:add-target -- IMAGE --task ID --name NAME --style TEXT --medium pen|pencil|none --source CREDIT --licence LICENCE`.
 
 ## Running again
 
-V4 and V5 run only from tag `v0.3.2`: check it out, then `npm run bench:run -- --model KEY --round V4` (V5 calls the judges between tries and needs `TOGETHER_API_KEY`). Score a try with `npm run bench:score -- RUN`.
+V4 and V5 run only from tag `v0.3.2`: check it out, then run `node bench/scripts/run.mjs --model KEY --round V4` (V5 calls the judges between tries and needs `TOGETHER_API_KEY`). Raw V4/V5 model-session markdown transcripts (`PLAN.md`, `FEEDBACK.md`, `SELF-REVIEW.md`) are archived on tag `v0.5.1`. Score a try with `npm run bench:score -- RUN`.

@@ -18,3 +18,7 @@ export const brushWater = b => b.resW + b.hairs.reduce((sum, h) => sum + h.water
 export function needsRedip(b, enabled = true) {
   return enabled && b.load >= b.free;
 }
+
+export function penNeedsRedip(pen, enabled = true) {
+  return enabled && pen.ink < pen.capacity * 0.5;
+}

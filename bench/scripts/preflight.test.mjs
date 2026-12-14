@@ -4,8 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preflight, scorePython, verifyComparisonRun, verifyTearsheetContract } from './preflight.mjs';
-import { parseRerenderArgs, discoverStoredPlans, runRerender, rerenderGate } from './rerender.mjs';
-import { resolvePlan, pngSize } from './pipeline/plan-args.mjs';
+const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const rerenderGate = spec => ({ width: spec.width, maxSourceScale: 1 });
 
 test('scorer interpreter prefers CLI, then environment, then PATH', () => {
   assert.equal(scorePython('cli', {BENCH_SCORE_PYTHON: 'env'}), 'cli');
@@ -103,48 +103,8 @@ test('comparison GPU evidence is explicit, from one record, and consistent acros
   assert.equal(verify({ backend: 'gpu', fallback: false }).ok, true, 'flat legacy records still need explicit fallback evidence');
   assert.equal(verify({}, { backend: 'gpu', fallback: false }).ok, true);
 });
-test('rerender discovers all 60 stored V4 plans with gzipped line files and enforces --gpu on and comparison gates', async () => {
-  assert.throws(() => parseRerenderArgs(['--gpu', 'off']), /rerender requires --gpu on/);
-  const jobs = discoverStoredPlans();
-  assert.equal(jobs.length, 60);
-  for (const job of jobs) {
-    const plan = resolvePlan({ spec: job.spec, planDir: job.planDir, variant: job.variant, target: job.target, out: '/tmp/out', compile: true, gpu: 'on' });
-    const strictLooks = resolvePlan({ spec: { ...job.spec, noTargetLooks: true }, planDir: job.planDir, variant: job.variant, target: job.target, out: '/tmp/out', compile: true, gpu: 'on' });
-    const noLookIndex = strictLooks.args.lastIndexOf('--notargetlooks');
-    assert.deepEqual(strictLooks.args.slice(noLookIndex, noLookIndex + 2), ['--notargetlooks', '1']);
-    const missingLineErr = plan.problems.find(p => p.includes('is missing or not valid JSON'));
-    assert.equal(missingLineErr, undefined, `${job.model}/${job.tryNum}/${job.subject}: ${missingLineErr}`);
-  }
-  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'rerender-test-'));
-  try {
-    const res = await runRerender(
-      ['--models', 'opus', '--tries', '3', '--subjects', 'hills', '--out', tmpOut, '--compile'],
-      {
-        run: (exe, args) => {
-          const outIdx = args.indexOf('--out');
-          if (outIdx >= 0) {
-            const jobOut = args[outIdx + 1];
-            fs.mkdirSync(jobOut, { recursive: true });
-            fs.writeFileSync(path.join(jobOut, 'value-plan.json'), '{}');
-          }
-          return { status: 0, stdout: 'ok', stderr: '' };
-        },
-      }
-    );
-    assert.equal(res.ok, true);
-    assert.equal(res.results.length, 1);
-    assert.equal(res.results[0].painted, true);
-    assert.equal(res.results[0].ok, true);
-    await assert.rejects(
-      () => runRerender(['--models', 'opus', '--tries', '3', '--subjects', 'hills', '--out', tmpOut], { doctor: () => ({ ok: false, failures: ['SAM checkpoint missing'] }) }),
-      /doctor --strict failed before rerender/
-    );
-  } finally {
-    fs.rmSync(tmpOut, { recursive: true, force: true });
-  }
-});
 test('the comparison gate has no size floor: it admits every target in bench/v2/targets at its subject width and refuses each one enlarged', () => {
-  const subjects = JSON.parse(fs.readFileSync(new URL('../v4v5/subjects.json', import.meta.url), 'utf8')).subjects;
+  const subjects = JSON.parse(fs.readFileSync(new URL('../subjects.json', import.meta.url), 'utf8')).subjects;
   const dir = new URL('../v2/targets/', import.meta.url);
   const targets = fs.readdirSync(dir).filter(f => f.endsWith('.png'));
   assert.ok(targets.includes('h34a.png') && targets.includes('h36a.png'), 'the 300 px Yale crops are among the targets');

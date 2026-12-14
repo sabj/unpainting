@@ -14,9 +14,9 @@ import { execFileSync } from 'node:child_process';
 import { BENCH, REPO, V2, PUBLIC_CROPS, CROP_ORDER, roundById, loadCrops, loadLevelOneCrops, loadModels } from './lib.mjs';
 import { KEYS } from './runners.mjs';
 import { preflight, scorePython } from './preflight.mjs';
-import { runDoctor } from '../../src/paint/doctor.mjs';
+import { runDoctor } from '../../src/planner/config/doctor.mjs';
 import { profileForRound } from './profiles.mjs';
-import { loadRunSets, isRunSet, levelOneTargets } from '../../tools/paint/run-sets.mjs';
+import { loadRunSets, isRunSet, levelOneTargets } from '../../harness/run-sets.mjs';
 
 const argv = process.argv.slice(2);
 const has = n => argv.includes('--' + n);
@@ -38,7 +38,7 @@ for (let i = 0; i < argv.length; i++) {
 const DRY = has('dry-run');
 const round = roundById(opt('round', 'V4'));
 if (!round || !['V3', 'V4', 'V5'].includes(round.id)) fail('--round must be V3, V4 or V5 (V1 and V2 are published history and can no longer be run)');
-if (['V4', 'V5'].includes(round.id)) fail((await import('./pipeline/round45.mjs')).RETIRED_V45);
+if (['V4', 'V5'].includes(round.id)) fail('Rounds V4 and V5 were retired in 0.6; run harness/cli.mjs instead.');
 let profile;
 try { profile = profileForRound(round.id, opt('profile')); } catch (e) { fail(e.message); }
 if (opt('judge')) {
@@ -92,26 +92,18 @@ const outRoot = path.resolve(opt('out', path.join(BENCH, 'work', DRY ? 'dry-run'
   if (round.id === 'V3' && tries !== 1) fail('level 1 (V3) is one attempt: leave out --tries, or give --tries 1');
   if (!Number.isInteger(tries) || tries < 1 || tries > 9) fail('--tries must be an integer from 1 to 9');
   if (!DRY && round.id === 'V5' && !process.env.TOGETHER_API_KEY) fail('V5 scores each try for the next one\'s feedback: set TOGETHER_API_KEY (the judges run on Together)');
-  // --dry-width: the painting width of a dry run (default 96 px; the real widths are in v4v5/subjects.json)
+  // --dry-width: the painting width of a dry run (default 96 px; the real widths are in subjects.json)
   // --from-try: V4 and V5 start at this try (V4 tries are independent, so one damaged try can be rerun alone with --from-try n --tries n)
-  let fromTry = Number(opt('from-try', 1));
+  const fromTry = Number(opt('from-try', 1));
   if (!Number.isInteger(fromTry) || fromTry < 1 || fromTry > tries) fail('--from-try must be an integer from 1 to --tries');
-  // --link-v4-try1 (V5 only, off by default): reuse V4 try 1 as V5 try 1 and run from try 2, as the published models were
-  if (has('link-v4-try1')) {
-    if (round.id !== 'V5' || fromTry !== 1) fail('--link-v4-try1 applies to V5 from try 1');
-    const { linkV4Try1 } = await import('./pipeline/link-v4.mjs');
-    try { linkV4Try1({ outRoot, modelKey: model.key }); } catch (e) { fail(e.message); }
-    console.error(`bench:run: V5 try 1 is ${model.name}'s V4 try 1 (--link-v4-try1)`);
-    fromTry = 2;
-  }
   // --skills: a skills folder to seed instead of the repository's .agents/skills.
   const skills = opt('skills') ? path.resolve(opt('skills')) : null;
   if (skills && !['painting-planner', 'watercolor-technique'].every(k => fs.existsSync(path.join(skills, k, 'SKILL.md')))) fail('--skills must hold painting-planner/SKILL.md and watercolor-technique/SKILL.md');
   const runOpts = { round, model, tries, crops, dry: DRY, outRoot, force: has('force') || DRY, gpu: opt('gpu', DRY ? 'off' : 'on'), dryWidth: Number(opt('dry-width', 96)), fromTry, strictVerdict: has('strict-verdict'), noTargetLooks: opt('notargetlooks') === '1', profile, python, skills };
   try {
-    // V3 (level 1): the toolkit round, one session a target in attempts (v3.mjs); V4 and V5: the pipeline rounds
-    if (round.id === 'V3') { if (fromTry > 1) fail('--from-try applies to V4 and V5; V3 runs every target through all its attempts'); await (await import('./v3.mjs')).runV3(runOpts); }
-    else await (await import('./pipeline/round45.mjs')).runPipeline(runOpts);
+    // V3 (level 1): the toolkit round, one session a target in attempts (v3.mjs). V4/V5 are retired above.
+    if (fromTry > 1) fail('--from-try does not apply to V3; V3 runs every target through all its attempts');
+    await (await import('./v3.mjs')).runV3(runOpts);
   } catch (e) { fail(e.stack || e.message); }
   process.exit(process.exitCode ?? 0);
 }
