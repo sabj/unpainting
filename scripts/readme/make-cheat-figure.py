@@ -3,8 +3,8 @@
 
 Panels: the target; cheat #1 (hill climbing); cheat #2 (paint by numbers); Auto 0.6's real painting.
 The two cheat films come from the 0.5 animation in git history (the script that made them was removed in 0.3.3);
-their own progress bars give each frame's progress. Auto 0.6 is shown at the same progress, from its run's frames
-(equal measured progress, as in the README grid), so all four finish together. The last frame is held 3 s.
+their own progress bars give each frame's progress. Auto 0.6 steps through its own recorded frames
+evenly over the same time (near-identical frames skipped), so all four finish together. The last frame is held 3 s.
 
   python3 scripts/readme/make-cheat-figure.py [--source-rev 348ef576] [--out docs/img/cheat-white-ships.webp]
 """
@@ -45,6 +45,26 @@ def source_frames(rev):
     return out
 
 
+def visible_frames(png, min_change=1.5):
+    """Auto's recorded frames in order, skipping any that barely differ from the last one kept (mean change under
+    `min_change` levels at 192 px). Spaced evenly by frame, so the drawing and first shapes show early and the
+    whole-sheet tone wash takes one step."""
+    from PIL import ImageChops, ImageStat
+    sys.path.insert(0, str(REPO / "bench/scorer"))
+    import readings
+    d, frames = readings.film(str(png))
+    paths = [str(Path(d) / f["src"]) for f in frames]
+    small = lambda q: Image.open(q).convert("L").resize((192, 136), Image.BOX)
+    kept, last = [paths[0]], small(paths[0])
+    for q in paths[1:-1]:
+        im = small(q)
+        if ImageStat.Stat(ImageChops.difference(im, last)).mean[0] >= min_change:
+            kept.append(q)
+            last = im
+    kept.append(paths[-1])
+    return kept
+
+
 def cover(im):
     w, h = im.size
     if abs(w / h - PW / PH) > 0.01:
@@ -65,12 +85,11 @@ def main():
     src = source_frames(a.source_rev)
     target = cover(Image.open(next(rel.MAIN / t for s, _, _, t, _ in rel.CORE5 if s == SID)).convert("RGB"))
     auto_png = Path(str(rel.AUTO_DIR).format(subject=SID)) / "plate/painting.png"
-    steps = 201
-    auto_paths, _ = rel.equal_progress_frames(auto_png, steps)
+    auto_paths = visible_frames(auto_png)
     cache = {}
 
     def auto_at(p):
-        path = auto_paths[min(steps - 1, round(p * (steps - 1)))]
+        path = auto_paths[min(len(auto_paths) - 1, round(p * (len(auto_paths) - 1)))]
         if path not in cache:
             cache[path] = cover(Image.open(path).convert("RGB"))
         return cache[path]
@@ -89,10 +108,10 @@ def main():
             dr.rectangle([0, 0, PW - 1, PH - 1], outline=(200, 164, 110, 255), width=2)
         overlays.append(ov)
     frames = []
-    for c1, c2, p in src:
+    for k, (c1, c2, p) in enumerate(src):
         cv = Image.new("RGB", (W, H), (251, 249, 245))
         dr = ImageDraw.Draw(cv)
-        for i, pic in enumerate((target, c1, c2, auto_at(p))):
+        for i, pic in enumerate((target, c1, c2, auto_at(k / (len(src) - 1)))):
             x0 = pad + i * (PW + gap)
             tile = pic.copy()
             tile.paste(overlays[i], (0, 0), overlays[i])
@@ -100,7 +119,7 @@ def main():
             if i:
                 y = pad + PH + 4
                 dr.rectangle([x0, y, x0 + PW - 1, y + bar - 1], fill=(225, 220, 212))
-                dr.rectangle([x0, y, x0 + round((PW - 1) * p), y + bar - 1],
+                dr.rectangle([x0, y, x0 + round((PW - 1) * (k / (len(src) - 1) if i == 3 else p)), y + bar - 1],
                              fill=(70, 160, 120) if i == 3 else (150, 150, 158))
         frames.append(cv)
     durations = [FRAME_MS] * (len(frames) - 1) + [HOLD_MS]
