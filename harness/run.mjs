@@ -18,8 +18,11 @@ const psNow = () => { try { return execFileSync('ps', ['-axo', 'pid=,command='],
 /** How many GPU paintings are running now (0 when dispatching remotely via UNPAINT_VM_ID). */
 export const gpuPaintCount = (psText = psNow()) => (process.env.UNPAINT_VM_ID ? 0 : gpuPaints(psText).length);
 
-/** Throws when `most` GPU paintings are already running (one painting asked for by itself is refused, not queued). */
-export function refuseExtraGpuPaint(most, psText = psNow()) {
+/** Throws when `most` GPU paintings are already running (one painting asked for by itself is refused, not queued).
+ * A painting dispatched to a cloud VM (UNPAINT_VM_ID) takes no place on this Mac's GPU, as gpuPaintCount counts it: the
+ * rebench's cells (--jobs 1 each, several at once on their VMs) were refused by one another's local look renders. */
+export function refuseExtraGpuPaint(most, psText = psNow(), env = process.env) {
+  if (env.UNPAINT_VM_ID) return 0;
   const running = gpuPaints(psText);
   if (running.length >= most) throw new Error(`${running.length} GPU paintings are already running (pids ${running.map(r => r.pid).join(', ')}); one more is refused at --jobs ${most}. Wait for one to end, or run "plan".`);
   return running.length;

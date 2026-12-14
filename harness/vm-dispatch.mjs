@@ -1,26 +1,40 @@
-// Optional remote GPU VM dispatcher for runPainter() when UNPAINT_VM_ID is set. UNPAINT_VM_CLI names the command
-// that runs `<cli> vm exec --vm-id ID --command ...` and `<cli> vm cp SRC DST` on that VM.
+// Optional remote GPU VM dispatcher for runPainter() when UNPAINT_VM_ID is set. UNPAINT_VM_CLI says what reaches the
+// VM (`ssh`, or a command line of its own: vm-call.mjs) and UNPAINT_VM_REPO where the checkout is on it.
 // Verifies identical src/ tree hash on the VM, ships per-job files (scripts, drawings) not already under
-// /root/unpainting/data, bridges --pausedir bidirectionally for L3/L4 stage looks, forwards X_* switches
+// the VM checkout's data/, bridges --pausedir bidirectionally for L3/L4 stage looks, forwards X_* switches
 // with matching cache partitioning, and returns exact remote provenance (vmId, commit, srcTree, adapter).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { vmCall, vmRepo } from './vm-call.mjs';
 
 const execFileAsync = promisify(execFile);
-const vmCli = async (args, opts = {}) => {
-  if (!process.env.UNPAINT_VM_CLI) throw new Error('UNPAINT_VM_ID needs UNPAINT_VM_CLI (the command that runs `vm exec` and `vm cp`)');
-  return (await execFileAsync(process.env.UNPAINT_VM_CLI, args, { maxBuffer: 64 * 1024 * 1024, ...opts })).stdout;
-};
 // an idempotent call (a status poll, a copy) is asked again when the VM or its service blips: a 30 s exec timeout
-// or a dropped connection must not end the painting (or the whole harness) while the VM keeps painting
-const vmRetry = async (args, opts = {}, tries = 6) => {
-  for (let i = 1; ; i++) {
-    try { return await vmCli(args, opts); } catch (e) { if (i >= tries) throw e; await new Promise(r => setTimeout(r, Math.min(60000, 5000 * 2 ** (i - 1)))); }
-  }
-};
+// or a dropped connection must not end the painting (or the whole harness) while the VM keeps painting. A lapsed
+// session credential is waited out until fresh credentials arrive (vm-call.mjs, UNPAINT_VM_ENV_FILE).
+const vmRetry = (args, opts = {}, tries = 6) => vmCall(args, { opts, tries });
+// a call that is not idempotent (starting the painter): asked again only when it was refused before it ran
+const vmOnce = (args, opts = {}) => vmCall(args, { opts, idempotent: false });
+
+/** Files of the painter's output not copied back from the VM: written for diagnosis on the machine that painted,
+ * read by no harness, scorer or Studio step, and the bulk of a long session's output (passage-delivery.jsonl 1.4 GB
+ * of a 2.0 GB out/ in 0.6.1). */
+export const COPY_BACK_SKIP = Object.freeze(['passage-delivery.jsonl', 'wash-delivery.jsonl', 'wash-dry-delivery.jsonl']);
+const findSkip = () => COPY_BACK_SKIP.map(f => `-name '${f}'`).join(' -o ');
+/** The shell line that prints the bytes to copy back and each skipped file's bytes (KEPT=n, then LEFT=<bytes> <path>). */
+export const copyBackSizeCommand = out => `cd ${out} && echo "KEPT=$(find . -type f ! \\( ${findSkip()} \\) -exec wc -c {} + | awk '$2 != "total" {s += $1} END {print s + 0}')" && find . -type f \\( ${findSkip()} \\) -exec wc -c {} + | awk '$2 != "total" {print "LEFT=" $1 " " $2}'; true`;
+/** {kept: bytes, left: [{file, bytes}]} from copyBackSizeCommand's output. */
+export function parseCopyBackSizes(text) {
+  const kept = Number(/^KEPT=(\d+)/m.exec(text)?.[1] ?? 0);
+  const left = [...String(text).matchAll(/^LEFT=(\d+) (.+)$/gm)].map(m => ({ file: m[2].replace(/^\.\//, ''), bytes: Number(m[1]) }));
+  return { kept, left };
+}
+/** The pack's time limit: 120 s, plus 60 s a GB (gzip -1 packs well over 50 MB/s), at most 1 h. */
+export const copyBackSeconds = bytes => Math.min(3600, 120 + Math.ceil((bytes / 2 ** 30) * 60));
+/** The shell line that packs the output, the skipped files left out, fast (pigz -1 when the VM has it, else gzip -1). */
+export const copyBackCommand = (out, tar) => `cd ${out} && tar ${COPY_BACK_SKIP.map(f => `--exclude='${f}'`).join(' ')} -cf - . | (command -v pigz >/dev/null && pigz -1 || gzip -1) > ${tar}`;
 
 function localSrcTree(cwd) {
   try { return execFileSync('git', ['rev-parse', 'HEAD:src'], { cwd, encoding: 'utf8' }).trim(); } catch { return null; }
@@ -32,7 +46,7 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
     if (!f || !path.isAbsolute(f)) return f;
     const normData = path.resolve(localDataDir) + path.sep;
     const normF = path.resolve(f);
-    if (normF.startsWith(normData)) return '/root/unpainting/data/' + normF.slice(normData.length);
+    if (normF.startsWith(normData)) return `${vmRepo()}/data/` + normF.slice(normData.length);
     if (fs.existsSync(normF) && fs.statSync(normF).isFile()) {
       const base = `${uploads.length}-${path.basename(normF)}`;
       uploads.push([normF, `${remoteJobIn}/${base}`]);
@@ -52,14 +66,16 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
       localPauseDir = path.resolve(val);
       out[i + 1] = remotePauseDir;
       i++;
-    } else if (flag === '--drawingfile') {
+    } else if (flag === '--drawingfile' || flag === '--drawinglast') {
+      // a drawing stem (its -lines.json and -vectors.json): the opening drawing, or the closing one an L4 author's tools
+      // write for --drawing both|last (0.6.1 rc: closing-vectors.json was not sent, and the look failed on the VM)
       const normData = path.resolve(localDataDir) + path.sep;
       const normPrep = path.resolve(localDataDir, '..', 'work', 'drawing-prepared') + path.sep;
       const normV = path.resolve(val);
       if (normV.startsWith(normData)) {
-        out[i + 1] = '/root/unpainting/data/' + normV.slice(normData.length);
+        out[i + 1] = `${vmRepo()}/data/` + normV.slice(normData.length);
       } else if (normV.startsWith(normPrep)) {
-        out[i + 1] = '/root/unpainting/work/drawing-prepared/' + normV.slice(normPrep.length);
+        out[i + 1] = `${vmRepo()}/work/drawing-prepared/` + normV.slice(normPrep.length);
       } else {
         const stem = `${remoteJobIn}/drawing-${uploads.length}`;
         for (const suf of ['-lines.json', '-vectors.json']) {
@@ -99,7 +115,7 @@ export async function runPainterOnVm(command, { cwd, logFile, onLine = () => {} 
   // Verify remote VM runs an identical clean src/ tree before dispatching any paint job
   const wantSrcTree = localSrcTree(cwd);
   const provRaw = await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '30', '--command',
-    'cd /root/unpainting && echo "COMMIT=$(git rev-parse HEAD 2>/dev/null || echo none)" && echo "SRCTREE=$(git rev-parse HEAD:src 2>/dev/null || echo none)" && echo "DIRTY=$(git status --porcelain -- src/ 2>/dev/null | wc -l | tr -d " ")"']);
+    `cd ${vmRepo()} && ` + 'echo "COMMIT=$(git rev-parse HEAD 2>/dev/null || echo none)" && echo "SRCTREE=$(git rev-parse HEAD:src 2>/dev/null || echo none)" && echo "DIRTY=$(git status --porcelain -- src/ 2>/dev/null | wc -l | tr -d " ")"']);
   const remoteCommit = /^COMMIT=(.+)$/m.exec(provRaw)?.[1]?.trim() ?? 'unknown';
   const remoteSrcTree = /^SRCTREE=(.+)$/m.exec(provRaw)?.[1]?.trim() ?? 'unknown';
   const remoteDirty = Number(/^DIRTY=(\d+)$/m.exec(provRaw)?.[1] ?? '0');
@@ -128,14 +144,15 @@ export async function runPainterOnVm(command, { cwd, logFile, onLine = () => {} 
       .filter(([k]) => !['W2_CACHE_DIR', 'PAINTER_SAM_CHECKPOINT', 'PAINTER_SEG_PYTHON'].includes(k))
       .map(([k, v]) => `${k}=${q(v)}`).join(' ');
     const cmdLine = [
-      'cd /root/unpainting &&',
-      `W2_CACHE_DIR=${q(`/root/unpainting/work/cache/${cacheLeaf}`)}`,
-      `PAINTER_SAM_CHECKPOINT=/root/sam_vit_b_01ec64.pth`,
+      `cd ${q(vmRepo())} &&`,
+      `W2_CACHE_DIR=${q(`${vmRepo()}/work/cache/${cacheLeaf}`)}`,
+      // the segmentation checkpoint sits beside the checkout (harness/vm-setup.sh puts it there)
+      `PAINTER_SAM_CHECKPOINT=${q(`${path.posix.dirname(vmRepo())}/sam_vit_b_01ec64.pth`)}`,
       forwarded,
       'node', ...remoteArgs.map(q),
     ].filter(Boolean).join(' ');
 
-    await vmCli(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '30', '--command',
+    await vmOnce(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '30', '--command',
       `nohup sh -c ${q(`(${cmdLine}) > ${remoteDir}/run.log 2>&1; echo $? > ${remoteDir}/rc`)} > /dev/null 2>&1 < /dev/null &`]);
 
     let offset = 0, exit = null;
@@ -180,11 +197,16 @@ export async function runPainterOnVm(command, { cwd, logFile, onLine = () => {} 
 
     fs.mkdirSync(localOut, { recursive: true });
     const localTar = `${localOut}.vm-${jobId}.tar.gz`;
-    await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '120', '--command',
-      `if [ -d ${remoteOut} ]; then tar -czf ${remoteDir}/out.tar.gz -C ${remoteOut} .; else mkdir -p ${remoteOut} && tar -czf ${remoteDir}/out.tar.gz -C ${remoteOut} .; fi`]);
+    // the painter's output can be gigabytes (passage-delivery.jsonl alone 1.4 GB in a long 0.6.1 session): its size
+    // first, then the pack with the bulky intermediates left on the VM (named in vm-copy-back.json) and a time limit
+    // that grows with the size, so a big final is not lost to a fixed 120 s limit
+    const sized = await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '60', '--command', `mkdir -p ${remoteOut} && ${copyBackSizeCommand(remoteOut)}`]);
+    const sizes = parseCopyBackSizes(sized);
+    await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', String(copyBackSeconds(sizes.kept)), '--command', copyBackCommand(remoteOut, `${remoteDir}/out.tar.gz`)]);
     await vmRetry(['vm', 'cp', `${vmId}:${remoteDir}/out.tar.gz`, localTar]);
     await execFileAsync('tar', ['-xzf', localTar, '-C', localOut]);
     fs.rmSync(localTar, { force: true });
+    fs.writeFileSync(path.join(localOut, 'vm-copy-back.json'), JSON.stringify({ vmId, keptBytes: sizes.kept, leftOnVm: sizes.left, why: 'bulky intermediates no harness or scorer step reads; deleted with the VM job folder' }, null, 1) + '\n');
     await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '30', '--command', `rm -rf ${remoteDir}`]).catch(() => {});
 
     let adapter = null;
