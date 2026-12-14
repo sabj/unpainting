@@ -1109,6 +1109,13 @@ class Parallel(unittest.TestCase):
         md06 = Path(self.tmp.name, "out06", "SCORES.md").read_text()
         self.assertIn("# 0.6 scores", md06)
         self.assertIn("whole + 1:1 focal crop", md06)
+        # the headline Elo section and the judges' position bias are written; without pairwise process readings
+        # (--human-mode sequence) no painting is on the ladder, and each says why
+        self.assertIn("elo", res06)
+        self.assertIn("Headline: Elo against Auto", md06)
+        self.assertIn("position bias", md06)
+        self.assertTrue(all("process" in s["why"] for s in res06["elo"]["skipped"]))
+        self.assertTrue(all(r.get("paintingSha") for r in res06["paintings"] if not r.get("failed")))
 
     def test_fairness_balanced_ab_no_silent_fallback_and_backend_warnings(self):
         # H4: balanced_ab=True averages (A/B, B/A) pairs across 4 readings, removing 2:1 position bias

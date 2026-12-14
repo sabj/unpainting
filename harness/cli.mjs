@@ -46,7 +46,10 @@ import { lookCost, regionBox, scriptInRegion, paintedWork, planWork, sweepsInLog
 import { preparedRoot, preparedKey, prepareCommand, preparedStudyPins, sameStudyPins, readPrepared, writePrepared, preparedFilm, srcTreeOf, SHAPES_FILE, WASHES_FILE } from './prepared.mjs';
 import crypto from 'node:crypto';
 import { writeWorkSheets } from './work-sheets.mjs';
-import { logReads } from './seen.mjs';
+import { logReads, logReadCounts } from './seen.mjs';
+import { ownTemp, release as releaseTemp } from './own-temp.mjs';
+import { refusedBackend, runBackend, paintedOn } from './render-backend.mjs';
+import { writeRunStatus } from './run-status.mjs';
 import { eyesOnlyOf, pictureReadsByCode, guardRecord, isProgram, EYES_ONLY_WORDS } from './eyes-only.mjs';
 import { PREFLIGHT_MINUTES, PREFLIGHT_GRACE_MINUTES, PREFLIGHT_FILE, preflightTask, preflightRow, preflightLine } from './preflight.mjs';
 import { handedOverRecord, checkHandedOver, checkChoice } from './parity.mjs';
@@ -108,6 +111,8 @@ function guardFrom(r, folder, unit) {
 }
 // where a GPU painting is painted: this Mac (render.mjs)
 const render = renderer(process.env, { root: ROOT, codeState: () => codeState(ROOT) });
+// one render backend a benchmark (render-backend.mjs): a painting run on another than the declared one is not started
+{ const no = req.mode === 'paint' ? refusedBackend(process.env) : null; if (no) { console.error(`refused: ${no}`); process.exit(2); } }
 
 // every subject and author is resolved and checked before anything runs
 let registry, specs, authors, qwen = null, level, terms = null; const refused = [];
@@ -549,7 +554,7 @@ async function sessionRun(r) {
     say(r, `the code planner's plan was taken prepared (${preparedFolder})${prepared.painting ? ', and its full-size painting with it' : ''}: nothing of it is made on the session's clock${terms.plan ? '' : terms.autoPlan ? `; it is handed to read (its washes in numbers), never as a choice (${OWN_SCRIPT_ONLY})` : `; it is not handed to the session (${OWN_SCRIPT_ONLY})`}`);
     // the model's folder: a temporary one outside the repository; it is kept in the run folder when the session ends
     const cwd = r.sessionDir, real = fs.realpathSync(cwd), listing = toEdit(auto.plate), base = await baseOf(r);
-    const sessionHome = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-iso-${author.key}-`));
+    const sessionHome = ownTemp(`unpaint-iso-${author.key}-`);
     // a choice's tools are checked against the drawing and the forms of this run; nothing is written for a check
     // (one base for each drawing style the subject has: an ink drawing's etched stem has its own strokes)
     const styleBases = Object.fromEntries(await Promise.all((r.spec.drawing.styles ?? [DEFAULT_DRAWING_STYLE]).map(async s => [s, s === styleOf(r) ? base : await baseOf(r, s)])));
@@ -677,7 +682,7 @@ async function sessionRun(r) {
       }
       try {
         const meta = await Promise.all(handedPics.map(async (f, i) => { const m = await sharp(f).metadata(), s = sentPics[i], ms = s === f ? m : await sharp(s).metadata(); return { file: path.relative(cwd, f), bytes: fs.statSync(f).size, width: m.width, height: m.height, sentBytes: fs.statSync(s).size, sentWidth: ms.width, sentHeight: ms.height }; }));
-        fs.writeFileSync(path.join(dir, 'delivered-images.json'), JSON.stringify({ cli: author.cli, how: { codex: 'codex exec -i', claude: 'stream-json user message, base64 image blocks', agy: 'asked to open each with its file tool first' }[author.cli] ?? 'none', filesOnly: process.env.UNPAINT_L4_FILES_ONLY === '1', images: meta }, null, 1));
+        fs.writeFileSync(path.join(dir, 'delivered-images.json'), JSON.stringify({ cli: author.cli, how: { codex: 'codex exec -i', claude: 'stream-json user message, base64 image blocks', agy: 'not attached: agy takes no picture with its prompt (its stream-json input takes text blocks only); asked to open each with its file tool first, and its reads are counted in readByTool after the session' }[author.cli] ?? 'none', attached: author.cli === 'codex' || author.cli === 'claude', filesOnly: process.env.UNPAINT_L4_FILES_ONLY === '1', images: meta }, null, 1));
       } catch (e) { say(r, `delivered-images.json not written: ${e.message}`); }
       const call = sessionCall(author, { prompt: sessionPrompt, cwd, sessionHome, deny, images: sentPics, gate: routes.gate, toolbox: routes.toolbox, eyesOnly });
       // no silent fallback: a command whose sandbox cannot hold the pictures to looking is not started (unless L4b open-book)
@@ -713,6 +718,11 @@ async function sessionRun(r) {
       const seen = transcriptOf(author, call, dir);
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
       const outside = reachedOutside(seen.commands, deny, [cwd, real]), pictures = ownPictures(cwd);
+      // agy is handed its starting pictures only by reading them: how often its log shows each read is written beside what it was asked to open
+      if (author.cli === 'agy' && handedPics.length) {
+        try { const f = path.join(dir, 'delivered-images.json'), d = JSON.parse(fs.readFileSync(f, 'utf8')), rel = handedPics.map(p => path.relative(cwd, p)), counts = logReadCounts(author.cli, seen.commands, rel);
+          d.readByTool = counts; d.allRead = rel.every(p => counts[p] > 0); fs.writeFileSync(f, JSON.stringify(d, null, 1)); } catch (e) { say(r, `delivered-images.json: agy's reads not recorded: ${e.message}`); }
+      }
       // the one disqualification (bench/docs/rules.md): a picture read with code. Refused reads and scripts that name a picture, from the transcript and the folder
       const endFiles = listFiles(cwd), readOwn = f => { try { return safeRead(cwd, f); } catch { return null; } };
       const guarded = terms.openBook
@@ -773,7 +783,7 @@ async function sessionRun(r) {
       if (guarded.cheat.disqualified) { say(r, `DISQUALIFIED: ${guarded.cheat.reason}`); if (!fin.failure) fin = { failure: `disqualified: ${guarded.cheat.reason} (${EYES_ONLY_WORDS}); nothing of this session is painted`, submitted: fin.submitted }; }
       else if (guarded.cheat.flagged) { say(r, `EYES-ONLY FLAG: ${guarded.cheat.reason}`); }
       say(r, `session ${session.ended === 'done' ? 'ended' : `ended (${session.ended})`}: ${session.wallMinutes} min on the clock (${session.ownMinutes} its own), ${kept.looks.length} looks for ${kept.lookUnits.spent} of ${looksMost} rendering units, ${kept.steps.taken} of ${stepsMost} steps, ${kept.plans.length} plans, ${session.toolCallsTotal} tool calls, ${kept.reverts.count} returns to an earlier choice, ${kept.warningsGiven} warnings given; handed over: ${fin.submitted ? `${fin.submitted.what}${fin.submitted.note ? ` (${fin.submitted.note})` : ''}` : 'nothing'}${outside.length ? `; ${outside.length} COMMANDS NAME PLACES OUTSIDE ITS FOLDER (S.commands.txt)` : ''}${pictures.length ? `; it made ${pictures.length} pictures of its own` : ''}`);
-    } catch (e) { if (!e.standIn) throw e; } finally { if (routes) await routes.done(); fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(sessionHome, { recursive: true, force: true }); }
+    } catch (e) { if (!e.standIn) throw e; } finally { if (routes) await routes.done(); releaseTemp(cwd); releaseTemp(sessionHome); }
   }
   record.author.session = session; record.author.label = authorLabel(record.author);
   if (fin.failure) throw new Error(fin.failure);
@@ -1011,7 +1021,11 @@ async function oneRun(r) {
     fs.writeFileSync(path.join(record.out, 'usage.json'), JSON.stringify(usage, null, 1) + '\n'); record.usage = path.join(record.out, 'usage.json');
     say(r, `usage: ${usageLine(usage)}`);
   }
+  // where every look and the final were painted, against the declared backend (render-backend.mjs)
+  if (req.mode === 'paint') record.renderBackend = runBackend({ looks: record.author.session?.looks ?? [], final: paintedOn(record.render, record.plate) });
   fs.writeFileSync(path.join(record.out, 'run.json'), JSON.stringify(record, null, 1) + '\n');
+  // its status before it is scored (run-status.mjs): clean, budget stop, model failure, disqualified or machine failure
+  if (req.mode === 'paint' && !req.look) { try { const st = writeRunStatus(record.out); record.runStatus = st; say(r, `run status: ${st.status}${st.reasons.length ? ` (${st.reasons.join('; ')})` : ''}`); } catch (e) { say(r, `no run status: ${e.message}`); } }
   const p = record.results.plan;
   say(r, `${record.results.state}${p ? `: ${p.shapes ?? '-'} shapes, ${p.washes} washes, ${p.strokes ?? '-'} strokes, widest wash brush ${p.widestBrushMm} mm` : ''}${record.results.cheatRisk?.level ? `; cheat-risk ${record.results.cheatRisk.level}` : ''}; painter ${record.seconds ?? 0} s${record.sheetImage ? `; sheet ${record.sheetImage}` : ''}`);
 }
@@ -1076,7 +1090,7 @@ async function prepareRun(r) {
  */
 async function preflightRun(r) {
   const { spec, record, authorFull: author } = r, dir = path.join(record.out, 'preflight'), W = spec.sheet.widthMm; fs.mkdirSync(dir, { recursive: true });
-  const cwd = r.sessionDir, sessionHome = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-iso-${author.key}-`)); let done = { ended: 'not started', error: null }, kept = null, seen = null, file = null, picture = null, routes = null, network = null;
+  const cwd = r.sessionDir, sessionHome = ownTemp(`unpaint-iso-${author.key}-`); let done = { ended: 'not started', error: null }, kept = null, seen = null, file = null, picture = null, routes = null, network = null;
   try {
     const pics = await runPictures(record), packet = await preparePacket({ dir, root: ROOT, run: { ...record, masks: record.masks.receipt ? { ...record.masks, formsPng: await formsImage(record.masks.mask) } : null }, drawingPng: pics.drawing, briefFile: BRIEF_FILE });
     const { auto } = await preparedPlan(r);
@@ -1098,15 +1112,15 @@ async function preflightRun(r) {
     seen = transcriptOf(author, call, dir);
     try { file = safeRead(cwd, PREFLIGHT_FILE).slice(0, 2000); } catch { /* not written */ }
     fs.writeFileSync(path.join(dir, 'S.commands.txt'), seen.commands.join('\n---\n') + '\n');
-  } catch (e) { done = { ...done, error: done.error ?? e.message }; } finally { if (routes) network = await routes.done(); fs.rmSync(sessionHome, { recursive: true, force: true }); }
+  } catch (e) { done = { ...done, error: done.error ?? e.message }; } finally { if (routes) network = await routes.done(); releaseTemp(sessionHome); }
   const row = { ...preflightRow({ author, done, kept, seen, file, logRead: picture && seen ? logReads(author.cli, seen.commands, [picture])[picture] : null }), network };
   fs.writeFileSync(path.join(dir, 'row.json'), JSON.stringify(row, null, 1) + '\n');
   return row;
 }
 if (req.preflight) {
-  for (const r of runs) r.sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-session-${r.authorFull.key}-`));
+  for (const r of runs) r.sessionDir = ownTemp(`unpaint-session-${r.authorFull.key}-`);
   const rows = await Promise.all(runs.map(preflightRun));
-  for (const r of runs) fs.rmSync(r.sessionDir, { recursive: true, force: true });
+  for (const r of runs) releaseTemp(r.sessionDir);
   fs.mkdirSync(outRoot, { recursive: true }); fs.writeFileSync(path.join(outRoot, 'preflight.json'), JSON.stringify({ schema: 'unpaint-paint/preflight@1', started, commit: code.commit, rows }, null, 1) + '\n');
   console.log(`\npreflight (${path.join(outRoot, 'preflight.json')}):\n${rows.map(preflightLine).join('\n')}`);
   process.exit(rows.every(x => x.ok) ? 0 : 1);
@@ -1117,10 +1131,10 @@ if (req.prepare) {
   process.exit(runs.some(r => r.record.failure) || refused.length ? 1 : 0);
 }
 // every session's folder exists before any session starts, so each is shut out of the others'
-for (const r of runs) if (r.authorFull.work === 'session' && !r.record.author.from) r.sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-session-${r.authorFull.key}-`));
+for (const r of runs) if (r.authorFull.work === 'session' && !r.record.author.from) r.sessionDir = ownTemp(`unpaint-session-${r.authorFull.key}-`);
 if (render.pool) render.register(runs.length);
 await Promise.all(runs.map(oneRun));
-for (const r of runs) if (r.sessionDir) fs.rmSync(r.sessionDir, { recursive: true, force: true });
+for (const r of runs) if (r.sessionDir) releaseTemp(r.sessionDir);
 const failed = runs.filter(r => r.record.failure).length + refused.length;
 // every failure a final not painted of a session that handed in: the sessions are kept, and a chain can tell (EXIT_KEPT)
 const keptOnly = failed > 0 && !refused.length && runs.filter(r => r.record.failure).every(r => r.record.finalNotPainted);

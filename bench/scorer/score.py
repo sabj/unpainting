@@ -18,7 +18,7 @@ SCHEME_NOTE = {
     "film13": "Human-ness here is scored the first way (scheme film13: twelve frames by frame number through the whole film, the finished sheet shown and not counted). It is NOT comparable with scores under progress10, the scheme of 0.4.",
 }
 
-import judge, readings as R, runs, table as T  # noqa: E402
+import judge, readings as R, runs, table as T, elo_ladder as EL  # noqa: E402
 
 SEQ_CTX, SEQ_TOKENS = 16384, 4096   # up to fifteen pictures (progress10 + 1:1 finish crop) need headroom for 11-12 snapshot JSON notes
 ONE_CTX, ONE_TOKENS = 8192, 1024
@@ -242,7 +242,7 @@ def read_all(jobs, cfg, judge, out, say=print, jrec=None, rubric_sha=None, fresh
     def read(jb, m, k, f, key):
         t = time.time()
         r, why = R.ask(lambda model, c: judge.post(cfg, model, c, max_tokens=jb.tokens, num_ctx=jb.ctx), m, jb.content(k), jb.parser_for(k))
-        new = {"ok": bool(r), "judge": m, "kind": jb.kind, "cacheKey": key, "repeat": repeat, "promptSha": jb.promptSha, "imagesSha": jb.imagesSha, "seconds": round(time.time() - t, 1), **(r or {"error": why})}
+        new = {"ok": bool(r), "judge": m, "kind": jb.kind, "cacheKey": key, "repeat": repeat, "promptSha": jb.promptSha, "imagesSha": jb.imagesSha, "paintingSha": getattr(jb, "paintingSha", None), "seconds": round(time.time() - t, 1), **(r or {"error": why})}
         write(f, json.dumps(new, indent=1))
         return new
 
@@ -337,12 +337,15 @@ def main(argv=None, judge=judge, env=None, say=print):
     ap.add_argument("--fresh", action="store_true", help="read every picture again: no kept reading is reused (the new readings replace the kept ones)")
     ap.add_argument("--repeat", type=int, default=1, metavar="N", help="score the same paintings a further time, kept apart from repeat 1 (results-repeat-N.json, SCORES-repeat-N.md): for measuring the judges' noise")
     ap.add_argument("--concurrency", type=int, default=CONCURRENCY, metavar="N", help=f"hosted route: readings in flight at once for each judge, every judge at once (default {CONCURRENCY}). The local route holds one model at a time and reads one reading after another")
-    ap.add_argument("--profile", default=None, choices=("0.6", "0.5.2", "0.5.1", "0.4"), help="0.6 uses open2, versus-auto-crop (whole + 1:1 detail), 0.6 human-ness rubric (with mechanical/speckle tells), and gated combined scores; 0.5.2/0.5.1 use open2, versus-auto and gated combined; 0.4 uses open3, blind and weighted")
+    ap.add_argument("--profile", default=None, choices=("0.6.1", "0.6", "0.5.2", "0.5.1", "0.4"), help="0.6.1 is 0.6 with the process judged side by side against Auto (--human-mode versus-auto), which the Process Elo needs; 0.6 uses open2, versus-auto-crop (whole + 1:1 detail), 0.6 human-ness rubric (with mechanical/speckle tells), and gated combined scores; 0.5.2/0.5.1 use open2, versus-auto and gated combined; 0.4 uses open3, blind and weighted")
     ap.add_argument("--quality-mode", default=None, choices=R.QUALITY_MODES, help="quality judging mode: blind (0.4), anchored (9.0 ref), versus-auto (0.5.1 side-by-side vs Auto), or versus-auto-crop (0.6 whole + 1:1 focal detail crop)")
-    ap.add_argument("--human-mode", default="sequence", choices=R.HUMAN_MODES, help="human-ness judging mode: sequence (solo 10-frame strip, default) or versus-auto (4x balanced A/B progress contact sheets vs Auto)")
+    ap.add_argument("--human-mode", default=None, choices=R.HUMAN_MODES, help="human-ness judging mode: sequence (solo 10-frame strip; the default) or versus-auto (4x balanced A/B progress contact sheets vs Auto; the default of --profile 0.6.1, which the Process Elo needs)")
     ap.add_argument("--only-kind", default="all", choices=("all", "sequence", "single", "likeness"), help="run only one reading kind (e.g. sequence to upgrade H without re-scoring Q/L)")
     ap.add_argument("--combined-mode", default=None, choices=T.COMBINED_MODES, help="combined formula: weighted (0.4 2:1 H:Q) or gated (0.5.1/0.6 Q * min(1, H / 65))")
     a = ap.parse_args(argv)
+    a.release = a.profile
+    if a.profile == "0.6.1":
+        a.profile = "0.6"
     if a.profile == "0.6":
         a.quality_mode = a.quality_mode or "versus-auto-crop"
         a.combined_mode = a.combined_mode or "gated"
@@ -356,6 +359,8 @@ def main(argv=None, judge=judge, env=None, say=print):
     else:
         a.quality_mode = a.quality_mode or "blind"
         a.combined_mode = a.combined_mode or "weighted"
+    if a.human_mode is None:
+        a.human_mode = "versus-auto" if a.release == "0.6.1" else "sequence"
     if a.repeat < 1:
         ap.error("--repeat is 1 or more")
     if a.concurrency < 1:
@@ -364,7 +369,11 @@ def main(argv=None, judge=judge, env=None, say=print):
     try:
         cfg = judge.settings(env)
         rubric, rubric_sha = R.load_rubric(rubric_path)
-        everything = runs.entries(a.inputs)
+        skipped = []
+        everything = runs.entries(a.inputs, skipped)
+        for k in skipped:
+            say(f"left out ({k['status']}): {k['id']}: {k['why']}", flush=True)
+        a.skipped = skipped
         if a.profile in ("0.5.2", "0.6"):
             validate_author_clocks(everything)
         # a run that failed is kept and counted (never judged, never dropped); the paintings are judged
@@ -410,6 +419,7 @@ def main(argv=None, judge=judge, env=None, say=print):
             originals[key] = {"subject": e["subject"], "target": e["target"], "style": e["style"], "sha256": h}
             shas[key] = h
         e["original"] = key
+        e["paintingSha"] = file_sha(e["painting"])
         t, p = runs.sized(e["target"], e["painting"], os.path.join(a.out, "sized"), e["id"])
         e["classic"] = SP.classic_scores(t, p)
     def data_uri(f, px, box=None):
@@ -442,7 +452,11 @@ def main(argv=None, judge=judge, env=None, say=print):
     hmode = getattr(a, "human_mode", "sequence")
     only_kind = getattr(a, "only_kind", "all")
     sheets_dir = os.path.join(a.out, "contact-sheets") if hmode == "versus-auto" else None
-    read_all(jobs_for(paintings, originals, rubric, data_uri, quality_mode=a.quality_mode, include_finish_crop=False, human_mode=hmode, sheets_dir=sheets_dir, only_kind=only_kind), cfg, judge, a.out, say, jrec=jrec, rubric_sha=rubric_sha, fresh=a.fresh, repeat=a.repeat, concurrency=a.concurrency, on_done=(on_done if only_kind == "all" else None), got=got)
+    sha_of = {e["id"]: e["paintingSha"] for e in paintings}
+    jobs = jobs_for(paintings, originals, rubric, data_uri, quality_mode=a.quality_mode, include_finish_crop=False, human_mode=hmode, sheets_dir=sheets_dir, only_kind=only_kind)
+    for jb in jobs:
+        jb.paintingSha = sha_of.get(jb.key)
+    read_all(jobs, cfg, judge, a.out, say, jrec=jrec, rubric_sha=rubric_sha, fresh=a.fresh, repeat=a.repeat, concurrency=a.concurrency, on_done=(on_done if only_kind == "all" else None), got=got)
     if only_kind == "sequence":
         h_rows, h_faults = [], []
         for e in paintings:
@@ -559,7 +573,7 @@ def results(a, cfg, jrec, rubric, rubric_sha, paintings, failed, originals, got,
         q = R.quality(got[(e["id"], "single")], cfg["panel"], criteria=crit, balanced_ab=use_ab)
         lk = R.likeness(got[(e["id"], "likeness")], cfg["panel"])
         faults += [f"{e['id']}, human-ness: {x}" for x in h["faults"]] + [f"{e['id']}, quality: {x}" for x in q["faults"]] + [f"{e['id']}, likeness: {x}" for x in lk["faults"]]
-        rows.append({**{k: e[k] for k in ("id", "label", "subject", "auto", "author", "level", "original", "commit", "folder", "painting", "target", "style", "classic", "usage")}, "backend": e.get("backend"), "failed": None,
+        rows.append({**{k: e[k] for k in ("id", "label", "subject", "auto", "author", "level", "original", "commit", "folder", "painting", "target", "style", "classic", "usage")}, "backend": e.get("backend"), "paintingSha": e.get("paintingSha"), "failed": None,
                      "opening": e["opening"], "drawingFrame": {"file": e["drawing"][0], "pct": e["drawing"][1]} if e["drawing"] else None, "firstWash": e["firstWash"],
                      "snapshots": [{"file": f, "pct": p, **({"frame": e["frames"][k]} if k < len(e["frames"]) else {"finished": True})} for k, (f, p) in enumerate(e["snapshots"])], "human": h, "quality": q, "likeness": lk, "cheat": cheat_summary(e["cheat"])})
     if qmode in VERSUS_MODES:
@@ -601,7 +615,10 @@ def results(a, cfg, jrec, rubric, rubric_sha, paintings, failed, originals, got,
     res = {"schema": "unpaint-bench/score04@1", "profile": getattr(a, "profile", None) or ("0.6" if qmode == "versus-auto-crop" else "0.5.1" if qmode == "anchored" and cmode == "gated" else "0.4"), "written": time.strftime("%Y-%m-%d %H:%M"), "series": series, "judge": jrec,
            "qualityMode": qmode, "humanMode": hmode, "combinedMode": cmode, "gateFloor": T.GATE_FLOOR if cmode == "gated" else None,
            "rubric": {"path": os.path.relpath(rpath, REPO), "sha256": rubric_sha}, "prompts": R.prompt_hashes(rubric, a.snapshots, quality_mode=qmode),
-           "weights": dict(T.WEIGHTS), "readings": R.READINGS, "readingsAB": R.READINGS_AB, "repeat": a.repeat, "fresh": bool(a.fresh), "snapshots": R.SCHEMES[a.snapshots]["count"], "snapshotScheme": {**R.SCHEMES[a.snapshots], "note": SCHEME_NOTE[a.snapshots]}, "pictureLongSidePx": {"stills": SNAP_PX, "alone": ONE_PX, "likeness": ONE_PX, **({"crop": CROP_PX} if qmode == "versus-auto-crop" else {})}, "faults": faults, "backendWarnings": backend_warnings, "failedRuns": [{"id": e["id"], "subject": e["subject"], "author": e["author"], "level": e["level"], "why": e["failed"]} for e in failed], "originals": originals, "paintings": rows}
+           "weights": dict(T.WEIGHTS), "readings": R.READINGS, "readingsAB": R.READINGS_AB, "repeat": a.repeat, "fresh": bool(a.fresh), "snapshots": R.SCHEMES[a.snapshots]["count"], "snapshotScheme": {**R.SCHEMES[a.snapshots], "note": SCHEME_NOTE[a.snapshots]}, "pictureLongSidePx": {"stills": SNAP_PX, "alone": ONE_PX, "likeness": ONE_PX, **({"crop": CROP_PX} if qmode == "versus-auto-crop" else {})}, "faults": faults, "backendWarnings": backend_warnings, "failedRuns": [{"id": e["id"], "subject": e["subject"], "author": e["author"], "level": e["level"], "why": e["failed"]} for e in failed], "skippedRuns": list(getattr(a, "skipped", None) or []), "originals": originals, "paintings": rows}
+    # the headline: Quality, Process and Combined Elo against Auto, readings bound to the painting file (elo_ladder.py)
+    res["release"] = getattr(a, "release", None) or res["profile"]
+    res["elo"] = EL.ladder(rows, EL.readings_from_got(got, {r["id"]: r.get("paintingSha") for r in rows}))
     return res, faults
 
 

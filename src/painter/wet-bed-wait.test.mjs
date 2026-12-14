@@ -54,3 +54,27 @@ test('--strict 1 restores the wet-wash stop', () => {
   try { const { sheet, wide } = glossyWash(); assert.throws(() => lay(sheet, wide), /wet wash laid on uneven paper/); }
   finally { resetChecks(); }
 });
+
+test('a small just-laid bed that runs out of its footprint below the damp limit is wetted again, then the stroke lands on an even bed (Cezanne 0.6.1)', () => {
+  // as Cezanne's 54-cell charge met it: 94% damp and just glossy before the first step, 56% damp after it (the water ran
+  // out of the footprint as it settled); the caller's bed preparation wets it again
+  resetChecks(); setStrict(true);
+  try {
+    let state = { cells: 54, moistShare: .944, waterMax: .177, waterP50: .1524, saturationMax: .34 }, rewets = 0;
+    const observe = () => ({ ...state });
+    const step = () => { if (state.moistShare > .9) state = { ...state, moistShare: .556, waterP50: .056, waterMax: .152 }; };
+    const rewet = () => { rewets++; state = { ...state, moistShare: .93, waterP50: .1, waterMax: .14 }; return observe(); };
+    const [{ paper, rewetted }] = quiet(() => layIntoWetBed({ paper: observe(), observe, step, O: DEFAULTS, info: { id: 'cezanne' }, rewet }));
+    assert.equal(rewets, 1); assert.equal(rewetted, true);
+    assert.ok(paper.moistShare >= .7 && paper.waterP50 <= .15, 'the stroke meets an even, damp bed');
+  } finally { resetChecks(); }
+});
+
+test('a bed that was never damp is not wetted again: it is laid as it stands and counted (and stopped on under --strict 1)', () => {
+  resetChecks();
+  let rewets = 0;
+  const bed = () => ({ cells: 100, moistShare: .4, waterMax: .3, waterP50: .02, saturationMax: .5 });
+  const [{ rewetted }] = quiet(() => layIntoWetBed({ paper: bed(), observe: bed, step: () => {}, O: DEFAULTS, info: { id: 'dry' }, rewet: () => { rewets++; return bed(); } }));
+  assert.equal(rewets, 0); assert.equal(rewetted, false);
+  resetChecks();
+});

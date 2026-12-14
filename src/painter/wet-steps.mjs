@@ -82,10 +82,11 @@ const typical = paper => { if (!Number.isFinite(paper.waterP50)) throw new Error
  * paper: the footprint as measured now; observe(): measure it again; step(o): one physics step with options o.
  * Returns { paper, wetWaits }: the paper the stroke will meet and the steps waited.
  */
-export function layIntoWetBed({ paper, observe, step, O, info = {}, glossy = false }) {
+export function layIntoWetBed({ paper, observe, step, O, info = {}, glossy = false, rewet = null }) {
   const fast = { ...O, dt: 2 };
   const cap = glossy ? .34 : WET_BED.glossy;
-  let wetWaits = 0;
+  let wetWaits = 0, rewetted = false;
+  const startedDamp = paper.moistShare >= WET_BED.moistShare;
   if (paper.moistShare >= WET_BED.moistShare && typical(paper) > cap) {
     while (typical(paper) > cap && wetWaits < WET_BED.maxWaits) {
       const before = wetWaits;
@@ -95,9 +96,14 @@ export function layIntoWetBed({ paper, observe, step, O, info = {}, glossy = fal
       if (paper.moistShare < WET_BED.moistShare) break;
     }
   }
+  // A bed that was damp when the stroke came but is no longer (a small, just-laid bed whose water ran out of the footprint
+  // as it settled: Cezanne 0.6.1, 94% damp before the first step, 56% after it) is wetted again with clean water, as a
+  // painter re-wets a patch gone patchy, and the stroke is laid into that (rewet: the caller's bed preparation, which
+  // returns the paper as it then is). The check below stays strict on whatever the stroke meets.
+  if (rewet && startedDamp && paper.moistShare < WET_BED.moistShare) { paper = rewet(paper); rewetted = true; }
   check('wet wash laid on uneven paper', paper.moistShare >= WET_BED.moistShare && typical(paper) <= cap,
-    { ...info, moistShare: +paper.moistShare.toFixed(3), waterTypical: +typical(paper).toFixed(3), waterMax: +paper.waterMax.toFixed(3), wetWaits });
-  return { paper, wetWaits };
+    { ...info, moistShare: +paper.moistShare.toFixed(3), waterTypical: +typical(paper).toFixed(3), waterMax: +paper.waterMax.toFixed(3), wetWaits, rewetted });
+  return { paper, wetWaits, rewetted };
 }
 
 // A wash laid beside a neighbour that is still damp ("beside damp"), so the two meet while damp and the edge between

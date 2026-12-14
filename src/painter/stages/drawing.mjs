@@ -204,7 +204,6 @@ const PREP_KEEP = num('prepfade', 0) > 0 ? up(dilate(SEP.ink, w, h, Math.round(n
 SPEED_PROFILE?.add('planningAndSetup', process.uptime() * 1000);
 const PROVENANCE_TARGET_SHA = crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root,opt('image','')))).digest('hex');
 TARGET_GUARD.beginPaint(); if (TARGET_GUARD.mode !== 'off') { const sealed = sealTargetMaps(TARGET_GUARD, ctx); TARGET_GUARD.assertCleanContext('paint step', ctx); console.log(`target guard: ${TARGET_GUARD.mode}, target sealed for the paint step (also ${sealed.join(', ') || 'no other map'})`); }
-if (!ctx.RESUMING && ctx.RESIST) { applyResist(ctx.sheet, up(ctx.RESIST), RESIST_SOFT && upF(RESIST_SOFT)); ctx.STAGE = { stage: 'frisket', cells: ctx.RESIST.reduce((a, v) => a + v, 0) }; await shoot(); }
 // The planned drawing, laid (planPen made every decision before the first mark).
 // Linked stages: each stage's own layer (what it laid) and the sheet as it stands after it, as layer-<stage>.jpg and
 // stage-<stage>.jpg, so the stages can be judged one at a time.
@@ -465,6 +464,11 @@ if (!ctx.RESUMING && PEN_FIRST && opt('draw', '1') !== '0' && DRAWING !== 'none'
   ctx.INK_THK = thickness(ctx.sheet).map((a, j) => Float32Array.from(a, (v, i) => Math.max(0, v - before[j][i])));
   await sharp(INKRES ? INKRES.compose(view()) : render(), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(path.join(out, 'drawing-opening.png'));
 }
+// The masking fluid goes on after the opening drawing has set, as a painter masks over dry ink: the film keeps the
+// washes off the lights, and lifting it leaves the drawing under it (applyResist: what was on the paper before the
+// film stays). Laid before the drawing, the pen drew over the film and 'frisket off' took the ink with it: hollow
+// lines wherever the plan reserved paper (0.6 ink plates reserving ~90% of the sheet, on the Mac and on NVIDIA alike).
+if (!ctx.RESUMING && ctx.RESIST) { applyResist(ctx.sheet, up(ctx.RESIST), RESIST_SOFT && upF(RESIST_SOFT)); ctx.STAGE = { stage: 'frisket', cells: ctx.RESIST.reduce((a, v) => a + v, 0) }; await shoot(); }
 ctx.finishDrawingExecution();
 // PHASE_EXIT=drawing-phases-dry (a check of the drawing, not a painting; with the CPU plan run, `paint ... plan`): every
 // later phase of the drawing laid in turn on the dry opening, as the paint loop lays them, then the whole drawing's

@@ -54,10 +54,15 @@ TOOLS_NOTE
 ## Commands
 
 Run them from this folder. A plan takes from under a minute to several minutes. A look is a painting: it
-takes about 3 to 8 minutes, as measured in earlier sessions (longer when the machine is busy). A command that is still working after about 50
-seconds returns with the words "still working"; run `./unpaint wait` (again and again, as often as need be) to get
-its answer. Give your shell commands a timeout of at least 60 seconds. `./unpaint status` shows the time budget
-for this try.
+takes about 3 to 8 minutes, as measured in earlier sessions (longer when the machine is busy). Every command
+waits for its answer and returns only when it has one (at most WAIT_MINUTES minutes): run it in the foreground and
+read what it prints. Do not run it in the background, poll for it or sleep in between. If your shell tool takes a
+timeout, give every `./unpaint` command a timeout of TOOL_MINUTES minutes. The time a command waits for its answer is
+not counted in your time. Only if a command was cut off before it answered (or says "still working"), run
+`./unpaint wait`: it waits for that answer the same way. `./unpaint status` shows the time budget for this try.
+
+Scratch files: keep everything you write (scripts, drafts, notes) in this folder, or in your own temporary folder
+(`$TMPDIR`). Nothing else can be written: not `/tmp`, not a folder beside this one (`..`).
 
 | Command | What it does | What it returns | Limit |
 |---|---|---|---|
@@ -69,7 +74,7 @@ for this try.
 | `./unpaint cost [--until S] [--region ...]` | prices that look of your present choice and paints nothing | the cost in units and what you have left | none |
 | `./unpaint see x0,y0,x1,y1` or `FORM NAME` | cuts a native-resolution crop of the source for that sheet-mm box or named form (never upscaled, image only) | `sees/N.png` on the sheet millimetre grid (to look at with your image viewer only; no measurements) | 0 look units; up to 12 per try |
 | `./unpaint show FILE` | brings a picture that was put away back into the folder, to look at (`inputs/source.png`, a native tile, a study, a handed picture; several names may follow) | where the picture lies, and what it cost | `inputs/source.png` and native tiles: SHOW_COST of a unit; any other: free |
-| `./unpaint wait` | waits for the answer of the command that said "still working" | that answer | none |
+| `./unpaint wait` | waits for the answer of the last command, when that command was cut off before it answered | that answer | none |
 
 A choice that is refused costs no look. A choice that is exactly one you planned before and then left is a
 return to an earlier choice: it is counted, and past REVERTS_MOST of them it is refused. A painting that fails on this side costs no look either: the answer

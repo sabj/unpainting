@@ -58,7 +58,7 @@ test('a gated session\'s profile lets out only to loopback; its command gets the
   const hid = seatbelt({ deny: [], write: ['/home/x/.gemini'], cwd: '/c', ownDirs: ['/tmp/unpaint-iso-own'], gated: true, readable: ['/home/x/venv'], hidden: ['/home/x', '/Users', '/Volumes'] });
   // fa408973 closes other isolated homes too, then reopens only this session's home.
   // Keep the complete ordered rules: weakening the denial or moving an allow above it must fail.
-  const closedOff = '(deny file-read* file-write*  (regex #"/unpaint-session-") (regex #"/unpaint-bench-") (regex #"/unpaint-iso-"))';
+  const closedOff = '(deny file-read* file-write*  (regex #"/unpaint-session-") (regex #"/unpaint-bench-") (regex #"/unpaint-iso-") (regex #"/unpaint-rounds-") (regex #"/unpaint-author-"))';
   assert.deepEqual(hid.split('\n').slice(4, 11), [
     closedOff,
     '(deny file-read* (subpath "/home/x") (subpath "/Users") (subpath "/Volumes"))',

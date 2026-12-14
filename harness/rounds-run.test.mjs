@@ -277,3 +277,20 @@ test('a region zoom returns only permitted study views and a staged region look 
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a round\'s command runs under the harness profile (claude too): the home folder is hidden but for its program and sign-in', { skip: process.platform !== 'darwin' }, async () => {
+  const { roundsProfile } = await import('./rounds-call.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const os = (await import('node:os')).default, fs = (await import('node:fs')).default, path = (await import('node:path')).default;
+  const tmp = fs.realpathSync(os.tmpdir()), cwd = fs.mkdtempSync(path.join(tmp, 'unpaint-rounds-t-')), iso = fs.mkdtempSync(path.join(tmp, 'unpaint-iso-t-'));
+  const home = fs.mkdtempSync(path.join(tmp, 'fakehome-')); fs.mkdirSync(path.join(home, '.ssh')); fs.writeFileSync(path.join(home, '.ssh', 'id'), 'k'); fs.mkdirSync(path.join(home, '.claude')); fs.writeFileSync(path.join(home, '.claude', 's'), 'x');
+  try {
+    for (const cli of ['claude', 'codex', 'agy']) {
+      const { profile } = roundsProfile({ key: 't', cli }, { home, cwd, isoHome: iso, deny: ['/nonexistent-repo'] });
+      const can = f => { try { execFileSync('sandbox-exec', ['-p', profile, '/bin/cat', f], { stdio: 'ignore' }); return true; } catch { return false; } };
+      assert.equal(can(path.join(home, '.ssh', 'id')), false, `${cli}: the home folder is hidden`);
+      assert.equal(can(path.join(home, '.claude', 's')), cli === 'claude', `${cli}: claude alone reads its own settings folder`);
+      fs.writeFileSync(path.join(cwd, 'own.txt'), 'o'); assert.ok(can(path.join(cwd, 'own.txt')), `${cli}: its folder is read`);
+    }
+  } finally { for (const d of [cwd, iso, home]) fs.rmSync(d, { recursive: true, force: true }); }
+});

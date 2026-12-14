@@ -13,9 +13,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { readTranscript, cleanEnv, museFiles, transcriptFile, seatbelt } from './session.mjs';
+import { spawn, execFileSync } from 'node:child_process';
+import { readTranscript, cleanEnv, museFiles, transcriptFile, seatbelt, userCacheDir } from './session.mjs';
 import { museUsage } from '../bench/scripts/runners.mjs';
+import { ownTemp, release as releaseTemp } from './own-temp.mjs';
 
 /** Minutes a model may take over one round's reply. */
 export const ROUND_MINUTES = 40;
@@ -145,6 +146,31 @@ function launch(call, { cwd, outFile, errFile, minutes }) {
   });
 }
 
+const whichReal = name => { try { return fs.realpathSync(execFileSync('/usr/bin/which', [name], { encoding: 'utf8' }).trim()); } catch { return null; } };
+/**
+ * The seatbelt profile of a round's command (session.mjs seatbelt): {profile, readable, write}. The home folder,
+ * /Users and /Volumes are hidden; read again are the command's program and its sign-in only. claude keeps the
+ * conversation it resumes under ~/.claude (its sign-in is the login keychain, named for its settings folder: a folder
+ * of its own would sign it out); it has no tool in a round, so what lies there is not within its reach.
+ */
+export function roundsProfile(author, { home, cwd, isoHome, codexHome = null, agyHome = null, deny = [] }) {
+  const real = d => { try { return fs.realpathSync(d); } catch { return d; } };
+  const kc = path.join(home, 'Library', 'Keychains'), bin = whichReal(author.cli === 'mlx' ? 'claude' : author.cli);
+  const own = { read: [], write: [] };
+  if (author.cli === 'claude' || author.cli === 'mlx') { own.read.push(path.join(home, '.claude'), path.join(home, '.claude.json'), kc); own.write.push(path.join(home, '.claude'), path.join(home, '.claude.json')); }
+  if (author.cli === 'codex' && codexHome) own.write.push(codexHome);
+  if (author.cli === 'agy') { own.read.push(path.join(home, '.gemini'), path.join(home, 'Library', 'Application Support', 'antigravity'), kc); own.write.push(path.join(home, '.gemini')); if (agyHome) own.write.push(agyHome); }
+  if (author.cli === 'muse') { const m = museFiles(home); own.read.push(...m.readable); own.write.push(...m.write); }
+  const readable = [...new Set([...(bin ? [path.dirname(bin), bin] : []), ...own.read])];
+  const write = [...new Set([cwd, isoHome, ...userCacheDir(), ...own.write])];
+  const sbDeny = [...deny, path.join(home, '.gemini', 'antigravity-cli', 'conversations'), path.join(home, '.gemini', 'antigravity', 'conversations')];
+  const profile = seatbelt({ deny: sbDeny, write, cwd, ownDirs: [isoHome], local: author.cli !== 'codex', gated: false, readable, hidden: [...new Set([home, real(home), '/Users', '/Volumes'])],
+    metadata: [home, ...(bin ? [path.dirname(bin)] : []), ...(author.cli === 'muse' ? museFiles(home).metadata : [])] })
+    // claude's own files beside its settings folder (~/.claude.json.lock, .backup) and its scratch under /private/tmp
+    + (author.cli === 'claude' || author.cli === 'mlx' ? `\n(allow file-read* file-write* (regex #"^${real(home).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.claude\\.json"))\n(allow file-read* file-write* (regex #"^/private/tmp/claude-[0-9]+(/|$)"))` : '');
+  return { profile, readable, write };
+}
+
 /** The transcript so far as one text, for a command that could not continue its conversation. */
 function resent(history, text) {
   return `This conversation is continued in a fresh call; what was said so far follows, then the present message.\n\n${history.map((h, i) => `=== MESSAGE ${i} TO YOU ===\n${h.sent}\n\n=== YOUR ANSWER ${i} ===\n${h.reply}`).join('\n\n')}\n\n=== THE PRESENT MESSAGE ===\n${text}`;
@@ -159,8 +185,10 @@ function resent(history, text) {
 export function roundsAsker(author, { dir, minutes = ROUND_MINUTES, run = launch, slot = fn => fn(), now = () => performance.now(), deny = [] }) {
   if (author.cli === 'dry') return dryModel(author);
   roundCall(author, { text: '', images: [], cwd: '', state: { uuid: 'x', id: 'x' }, resume: false });
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-rounds-${author.key}-`)), state = { uuid: crypto.randomUUID(), id: null }, history = [], firstImages = [];
-  const isoHome = fs.mkdtempSync(path.join(os.tmpdir(), `unpaint-iso-${author.key}-`));
+  const cwd = ownTemp(`unpaint-rounds-${author.key}-`), state = { uuid: crypto.randomUUID(), id: null }, history = [], firstImages = [];
+  const isoHome = ownTemp(`unpaint-iso-${author.key}-`);
+  // its temporary folder is its own (under a profile nothing else of the shared temporary folder is writable)
+  const isoTmp = path.join(isoHome, 'tmp'); fs.mkdirSync(isoTmp, { recursive: true });
   const home = os.homedir(), real = d => { try { return fs.realpathSync(d); } catch { return d; } };
   let codexHome = null, agyHome = null;
   if (author.cli === 'codex') {
@@ -185,14 +213,16 @@ export function roundsAsker(author, { dir, minutes = ROUND_MINUTES, run = launch
       if (fs.existsSync(p)) fs.symlinkSync(p, path.join(dst, f));
     }
   }
-  const useSeatbelt = process.platform === 'darwin' && deny.length > 0 && ['codex', 'agy', 'muse'].includes(author.cli) && fs.existsSync('/usr/bin/sandbox-exec');
-  const sbDeny = useSeatbelt ? [...new Set([...deny.flatMap(d => [d, real(d)]), path.join(home, '.gemini', 'antigravity-cli', 'conversations'), path.join(home, '.gemini', 'antigravity', 'conversations')])] : [];
-  const sbWrite = useSeatbelt ? [...new Set([real(cwd), real(isoHome), '/private/var/folders', ...(codexHome ? [real(codexHome)] : []), ...(agyHome ? [real(agyHome)] : []), ...(author.cli === 'agy' ? [path.join(home, '.gemini')] : []), ...(author.cli === 'muse' ? museFiles(home).write : [])])] : [];
-  const sbProfile = useSeatbelt ? seatbelt({ deny: sbDeny, write: sbWrite, cwd: real(cwd), ownDirs: [real(isoHome)], local: author.cli !== 'codex', gated: false }) : null;
+  // every command of a round runs under this harness's seatbelt (claude too, since 0.6.1): it reads nothing of the
+  // repository or other sessions, writes only its folder, its own home and temporary folder (and what its sign-in
+  // keeps), and of the home folder, other users and other volumes reads only its program and its sign-in
+  const useSeatbelt = process.platform === 'darwin' && deny.length > 0 && ['codex', 'agy', 'muse', 'claude', 'mlx'].includes(author.cli) && fs.existsSync('/usr/bin/sandbox-exec');
+  const sb = useSeatbelt ? roundsProfile(author, { home, cwd: real(cwd), isoHome: real(isoHome), codexHome: codexHome && real(codexHome), agyHome: agyHome && real(agyHome), deny: [...new Set(deny.flatMap(d => [d, real(d)]))] }) : null;
+  const sbProfile = sb?.profile ?? null;
   fs.mkdirSync(dir, { recursive: true });
   const once = async ({ text, images, round, resume, stem, remaining, wallDeadline }) => {
     const rawCall = roundCall(author, { text, images, cwd, state, resume }), at = f => path.join(dir, `${stem}.${f}`);
-    const extraEnv = { ...(codexHome ? { CODEX_HOME: codexHome } : {}), ...(agyHome ? { HOME: agyHome } : {}) };
+    const extraEnv = { ...(sbProfile ? { TMPDIR: isoTmp, TMPPREFIX: path.join(isoTmp, 'zsh') } : {}), ...(codexHome ? { CODEX_HOME: codexHome } : {}), ...(agyHome ? { HOME: agyHome } : {}) };
     const call = sbProfile
       ? { ...rawCall, cmd: 'sandbox-exec', args: ['-p', sbProfile, rawCall.cmd, ...rawCall.args], env: { ...rawCall.env, ...extraEnv } }
       : { ...rawCall, env: { ...rawCall.env, ...extraEnv } };
@@ -234,7 +264,7 @@ export function roundsAsker(author, { dir, minutes = ROUND_MINUTES, run = launch
     if (got.ok) history.push({ sent: text, reply: got.text });
     return { ...got, ...(got.readImages ? { readImages: images.filter((f, i) => got.readImages.includes(mine[i])) } : {}), continuedBy };
   };
-  ask.close = () => { fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(isoHome, { recursive: true, force: true }); };
+  ask.close = () => { releaseTemp(cwd); releaseTemp(isoHome); };
   return ask;
 }
 
