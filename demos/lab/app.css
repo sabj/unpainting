@@ -273,3 +273,10 @@ body:not(.has-example):not(.replaying) #sheet-title{display:none}
  body:not(.canvas-focus) .sheet{width:min(100%,calc((100dvh - 212px)*var(--sheet-ratio,1.33333) + 2px));max-height:calc(100dvh - 210px)}
 }
 @media(max-width:480px){#run-settings label:first-child select{max-width:100%}} /* the mode names read in full on phones */
+/* Phones: Help shares the engine's row and the tool name stays in the Brush panel, so Brush, Colors and Paper start on the first screen. */
+@media(max-width:480px){
+ .paint-head{flex-wrap:nowrap}
+ .paint-head .paint-nav{order:1;width:auto}
+ .paint-head .stage-heading{flex:1;width:auto;min-width:0}
+ .stage>.status{display:none}
+}
