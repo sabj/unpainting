@@ -546,7 +546,7 @@ test('observed ground lights survive independently of form-class admission gates
   assert.ok(strokeFootprint(light.strokes,w,h,.5).some(Boolean),'the passage has positive contact');
 });
 
-test('wet-reach moisture guard (Mittens chin fix): Stage 1 wet-on-wet base wash within 14 mm of a narrow (<20 mm) interior reserved light downgrades to wet on dry', () => {
+test('wet-reach moisture guard: Stage 1 wet-on-wet base wash within 14 mm of a narrow (<20 mm) interior reserved light downgrades to wet on dry', () => {
   // Cat face/fur form (120 x 80 mm) with an interior narrow white chin (14 x 8 mm = 112 mm2, width < 20 mm)
   const w = 320, h = 200, rgb = new Uint8ClampedArray(w * h * 3);
   for (let i = 0; i < w * h; i++) {
@@ -563,10 +563,10 @@ test('wet-reach moisture guard (Mittens chin fix): Stage 1 wet-on-wet base wash 
       const x = (i % w) / 2, y = ((i / w) | 0) / 2;
       return x >= 20 && x < 140 && y >= 10 && y < 90 ? 1 : 2;
     }),
-    names: ['Mittens', 'background'], kinds: ['fur', 'other'], provenance: { schema: 'named-sam-v1' },
+    names: ['the cat', 'background'], kinds: ['fur', 'other'], provenance: { schema: 'named-sam-v1' },
   };
   const p = planWith({ w, h, rgb }, { thingMasks: masks });
-  const base = p.instructions.find(q => /^base wash of Mittens/.test(q.thing));
+  const base = p.instructions.find(q => /^base wash of the cat/.test(q.thing));
   assert.ok(base, p.instructions.map(q => q.thing).join(' | '));
   assert.equal(base.move, 'wet on dry', 'wet-on-wet base wash must downgrade to dry clearance near narrow (<20 mm) reserved chin');
   assert.ok(p.summary.wetGuardDowngrades >= 1, JSON.stringify(p.summary));
@@ -589,10 +589,10 @@ test('tiny 1 mm2 interior reserve stays preserved without forcing a broad wet-on
       const x = i % w, y = (i / w) | 0;
       return x >= 10 && x < 110 && y >= 5 && y < 75 ? 1 : 2;
     }),
-    names: ['Mittens', 'background'], kinds: ['fur', 'other'], provenance: { schema: 'named-sam-v1' },
+    names: ['the cat', 'background'], kinds: ['fur', 'other'], provenance: { schema: 'named-sam-v1' },
   };
   const p = planWith({ w, h, rgb, sheetWidthMm: 120 }, { thingMasks: masks });
-  const bases = p.instructions.filter(q => /^base wash of Mittens/.test(q.thing));
+  const bases = p.instructions.filter(q => /^base wash of the cat/.test(q.thing));
   const broadBase = bases.find(q => !q.thing.endsWith('(reserve edge)'));
   assert.ok(broadBase, p.instructions.map(q => q.thing).join(' | '));
   const pinpointShape = p.studyShapes.shapes[p.studyShapes.label[40 * w + 60]];
@@ -603,7 +603,7 @@ test('tiny 1 mm2 interior reserve stays preserved without forcing a broad wet-on
   assert.ok(dryArea <= 30, `dry clearance stays localized around the 1 mm2 pinpoint reserve (got ${dryArea})`);
 });
 
-// --- Step 3B: Wet sky charges, cross-form illumination glazes (Study B->C), hawsehole guard & chain consolidation ---
+// --- Step 3B: Wet sky charges, cross-form illumination glazes (Study B->C), warm stamp guard & chain consolidation ---
 test('wet-sitting sky/cloud volume charge: deeper cloud belly in Study C (>=5 L*, >=25 mm2) books wet-on-wet into the sky sitting', () => {
   const w = 320, h = 200, skyPale = [212, 224, 238], belly = [168, 182, 206];
   const makeGrid = withBelly => {
@@ -697,7 +697,7 @@ test('cross-form illumination glaze (Study C -> D): shared cool shadow crossing 
   assert.ok(ig[0].areaMm2 > 0.8 * 70 * 40, `expected merged cross-form shadow area, got ${ig[0].areaMm2}`);
 });
 
-test('White Ships hawsehole guard: isolated saturated warm surface stamp on a single pale plane is rejected, while cool shadow is kept', () => {
+test('isolated saturated warm surface stamp on a single pale plane is rejected, while cool shadow is kept', () => {
   const w = 320, h = 200, paleHull = [218, 218, 214], warmStamp = [208, 138, 52], coolShadow = [174, 182, 196];
   const makeGrid = mark => {
     const rgb = new Uint8ClampedArray(w * h * 3);

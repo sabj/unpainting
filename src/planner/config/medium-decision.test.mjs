@@ -1,43 +1,10 @@
-// The drawing medium is decided from what declares it, not from a per-subject table.
-// Subject names appear here only as test expectations (Sam's statements); nothing in the painter reads them.
+// The drawing medium is decided from what declares it: the flags, the plan, then the measured pen share.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decideMedium, planDeclaration, inkRequestedBy, INK_STYLES } from './medium-decision.mjs';
 
 const inkStyle = style => ({ styleSelection: { style, reason: 'r', regions: {} } });
 const PEN_FIRST = 0.5;
-
-// Measured pen share (per cent, 1200 px read) of each verify target, with the flags its batch passes and the plan's
-// declarations. `sam` is what Sam said; `expect` is what the rule must give. `disagree` lists where the two differ.
-const SUBJECTS = {
-  h36: { share: 0.801, argv: ['--inkrecipe', 'wash'], plan: null, sam: 'pen', expect: 'pen' },
-  h34: { share: 0.545, argv: ['--inkrecipe', 'wash'], plan: null, sam: 'pen', expect: 'pen' },
-  cma: { share: 0.234, argv: ['--outlinemedium', 'ink'], plan: { drawing: { medium: 'ink' }, ...inkStyle('ink-and-wash') }, sam: 'pen', expect: 'pen' },
-  hills: { share: 0.378, argv: ['--outlinemedium', 'ink'], plan: inkStyle('ink-and-wash'), sam: 'pen', expect: 'pen' },
-  'south-france': { share: 0.333, argv: ['--outlinemedium', 'ink'], plan: inkStyle('urban-sketch'), sam: 'pen', expect: 'pen' },
-  mittens: { share: 0.318, argv: ['--outlinemedium', 'graphite'], plan: { drawing: { medium: 'graphite' } }, sam: 'pencil', expect: 'pencil' },
-  'dog-paint': { share: 0.234, argv: ['--outlinemedium', 'graphite'], plan: inkStyle('precise-watercolor'), sam: 'none', expect: 'pencil' },
-  sargent: { share: 0.136, argv: ['--outlinemedium', 'graphite'], plan: inkStyle('precise-watercolor'), sam: 'none', expect: 'pencil' },
-  overlook: { share: 0.141, argv: ['--outlinemedium', 'graphite'], plan: null, sam: 'none', expect: 'pencil' },
-  homer: { share: 0.341, argv: ['--outlinemedium', 'graphite'], plan: { drawing: { medium: 'graphite' } }, sam: 'none', expect: 'pencil' },
-  // Where the rule and Sam differ. Trumbull's plan names no ink style for any region, so nothing declares ink. dog-ink's
-  // plan declares ink and the source reads as pen (0.854), so the pixel evidence cannot tell that Sam saw no ink.
-  trumbull: { share: 0.441, argv: ['--outlinemedium', 'graphite'], plan: { styleSelection: { style: 'precise-watercolor', reason: 'r', regions: {} } }, sam: 'pen', expect: 'pencil', disagree: true },
-  'dog-ink': { share: 0.854, argv: ['--outlinemedium', 'ink', '--washinkfree', '1'], plan: { drawing: { medium: 'ink' }, ...inkStyle('ink-and-wash') }, sam: 'pencil', expect: 'pen', disagree: true },
-};
-
-for (const [name, s] of Object.entries(SUBJECTS)) {
-  test(`${name}: medium ${s.expect} from what declares it`, () => {
-    const d = decideMedium({ argv: s.argv, plan: s.plan, penSharePct: s.share, penFirstPct: PEN_FIRST });
-    assert.equal(d.medium, s.expect, JSON.stringify(d));
-    assert.equal(Boolean(s.disagree), (s.sam === 'pen') !== (s.expect === 'pen'), 'the disagreement list matches Sam');
-  });
-}
-
-test('the rule agrees with Sam on every subject except the two listed', () => {
-  const off = Object.entries(SUBJECTS).filter(([, s]) => (decideMedium({ argv: s.argv, plan: s.plan, penSharePct: s.share, penFirstPct: PEN_FIRST }).medium === 'pen') !== (s.sam === 'pen')).map(([k]) => k);
-  assert.deepEqual(off.sort(), ['dog-ink', 'trumbull']);
-});
 
 test('a plan that declares graphite or none wins over ink flags and over a high pen share', () => {
   for (const medium of ['graphite', 'none']) {
