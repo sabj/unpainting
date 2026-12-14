@@ -280,3 +280,19 @@ body:not(.has-example):not(.replaying) #sheet-title{display:none}
  .paint-head .stage-heading{flex:1;width:auto;min-width:0}
  .stage>.status{display:none}
 }
+/* Phones: the paper, the tools, Size and Water fit one screen. Icons sit above tool names, five to a row; sliders pair up. */
+@media(max-width:480px) and (orientation:portrait){
+ body:not(.canvas-focus) .paint-head{padding-block:2px;margin-bottom:4px}
+ body:not(.canvas-focus) main{padding-top:0}
+ body:not(.canvas-focus) .sheetbar{margin-top:4px;row-gap:0}
+ .lab #painting-controls{margin-top:0;padding:0 0 6px;border:0;background:none;box-shadow:none}
+ #painting-controls #panel-tabs{margin-bottom:6px}
+ #painting-controls .seg.tools{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+ #painting-controls .seg.tools button{flex-direction:column;gap:1px;min-height:44px;height:44px;padding:2px;font-size:13px;line-height:1.2}
+ #painting-controls #brush-presets,#painting-controls #brush-presets~.auto-redip{order:1}
+ #brush-presets+div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+ #brush-presets+div .row:not([hidden]){display:grid;grid-template:16px 28px/minmax(0,1fr) auto;gap:0;font-size:14px;line-height:16px}
+ #brush-presets+div .row input{grid-area:2/1/3/3;width:100%;height:28px;min-height:0;margin:0}
+ #brush-presets+div .row output{grid-area:1/2;font-size:14px;line-height:16px}
+}
+@media(max-width:350px){.lab .sheetbar .toolbar{flex-wrap:wrap}.sheetbar .toolbar-group{border:0}}
