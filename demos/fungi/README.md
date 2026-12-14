@@ -13,8 +13,6 @@ Mushroom plates in ink and watercolour, painted live: [open it](https://sabj.git
 | [<img src="plates/inkcap.webp" width="260" alt="Shaggy inkcap">](https://sabj.github.io/unpainting/demos/fungi/?type=inkcap-1) | [<img src="plates/chicken-of-the-woods.webp" width="260" alt="Chicken of the woods">](https://sabj.github.io/unpainting/demos/fungi/?type=bracket-6) | [<img src="plates/coral.webp" width="260" alt="Coral fungus">](https://sabj.github.io/unpainting/demos/fungi/?type=coral-1) |
 | [<img src="plates/lions-mane.webp" width="260" alt="Lion's mane">](https://sabj.github.io/unpainting/demos/fungi/?type=tooth-1) | [<img src="plates/amanita-woodland.webp" width="260" alt="Fly agaric in woodland">](https://sabj.github.io/unpainting/demos/fungi/?type=amanita-1&background=1&scene=woodland) | [<img src="plates/honey-fungus-log.webp" width="260" alt="Honey fungus on a fallen log">](https://sabj.github.io/unpainting/demos/fungi/?type=agaric-4&background=1&scene=fallen-log) |
 
-The palette button opens the plate in [Paint Lab](https://sabj.github.io/unpainting/demos/lab/).
+The palette button opens the plate in [Paint Lab](../lab/README.md).
 
 Code: `mushrooms.mjs`. Tests: `node --test demos/fungi/mushrooms.test.mjs`.
-
-`npm run bench:render` paints six seeded plates on the CPU and GPU sheets and reports time, memory, CPU against GPU agreement and a fingerprint per plate (`the retired render-bench/`).

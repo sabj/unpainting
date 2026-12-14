@@ -12,7 +12,7 @@ Inputs (read-only, all under work/):
 Outputs (rewritten every run, so a rerun after the last runs refreshes everything):
   README.md, bench/README.md, bench/docs/scoring.md   the blocks between <!-- rel06:NAME:start --> and :end -->
   docs/img/bench-elo-06.svg                           L4 leaderboard chart (Combined with 95% CI, Quality, Process)
-  docs/img/benchmark-overview.webp                    Mittens and Prout: original, Auto 0.6, top L4 paintings
+  docs/img/benchmark-overview.webp                    Prout and Manet: original, Auto 0.6, top L4 paintings
   docs/img/bench-06-*.{webp,gif}                      bench README: the 12-painter Prout grid, what each level gets, Neon L1-L4,
                                                       one run's test looks, and screenshots of the Graphs panels
   demos/bench-06/{index,sources,graphs}.html + img/   GitHub Pages snapshot (graphs.html = sanitized Studio Graphs)
@@ -505,11 +505,14 @@ def painting_png(p):
     return None
 
 
-def overview(d, outs):
+OVERVIEW_SUBJECTS = ("prout-laundresses-qs", "manet-morisot-fan-crop-qs")   # the README grid already shows Mittens
+
+
+def overview(d, outs, subjects=OVERVIEW_SUBJECTS):
     from PIL import Image, ImageDraw, ImageFont
     top = d.ranked("L4")
     rows_spec = []
-    for sid in ("mittens-closeup-qs", "prout-laundresses-qs"):
+    for sid in subjects:
         orig = next(MAIN / o for s, _, _, o, _ in CORE5 if s == sid)
         auto = next(p for p in d.rows if p.get("auto") and p["subject"] == sid)
         items = [(ref_name(sid), orig), ("Auto 0.6 · 1000", painting_png(auto))]

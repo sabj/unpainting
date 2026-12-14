@@ -43,7 +43,7 @@ What I read and borrowed from. Third-party code ships only where [THIRD_PARTY_NO
 
 ## 4. Agent painting & anti-cheat evaluation
 
-![Mittens and Prout's Laundresses: the target, Auto 0.6, and the top five L4 painters](img/benchmark-overview.webp)
+![Prout's Laundresses and Manet's Morisot: the original, Auto 0.6, and the top five L4 painters](img/benchmark-overview.webp)
 
 - “[Paint What You See: Benchmarking Dexterous Visual Tool Use in Multimodal Agents](https://arxiv.org/abs/2608.25417)”, 2026.
 - “[Loomis Painter: Reconstructing the Painting Process](https://arxiv.org/abs/2511.17344)”, 2025.

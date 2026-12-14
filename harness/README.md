@@ -1,24 +1,19 @@
-# Generation Harness (`harness/`)
+# Harness
 
-Runs AI models through painting sessions (L1–L4) using the same physical brushes and sealed target guard as Auto. Scoring and anti-cheat live separately in [`bench/`](../bench/README.md).
-
-## Key files
-
-| File | Role |
-|---|---|
-| `cli.mjs` | Single-session driver (`npm run paint` / `npm run unpaint -- paint`): prepares a workspace, invokes a model across rounds or an isolated L4 shell, compiles its script, and paints each draft. |
-| `run-benchmark.mjs` | Launches full benchmark batches across subjects, levels, and models (`npm run unpaint -- benchmark`). |
-| `authors.json` | Model roster, CLI runners (`claude`, `codex`, `agy`, `muse`), effort levels, and defaults. |
-| `run-sets.mjs` | Checks that all prepared inputs for a suite (`core`, `extended`) exist and match pinned hashes. |
-| `BRIEF.md`, `TIPS.md` | Prompt brief and painting technique guide shown to models. |
-| `prepare-drawing.mjs`, `subjects.mjs`, `step-back.mjs` | Per-subject drawing prep, subject lookup, and between-pass look/review helpers. |
-
-## Typical use
+Runs a model through a painting session (L1–L4). The rules: [bench/docs/rules.md](../bench/docs/rules.md). Scoring lives in [bench/](../bench/README.md).
 
 ```sh
-node harness/run-sets.mjs check core
-npm run unpaint -- paint mittens-closeup-qs paint --author astra-m --level L2 --work rounds --out work/astra-L2
-npm run unpaint -- paint mittens-closeup-qs paint --author astra-m --level L4 --out work/astra-L4
+node harness/run-sets.mjs check core       # is every core picture prepared?
+npm run paint -- mittens-closeup-qs paint --author astra-m --level L2 --work rounds --out work/astra-L2
+npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --out work/astra-L4
+npm run paint -- --help                    # every option
 ```
 
-See [`docs/what-the-model-gets.md`](../docs/what-the-model-gets.md) for exact inputs per level.
+L1–L3 need `--work rounds`. L4 is the default open session.
+
+- `cli.mjs`: one session (`npm run paint`).
+- `run-benchmark.mjs`: every model × picture × level at once.
+- `authors.json`: the models and the CLI that runs each.
+- `*BRIEF.md`, `SESSION-README.md`: what the model reads, painting tips included. Don't edit them between benchmark runs.
+
+What each level gets: [what the model gets](../docs/what-the-model-gets.md).

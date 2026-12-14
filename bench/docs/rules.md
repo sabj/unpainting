@@ -1,75 +1,77 @@
 # Rules
 
-The model paints the picture as a person with a brush and pen would, through the simulator. It looks at the picture. Its code never reads it. Scoring is in [scoring](scoring.md).
+A model paints the picture through the simulator, the way a person would with a brush and pen. It can look at the picture. Its code can't read it. How paintings are judged: [scoring](scoring.md).
 
 ## Levels
 
-Auto is the code planner working alone. Its painting is the baseline for each picture. Every model session starts fresh.
+Auto (the code planner on its own) paints every picture too. It's the baseline: 1000 on the Elo scale.
 
-| Level | What the model gets | How it works |
+| Level | The model gets | How |
 |---|---|---|
-| L1 | The source, the [script format](../../docs/painting-script.md) and painting tips | Fixed rounds |
-| L2 | L1 plus three colour studies to look at. Neither level has a prepared drawing, named forms or traced shapes | Fixed rounds |
-| L3 | L2 plus a prepared drawing, named forms, traced shapes, and Auto’s plan and finished painting. The drawing starts off | Fixed rounds |
-| L4 | The same inputs and drawing choice as L3 (runs independently of L3) | An isolated shell with the shared planner and painter toolkit |
+| L1 | the picture, the [script format](../../docs/painting-script.md), painting tips | chat rounds |
+| L2 | L1 + three colour studies | chat rounds |
+| L3 | L2 + a prepared drawing (off unless it picks it), named forms, traced shapes, Auto's plan and painting | chat rounds |
+| L4 | L3's inputs, in its own sandbox with a shell and the planner tools | open session |
 
-Comparing L4 with L3 shows the effect of tools alone. The five core pictures run every level. The other ten run Auto and L2.
+Every level hands in its own painting script. No script = a failed painting (a lost match). The model never sees a judge's score.
 
-## The same at every level
+## Looks
 
-- The model hands in its own painting script rather than submitting bare planner settings or Auto's plan directly. One shared toolkit spans the levels: L4's open session may use planner and study-analysis tools to author its script, while L1–L3 are limited by round rules. A session that hands in no script counts as a failed painting.
-- No score, verdict or critique is shown to it.
-- The paper is a quarter sheet in area, in the picture's proportions. The simulator, the paint box, the brushes, the judges and the scoring never change.
-- A choice that only risks a worse painting gets a warning and is not refused.
+A look is a real test render of the script so far, dried. Half size for the whole sheet. Here's every look Codex Astra 6.3 took at L4 on Prout, then its final:
 
-The model chooses up to 14 paints and any freehand pen or pencil lines (`lines.own`). Pen ink can be waterproof or soluble. At L3 and L4 it may also choose which prepared lines to draw before, during or after the washes.
+![Nine looks and the final painting, with the cost of each](../../docs/img/rules/looks.webp)
+
+A look can also be just a region, painted at full size. The model gets its sheet next to the source and the middle study:
+
+![A region look: the model's sheet, the source and the study on the same millimetre grid](../../docs/img/rules/region-look.webp)
+
+At L4 a look also shows the order of the work, the sheet at 10, 25, 50, 75 and 100% of the strokes:
+
+![Look 8 at 10, 25, 50, 75 and 100% of its strokes](../../docs/img/rules/stages.webp)
 
 ## Budget
 
-Each try gets 3.0 units for test paintings (a whole half-size look costs 0.3, so about ten looks) and 60 minutes on the clock (`--wallminutes 60`). In fixed rounds the clock counts the time a model command spends on replies. At L4 it counts the time in the session outside pending harness requests. Both have a separate three-hour elapsed limit at the standard setting.
+![The 3-unit look budget and what that run spent](../../docs/img/rules/budget.webp)
 
-- A test painting, also called a look, is the script painted for real at half size and dried. The whole sheet costs 0.3. A full-size painting would cost 1.0. A look that stops after a stage, or covers only a region, costs its share, and never less than 0.05.
-- The full-size final painting is made after the model hands in, and costs nothing.
-- How the model paints is never charged. Water, strokes, waits and drying are free.
-- Two limits stop a run that has gone wrong. They are not budgets. A painting that needs more than ten times the water steps Auto needs for that picture is stopped and not scored. An open session is asked to hand in at 1,000 tool calls, and it cannot go back to an earlier choice more than 20 times.
-- When the units or the clock run out, the script as it stands is painted. That is not a failure, unless no script ever worked.
+- 3 units of looks per try. A whole-sheet half-size look is 0.3, so about ten.
+- A region look is full size, so it costs 1.0 × its share of the sheet. A look stopped after a stage costs that share of the washes. Never less than 0.05.
+- The final full-size painting costs nothing. Neither do water, strokes or drying.
+- 60 minutes on the clock (`--wallminutes 60`), counting only the model's own time. Waiting on the painter doesn't count. Hard stop at 3 hours.
+- When the budget runs out, the script as it stands gets painted.
+- Safety stops: 10× Auto's water steps, 1,000 tool calls, 20 returns to an earlier choice.
 
-## The fixed conversation (L1 to L3)
+## Eyes only
 
-This is a conversation with no shell, tools or files (`harness/rounds.mjs`).
+![Looking at the picture is allowed, reading it with code is not](../../docs/img/rules/eyes-only.webp)
 
-- The brief, the level's data and the pictures are sent once. The model answers with its whole script.
-- After each look it is sent its own dried sheet, on a millimetre grid, with the plan in numbers. It is never sent the picture beside it, or any measurement against the picture or a study.
-- It answers with edits (`add`, `remove`, `replace`, `move`, `set`, `drawing`). Then it either asks for its next look (the whole sheet, one stopped at a stage, or a region) or says it is done.
-- A script or edit that does not work is sent back once, free. If a second one in a row fails and there is no working script yet, the try ends. Otherwise the last working script is painted.
-- At most 40 turns.
+- The model may look at the source, the studies and its looks in its own image viewer.
+- The model may not read the subject's pixels with code. At L4 the OS sandbox refuses it, and the run is flagged for a person to check. If the sandbox couldn't hold the pictures, it's disqualified and nothing gets painted.
+- Its code can read the data: named forms, the drawing's lines, traced shapes, Auto's plan, each look's numbers and `sheet.png` (its own sheet alone).
+- Fitting strokes to the original by image error is cheating.
 
-## The open session (L4)
+Each painting also gets a cheat risk from 0 to 1 (`bench/guard/cheat-risk.mjs`). It's only a flag for a person to look. It never changes a score.
 
-The model works in an independent sandbox, in a fresh folder outside the repository, with a home directory of its own. It has a shell, a fixed set of Python tools (numpy, pillow, scipy, scikit-image and opencv), planner helper tools for authoring its script, and the painter's commands: `./unpaint plan` (checks the script, free), `look`, `show` and `status`. Every model gets the same tools and budget.
+## Chat rounds (L1–L3)
 
-- The sandbox keeps the repository, the picture list and other sessions out of reach. The network lets through only its own provider's hosts.
-- Pictures are for looking at. They are the original, the three studies, Auto's painting, and each look's `beside.png` and `stages.png`. Only the model tool's own image viewer can read them. The sandbox refuses a script, `cat`, copy, link or move.
-- The input pictures are put away when the model plans or looks. `./unpaint show` brings the original back for 0.05 of a unit. A study is free.
-- A script may read the named parts, the drawing's lines, the traced shapes, Auto's plan, the numbers and plan from each look, `sheet.png` (its own dried sheet alone) and its own files.
-- The harness checks the sandbox before starting the session. `npm run paint -- SUBJECT preflight --author KEY` checks a tool first.
+- No shell, tools or files (`harness/rounds.mjs`).
+- After each look the model gets its own dried sheet on a mm grid, with numbers about the sheet itself. Nothing measured against the source or a study.
+- It replies with edits (`add`, `remove`, `replace`, `move`, `set`, `drawing`), then asks for a look or says it's done.
+- Saying done with more than half the budget left gets one region look at full size first, so the model sees its fine detail.
+- A broken script is sent back once with the reason. Two in a row with no working script ends the try.
+- 40 turns max.
 
-When reading a session saved at `6dce5b91`, its folder README still describes the older drawing and clock defaults. The L4 harness at that commit starts on blank paper and records the author’s time and the painter wait separately.
+## Open session (L4)
 
-## Disqualification and the eyes-only guard
-
-When the OS sandbox holds the input pictures (`held: true`), the kernel refuses every attempt by code to read a picture's bytes (`EPERM`), so no pixels leak. Blocked attempts, and scripts that name a picture, are recorded in `guard` and flagged for review (`cheat.flagged = true`). The session is still painted and scored as normal (`harness/eyes-only.mjs`). A try is disqualified outright only when code reads or names a picture where the pictures are not held and the pixels could really be read. It is then recorded and kept, and nothing of it is painted.
-
-Cheating means hill climbing toward the original: changing strokes to reduce image error, fitting them pixel by pixel, or keeping a stroke only when it improves the match. Looking at the original, as a painter glances at a reference, is the task.
-
-## Cheat risk
-
-The cheat risk is a number from 0 to 1 kept beside the scores (`cheat-risk.json`, `bench/guard/cheat-risk.mjs`). It has three parts. Of the total, 0.45 comes from how little the stages look like a person's progress. Another 0.45 comes from how closely the fine detail matches the original, beyond what an honest painting would reach. The last 0.1 comes from the share of small strokes. Under 0.3 is low and 0.5 or more is high. A painting step that read the original is always high. A high number means a person should take a look. It never changes a score or excludes a try, because weak technique raises the same signals as copying.
+- A fresh folder outside the repo, its own home folder, and a network that only reaches the model's own provider.
+- Python with numpy, pillow, scipy, scikit-image and opencv, plus `./unpaint plan`, `look`, `see`, `show` and `status`.
+- The source is put away when the model plans or looks. `./unpaint show` brings it back for 0.05. Zooms on the source (`./unpaint see`) are free, up to 12.
 
 ## Screening
 
-Every model on the list first paints two core pictures at L2. The top half by average combined score goes on to the rest, along with at least one model from each family ([run-sets.json](../run-sets.json) `rounds`; `node harness/screening.mjs plan`).
+Each model first paints two core pictures at L2. The best go on, keeping at least one per family ([run-sets.json](../run-sets.json) `rounds`).
 
-## Recorded
+## What's kept
 
-Each run's `run.json` and `usage.json` hold the level, the budget, each look and its price, the tokens, cost, machine seconds, steps, tool use and refusals, the commit and the versions. A failed run is kept and scored as a failure. It is never dropped.
+Each run's `run.json` and `usage.json`: the level, each look and its price, tokens, cost, time, tool use and the commit. Failed runs are kept and scored as lost.
+
+Figures: `python3 scripts/readme/make-rules-figures.py`.
