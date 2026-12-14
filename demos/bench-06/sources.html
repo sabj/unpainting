@@ -1,16 +1,17 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><link rel="stylesheet" href="../site-head.css"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Unpainting 0.6 benchmark · Sources &amp; Elo</title><link rel="icon" href="data:,">
 <style>
   :root{color-scheme:dark;--bg:#3a3a3d;--panel:#29292c;--bd:#55555c;--tx:#f4f4f5;--mut:#a9a9b1;--acc:#ffb27a}
-  .nav{position:fixed;top:0;left:0;right:0;height:38px;z-index:9999;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .topbar{position:fixed;top:0;left:0;right:0;z-index:9999;background:var(--bg)}
+  .nav{height:38px;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
   .nav a{color:#d2d2d7;text-decoration:none}.nav a:hover{color:#fff}
-  .nav .brand{color:#fff;font-weight:700}.nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
-  .nav .ext{margin-left:auto;font-weight:500}
+  .nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
   @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}
-  body{margin:0;padding:54px 20px 40px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,sans-serif;max-width:1200px;margin-inline:auto}
+  @media (max-width:480px){.site-head .long{display:none}}
+  body{margin:0;padding:111px 20px 40px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,sans-serif;max-width:1200px;margin-inline:auto}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0 28px}
   .card{background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
   .card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#141416}
@@ -21,8 +22,9 @@
   table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden;font-size:13px;margin-bottom:26px}
   th,td{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left}
   th{background:#2f2f35;color:var(--mut);font-weight:600}
+  @media (max-width:640px){table{display:block;overflow-x:auto}th,td{white-space:nowrap}}
 </style></head><body>
-<nav class="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><a href="./index.html">Viewer</a><a href="./graphs.html">Graphs</a><a class="on" href="./sources.html">Sources<span class="long"> &amp; Elo</span></a><a class="ext" href="https://github.com/sabj/unpainting/tree/main/bench#readme"><span class="long">Benchmark </span>README ↗</a></nav>
+<div class="topbar"><header class="site-head"><a class="site-mark" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><nav class="site-links"><a href="../">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/bench#readme" aria-label="Benchmark README">↗</a></nav></header><nav class="nav"><a href="./index.html">Viewer</a><a href="./graphs.html">Graphs</a><a class="on" href="./sources.html">Sources<span class="long"> &amp; Elo</span></a></nav></div>
 <h2>Core 5 pictures</h2>
 <div class="grid"><div class="card"><a href="./index.html?s=mittens-closeup-qs"><img src="./img/mittens/target.webp" alt="Mittens"></a><div class="meta"><span class="nm">Target · Mittens</span><span class="sc">photo by Sam Jackson made into a watercolour image with an image generator</span></div></div><div class="card"><a href="./index.html?s=turner-esseillon-qs"><img src="./img/turner/target.webp" alt="Turner · L&#x27;Esseillon"></a><div class="meta"><span class="nm">Original · Turner · L&#x27;Esseillon</span><span class="sc">Joseph Mallord William Turner, The Fort of L&#x27;Esseillon, Val de la Maurienne, France, 1835–36 · The Metropolitan Museum of Art · <a href="https://www.metmuseum.org/art/collection/search/343384">source</a></span></div></div><div class="card"><a href="./index.html?s=manet-morisot-fan-crop-qs"><img src="./img/manet/target.webp" alt="Manet · Morisot"></a><div class="meta"><span class="nm">Original · Manet · Morisot</span><span class="sc">Édouard Manet, Portrait of Berthe Morisot with a Fan, 1874 (detail) · Art Institute of Chicago · <a href="https://www.artic.edu/artworks/18667">source</a></span></div></div><div class="card"><a href="./index.html?s=prout-laundresses-qs"><img src="./img/prout/target.webp" alt="Prout · Laundresses"></a><div class="meta"><span class="nm">Original · Prout · Laundresses</span><span class="sc">Samuel Prout, Laundresses before the Wasserturm, Nuremberg · National Gallery of Art, Washington · <a href="https://www.nga.gov/artworks/70364-laundresses-wasserturm-nuremberg">source</a></span></div></div><div class="card"><a href="./index.html?s=white-ships-1488-qs"><img src="./img/ships/target.webp" alt="Sargent · White Ships"></a><div class="meta"><span class="nm">Original · Sargent · White Ships</span><span class="sc">John Singer Sargent, White Ships, 1908 · Brooklyn Museum · <a href="https://www.brooklynmuseum.org/objects/20397">source</a></span></div></div></div>
 <p class="mut">Rights and sizes: <a href="https://github.com/sabj/unpainting/blob/main/bench/PICTURES.md">bench/PICTURES.md</a>. Click a picture to see its paintings.</p>

@@ -1043,11 +1043,15 @@ def bench_pictures(d):
 # ------------------------------------------------------------------ Pages
 
 NAV_CSS = """:root{color-scheme:dark;--bg:#3a3a3d;--panel:#29292c;--bd:#55555c;--tx:#f4f4f5;--mut:#a9a9b1;--acc:#ffb27a}
-  .nav{position:fixed;top:0;left:0;right:0;height:38px;z-index:9999;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .topbar{position:fixed;top:0;left:0;right:0;z-index:9999;background:var(--bg)}
+  .nav{height:38px;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
   .nav a{color:#d2d2d7;text-decoration:none}.nav a:hover{color:#fff}
-  .nav .brand{color:#fff;font-weight:700}.nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
-  .nav .ext{margin-left:auto;font-weight:500}
-  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}"""
+  .nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}
+  @media (max-width:480px){.site-head .long{display:none}}"""
+# the demos' shared masthead (demos/site-head.css): 56 px, 52 px on phones
+SITE_HEAD_CSS = '<link rel="stylesheet" href="../site-head.css">'
+TOP_PX, TOP_PX_PHONE = 95, 91   # the masthead plus the 39 px tab bar
 README_URL = "https://github.com/sabj/unpainting/tree/main/bench#readme"   # Pages deploys from main
 
 
@@ -1055,8 +1059,9 @@ def nav(on):
     tabs = [("index.html", "Viewer"), ("graphs.html", "Graphs"), ("sources.html", 'Sources<span class="long"> &amp; Elo</span>')]
     on_attr = 'class="on" '
     a = "".join(f'<a {on_attr if f == on else ""}href="./{f}">{t}</a>' for f, t in tabs)
-    return (f'<nav class="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a>{a}'
-            f'<a class="ext" href="{README_URL}"><span class="long">Benchmark </span>README ↗</a></nav>')
+    return ('<div class="topbar"><header class="site-head"><a class="site-mark" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a>'
+            f'<nav class="site-links"><a href="../">All demos</a><a href="{README_URL}" aria-label="Benchmark README">↗</a></nav></header>'
+            f'<nav class="nav">{a}</nav></div>')
 
 
 def pages(d, images=True):
@@ -1092,12 +1097,12 @@ def pages(d, images=True):
     dropped = "; ".join(f"{n} {w}" for w, n in why.most_common())
     shtml = f'''<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">{SITE_HEAD_CSS}<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Unpainting 0.6 benchmark · Sources &amp; Elo</title><link rel="icon" href="data:,">
 <style>
   {NAV_CSS}
-  body{{margin:0;padding:54px 20px 40px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,sans-serif;max-width:1200px;margin-inline:auto}}
+  body{{margin:0;padding:{TOP_PX + 16}px 20px 40px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,sans-serif;max-width:1200px;margin-inline:auto}}
   .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0 28px}}
   .card{{background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden}}
   .card img{{width:100%;aspect-ratio:4/3;object-fit:contain;background:#141416}}
@@ -1108,6 +1113,7 @@ def pages(d, images=True):
   table{{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden;font-size:13px;margin-bottom:26px}}
   th,td{{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left}}
   th{{background:#2f2f35;color:var(--mut);font-weight:600}}
+  @media (max-width:640px){{table{{display:block;overflow-x:auto}}th,td{{white-space:nowrap}}}}
 </style></head><body>
 {nav("sources.html")}
 <h2>Core 5 pictures</h2>
@@ -1169,6 +1175,19 @@ GRAPH_TITLES = [   # (Studio text, Pages text); each must be found, so a Studio 
     ("`8b. ${costWord()} Model API Cost per Painting", "`Cost per painting"),
     ("8c. Auto 0.6 Complexity by Painting", "Auto 0.6 by picture"),
     ("8d. Failures and runs that lost every reading", "Failures and runs that lost every reading"),
+    # GRAPH_JS draws chart text 1.18x larger, so the label placers must allow for wider labels
+    ('const estW = lbl.length * (onP ? 5.9 : 5.4);', 'const estW = lbl.length * (onP ? 5.9 : 5.4) * 1.18;'),
+    ('const lbl = rowName(p), estW = lbl.length * (onP ? 5.7 : 5.3);', 'const lbl = rowName(p), estW = lbl.length * (onP ? 5.7 : 5.3) * 1.18;'),
+    ('const w = text.length * fontPx * 0.56, best', 'const w = text.length * fontPx * 0.56 * 1.18, best'),
+    ('spot.anc === "end" ? spot.x - txt.length * 5.8 : spot.x, spot.anc === "end" ? spot.x : spot.x + txt.length * 5.8', 'spot.anc === "end" ? spot.x - txt.length * 6.85 : spot.x, spot.anc === "end" ? spot.x : spot.x + txt.length * 6.85'),
+    ('tw = vTxt.length * 5.2;', 'tw = vTxt.length * 6.1;'),
+    ('  const dots = pts.map(p => [sx(p.qPlot), sy(p.H)]);', '  const dots = pts.map(p => [sx(p.qPlot), sy(p.H), qhPareto.has(p.key) ? 13 : 9]);'),
+    # the scatter charts: room for the larger axis numbers, and labels clear of error bars and rings
+    ('const W = 640, H = 265, padL = 50, padR = 24, padT = 22, padB = 36;', 'const W = 640, H = 265, padL = 62, padR = 24, padT = 22, padB = 36;'),
+    ('const W = 640, H = 265, padL = 46, padR = 20, padT = 18, padB = 36;', 'const W = 640, H = 265, padL = 58, padR = 20, padT = 18, padB = 36;'),
+    ('  const placed = autoBox ? [autoBox] : [];\n  // Place frontier', '  const placed = autoBox ? [autoBox] : [];\n  const bars = sorted.filter(p => p.ci95).map(p => [sx(costVal(p)), sy(p.ci95[1]), sy(p.ci95[0]), p.key]);\n  // Place frontier'),
+    ('      if (autoLineY != null && Math.abs(ty - 3.5 - autoLineY) < 7.5) pen += 160;\n', '      bars.forEach(([bx, hi, lo, k]) => { if (k !== p.key && x0 - 2 < bx && bx < x1 + 2 && ty + 2 > hi && ty - 10 < lo) pen += 30; });\n      if (autoLineY != null && Math.abs(ty - 3.5 - autoLineY) < 7.5) pen += 160;\n'),
+    ('if (x0 < padL + 2 || x1 > W - padR - 2 || ly < padT + 9 || ly > H - padB - 3) pen += 500;\n      dots.forEach(([dx, dy]) => { if ((dx !== cx || dy !== cy) && x0 - 6 <= dx && dx <= x1 + 6 && Math.abs(ly - 3 - dy) < 9) pen += 140; });', 'if (x0 < padL + 2 || x1 > W - 3 || ly < padT + 9 || ly > H - padB - 3) pen += 500;\n      dots.forEach(([dx, dy, room]) => { if ((dx !== cx || dy !== cy) && x0 - 8 <= dx && dx <= x1 + 8 && Math.abs(ly - 3 - dy) < room) pen += 140; });'),
 ]
 GRAPH_CSS = """
 body{font-size:14px;max-width:1680px;padding:6px 10px 24px}
@@ -1187,6 +1206,8 @@ table.hm{font-size:13px}table.hm th,table.hm th.rowh{font-size:12.5px}table.hm t
 #tip{font-size:13px}
 .matrix-meter{width:150px;height:26px}
 @media(max-width:640px){table.elo td .ci{display:none}.matrix-meter{width:116px;height:20px}}
+@media(max-width:640px){#optBox .seg{flex-wrap:wrap}}
+svg.chart text{paint-order:stroke;stroke:#29292c;stroke-width:3px;stroke-linejoin:round}
 """
 GRAPH_JS = """<script>
 (function(){
@@ -1209,7 +1230,9 @@ def graphs_page(g):
         g = g.replace(old, new)
     g = g.replace('<script src="../nav.js"></script>', "")
     g = re.sub(r"<!--.*?-->", "", g, flags=re.S)
-    g = g.replace("</style></head>", GRAPH_CSS + "</style><style>" + NAV_CSS + "</style></head>", 1)
+    g = g.replace("</style></head>", GRAPH_CSS + "</style><style>" + NAV_CSS
+                  + f"\n  html{{padding-top:{TOP_PX}px}}@media (max-width:480px){{html{{padding-top:{TOP_PX_PHONE}px}}}}</style></head>", 1)
+    g = g.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + SITE_HEAD_CSS, 1)
     h1 = re.search(r"<h1>.*?</h1>", g, flags=re.S)
     g = g.replace(h1.group(0), '<h1>How the models compare <span id="srcPill" class="pill base" hidden></span>'
                   '<button class="btn" id="optBtn">Options</button></h1>\n'

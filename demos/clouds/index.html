@@ -5,12 +5,13 @@
   <meta name="theme-color" content="#eeece4"><title>Cloud Studies</title>
   <meta name="description" content="Seeded watercolour skies painted live, stroke by stroke, on the Unpainting physical watercolour sheet.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%235f7f9e' d='M10 34a8 8 0 0 1 2-15.7A11 11 0 0 1 33 15a9 9 0 0 1 5 19Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../site-head.css">
   <link rel="stylesheet" href="./style.css">
 </head>
-<body data-state="idle" data-backend="">
-  <header class="masthead">
-    <a class="wordmark" href="./">Cloud Studies</a>
-    <nav class="links"><a href="../" class="source-link">All demos</a><a class="source-link" href="https://github.com/sabj/unpainting/tree/main/demos/clouds" aria-label="Source code">↗</a></nav>
+<body data-state="idle" data-backend="" data-sheet="blank">
+  <header class="site-head">
+    <a class="site-mark" href="./">Cloud Studies</a>
+    <nav class="site-links"><a href="../">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/demos/clouds" aria-label="Source code">↗</a></nav>
   </header>
   <main>
     <aside class="studio" aria-label="Sky controls">
@@ -40,15 +41,15 @@
       <section class="field">
         <label class="control-label" for="resolution">Resolution</label>
         <select id="resolution">
-          <option value="fast">Fast · 1440 × 960 (0.25 mm native)</option>
-          <option value="live" selected>Standard · 2000 × 1334 (0.18 mm native)</option>
-          <option value="hires">High · 2770 × 1846 (0.13 mm native)</option>
-          <option value="ultra">Ultra · 3600 × 2400 (0.10 mm native)</option>
+          <option value="fast" selected>Fast · 1440 × 960</option>
+          <option value="live">Standard · 2000 × 1334</option>
+          <option value="hires">High · 2770 × 1846</option>
+          <option value="ultra">Ultra · 3600 × 2400</option>
         </select>
       </section>
       <div class="actions">
-        <button id="paint" type="button" class="button primary">Paint sky</button>
-        <button id="hires" type="button" class="button secondary" title="Paint this sky at High resolution (3600 × 2400)">High-res</button>
+        <button id="next" type="button" class="button primary">Next sky</button>
+        <button id="hires" type="button" class="button secondary" title="Paint this sky at High resolution; again for Ultra">High-res</button>
       </div>
       <p class="note">Every mark is a physical brush, tissue or damp-brush lift on simulated cold-press paper: water and pigment flow, settle and dry, and the colour is Kubelka-Munk mixing of ten paints.</p>
       <details class="references">
@@ -74,7 +75,7 @@
         </div>
       </div>
       <div class="art-sheet">
-        <div class="paper"><canvas id="painting" width="600" height="400" role="img" aria-label="Watercolour sky"></canvas><canvas id="cursor" width="600" height="400" aria-hidden="true"></canvas></div>
+        <div class="paper"><canvas id="painting" width="600" height="400" role="img" aria-label="Watercolour sky"></canvas><canvas id="cursor" width="600" height="400" aria-hidden="true"></canvas><p class="sheet-note" aria-hidden="true">Preparing the paper…</p></div>
         <progress id="progress" max="1" value="0" aria-label="Painting progress"></progress>
       </div>
       <div class="plate-bottom">

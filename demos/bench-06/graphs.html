@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../site-head.css"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>Unpainting 0.6 benchmark · Graphs</title><link rel="icon" href="data:,">
 <style>
 :root{--bg:#3a3a3d;--fg:#f4f4f5;--mut:#a9a9b1;--dim:#d2d2d7;--line:#55555c;--card:#29292c;--tint:#232326;--bar:#4a4a50;--acc:#ffb27a;--on:#f0f0f2;--onfg:#1b1b1e;color-scheme:dark}
@@ -108,13 +108,17 @@ table.hm{font-size:13px}table.hm th,table.hm th.rowh{font-size:12.5px}table.hm t
 #tip{font-size:13px}
 .matrix-meter{width:150px;height:26px}
 @media(max-width:640px){table.elo td .ci{display:none}.matrix-meter{width:116px;height:20px}}
+@media(max-width:640px){#optBox .seg{flex-wrap:wrap}}
+svg.chart text{paint-order:stroke;stroke:#29292c;stroke-width:3px;stroke-linejoin:round}
 </style><style>:root{color-scheme:dark;--bg:#3a3a3d;--panel:#29292c;--bd:#55555c;--tx:#f4f4f5;--mut:#a9a9b1;--acc:#ffb27a}
-  .nav{position:fixed;top:0;left:0;right:0;height:38px;z-index:9999;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .topbar{position:fixed;top:0;left:0;right:0;z-index:9999;background:var(--bg)}
+  .nav{height:38px;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
   .nav a{color:#d2d2d7;text-decoration:none}.nav a:hover{color:#fff}
-  .nav .brand{color:#fff;font-weight:700}.nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
-  .nav .ext{margin-left:auto;font-weight:500}
-  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}</style></head><body>
-<nav class="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><a href="./index.html">Viewer</a><a class="on" href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a><a class="ext" href="https://github.com/sabj/unpainting/tree/main/bench#readme"><span class="long">Benchmark </span>README ↗</a></nav>
+  .nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}
+  @media (max-width:480px){.site-head .long{display:none}}
+  html{padding-top:95px}@media (max-width:480px){html{padding-top:91px}}</style></head><body>
+<div class="topbar"><header class="site-head"><a class="site-mark" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><nav class="site-links"><a href="../">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/bench#readme" aria-label="Benchmark README">↗</a></nav></header><nav class="nav"><a href="./index.html">Viewer</a><a class="on" href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a></nav></div>
 
 <div id="tip"></div>
 <h1>How the models compare <span id="srcPill" class="pill base" hidden></span><button class="btn" id="optBtn">Options</button></h1>
@@ -764,7 +768,7 @@ const hasWaitFree = () => (DATA.datasets[st.ds]?.items || []).some(it => it.cost
 const costWord = () => ((st.costMode === "raw" || !hasWaitFree()) ? "Raw" : "Wait-Free");
 // Where a horizontal reference line's label goes: the end (left/right) and side (above/below) covering the fewest points
 function hLabelSpot(x0, x1, y, text, pts, fontPx = 10) {
-  const w = text.length * fontPx * 0.56, best = { pen: 1e9 };
+  const w = text.length * fontPx * 0.56 * 1.18, best = { pen: 1e9 };
   [[x1 - 4, "end", -5], [x0 + 4, "start", -5], [x1 - 4, "end", 12], [x0 + 4, "start", 12]].forEach(([x, anc, dy], i) => {
     const a = anc === "end" ? x - w : x, b = a + w, ty = y + dy;
     const pen = pts.filter(([px, py]) => px >= a - 8 && px <= b + 8 && Math.abs(py - (ty - 3)) < 10).length + i * 0.01;
@@ -884,7 +888,7 @@ function renderPareto(ctx) {
   const pts = ctx.shown.filter(r => costVal(r) != null && costVal(r) > 0);
   if (!pts.length) { $("chPareto").innerHTML = '<div class="empty">No scored runs with model API cost data in this slice.</div>'; return; }
   const unit = unitOf(st.diffAdj), isDelta = deltaView(), elo = isElo();
-  const W = 640, H = 265, padL = 50, padR = 24, padT = 22, padB = 36;
+  const W = 640, H = 265, padL = 62, padR = 24, padT = 22, padB = 36;
   const logMin = Math.log10(Math.max(0.03, Math.min(...pts.map(p => costVal(p))) * 0.65));
   const logMax = Math.log10(Math.max(0.5, Math.max(...pts.map(p => costVal(p))) * 1.45));
   const ys = pts.flatMap(p => [p.val, ...(p.ci95 || [])]);
@@ -915,7 +919,7 @@ function renderPareto(ctx) {
     const ay = sy(ctx.autoStats.mean), txt = autoLabel(ctx, ctx.autoStats.mean, unit);
     autoLineY = ay;
     const spot = hLabelSpot(padL, W - padR, ay, txt, pts.map(p => [sx(costVal(p)), sy(p.val)]), 10.2);
-    autoBox = [spot.anc === "end" ? spot.x - txt.length * 5.8 : spot.x, spot.anc === "end" ? spot.x : spot.x + txt.length * 5.8, spot.y];
+    autoBox = [spot.anc === "end" ? spot.x - txt.length * 6.85 : spot.x, spot.anc === "end" ? spot.x : spot.x + txt.length * 6.85, spot.y];
     s += `<line x1="${padL}" y1="${ay.toFixed(1)}" x2="${W-padR}" y2="${ay.toFixed(1)}" stroke="#ffb27a" stroke-width="1.5" stroke-dasharray="5,3"/>`;
     s += `<text x="${spot.x.toFixed(1)}" y="${spot.y.toFixed(1)}" fill="#ffb27a" font-size="10.2" font-weight="600" text-anchor="${spot.anc}">${esc(txt)}</text>`;
   }
@@ -930,6 +934,7 @@ function renderPareto(ctx) {
 
   const dots = sorted.map(p => [sx(costVal(p)), sy(p.val)]);
   const placed = autoBox ? [autoBox] : [];
+  const bars = sorted.filter(p => p.ci95).map(p => [sx(costVal(p)), sy(p.ci95[1]), sy(p.ci95[0]), p.key]);
   // Place frontier labels first so they get prime collision-free positions
   const orderedForLabel = [...sorted.filter(p => paretoSet.has(p.key)), ...sorted.filter(p => !paretoSet.has(p.key))];
   orderedForLabel.forEach(p => {
@@ -953,7 +958,7 @@ function renderPareto(ctx) {
       ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="#29292c" stroke="${col}" stroke-width="1.8"/>`
       : `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${onP?5.6:4.4}" fill="${col}" stroke="${onP?'#fff':'#1b1b1e'}" stroke-width="${onP?1.5:1.1}" opacity="${onP?1:0.82}"/>`;
     const lbl = onP ? `${nameOf(p.key)} (${p.val.toFixed(0)} · $${costVal(p).toFixed(2)})` : rowName(p);
-    const estW = lbl.length * (onP ? 5.9 : 5.4);
+    const estW = lbl.length * (onP ? 5.9 : 5.4) * 1.18;
     const cands = [
       [cx+11, cy+3.5, "start"], [cx-11, cy+3.5, "end"], [cx+11, cy-12, "start"], [cx-11, cy-12, "end"],
       [cx+11, cy+16, "start"], [cx-11, cy+16, "end"], [cx+11, cy-24, "start"], [cx+11, cy+27, "start"],
@@ -967,6 +972,7 @@ function renderPareto(ctx) {
       if (ty < padT + 18 || ty > H - padB - 6) pen += 500;
       dots.forEach(([dx, dy]) => { if (x0 - 7 <= dx && dx <= x1 + 7 && Math.abs(ty - 3 - dy) < 11) pen += 140; });
       placed.forEach(([bx0, bx1, by]) => { if (!(x1 < bx0 - 4 || x0 > bx1 + 4) && Math.abs(ty - by) < 13) pen += 220; });
+      bars.forEach(([bx, hi, lo, k]) => { if (k !== p.key && x0 - 2 < bx && bx < x1 + 2 && ty + 2 > hi && ty - 10 < lo) pen += 30; });
       if (autoLineY != null && Math.abs(ty - 3.5 - autoLineY) < 7.5) pen += 160;
       if (pen < bestPen) { bestPen = pen; bestC = [tx, ty, anc]; }
     });
@@ -1057,7 +1063,7 @@ function renderLevels(ctx) {
       }
       s += `<circle cx="${cx.toFixed(1)}" cy="${cy}" r="3.7" fill="${col}" stroke="#1b1b1e" stroke-width="0.8"/>`;
       const tx = Math.min(W-padR+2, Math.max(cx, a.ci95 ? sx(a.ci95[1]) : cx, a.valOk != null ? sx(a.valOk) : cx) + 5);
-      const vTxt = `${elo ? eloMark(a.eloShare) : ""}${a.val.toFixed(0)}${part ? ` ·${a.subjs}s` : ""}`, tw = vTxt.length * 5.2;
+      const vTxt = `${elo ? eloMark(a.eloShare) : ""}${a.val.toFixed(0)}${part ? ` ·${a.subjs}s` : ""}`, tw = vTxt.length * 6.1;
       // a value that would print over another of the row is left to the tooltip
       if (!laid.some(([x0, x1, y]) => tx < x1 + 3 && tx + tw > x0 - 3 && Math.abs(y - cy) < 8.5)) { laid.push([tx, tx + tw, cy]); s += `<text x="${tx.toFixed(1)}" y="${(cy+3).toFixed(1)}" fill="${col}" font-size="9">${esc(vTxt)}</text>`; }
       s += `</g>`;
@@ -1077,7 +1083,7 @@ function renderQH(ctx) {
   // Auto's quality inside the same A/B prompts as the paintings in view (never Auto scored alone)
   const autoQ = (st.showAuto && ctx.autoStats.Q != null) ? applyScoreScale(ctx.autoStats.Q, st.scoreScale) : null;
 
-  const W = 640, H = 265, padL = 46, padR = 20, padT = 18, padB = 36;
+  const W = 640, H = 265, padL = 58, padR = 20, padT = 18, padB = 36;
   // Both axes span every point, the Auto line and the gate with room to spare: no point is clamped onto an axis
   const span = (vals, pad, stepv) => [Math.floor((Math.min(...vals) - pad) / stepv) * stepv, Math.ceil((Math.max(...vals) + pad) / stepv) * stepv];
   const [minX, maxX] = span([...pts.map(p => p.qPlot), ...(autoQ != null ? [autoQ] : [])], 3, 5);
@@ -1112,21 +1118,21 @@ function renderQH(ctx) {
   // Tie-safe Q x H non-dominated halos over the full cohorts (maximize both Q and H)
   const full = pts.filter(p => !p.partial);
   const qhPareto = new Set(full.filter(p => !full.some(o => o.qPlot >= p.qPlot - 1e-6 && o.H >= p.H - 1e-6 && (o.qPlot > p.qPlot + 1e-6 || o.H > p.H + 1e-6))).map(p => p.key));
-  const dots = pts.map(p => [sx(p.qPlot), sy(p.H)]);
+  const dots = pts.map(p => [sx(p.qPlot), sy(p.H), qhPareto.has(p.key) ? 13 : 9]);
   const placed = [[padL + 5, padL + 190, gy + 12]];
   if (autoQ != null) { const ax = sx(autoQ), right = ax < W - padR - 150; placed.push(right ? [ax + 4, ax + 150, padT + 11] : [ax - 150, ax - 4, padT + 11]); }
   const ordered = [...pts.filter(p => qhPareto.has(p.key)), ...pts.filter(p => !qhPareto.has(p.key))];
   ordered.forEach(p => {
     const cx = sx(p.qPlot), cy = sy(p.H), col = colorOf(p.key), onP = qhPareto.has(p.key);
-    const lbl = rowName(p), estW = lbl.length * (onP ? 5.7 : 5.3);
+    const lbl = rowName(p), estW = lbl.length * (onP ? 5.7 : 5.3) * 1.18;
     // the label goes where it covers no dot and no other label; a label with no free place is left to the tooltip
     const cands = [[cx+8, cy+3, "start"], [cx-8, cy+3, "end"], [cx+8, cy-9, "start"], [cx-8, cy-9, "end"], [cx+8, cy+14, "start"], [cx-8, cy+14, "end"], [cx, cy-11, "middle"], [cx, cy+17, "middle"], [cx+10, cy-20, "start"], [cx-10, cy-20, "end"], [cx+10, cy+25, "start"], [cx-10, cy+25, "end"]];
     let best = null, bestPen = 1e9;
     cands.forEach(([lx, ly, anc]) => {
       const x0 = anc === "start" ? lx : anc === "end" ? lx - estW : lx - estW / 2, x1 = x0 + estW;
       let pen = Math.abs(ly - (cy + 3)) * 0.2;
-      if (x0 < padL + 2 || x1 > W - padR - 2 || ly < padT + 9 || ly > H - padB - 3) pen += 500;
-      dots.forEach(([dx, dy]) => { if ((dx !== cx || dy !== cy) && x0 - 6 <= dx && dx <= x1 + 6 && Math.abs(ly - 3 - dy) < 9) pen += 140; });
+      if (x0 < padL + 2 || x1 > W - 3 || ly < padT + 9 || ly > H - padB - 3) pen += 500;
+      dots.forEach(([dx, dy, room]) => { if ((dx !== cx || dy !== cy) && x0 - 8 <= dx && dx <= x1 + 8 && Math.abs(ly - 3 - dy) < room) pen += 140; });
       placed.forEach(([bx0, bx1, by]) => { if (!(x1 < bx0 - 3 || x0 > bx1 + 3) && Math.abs(ly - by) < 11) pen += 220; });
       if (Math.abs(ly - 3 - gy) < 7.5) pen += 160;
       if (autoQ != null && x0 - 2 < sx(autoQ) && sx(autoQ) < x1 + 2) pen += 120;

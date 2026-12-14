@@ -8,6 +8,7 @@ import { SectionBrushGpu } from '../media/gpu/section-brush-gpu.js';
 import { Composer } from './gpu-compose.js';
 import { GpuFinish } from './gpu-finish.js';
 import { FreshMap } from './fresh.js';
+import { strokePlanBudget, planMiB } from '../media/gpu/stroke-plan-budget.js';
 
 // Load stepfull dynamically so its top-level fetch('stepfull.wgsl') never delays a module worker's onmessage registration.
 let stepfullMod = null;
@@ -469,6 +470,16 @@ export class GpuPhysics {
       try { return stroke(brush, sheet, path, options); }
       finally { sheet._gpu = null; }
     };
+  }
+
+  /**
+   * Start compiling the sheet and Section brush shaders for a sheet of `cells` cells before the sheet exists, so
+   * they compile on the GPU process while the page lays out the paper on the CPU. load() later finds them cached.
+   */
+  async precompile(cells, { fixedBed = false } = {}) {
+    const sf = this._sf ?? (this._sf = await loadStepfull());
+    const words = strokePlanBudget(planMiB(undefined, cells), cells, this.device.limits).words;
+    await Promise.all([sf.precompilePipelines(this.device, { fixedBed, lazy: true }), SectionBrushGpu.precompile(this.device, sf.PRELUDE, words)]);
   }
 
   /** Kick off Section shader compilation without blocking first paint when called early. */

@@ -6,9 +6,6 @@ button,a,summary{-webkit-tap-highlight-color:transparent;touch-action:manipulati
 a{color:inherit;text-underline-offset:4px}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
-.masthead{height:56px;margin:0 clamp(16px,2.2vw,40px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
-.wordmark{font-family:var(--serif);font-style:italic;font-size:26px;letter-spacing:-.6px;text-decoration:none;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
-.links{display:flex;gap:18px;align-items:center}.source-link{font-size:13px;text-decoration:none;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
 
 main{display:grid;grid-template-columns:232px minmax(0,1fr);gap:clamp(20px,3vw,52px);padding:18px clamp(16px,2.2vw,40px) 32px;max-width:1700px;margin:0 auto;align-items:start}
 .studio{display:flex;flex-direction:column;gap:16px;padding-top:6px}
@@ -43,6 +40,9 @@ select{width:100%;min-height:42px;padding:8px 24px 8px 9px;font-size:13px;border
 .paper{position:relative;background:var(--paper);aspect-ratio:3/2;overflow:hidden;box-shadow:0 2px 4px #444b2f08,0 14px 40px #444b2f12;border:1px solid #e7e3d7}
 .paper canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
 #cursor{pointer-events:none}
+.sheet-note{position:absolute;inset:0;margin:0;display:none;align-items:center;justify-content:center;font:italic 15px/1.4 var(--serif);color:var(--muted);pointer-events:none}
+body[data-sheet="blank"] .sheet-note{display:flex;animation:pulse 1.6s ease-in-out infinite}
+body[data-sheet="blank"] .stage{visibility:hidden}
 #progress{position:absolute;left:0;bottom:0;width:100%;height:2px;appearance:none;border:0;background:transparent;pointer-events:none}
 #progress::-webkit-progress-bar{background:transparent}#progress::-webkit-progress-value{background:var(--accent);transition:width .2s}
 #progress::-moz-progress-bar{background:var(--accent)}
@@ -64,6 +64,7 @@ body[data-state="painting"] .live-dot{background:var(--accent);animation:pulse 1
   .studio{order:2;width:100%}
   .choice{grid-template-columns:repeat(3,1fr)}.regime button[data-regime="auto"]{grid-column:auto}
   .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .title h1,.subtitle{white-space:normal}
   select,.seed-row input{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
