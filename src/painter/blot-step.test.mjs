@@ -73,8 +73,8 @@ const bandScript = blotted => ({
   ],
 });
 
-// On a software GPU (a CI runner's) the GPU sheet paints this many times slower than on Metal, so there the CPU sheet paints it.
-test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 240000 }, async () => {
+// On a software GPU (a CI runner's) the GPU sheet paints this many times slower than on Metal, so there the CPU sheet paints it; a runner is slow at that too, hence the long limits.
+test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 720000 }, async () => {
   const found = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
   const info = found?.adapter?.info ?? {}, aux = found && !(found.adapter?.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`));
   if (!aux && process.env.GPU_REQUIRED === '1') assert.fail('GPU_REQUIRED=1 but no WebGPU adapter');
@@ -88,7 +88,7 @@ test('through the painter: a damp wash laid into a blotted wash is not dried fir
       const file = path.join(tmp, `${name}.json`), out = path.join(tmp, name); fs.writeFileSync(file, JSON.stringify(bandScript(name === 'blotted')));
       execFileSync(process.execPath, [path.join(ROOT, 'src/painter/paint-plate.mjs'), '--image', image, '--washplan', `script:${file}`, '--paints', 'ultramarine,phthaloblue', '--paintsextend', '0',
         '--width', String(W), '--sheetmm', String(BAND.widthMm), '--drawing', 'none', '--segments', 'off', '--video', '0', '--frames', '4', '--runcache', '0', '--allowdirty', '1', '--seed', '7',
-        '--gpu', aux ? 'on' : 'off', '--out', out], { cwd: ROOT, stdio: 'pipe', timeout: 110000 });
+        '--gpu', aux ? 'on' : 'off', '--out', out], { cwd: ROOT, stdio: 'pipe', timeout: 330000 });
       const { data } = await sharp(path.join(out, 'painting.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       // the band's 10-90% edge (mm) along rows clear of the blotted patch: L* from the band's middle out to the wash
       const Lrow = (y, x) => labOf(data, Math.round(y * PX) * W + Math.round(x * PX), [255, 255, 255])[0];
