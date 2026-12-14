@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../site-head.css"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>Unpainting 0.6 benchmark · Viewer</title><link rel="icon" href="data:,">
 <style>
 /* Adapted from Unpainting Studio's viewer: every painting of one subject on one screen, one shared zoom, one clock. */
@@ -53,8 +53,10 @@ body.narrow .vp{width:100%!important}
 body.narrow #top .hidenarrow,body.narrow #bar .hidenarrow{display:none}
 body.narrow .vp{touch-action:pan-y}body.narrow.zoomed .vp{touch-action:none}
 @media (max-width:640px){#nav{gap:14px;padding:0 10px;font-size:13px}#nav .long{display:none}}
+@media (max-width:480px){.site-head .long{display:none}}
 </style></head><body>
-<nav id="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><a class="here" href="./index.html">Viewer</a><a href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a><a class="ext" href="https://github.com/sabj/unpainting/tree/main/bench#readme"><span class="long">Benchmark </span>README ↗</a></nav>
+<header class="site-head"><a class="site-mark" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><nav class="site-links"><a href="../">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/bench#readme" aria-label="Benchmark README">↗</a></nav></header>
+<nav id="nav"><a class="here" href="./index.html">Viewer</a><a href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a></nav>
 <div id="top">
  <div class="grp" id="subjGrp"></div>
  <div class="grp" id="lvlGrp" title="Autonomy level"></div>

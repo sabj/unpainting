@@ -5,7 +5,7 @@
 <base href="../"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Paint Lab: the unpainting watercolor simulator in the browser. Pick a picture and watch it painted light to dark, or paint on the sheet yourself.">
 <title>Paint Lab · unpainting</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%233b4fb0' opacity='.55'/%3E%3C/svg%3E"><link rel="stylesheet" href="lab/paint-common.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%233b4fb0' opacity='.55'/%3E%3C/svg%3E"><link rel="stylesheet" href="site-head.css"><link rel="stylesheet" href="lab/paint-common.css">
 <style>
 :root{color-scheme:light;--paper:#f6f3eb;--ink:#39362f;--muted:#7b7166;--line:#39362f30;--accent:#99543a;--tap:44px;background:var(--paper);color:var(--ink);font:18px/1.45 'EB Garamond',Garamond,serif}
 *{box-sizing:border-box}body{margin:0;background:var(--paper)}a{color:inherit;text-underline-offset:.18em}
@@ -206,9 +206,10 @@ body.canvas-focus{overflow:hidden}.canvas-focus :is(.paint-nav,.paint-head,.pane
   </div>
 </div>
 
+<header class="site-head"><a class="site-mark" href="lab/">Paint Lab</a><nav class="site-links"><a href="./">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/demos/lab" aria-label="Source code">↗</a></nav></header>
 <main>
 <header class="paint-head">
-<nav class="paint-nav" aria-label="unpainting"><strong>Paint Lab</strong><a href="lab/strokes/">Stroke bench</a><a href="./">Demos</a><a href="https://github.com/sabj/unpainting">GitHub</a><button class="help-toggle" popovertarget="paint-help">Help</button><span class="paint-beta">0.5.0</span></nav>
+<nav class="paint-nav" aria-label="Paint Lab"><a href="lab/strokes/">Stroke bench</a><button class="help-toggle" popovertarget="paint-help">Help</button><span class="paint-beta">0.5.0</span></nav>
 <h1 class="sr-only">Paint Lab</h1>
 <div class="stage-heading"><span id="sheet-title">Sheet</span><span id="engine-pill" title="Live engine, physical cell size and median input-to-frame time">Starting engine…</span><button id="studio-toggle" aria-expanded="false" aria-controls="run-settings mode-note operation-controls operation-timeline" title="Playback settings, masks and stroke history">Studio</button><button id="focus-view" aria-pressed="false" title="Fullscreen (H)">⛶ <span>Fullscreen</span></button></div>
 <div id="paint-help" popover role="dialog" aria-labelledby="paint-help-title">

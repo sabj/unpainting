@@ -265,3 +265,11 @@ body:not(.has-example):not(.replaying) #sheet-title{display:none}
 .paint-head .paint-nav .paint-beta{margin:0;padding:0;border:0;font-size:12px}
 @media(max-width:899px){.paint-head .paint-nav{width:100%;gap:16px}.paint-head .stage-heading{width:100%;margin:0}.paint-head .paint-nav a{min-height:44px}}
 @media(max-width:480px){.paint-head .paint-nav{gap:12px;font-size:14px}.paint-head .paint-nav strong{font-size:20px}.paint-head .paint-beta{display:none}.paint-head .paint-nav a[href="lab/strokes/"]{display:none}}
+/* the shared masthead (../site-head.css) sits above the app; fullscreen and short landscape screens drop it */
+.canvas-focus .site-head{display:none}
+@media(orientation:landscape) and (max-height:540px){.site-head{display:none}}
+@media(min-width:900px) and (min-height:541px){
+ body:not(.canvas-focus) main{height:calc(100dvh - 56px)}
+ body:not(.canvas-focus) .sheet{width:min(100%,calc((100dvh - 212px)*var(--sheet-ratio,1.33333) + 2px));max-height:calc(100dvh - 210px)}
+}
+@media(max-width:480px){#run-settings label:first-child select{max-width:100%}} /* the mode names read in full on phones */

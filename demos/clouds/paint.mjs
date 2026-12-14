@@ -25,13 +25,18 @@ export function paperBase(paper) {
 export const TRANSPORT = Object.freeze({ ...DEFAULTS, fixedBed: 0, granFill: 1.2, slideCap: 1, gran: 0.6 });
 export const PAPER_SEED = 11;
 
-/** Cold-press postcard paper (scripts/lab/clouds-101-proof.mjs makeStudioSheet) at `cell` mm per cell. */
+/** The postcard's size in cells and its paper recipe at `cell` mm per cell (scripts/lab/clouds-101-proof.mjs makeStudioSheet). */
+export function cloudPaperRecipe(cell, seed = PAPER_SEED) {
+  return {
+    w: Math.round(W_MM / cell), h: Math.round(H_MM / cell),
+    options: { relief: 'cold', tooth: 0.35, cockle: { rmsMm: 0.01 }, seed, mmPerCell: cell, coldPress: { mmPerCell: cell, bumpMm: [0.25, 0.85], cover: 2.0, swell: 0.14 } },
+  };
+}
+
+/** Cold-press postcard paper at `cell` mm per cell, made on the CPU (the worker makes it on the GPU when it can). */
 export function makeCloudPaper(cell, seed = PAPER_SEED) {
-  const w = Math.round(W_MM / cell), h = Math.round(H_MM / cell);
-  return makePaper(w, h, {
-    relief: 'cold', tooth: 0.35, cockle: { rmsMm: 0.01 }, seed, mmPerCell: cell,
-    coldPress: { mmPerCell: cell, bumpMm: [0.25, 0.85], cover: 2.0, swell: 0.14 },
-  });
+  const { w, h, options } = cloudPaperRecipe(cell, seed);
+  return makePaper(w, h, options);
 }
 
 function brushOf(desc, cell) {
@@ -270,9 +275,11 @@ export class Painter {
   /**
    * The sheet as RGBA bytes. With `fine` and WebGPU, the Paint Lab's 2x sub-cell finish (finish-gpu.js): wash edges
    * traced between cells and granulation spread over the paper's own relief, at twice the sheet's resolution.
-   * Otherwise one pixel a cell. Returns { rgba, w, h, fine }.
+   * Otherwise one pixel a cell. Returns { rgba, w, h, fine }; with a `target` ({ canvas, ctx }: an OffscreenCanvas and
+   * its configured WebGPU context) the GPU draws the frame there and it comes back as { bitmap, w, h }, never leaving
+   * the GPU.
    */
-  async frame({ fine = false } = {}) {
+  async frame({ fine = false, target = null } = {}) {
     const { phys, sheet } = this;
     const t0 = performance.now();
     try {
@@ -289,6 +296,11 @@ export class Painter {
         // only the pixels; the dried layers under the top one are folded into the base here when they change
         const { base, changed } = this.compositor.frozenBase(sheet);
         if (changed || !this.baseSent) { phys.setBase(Float32Array.from(base)); this.baseSent = true; }
+        if (target) {
+          if (target.canvas.width !== sheet.w || target.canvas.height !== sheet.h) { target.canvas.width = sheet.w; target.canvas.height = sheet.h; }
+          phys.composer.draw(target.ctx);
+          return { bitmap: target.canvas.transferToImageBitmap(), w: sheet.w, h: sheet.h, fine: false };
+        }
         phys.composer.draw(null);
         return { rgba: await phys.composer.readPixels(), w: sheet.w, h: sheet.h, fine: false };
       }
@@ -306,14 +318,14 @@ const abortError = () => Object.assign(new Error('painting cancelled'), { name: 
  * Paint `ops` with `painter`. `onFrame({ rgba, progress, stage, cursor })` is called at most every `frameMs`
  * (and once at the end); `isCancelled()` is polled between operations.
  */
-export async function paintPlan(painter, ops, { onFrame = null, onStage = null, frameMs = 120, fine = false, fineFinal = true, finalFrame = true, progressBase = 0, progressScale = 1, isCancelled = () => false, now = () => performance.now() } = {}) {
+export async function paintPlan(painter, ops, { onFrame = null, onStage = null, frameMs = 120, fine = false, fineFinal = true, target = null, finalFrame = true, progressBase = 0, progressScale = 1, isCancelled = () => false, now = () => performance.now() } = {}) {
   const total = ops.reduce((s, o) => s + opCost(o), 0) || 1;
   let done = 0, stage = '', lastFrame = -Infinity;
   const show = async (force = false) => {
     if (!onFrame) return;
     const t = now();
     if (!force && t - lastFrame < frameMs) return;
-    const img = await painter.frame({ fine: force ? fineFinal : fine });
+    const img = await painter.frame({ fine: force ? fineFinal : fine, target });
     lastFrame = now();
     const { w, h } = painter.sheet, c = painter.cursor;
     const prog = Math.min(1, progressBase + progressScale * (done / total));
@@ -382,14 +394,14 @@ export async function paintSky(ops, { phys = null, baseCell, detailCell = baseCe
   // the fine sheet's cells cost more: weigh its share of the bar by its area
   const area = (baseCell / detailCell) ** 2;
   const cBase = cost(base), cDet = cost(det) * (phys ? Math.sqrt(area) : 1), total = cBase + cDet || 1;
-  const first = await Painter.create({ cell: baseCell, paper: paperFor(baseCell), phys });
+  const first = await Painter.create({ cell: baseCell, paper: await paperFor(baseCell), phys });
   onPass?.('base', first);
   await paintPlan(first, base, { ...opts, progressBase: 0, progressScale: cBase / total, finalFrame: !det.length });
   if (!det.length) return first;
   let second = first;
   if (Math.abs(detailCell - baseCell) > 1e-9) {
     if (phys) { await phys.sectionPending; await phys.syncAll(first.sheet); }
-    const { sheet } = first, paper = paperFor(detailCell);
+    const { sheet } = first, paper = await paperFor(detailCell);
     const layers = upsampleLayers(sheet.layers, sheet.w, sheet.h, paper.w, paper.h);
     second = await Painter.create({ cell: detailCell, paper, phys, layers });
     for (const k of Object.keys(first.stats)) if (typeof first.stats[k] === 'number') second.stats[k] += first.stats[k];
