@@ -416,8 +416,7 @@ def md_ramp(d):
         "",
         "The big jump was 0.4, when Auto started painting from real studies and named forms; since then it has crept up.",
         "",
-        "In the chart the two lines are Quality and Process. The table's Combined is fitted on each match's average "
-        "result, so it sits near, but not exactly at, the middle of the two lines.",
+        "The lines are Auto's Quality and Process. A star is the best model of that release, where it was measured on this scale.",
     ])
 
 

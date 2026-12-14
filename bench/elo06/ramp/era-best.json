@@ -1,0 +1,36 @@
+[
+ {
+  "release": "0.5.2",
+  "model": "Gemini 4 Neon (medium) L2",
+  "label": "Neon L2",
+  "q": {
+   "elo": 979,
+   "ci95": [
+    761,
+    1184
+   ]
+  },
+  "p": null,
+  "how": "quality win share 47.5% over 5 paintings against Auto 0.5.2 (0.6 judges, scores-052-open2), added to Auto 0.5.2's ramp quality Elo 993; no process readings against Auto"
+ },
+ {
+  "release": "0.6",
+  "model": "Codex Astra 6.3 (medium) L4",
+  "label": "Astra 6.3 L4",
+  "q": {
+   "elo": 1329,
+   "ci95": [
+    1234,
+    1501
+   ]
+  },
+  "p": {
+   "elo": 1143,
+   "ci95": [
+    998,
+    1327
+   ]
+  },
+  "how": "best L4 painter on the head-to-head ladder (elo-h2h.json)"
+ }
+]
