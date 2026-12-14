@@ -58,13 +58,21 @@ body[data-state="painting"] .live-dot{background:var(--accent);animation:pulse 1
 .facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .no-script{padding:20px;color:#854c36}
 
+/* Phone: the sky, then its controls, on one screen; the facts follow them. */
 @media(max-width:860px){
-  main{display:flex;flex-direction:column;gap:14px;padding-top:8px}
-  .gallery{order:1;width:100%;--sheet-w:100%}
-  .studio{order:2;width:100%}
-  .choice{grid-template-columns:repeat(3,1fr)}.regime button[data-regime="auto"]{grid-column:auto}
+  main{display:flex;flex-direction:column;gap:8px;padding-top:4px}
+  .gallery{display:contents;--sheet-w:100%}
+  .studio{order:1;width:100%;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px 10px;padding-top:0}
+  .studio>:is(.field:first-child,.note,.references,.version){grid-column:1/-1}
+  .facts{order:2;margin-top:8px}
+  .control-label{margin-bottom:3px}
+  .choice{display:flex}.choice button{flex:1 1 auto;min-height:44px;padding:6px 4px}
+  .seed-row{height:44px}select{min-height:44px}
+  .actions{align-self:end}.button{padding-inline:4px}
+  .heading{min-height:44px;margin:0}.plate-bottom{margin-top:0}
+  .icon-button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .title h1,.subtitle{white-space:normal}
   select,.seed-row input{font-size:16px}
 }
+@media(max-width:480px){.title h1{font-size:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
