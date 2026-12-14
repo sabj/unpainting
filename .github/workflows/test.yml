@@ -16,7 +16,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 25
+      # ffmpeg films each painting; zsh runs the preparation scripts; the Mesa Vulkan driver gives WebGPU a software adapter
+      - name: ffmpeg, zsh and a software Vulkan driver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh mesa-vulkan-drivers libvulkan1
       - run: npm ci --no-audit --no-fund
+      # the preparation scripts' Python (line tracing, study simplification); SAM's torch is left out
+      - name: Python environment
+        run: python3 -m venv .venv-seg && .venv-seg/bin/pip install -q numpy scipy scikit-image Pillow opencv-python-headless
+      - name: WebGPU adapter
+        run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
       - name: Node tests
         run: npm test
       - name: Benchmark records and generated results
