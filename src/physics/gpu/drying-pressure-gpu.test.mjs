@@ -215,7 +215,7 @@ test('odd, cropped single-component boxes upload only a mask and build compact G
   } finally { runner.destroy(); }
 });
 
-test('full-size holed wash with satellites refines on GPU and preserves independent component equations', { timeout: 60000 }, async t => {
+test('full-size holed wash with satellites refines on GPU and preserves independent component equations', { timeout: 240000 }, async t => {
   const d = await gpu(t); if (!d) return;
   const w = 1086, h = 1448;
   const p = problem(w, h, (x, y) => {

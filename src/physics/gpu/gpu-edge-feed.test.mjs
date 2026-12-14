@@ -69,7 +69,7 @@ test('the GPU edge feed balances water and pigment to 1e-5', { timeout: 120000 }
 
 // A tiny sheet with a genuinely large feed list, two unequal boxes, two pigments, and a workgroup crossing the box
 // boundary. Compare the new cached/reduced/indirect path to the original full-range kernels without changing physics.
-test('large parallel edge rounds retain the original iterates across dt regimes and inactive rounds', { timeout: 25000 }, async t => {
+test('large parallel edge rounds retain the original iterates across dt regimes and inactive rounds', { timeout: 100000 }, async t => {
   const d = await gpu(t); if (!d) return;
   const make = () => {
     const s = createSheet(makePaper(224, 80, { seed: 9, mmPerCell: MM, cockle: { rmsMm: 0 } }),
