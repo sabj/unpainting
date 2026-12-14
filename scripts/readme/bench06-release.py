@@ -13,6 +13,8 @@ Outputs (rewritten every run, so a rerun after the last runs refreshes everythin
   README.md, bench/README.md, bench/docs/scoring.md   the blocks between <!-- rel06:NAME:start --> and :end -->
   docs/img/bench-elo-06.svg                           L4 leaderboard chart (Combined with 95% CI, Quality, Process)
   docs/img/benchmark-overview.webp                    Mittens and Prout: original, Auto 0.6, top L4 paintings
+  docs/img/bench-06-*.{webp,gif}                      bench README: the 12-painter Prout grid, what each level gets, Neon L1-L4,
+                                                      one run's test looks, and screenshots of the Graphs panels
   demos/bench-06/{index,sources,graphs}.html + img/   GitHub Pages snapshot (graphs.html = sanitized Studio Graphs)
   <post>/data/bench-06.json, <post>/images/v06/benchmark-overview.webp   Part 3 post data (with --post)
 
@@ -272,15 +274,12 @@ def md_levels(d):
 
 
 def md_ladder(d):
-    out = ["| # | Painter | Level | n | h2h matches | **Combined** (95% CI) | Quality (95% CI) | Process (95% CI) | vs-Auto-only Combined |",
-           "|---:|---|---|---:|---:|---:|---:|---:|---:|"]
+    out = ["| # | Painter | Level | n | **Combined** (95% CI) | Quality | Process |",
+           "|---:|---|---|---:|---:|---:|---:|"]
     for i, pl in enumerate(d.ranked(), 1):
         h = pl["h2h"]
-        out.append(f"| {i} | {pl['label']} | {pl['level']} | {pl['paintings']}{n_tag(pl, d, False)} | {pl['h2hMatches']} | "
-                   f"**{fmt_ci(h['c'])}** | {fmt_ci(h['q'])} | {fmt_ci(h['p'])} | {vs_c(d, pl)} |")
-    out += ["", "vs-Auto-only = the same paintings rated on their matches against Auto alone. "
-            "Its top end is squeezed: once a model beats Auto on most readings, matches against Auto can't tell two "
-            "strong models apart, which is why the head-to-head matches were added."]
+        out.append(f"| {i} | {pl['label']} | {pl['level']} | {pl['paintings']}{n_tag(pl, d, False)} | "
+                   f"**{fmt_ci(h['c'])}** | {h['q']['elo']} | {h['p']['elo']} |")
     return "\n".join(out)
 
 
@@ -491,121 +490,6 @@ def svg_chart(d, out):
 
 # ------------------------------------------------------------------ more charts (bench README)
 
-def _svg_head(W, H, title, sub):
-    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">',
-            f'<rect width="{W}" height="{H}" fill="#fbf9f5"/>',
-            f'<text x="20" y="26" font-size="15" font-weight="700" fill="#2b2723">{title}</text>',
-            f'<text x="20" y="45" font-size="11.5" fill="#6b645c">{sub}</text>']
-
-
-def _short(label):   # "Codex Astra 6.3 [Med]" -> "Astra 6.3"
-    return re.sub(r"^(Codex|Gemini 4|Gemini|Claude|Muse)\s+", "", re.sub(r"\s*\[[^\]]+\]$", "", label))
-
-
-def svg_pareto(d, out):
-    """Elo against model API cost per painting, L4 [Med], log cost axis."""
-    pts = [(pl, d.mean_cost(pl["author"], pl["level"])) for pl in d.ranked("L4")]
-    pts = [(pl, c) for pl, c in pts if c]
-    W, H, L, R, T, B = 760, 440, 70, 30, 66, 50
-    lo, hi = 0.2, 30.0
-    elo_lo, elo_hi = 500, 1300
-    sx = lambda c: L + (math.log10(c) - math.log10(lo)) / (math.log10(hi) - math.log10(lo)) * (W - L - R)
-    sy = lambda e: T + (elo_hi - e) / (elo_hi - elo_lo) * (H - T - B)
-    s = _svg_head(W, H, "Better and cheaper: Elo vs. cost per painting (L4, medium effort)", "up = better · left = cheaper · the line joins the models nothing beats on both")
-    for e in range(elo_lo, elo_hi + 1, 100):
-        s.append(f'<line x1="{L}" x2="{W - R}" y1="{sy(e):.1f}" y2="{sy(e):.1f}" stroke="{"#9a8f80" if e == 1000 else "#ece6dc"}" stroke-width="{1.3 if e == 1000 else 1}"/>'
-                 f'<text x="{L - 8}" y="{sy(e) + 4:.1f}" font-size="11" fill="#6b645c" text-anchor="end">{e}</text>')
-    for c in (0.25, 0.5, 1, 2, 5, 10, 20):
-        s.append(f'<text x="{sx(c):.1f}" y="{H - B + 18}" font-size="11" fill="#6b645c" text-anchor="middle">${c:g}</text>')
-    s.append(f'<text x="{L + 6}" y="{sy(1000) - 6:.1f}" font-size="11" fill="#6b645c">Auto 0.6 = 1000 (free)</text>')
-    front, best = [], -1
-    for pl, c in sorted(pts, key=lambda x: x[1]):
-        if pl["h2h"]["c"]["elo"] > best:
-            front.append((pl, c)); best = pl["h2h"]["c"]["elo"]
-    s.append('<polyline fill="none" stroke="#2b2723" stroke-width="1.2" stroke-dasharray="4 3" points="' +
-             " ".join(f"{sx(c):.1f},{sy(pl['h2h']['c']['elo']):.1f}" for pl, c in front) + '"/>')
-    for pl, c in pts:
-        x, y, col = sx(c), sy(pl["h2h"]["c"]["elo"]), POST_COLORS.get(pl["author"], ("#888", ""))[0]
-        s.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="{col}" stroke="#fff" stroke-width="1.2"/>'
-                 f'<text x="{x + 9:.1f}" y="{y + 4:.1f}" font-size="12" fill="#2b2723">{html.escape(_short(pl["label"]))} '
-                 f'<tspan fill="#6b645c">{pl["h2h"]["c"]["elo"]}</tspan></text>')
-    s.append(f'<text x="{(L + W - R) / 2:.0f}" y="{H - 10}" font-size="11.5" fill="#6b645c" text-anchor="middle">model API cost per painting (log scale)</text>')
-    s.append("</svg>")
-    out.write_text("\n".join(s) + "\n")
-
-
-def svg_levels(d, out):
-    """Each painter's Elo at every level it ran: one row per painter, a labelled dot per level."""
-    authors, lab = [], {}
-    for pl in d.ranked():
-        if pl["author"] not in authors:
-            authors.append(pl["author"])
-        lab[pl["author"]] = pl["label"]
-    cell = {(pl["author"], pl["level"]): pl["h2h"]["c"]["elo"] for pl in d.h2h["players"]}
-    W, L, R, T, rowh = 760, 200, 30, 66, 32
-    H = T + rowh * len(authors) + 34
-    lo, hi = 400, 1400
-    sx = lambda e: L + (e - lo) / (hi - lo) * (W - L - R)
-    s = _svg_head(W, H, "Every level", "each dot is one level's Elo (5 paintings) · grey line = Auto 0.6 = 1000")
-    for e in range(lo, hi + 1, 200):
-        s.append(f'<line x1="{sx(e):.1f}" x2="{sx(e):.1f}" y1="{T - 8}" y2="{H - 28}" stroke="{"#9a8f80" if e == 1000 else "#ece6dc"}" stroke-width="{1.3 if e == 1000 else 1}"/>'
-                 f'<text x="{sx(e):.1f}" y="{H - 12}" font-size="11" fill="#6b645c" text-anchor="middle">{e}</text>')
-    for i, a in enumerate(authors):
-        y, col = T + i * rowh + rowh / 2, POST_COLORS.get(a, ("#888", ""))[0]
-        vals = [(lv, cell[(a, lv)]) for lv in ("L1", "L2", "L3", "L4") if (a, lv) in cell]
-        s.append(f'<text x="{L - 12}" y="{y + 4:.1f}" font-size="12.5" fill="#2b2723" text-anchor="end">{html.escape(lab[a])}</text>')
-        if len(vals) > 1:
-            s.append(f'<line x1="{sx(min(v for _, v in vals)):.1f}" x2="{sx(max(v for _, v in vals)):.1f}" y1="{y:.1f}" y2="{y:.1f}" stroke="{col}" stroke-width="2" opacity="0.35"/>')
-        placed = []
-        for lv, v in sorted(vals, key=lambda x: x[1]):
-            x = sx(v); dy = 0
-            if placed and x - placed[-1][0] < 17:
-                dy = -9 if placed[-1][1] >= 0 else 9
-            placed.append((x, dy))
-            s.append(f'<circle cx="{x:.1f}" cy="{y + dy:.1f}" r="7.5" fill="{col}" stroke="#fbf9f5" stroke-width="1.2"/>'
-                     f'<text x="{x:.1f}" y="{y + dy + 3:.1f}" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">{lv}</text>')
-    s.append("</svg>")
-    out.write_text("\n".join(s) + "\n")
-
-
-def svg_effort(d, out):
-    """Effort illustration: Combined Elo per effort setting, within each Gemini model."""
-    if not d.effort:
-        return
-    cells = d.effort["cells"]
-    models = []
-    for cc in cells:
-        if cc["model"] not in models:
-            models.append(cc["model"])
-    order = ["[Lo]", "[Med]", "[Hi]", "[XHi]"]
-    W, H, L, R, T, B = 760, 360, 70, 140, 66, 46
-    lo, hi = 800, 1150
-    sx = lambda i: L + i * (W - L - R) / (len(order) - 1)
-    sy = lambda e: T + (hi - e) / (hi - lo) * (H - T - B)
-    s = _svg_head(W, H, "Effort (an illustration, not a ranking)", "Gemini L4 runs, all without the starting pictures, so each model is only compared with itself")
-    for e in range(lo, hi + 1, 50):
-        s.append(f'<line x1="{L}" x2="{W - R}" y1="{sy(e):.1f}" y2="{sy(e):.1f}" stroke="{"#9a8f80" if e == 1000 else "#ece6dc"}"/>'
-                 f'<text x="{L - 8}" y="{sy(e) + 4:.1f}" font-size="11" fill="#6b645c" text-anchor="end">{e}</text>')
-    for i, o in enumerate(order):
-        s.append(f'<text x="{sx(i):.1f}" y="{H - B + 20}" font-size="12" fill="#2b2723" text-anchor="middle">{o}</text>')
-    top = max(models, key=lambda m: sum(cc["c"]["elo"] for cc in cells if cc["model"] == m) / max(1, sum(1 for cc in cells if cc["model"] == m)))
-    for m, col in zip(models, ("#2da44e", "#1b6e34", "#7bc68f")):
-        cs = [cc for cc in cells if cc["model"] == m]
-        pts = [(order.index(cc["effort"]), cc) for cc in cs if cc["effort"] in order]
-        s.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.5" points="' + " ".join(f"{sx(i):.1f},{sy(cc['c']['elo']):.1f}" for i, cc in pts) + '"/>')
-        for i, cc in pts:
-            dy = -10 if m == top else 18
-            anchor = "start" if i == 0 else "end" if i == len(order) - 1 else "middle"
-            s.append(f'<circle cx="{sx(i):.1f}" cy="{sy(cc["c"]["elo"]):.1f}" r="5" fill="{col}"/>'
-                     f'<text x="{sx(i) + (6 if i == 0 else 0):.1f}" y="{sy(cc["c"]["elo"]) + dy:.1f}" font-size="11" fill="#2b2723" text-anchor="{anchor}">{cc["c"]["elo"]} · {money(cc.get("costUSD"))}</text>')
-        i, cc = pts[-1]
-        s.append(f'<text x="{sx(i) + 12:.1f}" y="{sy(cc["c"]["elo"]) + (4 if m == top else 16):.1f}" font-size="12.5" font-weight="700" fill="{col}">{html.escape(m)}</text>')
-    s.append("</svg>")
-    out.write_text("\n".join(s) + "\n")
-
-
-# ------------------------------------------------------------------ images
-
 def save_webp(src, dst, max_px, quality):
     from PIL import Image
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -763,44 +647,66 @@ def process_grid(d, out_dir):
                 continue
             fm = film(painting_png(r))
             tiles.append((f"{GRID_NAME[author]} · L4", str(pl["h2h"]["c"]["elo"]), fm[0], False, fm[1]))
-    W, pad, gap = 836, 4, 4
-    tw = (W - 2 * pad - 2 * gap) // 3
-    th = tw   # square: GRID_CROP is square on a 3:4 sheet
-    H = 2 * pad + 3 * th + 2 * gap
-    band = 22
-    fpath = "/System/Library/Fonts/Helvetica.ttc"
+    frames = render_grid(tiles, cols=3, W=836, crop=GRID_CROP, aspect=1.0)
+    save_anim(frames, out_dir, "mittens-process-l4", gif_scale=0.8)
+    return frames
 
-    def font(sz, bold=False):
-        try:
-            return ImageFont.truetype(fpath, sz, index=1 if bold else 0)
-        except Exception:
-            return ImageFont.load_default()
 
+def _font(sz, bold=False):
+    from PIL import ImageFont
+    try:
+        return ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", sz, index=1 if bold else 0)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _text_w(dr, t, f):
+    return dr.textbbox((0, 0), t, font=f)[2] if t else 0
+
+
+def render_grid(tiles, cols, W, crop=(0, 0, 1, 1), aspect=None, pad=4, gap=4, band=22, steps=GRID_STEPS):
+    """Animated tiles painting together: `tiles` = (label, right, frame paths, reference?, strokes so far per step).
+    Every tile uses the same crop; a label band on top (label left, number right), a live stroke counter bottom right,
+    a thin warm border on reference tiles. Returns the RGB frames."""
+    from PIL import Image, ImageDraw
+    tw = (W - 2 * pad - (cols - 1) * gap) // cols
+    if aspect is None:   # tile height from the first picture's cropped shape
+        first = next(fr[0] for _, _, fr, _, _ in tiles if fr)
+        with Image.open(first) as im:
+            w, h = im.size
+        aspect = (h * (crop[3] - crop[1])) / (w * (crop[2] - crop[0]))
+    th = round(tw * aspect)
+    rows = -(-len(tiles) // cols)
+    H = 2 * pad + rows * th + (rows - 1) * gap
     cache = {}
 
     def fit(path):
         if path not in cache:
             im = Image.open(path).convert("RGB")
             w, h = im.size
-            im = im.crop((round(w * GRID_CROP[0]), round(h * GRID_CROP[1]), round(w * GRID_CROP[2]), round(h * GRID_CROP[3])))
+            im = im.crop((round(w * crop[0]), round(h * crop[1]), round(w * crop[2]), round(h * crop[3])))
+            w, h = im.size   # a picture of another shape (the original) is cut to the tile's shape, never stretched
+            if abs(w / h - tw / th) > 0.01:
+                if w / h > tw / th:
+                    nw = round(h * tw / th)
+                    im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+                else:
+                    nh = round(w * th / tw)
+                    im = im.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
             cache[path] = im.resize((tw, th), Image.Resampling.LANCZOS)
         return cache[path]
 
-    def text_w(dr, t, f):
-        return dr.textbbox((0, 0), t, font=f)[2] if t else 0
-
-    # the band for each tile is the same every frame: draw it once as an RGBA overlay
-    overlays = []
+    overlays = []   # the band is the same every frame: draw it once as an RGBA overlay
     for label, right, fr, ref, _ in tiles:
         ov = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
         dr = ImageDraw.Draw(ov)
         dr.rectangle([0, 0, tw, band], fill=(24, 20, 16, 160))
-        rf = font(13, True)
-        rw = text_w(dr, right, rf)
+        rf = _font(13, True)
+        rw = _text_w(dr, right, rf)
         sz = 13
-        while sz > 8 and text_w(dr, label, font(sz, True)) > tw - rw - 20:
+        while sz > 8 and _text_w(dr, label, _font(sz, True)) > tw - rw - 20:
             sz -= 1
-        dr.text((7, 4 + (13 - sz) / 2), label, font=font(sz, True), fill=(255, 255, 255, 255))
+        dr.text((7, 4 + (13 - sz) / 2), label, font=_font(sz, True), fill=(255, 255, 255, 255))
         if right:
             dr.text((tw - 7 - rw, 4), right, font=rf, fill=(255, 214, 160, 255))
         if ref:
@@ -808,35 +714,264 @@ def process_grid(d, out_dir):
         overlays.append(ov)
 
     frames = []
-    for k in range(GRID_STEPS):
+    for k in range(steps):
         cv = Image.new("RGB", (W, H), (251, 249, 245))
         for n, (label, right, fr, ref, counts) in enumerate(tiles):
-            x0, y0 = pad + (n % 3) * (tw + gap), pad + (n // 3) * (th + gap)
+            x0, y0 = pad + (n % cols) * (tw + gap), pad + (n // cols) * (th + gap)
             tile = fit(fr[min(k, len(fr) - 1)]).copy() if fr else Image.new("RGB", (tw, th), (242, 239, 233))
             tile.paste(overlays[n], (0, 0), overlays[n])
             if counts:
                 txt = f"{counts[min(k, len(counts) - 1)]:,} strokes"
-                cf = font(10, True)
-                cw = text_w(ImageDraw.Draw(tile), txt, cf)
+                cf = _font(10, True)
+                cw = _text_w(ImageDraw.Draw(tile), txt, cf)
                 chip = Image.new("RGBA", (cw + 12, 17), (24, 20, 16, 160))
                 ImageDraw.Draw(chip).text((6, 2), txt, font=cf, fill=(255, 255, 255, 255))
                 tile.paste(chip, (tw - cw - 12 - 4, th - 17 - 4), chip)
             cv.paste(tile, (x0, y0))
         frames.append(cv)
+    return frames
+
+
+def save_anim(frames, out_dir, stem, gif_scale=0.8, quality=80, colors=128):
+    """Animated WebP + a smaller GIF fallback; the last frame is held GRID_HOLD_MS. Warns over 8 MB."""
+    from PIL import Image
     out_dir.mkdir(parents=True, exist_ok=True)
-    durations = [GRID_MS] * (GRID_STEPS - 1) + [GRID_HOLD_MS]
-    frames[0].save(out_dir / "mittens-process-l4.webp", save_all=True, append_images=frames[1:], duration=durations,
-                   loop=0, quality=80, method=4)
-    gw, gh = round(W * 0.8), round(H * 0.8)   # the GIF fallback is smaller to stay under 8 MB
-    pal = [f.resize((gw, gh), Image.Resampling.LANCZOS).quantize(colors=128, method=Image.Quantize.MEDIANCUT,
+    durations = [GRID_MS] * (len(frames) - 1) + [GRID_HOLD_MS]
+    frames[0].save(out_dir / f"{stem}.webp", save_all=True, append_images=frames[1:], duration=durations,
+                   loop=0, quality=quality, method=4)
+    W, H = frames[0].size
+    gw, gh = round(W * gif_scale), round(H * gif_scale)
+    pal = [f.resize((gw, gh), Image.Resampling.LANCZOS).quantize(colors=colors, method=Image.Quantize.MEDIANCUT,
                                                                  dither=Image.Dither.NONE) for f in frames]
-    pal[0].save(out_dir / "mittens-process-l4.gif", save_all=True, append_images=pal[1:], duration=durations, loop=0,
+    pal[0].save(out_dir / f"{stem}.gif", save_all=True, append_images=pal[1:], duration=durations, loop=0,
                 optimize=True, disposal=1)
-    for f in ("mittens-process-l4.webp", "mittens-process-l4.gif"):
+    for f in (f"{stem}.webp", f"{stem}.gif"):
         mb = (out_dir / f).stat().st_size / 1e6
         if mb > 8:
             warn(f"{f} is {mb:.1f} MB (over 8 MB)")
+
+
+# ------------------------------------------------------------------ bench README pictures
+
+BENCH_GRID_SUBJECT = "prout-laundresses-qs"   # where the differences read best (checked by eye on a contact sheet)
+BENCH_GRID = [("astra63-m", "L3"), ("astra63-m", "L4"), ("sol62-m", "L2"), ("carbon-high", "L3"), ("carbon-m", "L4"),
+              ("fable-m", "L4"), ("opus-m", "L3"), ("neon-m", "L1"), ("wonderfull-m", "L3"), ("sonnet-m", "L4")]   # best to worst, every level
+LEVEL_RUN = ("mittens-closeup-qs", "neon-m")   # the one model that ran L1-L4 at the same effort
+LOOKS_RUN = ("mittens-closeup-qs", "astra63-m", "L4")
+
+
+def short_name(author):
+    """'Astra 6.3 [Med]' from the ladder label 'Codex Astra 6.3 [Med]' (tool name dropped)."""
+    lab = next(pl["label"] for (a, _), pl in DATA_REF[0].players.items() if a == author)
+    lab = re.sub(r"^Gemini 4 (\S+)", r"\1 4", lab)   # 'Gemini 4 Neon [Med]' -> 'Neon 4 [Med]', as in the README grid
+    return re.sub(r"^(Codex|Claude|Muse)\s+", "", lab).strip()
+
+
+DATA_REF = [None]
+
+
+def run_row(d, sid, author, level):
+    return next((p for p in d.rows if p["subject"] == sid and p["author"] == author and p["level"] == level
+                 and not p.get("failed")), None)
+
+
+def _film(png):
+    paths, idx = equal_progress_frames(png, GRID_STEPS)
+    counts = strokes_at(Path(png).parent, idx)
+    if counts is None:
+        warn(f"{png}: no per-frame stroke record; its counter is left off")
+    return paths, counts
+
+
+def bench_grid(d, out_dir):
+    """Twelve tiles painting Prout together: the original, Auto 0.6, and ten cells from best to worst."""
+    sid = BENCH_GRID_SUBJECT
+    target = next(MAIN / t for s_, _, _, t, _ in CORE5 if s_ == sid)
+    auto = next(p for p in d.rows if p.get("auto") and p["subject"] == sid)
+    fa = _film(painting_png(auto))
+    tiles = [(f"{ref_name(sid)} · Prout", "", [target], True, None), ("Auto 0.6", "1000", fa[0], True, fa[1])]
+    for author, level in BENCH_GRID:
+        pl, r = d.players.get((author, level)), run_row(d, sid, author, level)
+        if not pl or not r or not painting_png(r):
+            warn(f"bench grid: no {author} {level} painting of {sid}")
+            continue
+        f = _film(painting_png(r))
+        tiles.append((f"{short_name(author)} · {level}", str(pl["h2h"]["c"]["elo"]), f[0], False, f[1]))
+    frames = render_grid(tiles, cols=4, W=1040)
+    save_anim(frames, out_dir, "bench-06-grid", gif_scale=0.6, quality=72, colors=96)
     return frames
+
+
+def neon_levels(d, out_dir):
+    """The same model at L1-L4 on the same picture, painting side by side, with its Elo per level."""
+    sid, author = LEVEL_RUN
+    target = next(MAIN / t for s_, _, _, t, _ in CORE5 if s_ == sid)
+    tiles = [(ref_name(sid), "", [target], True, None)]
+    for level in ("L1", "L2", "L3", "L4"):
+        pl, r = d.players.get((author, level)), run_row(d, sid, author, level)
+        if not pl or not r or not painting_png(r):
+            warn(f"levels row: no {author} {level} painting of {sid}")
+            continue
+        f = _film(painting_png(r))
+        tiles.append((f"{short_name(author)} · {level}", str(pl["h2h"]["c"]["elo"]), f[0], False, f[1]))
+    frames = render_grid(tiles, cols=5, W=1040, crop=GRID_CROP, aspect=1.0)
+    save_anim(frames, out_dir, "bench-06-levels-neon", gif_scale=0.8)
+    return frames
+
+
+def _thumb(path, w, h, fade=False, border=False):
+    from PIL import Image, ImageDraw
+    im = Image.open(path).convert("RGB")
+    im.thumbnail((w, h), Image.Resampling.LANCZOS)
+    cv = Image.new("RGB", (w, h), (251, 249, 245))
+    cv.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+    if fade:
+        cv = Image.blend(cv, Image.new("RGB", (w, h), (251, 249, 245)), 0.45)
+    if border:
+        ImageDraw.Draw(cv).rectangle([0, 0, w - 1, h - 1], outline=(200, 140, 70), width=3)
+    return cv
+
+
+def _commands(cmd_file, n=9, width=31):
+    """The first few ./unpaint and python commands the model actually ran (its own log), one line each."""
+    out = []
+    for block in Path(cmd_file).read_text().split("\n---\n"):
+        line = block.strip().splitlines()[0] if block.strip() else ""
+        line = re.sub(r"^/bin/zsh -lc ['\"]?", "", line)
+        for part in re.split(r"\s*&&\s*", line):
+            part = part.strip().strip("'\"")
+            if part.startswith(("./unpaint", "python3 ")) and not part.startswith("python3 -c") and part not in out:
+                out.append(part if len(part) <= width else part[:width - 1] + "…")
+        if len(out) >= n:
+            break
+    return out[:n]
+
+
+def levels_figure(d, out):
+    """What each level gets: the pictures actually handed to the model at L1, L2, L3 (the run's sent/ folder) and,
+    at L4, the same pictures plus a terminal (the first commands from the L4 run's own log)."""
+    from PIL import Image, ImageDraw
+    sid, author = LEVEL_RUN
+    runs = {lv: local_folder(run_row(d, sid, author, lv)["id"], sid) for lv in ("L1", "L2", "L3", "L4")}
+    names = [("source.jpg", "the picture"), ("study_1.jpg", "study 1"), ("study_2.jpg", "study 2"), ("study_3.jpg", "study 3"),
+             ("drawing.jpg", "drawing"), ("traced-shapes.jpg", "traced shapes"), ("auto-painting.jpg", "Auto's painting")]
+    have = {lv: [n for n in names if (runs[lv] / "author/sent" / n[0]).is_file()] for lv in ("L1", "L2", "L3")}
+    head = [("L1", "the picture"), ("L2", "+ three colour studies"), ("L3", "+ drawing, shapes, Auto's painting"),
+            ("L4", "same pictures + a terminal")]
+    sub = ["writes a painting script, a few rounds"] * 3 + ["tests as it goes"]
+    colw, gap, pad, top = 300, 22, 18, 128
+    tw, th = 136, 179
+    W = 2 * pad + 4 * colw + 3 * gap
+    rows = max(-(-len(v) // 2) for v in have.values())
+    H = top + rows * (th + 30) + pad
+    cv = Image.new("RGB", (W, H), (251, 249, 245))
+    dr = ImageDraw.Draw(cv)
+    prev = set()
+    for c, lv in enumerate(("L1", "L2", "L3", "L4")):
+        x0 = pad + c * (colw + gap)
+        dr.text((x0, 10), lv, font=_font(40, True), fill=(40, 32, 26))
+        hf = 19
+        while hf > 13 and _text_w(dr, head[c][1], _font(hf, True)) > colw:
+            hf -= 1
+        dr.text((x0, 62), head[c][1], font=_font(hf, True), fill=(40, 32, 26))
+        dr.text((x0, 90), sub[c], font=_font(16), fill=(120, 110, 100))
+        if lv != "L4":
+            items = have[lv]
+            for k, (f, cap) in enumerate(items):
+                x, y = x0 + (k % 2) * (tw + 14), top + (k // 2) * (th + 30)
+                new = f not in prev
+                cv.paste(_thumb(runs[lv] / "author/sent" / f, tw, th, fade=not new, border=new), (x, y))
+                dr.text((x, y + th + 3), cap, font=_font(15, new), fill=(40, 32, 26) if new else (150, 140, 130))
+            prev |= {f for f, _ in items}
+        else:
+            sw, sh = 88, 116
+            for k, (f, cap) in enumerate(have["L3"]):
+                x, y = x0 + (k % 3) * (sw + 18), top + (k // 3) * (sh + 10)
+                cv.paste(_thumb(runs["L3"] / "author/sent" / f, sw, sh, fade=True), (x, y))
+            ty = top + 3 * (sh + 10) + 14
+            cmds = _commands(runs["L4"] / "author/S.commands.txt")
+            dr.rounded_rectangle([x0, ty, x0 + colw, ty + 52 + 25 * len(cmds)], radius=8, fill=(30, 30, 34))
+            dr.text((x0 + 12, ty + 12), "its terminal, from the run log:", font=_font(15, True), fill=(255, 190, 120))
+            for k, cmd in enumerate(cmds):
+                dr.text((x0 + 12, ty + 42 + k * 25), "$ " + cmd, font=_font(15), fill=(225, 225, 230))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cv.save(out, "WEBP", quality=86, method=6)
+
+
+def looks_strip(d, out):
+    """One L4 run's test looks in order (author/look-paints/N-N/painting.png), then the final painting."""
+    from PIL import Image
+    sid, author, level = LOOKS_RUN
+    f = local_folder(run_row(d, sid, author, level)["id"], sid)
+    looks = {}
+    for line in (f / "author/looks.jsonl").read_text().splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if "look" in j and "size" in j:
+            looks[j["look"]] = j
+    lp = sorted((int(p.name.split("-")[0]), p) for p in (f / "author/look-paints").iterdir() if p.is_dir())
+    tiles = []
+    for n, p in lp:
+        if not (p / "painting.png").is_file():
+            continue
+        j = looks.get(n, {})
+        what = {"half": "half size", "full": "full size, a part"}.get(j.get("size"), "")
+        tiles.append((f"Look {n}" + (f" · {what}" if what else ""), "", [p / "painting.png"], False, None))
+    tiles.append(("Final", "", [f / "plate/painting.png"], True, None))
+    frames = render_grid(tiles, cols=3, W=900, crop=GRID_CROP, aspect=1.0, steps=1)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(out, "WEBP", quality=84, method=6)
+    return len(tiles) - 1
+
+
+def _trim_bottom(im, margin=28):
+    """Cut the empty panel background under a chart (the panel's box can be taller than its chart)."""
+    from PIL import ImageStat
+    w, h = im.size
+    y = h - 1
+    while y > h // 3:
+        row = im.crop((w // 10, y, w - w // 10, y + 1))
+        if max(hi - lo for lo, hi in ImageStat.Stat(row).extrema) > 24:
+            break
+        y -= 1
+    return im.crop((0, 0, w, min(h, y + margin))) if y + margin < h - 4 else im
+
+
+def studio_shots():
+    """Screenshots of the real Graphs panels (scripts/readme/shoot-graphs.mjs), saved as WebP for the bench README."""
+    import subprocess
+    from PIL import Image
+    nm = REPO / "node_modules"
+    made = False
+    if not nm.exists() and (MAIN / "node_modules").is_dir():
+        nm.symlink_to(MAIN / "node_modules")
+        made = True
+    try:
+        subprocess.run(["node", str(REPO / "scripts/readme/shoot-graphs.mjs")], check=True, cwd=REPO)
+    finally:
+        if made:
+            nm.unlink()
+    for name in ("leaderboard", "pareto", "levels", "effort"):
+        png = IMG / f"bench-06-{name}.png"
+        if png.is_file():
+            im = Image.open(png).convert("RGB")
+            im = _trim_bottom(im)
+            if im.width > 1800:
+                im = im.resize((1800, round(im.height * 1800 / im.width)), Image.Resampling.LANCZOS)
+            im.save(IMG / f"bench-06-{name}.webp", "WEBP", quality=88, method=6)
+            png.unlink()
+        else:
+            warn(f"Graphs screenshot {png.name} missing")
+
+
+def bench_pictures(d):
+    DATA_REF[0] = d
+    bench_grid(d, IMG)
+    neon_levels(d, IMG)
+    levels_figure(d, IMG / "bench-06-levels-what.webp")
+    looks_strip(d, IMG / "bench-06-looks.webp")
 
 
 # ------------------------------------------------------------------ Pages
@@ -1110,15 +1245,15 @@ def main():
                     "--h2h", str(H2H), "--out", str(IMG / "auto-evolution.svg")], check=True)
     write_markdown(d)
     svg_chart(d, IMG / "bench-elo-06.svg")
-    svg_pareto(d, IMG / "bench-pareto-06.svg")
-    svg_levels(d, IMG / "bench-levels-06.svg")
-    svg_effort(d, IMG / "bench-effort-06.svg")
     post = None if a.no_post or not a.post else Path(a.post)
     if not a.no_images:
         process_grid(d, IMG)
+        bench_pictures(d)
         outs = [IMG / "benchmark-overview.webp"] + ([post / "images/v06/benchmark-overview.webp"] if post else [])
         overview(d, outs)
     pages(d, images=not a.no_images)
+    if not a.no_images:
+        studio_shots()   # after graphs.html is written: the bench README shows Studio's own charts
     if post:
         post_data(d, post)
         for f in ("bench-elo-06.svg", "mittens-process-l4.webp", "auto-evolution.svg"):   # the post shows the same images

@@ -50,8 +50,8 @@ A passage:
 |---|---|
 | `id`, `what`, `why` | its name, and notes for people and judges |
 | `stage` | the order of work. 1 is the first pale washes, 2 the main colours and large masses, 3 shadows and glazes, 4 small touches, 5 darks and accents |
-| `kind` | `wash`: an area filled with overlapping strokes (lanes). By default the lanes follow the shape's own flow; a number in `handling.direction` lays them straight at that angle, and `"form"` asks for the shape's flow explicitly. The lanes take the wash's `path`, `pressure` and `mark`, so a wash can curve and swell. Its outline is irregular, not the exact polygon. `strokes`: a few separate strokes. `touches`: short marks scattered as a hand would. `lines`: a line drawn along each of `paths`. `erase`: pencil rubbed out. `lift`: paint taken off with a clean damp brush. `blot`: a tissue pressed on a wet wash to take its water and paint back |
-| `region`, `regions` | polygons that place the strokes. They guide the hand and never cut off a stroke |
+| `kind` | `wash`: an area filled with overlapping strokes (lanes). By default the lanes follow the shape's own flow; a number in `handling.direction` lays them straight at that angle, and `"form"` asks for the shape's flow explicitly. The lanes take the wash's `path`, `pressure` and `mark`, so a wash can curve and swell. Its outline comes out irregular. `strokes`: a few separate strokes. `touches`: short marks scattered as a hand would. `lines`: a line drawn along each of `paths`. `erase`: pencil rubbed out. `lift`: paint taken off with a clean damp brush. `blot`: a tissue pressed on a wet wash to take its water and paint back |
+| `region`, `regions` | polygons that place the strokes. They guide the hand and don't clip strokes |
 | `paths` | polylines, for `lines` |
 | `strokes` | strokes written one at a time: `{points: [[x, y, pressure], ...]}`, with at least two points and a pressure from 0 to 1. An optional fourth number is the hand's speed in mm/s. A stroke may name its own `brush` |
 | `count`, `character` | for a group of strokes or touches: how many there are, and `size` (even, varied), `spread` (scattered, clustered, along a line), `denser` (top, bottom, left, right, edges, middle) |
@@ -79,7 +79,7 @@ A `blot` passage presses a crumpled tissue on the wash laid just before it, whil
 
 | Field | For a blot |
 |---|---|
-| `region`, `regions` | the area pressed over: the painter sets overlapping presses down inside it until it is covered. The lifted shape has the tissue's torn, soft-crisp edge, not the polygon's |
+| `region`, `regions` | the area pressed over: the painter sets overlapping presses down inside it until it is covered. The lifted shape has the tissue's torn, soft-crisp edge |
 | `strokes` | instead of a region: each is one press `{at: [x, y]}` or a row of presses along `{points: [[x, y], ...]}` (no pressures) |
 | `widthMm` | the tissue pad, 3 to 80 (default 18) |
 | `handling.pressure` or `strength` | the firmness, said once: `light`, `medium` (the default) or `firm`, or a number above 0 and up to 1. A medium or firm press takes all the free water where it touches; a light one leaves some and touches unevenly |

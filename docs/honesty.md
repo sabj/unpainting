@@ -8,7 +8,7 @@ A model's script gets no masking fluid made from the target's whites. It has to 
 |---|---|
 | `gentle` (default) | blocked; looks at a whole shape allowed |
 | `hard` (or `strict`) | like `gentle`, capped at `--lookbudget N` looks (default 2,500) |
-| `warn` | recorded, not blocked, for debugging |
+| `warn` | recorded only, for debugging |
 | `off` | no guard |
 
 In a blocking mode, reading a single cell stops the run. Each run writes `target-guard.json` (mode, looks, blocked reads, and a verdict: `painted`, `copied` or `unguarded`) and `cheat-risk.json`.

@@ -4,11 +4,13 @@ Judges only see a painting after it's dry, and nothing they say goes back into t
 
 ## Elo
 
-Every painting plays matches against other paintings of the same picture: against Auto 0.6 and against other models. A match is worth the share of the judges' readings it wins. One fit turns the matches into three ratings, with Auto 0.6 at 1000:
+Every painting plays matches against other paintings of the same picture: against Auto 0.6 and against other models. A match is worth the share of the judges' readings it wins. One fit turns the matches into three ratings, with Auto 0.6 at 1000.
 
-- **Quality:** the two finished paintings side by side with the target, whole and as a 1:1 detail crop, so speckle can't hide in a downscale. Each pair is read 4 times, shown both ways round.
-- **Process:** the two build-ups as films (paper, drawing, ten stills, finish). The judge picks the one that looks more like a person painting ([rubric](../bench/docs/human-ness-rubric-06.md)).
-- **Combined:** each match scored as the average of its quality and process result, then fitted once.
+| Rating | What the judges compare |
+|---|---|
+| Quality | the two finished paintings beside the target, whole and as a 1:1 detail crop so speckle can't hide in a downscale; each pair is read 4 times, shown both ways round |
+| Process | the two build-ups as films (paper, drawing, ten stills, finish); the judge picks the one that looks more like a person painting ([rubric](../bench/docs/human-ness-rubric-06.md)) |
+| Combined | each match scored as the average of its quality and process results, then fitted once |
 
 A failed run counts as a lost match. +200 means winning about 3 matches in 4.
 
