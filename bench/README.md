@@ -1,10 +1,30 @@
 # unpaint-bench
 
-AI models paint the same pictures as Auto, with the same brush and pen. They can look at the picture but can't read its pixels with code. Two open judges (Qwen 3.8 27B and Gemma 4 31B) compare two paintings at a time: which finished painting is better, and which build-up looks more like a person painting. Every painting is one match, against Auto or another model. That gives an Elo ladder with Auto 0.6 at 1000.
+AI models paint the same pictures as Auto, with the same brush and pen. Two open judges look at two paintings at a time and pick the better painting and the more human build-up. Auto 0.6 = 1000; each painting is one match.
 
-Only Codex Astra 6.3 clearly beats Auto. The middle four are close. Look at the paintings in the [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/).
+<p align="center"><picture><source srcset="../docs/img/bench-06-grid.webp" type="image/webp"><img src="../docs/img/bench-06-grid.gif" width="1000" alt="Prout's Laundresses painted at once by Auto 0.6 and ten model runs, from blank paper to finished, each tile with its Elo"></picture></p>
 
-<p align="center"><img src="../docs/img/bench-elo-06.svg" width="900" alt="0.6 L4 leaderboard: Combined Elo with 95% intervals, plus Quality and Process Elo, against Auto 0.6 at 1000"></p>
+Prout, ten models and Auto painting at once. The number is Elo. Original: Samuel Prout, Laundresses before the Wasserturm, Nuremberg (National Gallery of Art, Washington).
+
+Only Codex Astra 6.3 clearly beats Auto. Click through every painting in the [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/).
+
+## What each level gets
+
+<p align="center"><img src="../docs/img/bench-06-levels-what.webp" width="1000" alt="The pictures handed to the model at L1, L2, L3 and L4: the source; plus three colour studies; plus a drawing, traced shapes and Auto's painting; at L4 the same pictures plus a terminal"></p>
+
+The real files from one run. At L4 the model also gets a terminal, so it can test as it goes.
+
+<p align="center"><picture><source srcset="../docs/img/bench-06-levels-neon.webp" type="image/webp"><img src="../docs/img/bench-06-levels-neon.gif" width="1000" alt="Gemini 4 Neon painting Mittens at L1, L2, L3 and L4 side by side, with its Elo at each level"></picture></p>
+
+Same model, same picture, L1 to L4. More help isn't always better. Target: photo by Sam Jackson, made into a watercolour image with an image generator.
+
+## The test looks
+
+<p align="center"><img src="../docs/img/bench-06-looks.webp" width="760" alt="Codex Astra 6.3's eight test looks at L4 on Mittens, in order, then its final painting"></p>
+
+At L4 the model can paint test versions whenever it wants (about ten half-size looks). This is Astra 6.3 checking its Mittens eight times, then the final.
+
+## L4 leaderboard (medium effort)
 
 <!-- rel06:headline:start -->
 | # | Painter | n | **Combined** (95% CI) | Quality | Process | $ / painting |
@@ -22,50 +42,50 @@ Only Codex Astra 6.3 clearly beats Auto. The middle four are close. Look at the 
 $ = model API cost per painting, not counting turns spent waiting for renders.
 <!-- rel06:headline:end -->
 
-<p align="center"><img src="../docs/img/bench-pareto-06.svg" width="760" alt="Elo against model API cost per painting at L4"></p>
+<p align="center"><img src="../docs/img/bench-06-leaderboard.webp" width="900" alt="L4 leaderboard: each model's Elo, with its five paintings as small dots"></p>
 
-<p align="center"><img src="../docs/img/bench-levels-06.svg" width="760" alt="Each painter's Elo at every level it ran"></p>
+<p align="center"><img src="../docs/img/bench-06-pareto.webp" width="900" alt="Elo against model API cost per painting at L4"></p>
+
+<p align="center"><img src="../docs/img/bench-06-levels.webp" width="900" alt="Each model's Elo at every level it ran"></p>
 
 L3 is often the best level. It makes the model look at its painting every round; at L4 it can skip that.
 
-<p align="center"><img src="../docs/img/bench-effort-06.svg" width="760" alt="Gemini Elo by effort setting, within each model"></p>
+<p align="center"><img src="../docs/img/bench-06-effort.webp" width="900" alt="Gemini Elo by effort setting"></p>
 
-More effort helps Neon. Carbon is the same at medium and high, and medium costs more.
+Effort, for Gemini only. These are the first L4 runs, made without the starting pictures, so only compare within a model.
 
-<details><summary>Every cell, both ladders</summary>
+<details><summary>Every model at every level</summary>
 
 <!-- rel06:ladder:start -->
-| # | Painter | Level | n | h2h matches | **Combined** (95% CI) | Quality (95% CI) | Process (95% CI) | vs-Auto-only Combined |
-|---:|---|---|---:|---:|---:|---:|---:|---:|
-| 1 | Codex Astra 6.3 [Med] | L3 | 5 | 16 | **1334 (1226–1512)** | 1443 (1287–1747) | 1271 (1163–1461) | 1255 |
-| 2 | Codex Astra 6.3 [Med] | L4 | 5 | 38 | **1210 (1114–1327)** | 1329 (1234–1501) | 1143 (998–1327) | 1104 |
-| 3 | Codex Astra 6.3 [Med] | L2 | 5 | 19 | **1137 (1085–1192)** | 1414 (1256–1706) | 956 (862–1045) | 1104 |
-| 4 | Codex Sol 6.2 [Med] | L2 | 5 | 20 | **1089 (952–1267)** | 1165 (1001–1327) | 1032 (814–1268) | 1029 |
-| 5 | Gemini 4 Carbon [Hi] | L3 | 5 | 37 | **1053 (947–1152)** | 1090 (1006–1190) | 1027 (853–1231) | 956 |
-| 6 | Gemini 4 Carbon [Med] | L4 | 5 | 37 | **1021 (867–1195)** | 1012 (733–1289) | 1032 (919–1148) | 1029 |
-| 7 | Gemini 4 Carbon [Hi] | L2 | 5 | 45 | **1019 (921–1100)** | 960 (863–1040) | 1071 (933–1217) | 971 |
-| 8 | Codex Sol 6.1 [Med] | L3 | 5 | 28 | **1016 (811–1156)** | 1071 (848–1318) | 975 (735–1199) | 919 |
-| 9 | Gemini 4 Carbon [Hi] | L1 | 5 | 34 | **1011 (912–1099)** | 974 (852–1089) | 1049 (869–1241) | 964 |
-| 10 | Codex Astra 6.2 [Med] | L2 | 5 | 27 | **996 (910–1095)** | 1123 (1033–1224) | 873 (710–1024) | 964 |
-| 11 | Claude Fable 5.2 [Med] | L4 | 5 | 47 | **988 (893–1065)** | 964 (792–1089) | 1010 (910–1103) | 971 |
-| 12 | Codex Astra 6.2 [Med] | L4 | 5 | 38 | **980 (902–1051)** | 1081 (970–1200) | 888 (700–1023) | 986 |
-| 13 | Claude Opus 5.5 [Med] | L3 | 5 | 21 | **969 (793–1162)** | 997 (794–1335) | 942 (737–1135) | 1014 |
-| 14 | Gemini 4 Neon [Med] | L4 | 5 | 41 | **968 (880–1056)** | 882 (689–997) | 1043 (855–1233) | 896 |
-| 15 | Codex Sol 6.1 [Med] | L2 | 5 | 24 | **938 (844–1005)** | 926 (820–1004) | 946 (784–1074) | 978 |
-| 16 | Gemini 4 Neon [Med] | L2 | 5 | 29 | **912 (817–1004)** | 799 (673–874) | 1000 (860–1153) | 863 |
-| 17 | Claude Opus 5.5 [Med] | L4 | 5 | 46 | **896 (826–950)** | 779 (616–873) | 987 (890–1084) | 903 |
-| 18 | Claude Opus 5.5 [Med] | L2 | 5 | 31 | **862 (660–1111)** | 786 (526–1101) | 910 (681–1171) | 863 |
-| 19 | Codex Sol 6.2 [Med] | L3 | 5 *(1 failure)* | 26 | **852 (665–1007)** | 855 (681–999) | 836 (582–1065) | 911 |
-| 20 | Gemini 4 Neon [Med] | L3 | 5 | 34 | **826 (723–940)** | 739 (552–889) | 886 (722–1027) | 863 |
-| 21 | Gemini 4 Neon [Med] | L1 | 5 | 20 | **805 (600–953)** | 745 (442–931) | 842 (562–1023) | 863 |
-| 22 | Codex Sol 6.2 [Med] | L4 | 5 | 36 | **781 (665–895)** | 694 (517–856) | 834 (694–969) | 837 |
-| 23 | Claude Sonnet 5.5 [Med] | L3 | 5 | 35 | **748 (516–930)** | 563 (178–817) | 865 (673–1007) | 789 |
-| 24 | Muse Wonder Full [Med] | L3 | 5 | 26 | **708 (560–840)** | 493 (180–648) | 851 (709–1017) | 779 |
-| 25 | Muse Wonder Full [Med] | L2 | 5 | 22 | **628 (519–704)** | 585 (387–725) | 611 (445–708) | 678 |
-| 26 | Claude Sonnet 5.5 [Med] | L4 | 5 | 20 | **560 (445–646)** | 327 (57–475) | 686 (534–807) | 626 |
-| 27 | Claude Sonnet 5.5 [Med] | L2 | 5 | 21 | **509 (341–627)** | 268 (4–391) | 639 (401–797) | 662 |
-
-vs-Auto-only = the same paintings rated on their matches against Auto alone. Its top end is squeezed: once a model beats Auto on most readings, matches against Auto can't tell two strong models apart, which is why the head-to-head matches were added.
+| # | Painter | Level | n | **Combined** (95% CI) | Quality | Process |
+|---:|---|---|---:|---:|---:|---:|
+| 1 | Codex Astra 6.3 [Med] | L3 | 5 | **1334 (1226–1512)** | 1443 | 1271 |
+| 2 | Codex Astra 6.3 [Med] | L4 | 5 | **1210 (1114–1327)** | 1329 | 1143 |
+| 3 | Codex Astra 6.3 [Med] | L2 | 5 | **1137 (1085–1192)** | 1414 | 956 |
+| 4 | Codex Sol 6.2 [Med] | L2 | 5 | **1089 (952–1267)** | 1165 | 1032 |
+| 5 | Gemini 4 Carbon [Hi] | L3 | 5 | **1053 (947–1152)** | 1090 | 1027 |
+| 6 | Gemini 4 Carbon [Med] | L4 | 5 | **1021 (867–1195)** | 1012 | 1032 |
+| 7 | Gemini 4 Carbon [Hi] | L2 | 5 | **1019 (921–1100)** | 960 | 1071 |
+| 8 | Codex Sol 6.1 [Med] | L3 | 5 | **1016 (811–1156)** | 1071 | 975 |
+| 9 | Gemini 4 Carbon [Hi] | L1 | 5 | **1011 (912–1099)** | 974 | 1049 |
+| 10 | Codex Astra 6.2 [Med] | L2 | 5 | **996 (910–1095)** | 1123 | 873 |
+| 11 | Claude Fable 5.2 [Med] | L4 | 5 | **988 (893–1065)** | 964 | 1010 |
+| 12 | Codex Astra 6.2 [Med] | L4 | 5 | **980 (902–1051)** | 1081 | 888 |
+| 13 | Claude Opus 5.5 [Med] | L3 | 5 | **969 (793–1162)** | 997 | 942 |
+| 14 | Gemini 4 Neon [Med] | L4 | 5 | **968 (880–1056)** | 882 | 1043 |
+| 15 | Codex Sol 6.1 [Med] | L2 | 5 | **938 (844–1005)** | 926 | 946 |
+| 16 | Gemini 4 Neon [Med] | L2 | 5 | **912 (817–1004)** | 799 | 1000 |
+| 17 | Claude Opus 5.5 [Med] | L4 | 5 | **896 (826–950)** | 779 | 987 |
+| 18 | Claude Opus 5.5 [Med] | L2 | 5 | **862 (660–1111)** | 786 | 910 |
+| 19 | Codex Sol 6.2 [Med] | L3 | 5 *(1 failure)* | **852 (665–1007)** | 855 | 836 |
+| 20 | Gemini 4 Neon [Med] | L3 | 5 | **826 (723–940)** | 739 | 886 |
+| 21 | Gemini 4 Neon [Med] | L1 | 5 | **805 (600–953)** | 745 | 842 |
+| 22 | Codex Sol 6.2 [Med] | L4 | 5 | **781 (665–895)** | 694 | 834 |
+| 23 | Claude Sonnet 5.5 [Med] | L3 | 5 | **748 (516–930)** | 563 | 865 |
+| 24 | Muse Wonder Full [Med] | L3 | 5 | **708 (560–840)** | 493 | 851 |
+| 25 | Muse Wonder Full [Med] | L2 | 5 | **628 (519–704)** | 585 | 611 |
+| 26 | Claude Sonnet 5.5 [Med] | L4 | 5 | **560 (445–646)** | 327 | 686 |
+| 27 | Claude Sonnet 5.5 [Med] | L2 | 5 | **509 (341–627)** | 268 | 639 |
 <!-- rel06:ladder:end -->
 
 </details>
@@ -74,7 +94,7 @@ vs-Auto-only = the same paintings rated on their matches against Auto alone. Its
 
 - At L4, only Codex got the starting pictures at first. All Claude and Gemini L4 runs were redone with them.
 - Runs that broke for machine reasons were redone, never scored. A real model failure counts as a lost match.
-- The old score (`C = Q × min(1, H/65)`) is retired. It's Elo now.
+- The old score is gone. It's Elo now.
 
 ### Known limits
 
@@ -96,41 +116,39 @@ Fifteen: four groups of three museum works and three made with an image generato
 
 ## Levels
 
-| Level | What the model gets | How it works |
+| Level | What the model gets | How it paints |
 |---|---|---|
-| L1 | Source picture, [script format](../docs/painting-script.md) and painting tips | Fixed rounds |
-| L2 | L1 plus three colour block-in studies (coarse to fine). The sheet is still blank | Fixed rounds |
-| L3 | L2 plus an opt-in drawing, named forms, traced shapes, and Auto’s plan and finished painting | Fixed rounds |
-| L4 | The same inputs and drawing choice as L3 | Isolated shell with Python and `./unpaint` |
+| L1 | The picture, the [script format](../docs/painting-script.md) and painting tips | Writes a script, a few rounds |
+| L2 | + three colour studies | Writes a script, a few rounds |
+| L3 | + a drawing (optional), named forms, traced shapes, Auto's plan and painting | Writes a script, a few rounds |
+| L4 | Same as L3 | A terminal with Python and `./unpaint` |
 
-Each picture gets 60 minutes and about ten half-size test looks.
+For each picture, the session has 60 minutes on the clock and about ten half-size test looks.
 
 ## Run it
 
 Needs Node 25+, Python 3.10+, `pip install -r bench/scorer/requirements.txt`, and a signed-in model CLI (`codex`, `claude`, `agy` or `muse`).
 
 ```sh
-# 1. Prepare Auto 0.6's plan, traced shapes, and baseline painting (once per commit)
+# 1. Prepare Auto 0.6 (once per commit)
 npm run paint -- mittens-closeup-qs prepare --level L4
 
-# 2. Paint Auto 0.6 baseline and one model run on your local machine
+# 2. Paint Auto and one model run
 node harness/cli.mjs mittens-closeup-qs paint --out work/my-06/mittens--auto
 node harness/cli.mjs mittens-closeup-qs paint \
   --author astra63-m --level L4 --work session --out work/my-06/mittens--astra63-m--L4
 
-# 3. Score with the two 0.6 judges (Qwen 3.8 27B + Gemma 4 31B): paintings side by side with Auto (whole + 1:1 crop)
-#    and the two films side by side (--human-mode versus-auto), 4 balanced readings each
-#    Hosted via OpenRouter (needs OPENROUTER_API_KEY):
+# 3. Judge with Qwen 3.8 27B and Gemma 4 31B, hosted (needs OPENROUTER_API_KEY)
 JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
   work/my-06/mittens--auto work/my-06/mittens--astra63-m--L4 \
   --profile 0.6 --human-mode versus-auto --out work/my-06/scores
 
-#    Or locally at $0 via vLLM / MLX OpenAI endpoint (set JUDGE_LOCAL_PARALLEL=4..8 on H100/vLLM):
+#    or locally for free (vLLM or MLX):
 # JUDGE_ROUTE=local JUDGE_LOCAL_URL=http://127.0.0.1:8000 JUDGE_LOCAL_API=openai \
 #   JUDGE_PANEL=custom JUDGE_LOCAL_PANEL="Qwen/Qwen3.8-27B" JUDGE_LOCAL_PARALLEL=8 \
 #   python3 bench/scorer/score.py work/my-06/* --profile 0.6 --human-mode versus-auto --out work/my-06/scores
 
-# 4. Elo against Auto (Auto 0.6 = 1000, one match per painting): the vs-Auto ladder of the 0.6 release
+# 4. Elo against Auto
 ELO06_READINGS=work/my-06/scores/readings python3 bench/elo06/elo3.py work/my-06/scores/results.json --out work/my-06/scores
 ```
 

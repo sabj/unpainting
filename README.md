@@ -89,11 +89,9 @@ npm run unpaint -- status work/bench-06
 
 <p align="center"><picture><source srcset="docs/img/mittens-process-l4.webp" type="image/webp"><img src="docs/img/mittens-process-l4.gif" width="820" alt="Mittens animated from blank paper to finish: the target, Auto 0.6 and Auto 0.5.2 on the top row; Codex, Gemini and Claude flagships in the middle row and their mid tiers below, each at L4 with its Elo"></picture></p>
 
-<p align="center">Mittens, v0.6. Top: target and Auto. Middle: each family's flagship; bottom: its mid tier. All L4 [Med]; number = Elo (Auto 0.6 = 1000). Target: photo by Sam Jackson made into a watercolour image with an image generator.</p>
-
 <p align="center"><a href="https://sabj.github.io/unpainting/demos/bench-06/"><img src="docs/img/benchmark-overview.webp" width="1200" alt="Mittens and Prout's Laundresses: the target or original, Auto 0.6, and paintings by the top five L4 painters"></a></p>
 
-Full tables, findings, and setup: [unpaint-bench](bench/README.md) · [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/) · [what the model gets](docs/what-the-model-gets.md) · [rules](bench/docs/rules.md) · [scoring](bench/docs/scoring.md) · [changelog](CHANGELOG.md) ([how Auto improved, 0.1 → 0.6](CHANGELOG.md#how-auto-improved-01--06)). Older V1–V5 rounds: [leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md).
+More in the [benchmark README](bench/README.md), the [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/) and [how Auto improved](CHANGELOG.md#how-auto-improved-01--06).
 
 ## References and license
 
