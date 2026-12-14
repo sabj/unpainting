@@ -85,7 +85,7 @@ npm run unpaint -- status work/bench-06
 
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
-<p align="center"><a href="bench/README.md"><img src="docs/img/bench-elo-06.svg" width="900" alt="Unpainting 0.6 L4 leaderboard: Combined Elo with 95% intervals, plus Quality and Process Elo, against Auto 0.6 at 1000"></a></p>
+<p align="center"><a href="bench/README.md"><img src="docs/img/bench-elo-06.svg" width="900" alt="Unpainting 0.6 L4 leaderboard: a dot for each painting's Elo and a larger dot for each model's Combined Elo with its 95% range, against Auto 0.6 at 1000, with Quality Elo, Process Elo and cost per painting"></a></p>
 
 <p align="center"><picture><source srcset="docs/img/mittens-process-l4.webp" type="image/webp"><img src="docs/img/mittens-process-l4.gif" width="820" alt="Mittens animated from blank paper to finish: the target, Auto 0.6 and Auto 0.5.2 on the top row; Codex, Gemini and Claude flagships in the middle row and their mid tiers below, each at L4 with its Elo"></picture></p>
 

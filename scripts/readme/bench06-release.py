@@ -11,7 +11,7 @@ Inputs (read-only, all under work/):
 
 Outputs (rewritten every run, so a rerun after the last runs refreshes everything):
   README.md, bench/README.md, bench/docs/scoring.md   the blocks between <!-- rel06:NAME:start --> and :end -->
-  docs/img/bench-elo-06.svg                           L4 leaderboard chart (Combined with 95% CI, Quality, Process)
+  docs/img/bench-elo-06.svg                           L4 leaderboard chart (a dot per painting, Combined with 95% CI, Quality, Process, cost)
   docs/img/benchmark-overview.webp                    Prout and Manet: original, Auto 0.6, top L4 paintings
   docs/img/bench-06-*.{webp,gif}                      bench README: the 12-painter Prout grid, what each level gets, Neon L1-L4,
                                                       one run's test looks, and screenshots of the Graphs panels
@@ -449,46 +449,104 @@ def write_markdown(d):
 
 # ------------------------------------------------------------------ chart
 
-def svg_chart(d, out):
-    l4 = d.ranked("L4")
-    lo_e, hi_e = 400, 1400
+DARK = {"bg": "#29292c", "grid": "#3d3d42", "tx": "#f4f4f5", "mut": "#a9a9b1", "acc": "#ffb27a"}   # NAV_CSS's tokens
+DARK_COLORS = {  # Studio's colours, which are picked for this dark panel
+    "astra63-m": "#9fd3f5", "astra-m": "#4ea8de", "sol-m": "#52b788", "sol62-m": "#95d5b2", "carbon-m": "#7b8cde", "carbon-high": "#a3afea",
+    "neon-m": "#c77dff", "opus-m": "#d97757", "fable-m": "#b85a3a", "sonnet-m": "#e6a07c", "wonderfull-m": "#f4d35e",
+}
+
+
+def paint_elo():
+    """{painting id: {"q","p","c"}} from Studio's Graphs page: each painting's Elo from every match it played."""
+    if not STUDIO_GRAPHS.is_file():
+        warn(f"{STUDIO_GRAPHS} missing: the leaderboard chart has no per-painting dots")
+        return {}
+    g = STUDIO_GRAPHS.read_text()
+    return json.JSONDecoder().raw_decode(g[g.index("const DATA = ") + len("const DATA = "):])[0].get("paintElo") or {}
+
+
+def pooled(d):
+    """One row per model over all its levels, as Studio's "All" view: each level counts once at its ladder rating, and
+    the 95% range combines the levels' own."""
+    by = defaultdict(list)
+    for pl in d.h2h["players"]:
+        by[pl["author"]].append(pl)
+    out = []
+    for author, pls in by.items():
+        h, k = {}, len(pls)
+        for kind in "qpc":
+            v = sum(pl["h2h"][kind]["elo"] for pl in pls) / k
+            se = math.sqrt(sum(((pl["h2h"][kind]["ci95"][1] - pl["h2h"][kind]["ci95"][0]) / 3.92) ** 2 for pl in pls)) / k
+            h[kind] = {"elo": round(v), "ci95": [round(v - 1.96 * se), round(v + 1.96 * se)]}
+        out.append({"author": author, "label": pls[0]["label"], "levels": sorted(pl["level"] for pl in pls),
+                    "paintings": sum(pl["paintings"] for pl in pls), "h2h": h})
+    return sorted(out, key=lambda r: -r["h2h"]["c"]["elo"])
+
+
+def svg_chart(d, out, level="L4"):
+    """The leaderboard chart for one level, or with level=None for every level pooled per model."""
+    l4 = [dict(pl, levels=[level]) for pl in d.ranked(level)] if level else pooled(d)
+    pe = paint_elo()
+    fail_elo = round(1000 + 400 * math.log10((0.5 / 17) / (1 - 0.5 / 17)))   # a failed run: 16 lost readings, as Studio plots it
+    pts, rows_of = {}, {}
     for pl in l4:
-        lo_e = min(lo_e, pl["h2h"]["c"]["ci95"][0], pl["h2h"]["q"]["elo"], pl["h2h"]["p"]["elo"])
-        hi_e = max(hi_e, pl["h2h"]["c"]["ci95"][1], pl["h2h"]["q"]["elo"], pl["h2h"]["p"]["elo"])
-    lo_e, hi_e = math.floor(lo_e / 100) * 100, math.ceil(hi_e / 100) * 100
-    W, left, right, top, rowh = 900, 260, 30, 64, 34
-    H = top + rowh * len(l4) + 60
-    sx = lambda e: left + (e - lo_e) / (hi_e - lo_e) * (W - left - right)
+        rows = [p for lv in pl["levels"] for p in d.cells[(pl["author"], lv)]]
+        pts[pl["author"]] = sorted((fail_elo, True) if p.get("failed") else (pe[p["id"]]["c"], False) for p in rows if p.get("failed") or p["id"] in pe)
+        rows_of[pl["author"]] = rows
+        if pe and len(pts[pl["author"]]) != len(rows):
+            warn(f"{pl['author']} {level or 'all levels'}: {len(rows) - len(pts[pl['author']])} paintings have no Elo in Studio Graphs (rebuild it)")
+    lo_e, hi_e = 600, 1300
+    for pl in l4:
+        xs = [e for e, _ in pts[pl["author"]]] + list(pl["h2h"]["c"]["ci95"])
+        lo_e, hi_e = min(lo_e, *xs), max(hi_e, *xs)
+    lo_e, hi_e = math.floor((lo_e - 15) / 100) * 100, math.ceil((hi_e + 15) / 100) * 100
+    c = DARK
+    W, left, pr, top, rowh = 900, 200, 604, 86, 36
+    cols = (("Elo", 660), ("Quality", 720), ("Process", 780), ("Cost", 836), ("n", 874))
+    H = top + rowh * len(l4) + 44
+    bottom = top + rowh * len(l4)
+    sx = lambda e: left + (e - lo_e) / (hi_e - lo_e) * (pr - left)
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">',
-         f'<rect width="{W}" height="{H}" fill="#fbf9f5"/>',
-         f'<text x="{left}" y="24" font-size="15" font-weight="700" fill="#2b2723">Unpainting 0.6 · L4 (medium effort) · Elo, Auto 0.6 = 1000</text>',
-         f'<text x="{left}" y="44" font-size="11.5" fill="#6b645c">bars start at Auto (1000) · bar = Combined, whisker = its 95% range · ○ Quality · ◆ Process</text>']
+         f'<rect width="{W}" height="{H}" rx="10" fill="{c["bg"]}"/>',
+         f'<text x="24" y="30" font-size="16" font-weight="700" fill="{c["tx"]}">Unpainting 0.6 · {level + " leaderboard" if level else "all levels, L1 to L4"}</text>']
+    kx, ky = 24, 50   # the key, drawn with the marks themselves
+    s.append(f'<circle cx="{kx + 4}" cy="{ky - 4}" r="3.2" fill="{c["mut"]}" opacity="0.75"/>'
+             f'<text x="{kx + 13}" y="{ky}" font-size="11.5" fill="{c["mut"]}">one painting</text>'
+             f'<line x1="{kx + 96}" y1="{ky - 4}" x2="{kx + 132}" y2="{ky - 4}" stroke="{c["mut"]}" stroke-width="2" stroke-linecap="round" opacity="0.6"/>'
+             f'<circle cx="{kx + 114}" cy="{ky - 4}" r="6" fill="{c["mut"]}" stroke="{c["tx"]}" stroke-width="1.6"/>'
+             f'<text x="{kx + 140}" y="{ky}" font-size="11.5" fill="{c["mut"]}">the model’s Combined Elo and its 95% range</text>')
+    for name, x in cols:
+        s.append(f'<text x="{x}" y="{top - 10}" font-size="11" fill="{c["mut"]}" text-anchor="end">{name}</text>')
     for e in range(lo_e, hi_e + 1, 100):
-        x = sx(e)
-        s.append(f'<line x1="{x:.1f}" y1="{top - 6}" x2="{x:.1f}" y2="{H - 40}" stroke="{"#9a8f80" if e == 1000 else "#e6e0d6"}" stroke-width="{1.4 if e == 1000 else 1}"/>')
-        s.append(f'<text x="{x:.1f}" y="{H - 24}" font-size="11" fill="#6b645c" text-anchor="middle">{e}</text>')
+        if e != 1000:
+            s.append(f'<line x1="{sx(e):.1f}" y1="{top - 2}" x2="{sx(e):.1f}" y2="{bottom}" stroke="{c["grid"]}" stroke-dasharray="2 4"/>')
+        if e % 200 == 0:
+            s.append(f'<text x="{sx(e):.1f}" y="{bottom + 20}" font-size="11.5" fill="{c["mut"]}" text-anchor="middle">{e}</text>')
+    s.append(f'<line x1="{sx(1000):.1f}" y1="{top - 4}" x2="{sx(1000):.1f}" y2="{bottom}" stroke="{c["acc"]}" stroke-width="1.6" stroke-dasharray="5 3"/>')
+    s.append(f'<text x="{sx(1000):.1f}" y="{top - 10}" font-size="12" font-weight="700" fill="{c["acc"]}" text-anchor="middle">Auto 0.6 = 1000</text>')
     for i, pl in enumerate(l4):
         y = top + i * rowh + rowh / 2
         h = pl["h2h"]
-        col = POST_COLORS.get(pl["author"], ("#888", ""))[0]
-        nm = pl["label"] + (f" (n={pl['paintings']})" if pl["paintings"] < 5 else "")
-        s.append(f'<text x="{left - 10}" y="{y + 4:.1f}" font-size="12.5" fill="#2b2723" text-anchor="end">{html.escape(nm)} '
-                 f'<tspan font-weight="700">{h["c"]["elo"]}</tspan></text>')
-        x0, x1 = sx(1000), sx(h["c"]["elo"])
-        s.append(f'<rect x="{min(x0, x1):.1f}" y="{y - 8:.1f}" width="{abs(x1 - x0):.1f}" height="16" fill="{col}" opacity="0.85" rx="2"/>')
+        col = DARK_COLORS.get(pl["author"], c["mut"])
+        nm, rows = pl["label"], rows_of[pl["author"]]
+        s.append(f'<line x1="{left}" y1="{y:.1f}" x2="{pr}" y2="{y:.1f}" stroke="{c["grid"]}" opacity="0.6"/>')
+        s.append(f'<text x="{left - 14}" y="{y + 4.5:.1f}" font-size="13" font-weight="600" fill="{c["tx"]}" text-anchor="end">{html.escape(nm)}</text>')
         a, b = sx(h["c"]["ci95"][0]), sx(h["c"]["ci95"][1])
-        s.append(f'<line x1="{a:.1f}" y1="{y:.1f}" x2="{b:.1f}" y2="{y:.1f}" stroke="#2b2723" stroke-width="1.3"/>')
-        s.append(f'<line x1="{a:.1f}" y1="{y - 5:.1f}" x2="{a:.1f}" y2="{y + 5:.1f}" stroke="#2b2723" stroke-width="1.3"/>')
-        s.append(f'<line x1="{b:.1f}" y1="{y - 5:.1f}" x2="{b:.1f}" y2="{y + 5:.1f}" stroke="#2b2723" stroke-width="1.3"/>')
-        qx, px = sx(h["q"]["elo"]), sx(h["p"]["elo"])
-        s.append(f'<circle cx="{qx:.1f}" cy="{y:.1f}" r="4" fill="#fbf9f5" stroke="#2b2723" stroke-width="1.3"/>')
-        s.append(f'<path d="M{px:.1f} {y - 5:.1f} L{px + 5:.1f} {y:.1f} L{px:.1f} {y + 5:.1f} L{px - 5:.1f} {y:.1f} Z" fill="#2b2723"/>')
-    s.append(f'<text x="{sx(1000):.1f}" y="{H - 8}" font-size="11" font-weight="700" fill="#6b645c" text-anchor="middle">Auto 0.6</text>')
-    kx = 16
-    for col, fam in (("#2d7ff9", "Codex"), ("#2da44e", "Gemini"), ("#d4772c", "Claude")):
-        s.append(f'<rect x="{kx}" y="{H - 18}" width="10" height="10" fill="{col}" opacity="0.85" rx="2"/>'
-                 f'<text x="{kx + 14}" y="{H - 9}" font-size="11" fill="#6b645c">{fam}</text>')
-        kx += 70
+        s.append(f'<line x1="{a:.1f}" y1="{y:.1f}" x2="{b:.1f}" y2="{y:.1f}" stroke="{col}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>')
+        placed = []   # dots that would overlap step up and down off the row's line
+        for e, failed in pts[pl["author"]]:
+            x = sx(e)
+            dy = next((o for o in (0, -7, 7, -13, 13) if all(abs(x - px) >= 7 or o != po for px, po in placed)), 0)
+            placed.append((x, dy))
+            s.append(f'<circle cx="{x:.1f}" cy="{y + dy:.1f}" r="3.2" fill="{c["bg"] if failed else col}" stroke="{col}" stroke-width="{1.2 if failed else 0}" opacity="0.75"/>')
+        s.append(f'<circle cx="{sx(h["c"]["elo"]):.1f}" cy="{y:.1f}" r="6.5" fill="{col}" stroke="{c["tx"]}" stroke-width="1.6"/>')
+        costs = [d.cost.get(p["id"]) for p in rows if not p.get("failed") and d.cost.get(p["id"]) is not None]
+        cost = statistics.mean(costs) if costs else None
+        for (_, x), v, bold in zip(cols, (h["c"]["elo"], h["q"]["elo"], h["p"]["elo"], money(cost), len(rows)), (True, False, False, False, False)):
+            s.append(f'<text x="{x}" y="{y + 4.5:.1f}" font-size="{13.5 if bold else 12.5}" font-weight="{700 if bold else 400}" '
+                     f'fill="{c["tx"] if bold else c["mut"]}" text-anchor="end">{v}</text>')
+    if any(f for v in pts.values() for _, f in v):
+        s.append(f'<text x="{W - 24}" y="{bottom + 20}" font-size="11" fill="{c["mut"]}" text-anchor="end">hollow dot = failed run</text>')
     s.append("</svg>")
     out.write_text("\n".join(s) + "\n")
 
