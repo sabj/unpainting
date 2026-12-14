@@ -70,27 +70,31 @@ if A.write_era_best:   # refresh the entries this script can measure; entries fo
 BEST = json.load(open(A.era_best)) if os.path.isfile(A.era_best) else []   # best model of a release, where measured on this scale
 
 W, H, F = 980, 870, "-apple-system,Helvetica,Arial,sans-serif"
-QC, PC, FC = "#3a6ea5", "#c0763a", "#a0453a"
-KC = {"Engine": "#5d7d5a", "Prep": "#8a5cc2", "Both": "#9a958c", "Model": "#b5443a"}
-s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="{F}" font-size="15"><rect width="{W}" height="{H}" fill="#faf8f3"/>']
+QC, PC, FC = "#4ea8de", "#f0a04b", "#ff7b72"   # on the dark panel the 0.6 leaderboard chart uses
+KC = {"Engine": "#52b788", "Prep": "#c77dff", "Both": "#8e8e93", "Model": "#f4d35e"}
+s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="{F}" font-size="15"><rect width="{W}" height="{H}" rx="10" fill="#29292c"/>']
 rel = ["0.1.0", "0.2.1", "0.3.0", "0.4.0", "0.5.2", "0.6"]; lab = ["0.1", "0.2.1", "0.3", "0.4", "0.5.2", "0.6"]
 x0, x1, yT, yB, lo, hi = 70, 700, 60, 360, 400, 1400
 X = lambda i: x0 + i * (x1 - x0) / (len(rel) - 1); Y = lambda v: yB - (v - lo) / (hi - lo) * (yB - yT)
-s.append('<text x="20" y="32" font-size="19" font-weight="700" fill="#2b2620">How Auto got better, 0.1 → 0.6</text>')
+s.append('<text x="20" y="32" font-size="19" font-weight="700" fill="#f4f4f5">How Auto got better, 0.1 → 0.6</text>')
 for v in range(lo, hi + 1, 100):
-    s.append(f'<line x1="{x0}" x2="{x1}" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#e7e1d6"/><text x="{x0-8}" y="{Y(v)+4:.0f}" text-anchor="end" fill="#8a8275" font-size="12">{v}</text>')
+    s.append(f'<line x1="{x0}" x2="{x1}" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#3d3d42"/><text x="{x0-8}" y="{Y(v)+4:.0f}" text-anchor="end" fill="#a9a9b1" font-size="12">{v}</text>')
 for i, l in enumerate(lab):
-    s.append(f'<text x="{X(i):.0f}" y="{yB+30}" text-anchor="middle" fill="#4a453d">{l}</text>')
+    s.append(f'<text x="{X(i):.0f}" y="{yB+30}" text-anchor="middle" fill="#d2d2d7">{l}</text>')
     if l in FLAGS:
         s += [f'<text x="{X(i):.0f}" y="{yB+52+15*j}" text-anchor="middle" fill="{FC}" font-size="11.5">{"⚑ " if j == 0 else ""}{t}</text>'
               for j, t in enumerate(FLAGS[l])]
 s.append(f'<text x="{W-20}" y="{yB+52}" text-anchor="end" fill="{FC}" font-size="11.5">⚑ = anti-cheating fix</text>')
+s.append(f'<line x1="{x0}" x2="{x1}" y1="{Y(1000):.0f}" y2="{Y(1000):.0f}" stroke="#a9a9b1" stroke-dasharray="5 3"/>')
+for k, c in (("q", QC), ("p", PC)):   # the 95% ranges, under both lines
+    band = [(X(i), Y(P[r][k]["ci95"][1])) for i, r in enumerate(rel)] + [(X(i), Y(max(lo, P[r][k]["ci95"][0]))) for i, r in reversed(list(enumerate(rel)))]
+    s.append(f'<polygon fill="{c}" opacity="0.16" points="' + " ".join(f"{x:.0f},{y:.0f}" for x, y in band) + '"/>')
 for k, c in (("q", QC), ("p", PC)):
     s.append(f'<polyline fill="none" stroke="{c}" stroke-width="3" points="' + " ".join(f'{X(i):.0f},{Y(P[r][k]["elo"]):.0f}' for i, r in enumerate(rel)) + '"/>')
-    s += [f'<circle cx="{X(i):.0f}" cy="{Y(P[r][k]["elo"]):.0f}" r="5" fill="{c}"/>' for i, r in enumerate(rel)]
+    s += [f'<circle cx="{X(i):.0f}" cy="{Y(P[r][k]["elo"]):.0f}" r="5.5" fill="{c}" stroke="#f4f4f5" stroke-width="1.5"/>' for i, r in enumerate(rel)]
 def star(cx, cy, c, r=8):
     pts = " ".join(f"{cx + (r if k % 2 == 0 else r * 0.45) * math.sin(k * math.pi / 5):.1f},{cy - (r if k % 2 == 0 else r * 0.45) * math.cos(k * math.pi / 5):.1f}" for k in range(10))
-    return f'<polygon points="{pts}" fill="#faf8f3" stroke="{c}" stroke-width="2"/>'
+    return f'<polygon points="{pts}" fill="#29292c" stroke="{c}" stroke-width="2"/>'
 
 
 REL_LAB = dict(zip(rel, lab)) | {l: l for l in lab}
@@ -104,32 +108,32 @@ for e in BEST:
     if p is not None:
         s.append(star(cx, Y(p), PC))
     name = e["label"] + ("" if p is not None else " · quality only")
-    s.append(f'<text x="{cx}" y="{Y(max(q, p or q))-14:.0f}" text-anchor="middle" fill="#4a453d" font-size="12">{name}</text>')
+    s.append(f'<text x="{cx}" y="{Y(max(q, p or q))-14:.0f}" text-anchor="middle" fill="#d2d2d7" font-size="12">{name}</text>')
 ly0 = Y(1000) - 8
-s.append(f'<text x="{x1+16}" y="{ly0:.0f}" fill="{QC}" font-weight="600">Painting quality</text><text x="{x1+16}" y="{ly0+22:.0f}" fill="{PC}" font-weight="600">Paints like a person</text><text x="{x1+16}" y="{ly0+44:.0f}" fill="#8a8275" font-size="12">Elo (0.6 = 1000)</text>')
-s.append(star(x1 + 24, ly0 + 70, "#4a453d", 7) + f'<text x="{x1+38}" y="{ly0+74:.0f}" fill="#4a453d" font-size="12">best model of that release,</text>'
-         f'<text x="{x1+38}" y="{ly0+90:.0f}" fill="#4a453d" font-size="12">where measured on this scale</text>')
+s.append(f'<text x="{x1+16}" y="{ly0:.0f}" fill="{QC}" font-weight="600">Painting quality</text><text x="{x1+16}" y="{ly0+22:.0f}" fill="{PC}" font-weight="600">Paints like a person</text><text x="{x1+16}" y="{ly0+44:.0f}" fill="#a9a9b1" font-size="12">Elo (0.6 = 1000), band = 95% range</text>')
+s.append(star(x1 + 24, ly0 + 70, "#d2d2d7", 7) + f'<text x="{x1+38}" y="{ly0+74:.0f}" fill="#d2d2d7" font-size="12">best model of that release,</text>'
+         f'<text x="{x1+38}" y="{ly0+90:.0f}" fill="#d2d2d7" font-size="12">where measured on this scale</text>')
 if any(e["release"] == "0.5.2" for e in BEST):
-    s.append(f'<text x="{x1+38}" y="{ly0+110:.0f}" fill="#8a8275" font-size="11.5">0.5.2: placed through Auto 0.5.2</text>')
+    s.append(f'<text x="{x1+38}" y="{ly0+110:.0f}" fill="#a9a9b1" font-size="11.5">0.5.2: placed through Auto 0.5.2</text>')
 yb = 500; qa, pa, scale, rh = 520, 800, 0.32, 38; y0 = yb + 46
-s.append(f'<text x="20" y="{yb}" font-size="19" font-weight="700" fill="#2b2620">What each change was worth</text>')
+s.append(f'<text x="20" y="{yb}" font-size="19" font-weight="700" fill="#f4f4f5">What each change was worth</text>')
 s.append(f'<text x="{qa}" y="{yb+28}" fill="{QC}" font-weight="600" text-anchor="middle">Painting quality</text><text x="{pa}" y="{yb+28}" fill="{PC}" font-weight="600" text-anchor="middle">Paints like a person</text>')
 GAP = 30   # the model row is set apart: it is not an Auto change, just a yardstick
 for j, (n, k, q, p) in enumerate(rows):
     y = y0 + j * rh + (GAP if k == "Model" else 0)
     if k == "Model":
-        s.append(f'<line x1="12" x2="{W-12}" y1="{y-GAP+6}" y2="{y-GAP+6}" stroke="#b9b2a5" stroke-dasharray="4,3"/>')
-        s.append(f'<text x="22" y="{y-10}" fill="#8a8275" font-size="12.5" font-style="italic">For scale: a model upgrade, not a change to Auto</text>')
-    if j % 2 == 0: s.append(f'<rect x="12" y="{y-6}" width="{W-24}" height="{rh}" fill="#f2eee6"/>')
-    s.append(f'<rect x="22" y="{y+6}" width="12" height="12" rx="2" fill="{KC[k]}"/><text x="44" y="{y+18}" fill="#2b2620">{n}</text>')
+        s.append(f'<line x1="12" x2="{W-12}" y1="{y-GAP+6}" y2="{y-GAP+6}" stroke="#55555c" stroke-dasharray="4,3"/>')
+        s.append(f'<text x="22" y="{y-10}" fill="#a9a9b1" font-size="12.5" font-style="italic">For scale: a model upgrade, not a change to Auto</text>')
+    if j % 2 == 0: s.append(f'<rect x="12" y="{y-6}" width="{W-24}" height="{rh}" fill="#303034"/>')
+    s.append(f'<rect x="22" y="{y+6}" width="12" height="12" rx="2" fill="{KC[k]}"/><text x="44" y="{y+18}" fill="#f4f4f5">{n}</text>')
     for v, c, ax in ((q, QC, qa), (p, PC, pa)):
         w = abs(v) * scale; x = ax if v >= 0 else ax - w
         s.append(f'<rect x="{x:.0f}" y="{y+3}" width="{max(w,1.5):.0f}" height="18" rx="2" fill="{c}"/>')
-        s.append(f'<text x="{(ax+w+7) if v >= 0 else (ax-w-7):.0f}" y="{y+17}" fill="#2b2620" font-size="13" text-anchor="{"start" if v >= 0 else "end"}">{v:+d}</text>')
-for ax in (qa, pa): s.append(f'<line x1="{ax}" x2="{ax}" y1="{y0-8}" y2="{y0+len(rows)*rh+GAP-8}" stroke="#a9a294"/>')
+        s.append(f'<text x="{(ax+w+7) if v >= 0 else (ax-w-7):.0f}" y="{y+17}" fill="#f4f4f5" font-size="13" text-anchor="{"start" if v >= 0 else "end"}">{v:+d}</text>')
+for ax in (qa, pa): s.append(f'<line x1="{ax}" x2="{ax}" y1="{y0-8}" y2="{y0+len(rows)*rh+GAP-8}" stroke="#55555c"/>')
 ly = y0 + len(rows) * rh + GAP + 22
 for i, (k, l) in enumerate((("Engine", "paint engine"), ("Prep", "prepared studies and drawings"), ("Model", "a better model"), ("Both", "several changes at once"))):
-    s.append(f'<rect x="{22+i*235}" y="{ly-11}" width="12" height="12" rx="2" fill="{KC[k]}"/><text x="{40+i*235}" y="{ly}" fill="#4a453d" font-size="13">{l}</text>')
+    s.append(f'<rect x="{22+i*235}" y="{ly-11}" width="12" height="12" rx="2" fill="{KC[k]}"/><text x="{40+i*235}" y="{ly}" fill="#d2d2d7" font-size="13">{l}</text>')
 s.append("</svg>")
 open(A.out, "w").write("\n".join(s))
 
