@@ -2,8 +2,8 @@
 // Every caller asks in one form, ['vm', 'exec', '--vm-id', ID, '--timeout-seconds', N, '--command', LINE] or
 // ['vm', 'cp', SRC, DST] (a VM path is ID:/path), and UNPAINT_VM_CLI says what carries it:
 //   - `ssh`: OpenSSH, for any machine it reaches (a RunPod pod, a cloud instance, a workstation). ID is the SSH
-//     destination (user@host or a Host of ~/.ssh/config, where the port and key go); exec is `ssh ID bash -c LINE`
-//     and cp is `scp SRC DST`;
+//     destination (user@host or a Host of the SSH configuration, where the port and key go: ~/.ssh/config, or the
+//     file UNPAINT_VM_SSH_CONFIG names); exec is `ssh ID bash -c LINE` and cp is `scp SRC DST`;
 //   - any other value: a command line that takes these arguments as they are (the Lor CLI does).
 // The calls are made to outlive what goes wrong in a long run:
 //   - a failure of an idempotent call (a status poll, a copy) is asked again with backoff;
@@ -71,11 +71,12 @@ const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'Se
 export function vmCommand(args, env = process.env) {
   const cli = cliOf(env);
   if (cli !== 'ssh') return { cmd: cli, args };
+  const options = [...(env.UNPAINT_VM_SSH_CONFIG ? ['-F', env.UNPAINT_VM_SSH_CONFIG] : []), ...SSH_OPTIONS];
   const [, verb] = args, value = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
-  if (args[0] === 'vm' && verb === 'cp' && args.length === 4) return { cmd: 'scp', args: ['-q', ...SSH_OPTIONS, args[2], args[3]] };
+  if (args[0] === 'vm' && verb === 'cp' && args.length === 4) return { cmd: 'scp', args: ['-q', ...options, args[2], args[3]] };
   const id = value('--vm-id'), line = value('--command'), seconds = Number(value('--timeout-seconds'));
   if (args[0] !== 'vm' || verb !== 'exec' || !id || line === undefined || !(seconds > 0)) throw new Error(`vm-call: the SSH backend takes 'vm exec --vm-id ID --timeout-seconds N --command LINE' and 'vm cp SRC DST', not '${args.slice(0, 2).join(' ')} ...'`);
-  return { cmd: 'ssh', args: [...SSH_OPTIONS, id, `bash -c ${sq(line)}`], timeout: (seconds + 30) * 1000 };
+  return { cmd: 'ssh', args: [...options, id, `bash -c ${sq(line)}`], timeout: (seconds + 30) * 1000 };
 }
 const authWaitMs = env => Math.max(0, Number(env.UNPAINT_VM_AUTH_WAIT_MINUTES ?? 240)) * 60000;
 const AUTH_EVERY_MS = 60000;

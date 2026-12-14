@@ -25,7 +25,7 @@ The harness can send every painting to a Linux VM with an NVIDIA GPU. It reaches
 
 | `UNPAINT_VM_CLI` | `UNPAINT_VM_ID` | For |
 |---|---|---|
-| `ssh` | the SSH destination: `user@host`, or a `Host` of `~/.ssh/config` (port and key go there) | RunPod, any cloud instance, a workstation |
+| `ssh` | the SSH destination: `user@host`, or a `Host` of `~/.ssh/config`, where the port and key go (`UNPAINT_VM_SSH_CONFIG` names another file) | RunPod, any cloud instance, a workstation |
 | a command | that provider's VM id | a provider whose command line takes `vm exec --vm-id ID --timeout-seconds N --command ...` and `vm cp SRC ID:/path`, as the Lor CLI does |
 
 ```sh

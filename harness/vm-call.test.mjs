@@ -83,6 +83,9 @@ test('UNPAINT_VM_CLI=ssh: exec is ssh with bash running the quoted line under th
   assert.ok(exec.args.includes('BatchMode=yes'), 'no password prompt can hang a run');
   const cp = vmCommand(['vm', 'cp', '/tmp/a.json', 'root@pod:/tmp/job/a.json'], env);
   assert.equal(cp.cmd, 'scp'); assert.deepEqual(cp.args.slice(-2), ['/tmp/a.json', 'root@pod:/tmp/job/a.json']); assert.equal(cp.timeout, undefined);
+  const own = { UNPAINT_VM_CLI: 'ssh', UNPAINT_VM_SSH_CONFIG: '/tmp/pods.conf' };
+  assert.deepEqual(vmCommand(['vm', 'cp', 'a', 'pod:b'], own).args.slice(0, 3), ['-q', '-F', '/tmp/pods.conf'], 'a configuration file of its own, for scp');
+  assert.deepEqual(vmCommand(['vm', 'exec', '--vm-id', 'pod', '--timeout-seconds', '5', '--command', 'ls'], own).args.slice(0, 2), ['-F', '/tmp/pods.conf'], 'and for ssh');
   assert.throws(() => vmCommand(['vm', 'delete', '--vm-id', 'x'], env), /SSH backend takes/);
   assert.throws(() => vmCommand(['vm', 'exec', '--vm-id', 'x', '--command', 'ls'], env), /SSH backend takes/, 'a call with no time limit is refused');
 });
@@ -91,8 +94,8 @@ test('UNPAINT_VM_CLI=ssh, end to end with stand-in ssh and scp: the line runs in
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-ssh-')), bin = path.join(dir, 'bin'), vm = path.join(dir, 'vm');
   fs.mkdirSync(bin); fs.mkdirSync(vm);
   // ssh: drop the options and the destination, run what is left as a remote shell would; scp: strip "ID:" and copy
-  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nwhile [ "$1" = -o ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'scp'), '#!/bin/sh\n[ "$1" = -q ] && shift\nwhile [ "$1" = -o ]; do shift 2; done\nexec /bin/cp "${1#pod:}" "${2#pod:}"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nwhile [ "$1" = -o ] || [ "$1" = -F ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'scp'), '#!/bin/sh\n[ "$1" = -q ] && shift\nwhile [ "$1" = -o ] || [ "$1" = -F ]; do shift 2; done\nexec /bin/cp "${1#pod:}" "${2#pod:}"\n', { mode: 0o755 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, UNPAINT_VM_CLI: 'ssh' };
   const out = await vmCall(['vm', 'exec', '--vm-id', 'pod', '--timeout-seconds', '20', '--command', `cd ${vm} && echo "N=$(( 6 * 7 ))" && echo 'a b' > f.txt`], { env });
   assert.equal(out, 'N=42\n');
