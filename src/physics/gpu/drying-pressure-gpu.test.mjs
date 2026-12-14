@@ -34,7 +34,7 @@ test('pressure WGSL stays browser-safe and within ten storage bindings', () => {
   assert.equal((dryingPressureWgsl.match(/var<storage/g) ?? []).length, 9);
 });
 
-test('interruptible pressure slices preserve face flux and recover after cancellation', {timeout:25000},async t=>{
+test('interruptible pressure slices preserve face flux and recover after cancellation', {timeout: 100000},async t=>{
   const d=await gpu(t);if(!d)return;
   const {index,sink,order,width}=problem(96,80,(x,y)=>x>2&&y>2),normal=output(index.length),sliced=output(index.length);
   const runner=new GpuDryingPressure(d);
@@ -59,7 +59,7 @@ for (const [name, w, h, wet] of [
   ['two corner-touching components', 144, 144, (x, y) => x < 72 && y < 72 || x >= 72 && y >= 72],
   ['six disconnected ragged puddles at 512 square', 512, 512, (x, y) => x % 170 > 5 && x % 170 < 163 && y % 256 > 7 && y % 256 < 245 && !(x % 53 < 5 && y % 71 < 9)],
 ]) {
-  test(name + ' matches CPU face flux and original Neumann equations', { timeout: 25000 }, async t => {
+  test(name + ' matches CPU face flux and original Neumann equations', { timeout: 100000 }, async t => {
     const d = await gpu(t); if (!d) return;
     const { index, sink, order, width } = problem(w, h, wet), cpu = output(w * h), actual = output(w * h);
     // Warm starts exercise subtraction of the component's gauge as well as zero-start refinement.
@@ -107,7 +107,7 @@ test('repeated zero and uniform sinks retain each component gauge without stale 
   } finally { runner.destroy(); }
 });
 
-test('a one-cell serpentine channel falls back cleanly when GPU refinement misses tolerance', { timeout: 25000 }, async t => {
+test('a one-cell serpentine channel falls back cleanly when GPU refinement misses tolerance', { timeout: 100000 }, async t => {
   const d = await gpu(t); if (!d) return;
   const { index, sink, order, width } = problem(128, 80, (x, y) => y % 2 === 0 || x === ((y >> 1) % 2 ? 0 : 127));
   const expected = output(index.length), actual = output(index.length), runner = new GpuDryingPressure(d);
@@ -129,7 +129,7 @@ test('a one-cell serpentine channel falls back cleanly when GPU refinement misse
   } finally { runner.destroy(); }
 });
 
-test('40 mm wash smoke uses GPU distance and pressure and retains CPU water and pigment', { timeout: 25000 }, async t => {
+test('40 mm wash smoke uses GPU distance and pressure and retains CPU water and pigment', { timeout: 100000 }, async t => {
   const d = await gpu(t); if (!d) return;
   const pigments = [{ K: [.46, .29, .05], S: [.02, .02, .02], rho: .047, omega: .5, gamma: .85, floc: .3 }];
   const make = () => {

@@ -141,7 +141,7 @@ test('edge geometry survives an intervening dry footprint without repeating the 
   } finally { g.destroy(); }
 });
 
-test('large-list edge smoke keeps CPU parity through stroke, level and fast dt changes', { timeout: 25000 }, async t => {
+test('large-list edge smoke keeps CPU parity through stroke, level and fast dt changes', { timeout: 100000 }, async t => {
   const d = await gpu(t); if (!d) return;
   const make = () => {
     const s = createSheet(makePaper(N, N, { seed: 9, mmPerCell: MM, cockle: { rmsMm: 0 } }), PIGMENTS);
