@@ -1,48 +1,6 @@
 # Changelog
 
-## 0.6.1 (in progress)
-
-Benchmark harness fixes found while finishing the 0.6 benchmark. The painter is unchanged.
-
-- At L4 every model gets the same starting pictures.
-- The time limit can be raised, and L4 uses it too.
-- A look or final that the GPU fails to start, or that crashes, is painted again (up to 3 times) and not charged.
-- `--jobs` holds across the whole machine.
-- A session that names its own folder by a relative or mistyped path is no longer disqualified.
-
-### To do
-
-Benchmark
-- Run Extended 10 for Auto and every model
-- Rerun every model at L1 to L4 on one render backend, after fixing the NVIDIA ink bug
-- Redo or drop L4′ (preloaded context)
-- Tell L4 that a program may write `script.json`
-
-Harness
-- Make `./unpaint look` block until the look is ready
-- Tighter sandbox at L1 to L3
-- An inline way to give agy its pictures
-- Say where scratch files go
-- Label each run clean, budget stop or machine failure before scoring
-
-Scoring
-- Quality, Process and Combined Elo as the headline everywhere
-- Show every judge pair in both orders
-- Tie quality and process readings to the same painting
-- More process readings per painting
-- Judge Astra 6.3's whole film
-
-Engine and inputs
-- Better mid-scale value and form in the middle study
-- Check regenerated studies for hue drift and spatter
-- Freeze the subject list per release
-- Fix the failing touch-layer test
-
-Housekeeping
-- Split the mushroom demo
-- Repair old Fable cost records
-
-## 0.6.0 (2026-12-08, pre-release)
+## 0.6.0 (2026-12-14)
 
 Cleaner washes, and the benchmark moves to Elo.
 
