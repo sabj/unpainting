@@ -107,13 +107,17 @@ body.full #timeline { position:fixed; left:260px; right:260px; bottom:12px; z-in
   main { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(320px,1fr) 160px; gap:8px; padding:8px 12px 10px; }
   main > section { grid-row:1; }
   aside { grid-row:2; border-top:1px solid var(--line); padding-top:8px; }
-  .tabs { gap:4px; margin-bottom:6px; }
-  .tabs button { padding:6px; }
-  .tabs .sep { display:none; }
+  .tabs { gap:3px; margin-bottom:6px; }
+  .tabs button { padding:6px 3px; min-height:40px; flex:1 1 auto; }
+  #famsList { max-height:none; } /* one scroller, not one inside another */
+  .tabs .sep, main .tl { display:none; } /* the buttons say what they are */
   #stackInner { width:330px; height:226px; }
   #spread { min-height:200px; overflow:auto; }
   #timeline { padding:6px 8px; gap:3px 6px; }
-  #transport button { width:44px; height:44px; }
+  #timeline { grid-template-columns:auto minmax(0,1fr); }
+  #transport { grid-column:1; grid-row:1; gap:3px; }
+  #transport button { width:40px; height:44px; }
+  #playLbl { grid-column:2; width:auto; justify-self:start; }
   body.full #timeline { left:10px; right:10px; }
   body.full #subjList, body.full #layerList { top:100px; width:calc(50% - 15px); max-height:170px; }
   /* Keep 200px for the spread below the controls; short screens scroll. */
@@ -153,7 +157,7 @@ body.full #timeline { position:fixed; left:260px; right:260px; bottom:12px; z-in
     <p class="note">Subjects come from one fixed map of the target, so each subject runs through every stage.</p>
   </aside>
   <section>
-    <div class="tabs"><span class="tl">View</span><button data-view="build">Painting</button><button data-view="stack" data-mode="3d" class="on">Layers in 3D</button><button data-view="stack" data-mode="2d">Layers side by side</button><button data-view="truth">Real frames</button><span class="sep"></span><button id="fullBtn">Full page</button></div>
+    <div class="tabs"><span class="tl">View</span><button data-view="build">Painting</button><button data-view="stack" data-mode="3d" class="on">Layers in 3D</button><button data-view="stack" data-mode="2d" aria-label="Layers side by side">Side by side</button><button data-view="truth">Real frames</button><span class="sep"></span><button id="fullBtn">Full page</button></div>
     <div id="timeline"><span class="tl">When</span><div id="transport"><button id="tFirst" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16 M19 5l-9 7 9 7z"/></svg></button><button id="tBack" aria-label="Step back" title="Step back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z"/></svg></button><button id="playBtn" aria-label="Play" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l10 7-10 7z"/></svg></button><button id="tFwd" aria-label="Step forward" title="Step forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z"/></svg></button><button id="tLast" aria-label="End" title="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4v16 M5 5l9 7-9 7z"/></svg></button></div>
       <div id="playLbl"><span id="stageName">Finished</span><span id="frameName">frame 13 of 13</span></div>
       <div id="tTrack"><div id="tBands" aria-hidden="true"></div><input id="tSlider" aria-label="Painting frame" type="range" min="0" max="13" value="13"><div id="tTicks"></div><div id="tTooltip" role="tooltip" hidden></div></div></div>
