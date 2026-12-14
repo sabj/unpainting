@@ -12,7 +12,7 @@ Only Codex Astra 6.3 clearly beats Auto. Click through every painting in the [0.
 
 <p align="center"><img src="../docs/img/bench-06-levels-what.webp" width="1000" alt="The pictures handed to the model at L1, L2, L3 and L4: the source; plus three colour studies; plus a drawing, traced shapes and Auto's painting; at L4 the same pictures plus a terminal"></p>
 
-The real files from one run. At L4 the model also gets a terminal, so it can test as it goes.
+The real files from one run.
 
 <p align="center"><picture><source srcset="../docs/img/bench-06-levels-neon.webp" type="image/webp"><img src="../docs/img/bench-06-levels-neon.gif" width="1000" alt="Gemini 4 Neon painting Mittens at L1, L2, L3 and L4 side by side, with its Elo at each level"></picture></p>
 
@@ -22,7 +22,7 @@ Same model, same picture, L1 to L4. More help isn't always better. Target: photo
 
 <p align="center"><img src="../docs/img/bench-06-looks.webp" width="760" alt="Codex Astra 6.3's eight test looks at L4 on Mittens, in order, then its final painting"></p>
 
-At L4 the model can paint test versions whenever it wants (about ten half-size looks). This is Astra 6.3 checking its Mittens eight times, then the final.
+At L4 the model can paint test versions as it goes, about ten at half size. Astra 6.3 made eight here, then the final.
 
 ## L4 leaderboard (medium effort)
 
@@ -93,7 +93,7 @@ Effort, for Gemini only. These are the first L4 runs, made without the starting 
 ### What I fixed to make 0.6 fair
 
 - At L4, only Codex got the starting pictures at first. All Claude and Gemini L4 runs were redone with them.
-- Runs that broke for machine reasons were redone, never scored. A real model failure counts as a lost match.
+- Runs that broke for machine reasons were redone. A real model failure counts as a lost match.
 - The old score is gone. It's Elo now.
 
 ### Known limits
@@ -104,7 +104,7 @@ Effort, for Gemini only. These are the first L4 runs, made without the starting 
 
 ## Pictures
 
-Fifteen: four groups of three museum works and three made with an image generator. The first in each group is a Core 5 picture. Credits: [PICTURES.md](PICTURES.md).
+Fifteen pictures in four groups of three museum works, plus three made with an image generator. The benchmark uses the first of each group (Core 5). Credits are in [PICTURES.md](PICTURES.md).
 
 | Group | Pictures |
 |---|---|
@@ -123,7 +123,7 @@ Fifteen: four groups of three museum works and three made with an image generato
 | L3 | + a drawing (optional), named forms, traced shapes, Auto's plan and painting | Writes a script, a few rounds |
 | L4 | Same as L3 | A terminal with Python and `./unpaint` |
 
-For each picture, the session has 60 minutes on the clock and about ten half-size test looks.
+For each picture the session has 60 minutes on the clock and about ten half-size test looks.
 
 ## Run it
 
@@ -143,7 +143,7 @@ JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
   work/my-06/mittens--auto work/my-06/mittens--astra63-m--L4 \
   --profile 0.6 --human-mode versus-auto --out work/my-06/scores
 
-#    or locally for free (vLLM or MLX):
+#    or locally (vLLM or MLX)
 # JUDGE_ROUTE=local JUDGE_LOCAL_URL=http://127.0.0.1:8000 JUDGE_LOCAL_API=openai \
 #   JUDGE_PANEL=custom JUDGE_LOCAL_PANEL="Qwen/Qwen3.8-27B" JUDGE_LOCAL_PARALLEL=8 \
 #   python3 bench/scorer/score.py work/my-06/* --profile 0.6 --human-mode versus-auto --out work/my-06/scores
@@ -152,11 +152,11 @@ JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
 ELO06_READINGS=work/my-06/scores/readings python3 bench/elo06/elo3.py work/my-06/scores/results.json --out work/my-06/scores
 ```
 
-Refit the published ladders from the committed matches, no GPU: `python3 bench/elo06/refit.py --out /tmp/elo06` ([details](elo06/README.md)). Model keys are in [`harness/authors.json`](../harness/authors.json). Running many pictures and machines: [running](../docs/running.md).
+`python3 bench/elo06/refit.py --out /tmp/elo06` refits the published ladders from the committed matches, with no GPU ([details](elo06/README.md)). Model keys are in [`harness/authors.json`](../harness/authors.json). For many pictures and machines see [running](../docs/running.md).
 
 ## Older rounds
 
-V1–V5 ran on 0.1 and 0.3, with the scoring of the time: [leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md), [findings](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/FINDINGS.md). The 0.5.1 tables are in tag [`v0.5.1`](https://github.com/sabj/unpainting/blob/v0.5.1/bench/README.md).
+V1–V5 ran on 0.1 and 0.3 with the scoring of the time ([leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md), [findings](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/FINDINGS.md)). The 0.5.1 tables are in tag [`v0.5.1`](https://github.com/sabj/unpainting/blob/v0.5.1/bench/README.md).
 
 <!-- rounds-table:start -->
 | Round | What the model gets | Learns between tries | Winning painting (J1) |

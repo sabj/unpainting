@@ -42,7 +42,7 @@ Try the [quick start](#try-it), paint by hand in [Paint Lab](https://sabj.github
 
 A big goal is to paint in a way that looks human. We try to stop many forms of cheating, like these two ([the guard](docs/honesty.md)):
 
-<p align="center"><img src="docs/img/cheat-white-ships.webp" width="912" alt="Sargent's White Ships four times: the target; cheat #1, a hill-climber that keeps random dabs only when they match the photo better; cheat #2, strokes replayed with paint sampled from the photo's pixels; and Fair Mode (0.6), building up stroke by stroke with zero target pixel reads."></p>
+<p align="center"><img src="docs/img/cheat-white-ships.webp" width="912" alt="Sargent's White Ships four ways, finishing together: the target; cheat #1, hill climbing; cheat #2, paint by numbers; and Auto 0.6."></p>
 
 ## Try it
 
@@ -89,7 +89,7 @@ npm run unpaint -- status work/bench-06
 
 <p align="center"><picture><source srcset="docs/img/mittens-process-l4.webp" type="image/webp"><img src="docs/img/mittens-process-l4.gif" width="820" alt="Mittens animated from blank paper to finish: the target, Auto 0.6 and Auto 0.5.2 on the top row; Codex, Gemini and Claude flagships in the middle row and their mid tiers below, each at L4 with its Elo"></picture></p>
 
-<p align="center"><a href="https://sabj.github.io/unpainting/demos/bench-06/"><img src="docs/img/benchmark-overview.webp" width="1200" alt="Mittens and Prout's Laundresses: the target or original, Auto 0.6, and paintings by the top five L4 painters"></a></p>
+<p align="center"><a href="https://sabj.github.io/unpainting/demos/bench-06/"><img src="docs/img/benchmark-overview.webp" width="1200" alt="Prout's Laundresses and Manet's Morisot: the original, Auto 0.6, and the top five L4 painters"></a></p>
 
 More in the [benchmark README](bench/README.md), the [0.6 Explorer](https://sabj.github.io/unpainting/demos/bench-06/) and [how Auto improved](CHANGELOG.md#how-auto-improved-01--06).
 

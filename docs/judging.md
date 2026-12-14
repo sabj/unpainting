@@ -20,7 +20,7 @@ A finished image alone is easy to game. Random dabs hill-climbed toward the targ
 
 Matches only ever compare two paintings of the same picture, so a hard picture is hard for both sides.
 
-![Mittens and Prout's Laundresses: the target, Auto 0.6, and the top five L4 painters](img/benchmark-overview.webp)
+![Prout's Laundresses and Manet's Morisot: the original, Auto 0.6, and the top five L4 painters](img/benchmark-overview.webp)
 
 Why not `ΔE` or `SSIM`? In an open-book control (`L4b`), models could read the target's pixels with Python. Their colour error dropped a lot, but the judges still marked the muddy, overworked paint down against honest washes.
 
