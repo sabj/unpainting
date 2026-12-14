@@ -1,14 +1,14 @@
-// Optional remote GPU VM dispatcher for runPainter() when UNPAINT_VM_ID is set. UNPAINT_VM_CLI names the command
-// that runs `<cli> vm exec --vm-id ID --command ...` and `<cli> vm cp SRC DST` on that VM.
+// Optional remote GPU VM dispatcher for runPainter() when UNPAINT_VM_ID is set. UNPAINT_VM_CLI says what reaches the
+// VM (`ssh`, or a command line of its own: vm-call.mjs) and UNPAINT_VM_REPO where the checkout is on it.
 // Verifies identical src/ tree hash on the VM, ships per-job files (scripts, drawings) not already under
-// /root/unpainting/data, bridges --pausedir bidirectionally for L3/L4 stage looks, forwards X_* switches
+// the VM checkout's data/, bridges --pausedir bidirectionally for L3/L4 stage looks, forwards X_* switches
 // with matching cache partitioning, and returns exact remote provenance (vmId, commit, srcTree, adapter).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { vmCall } from './vm-call.mjs';
+import { vmCall, vmRepo } from './vm-call.mjs';
 
 const execFileAsync = promisify(execFile);
 // an idempotent call (a status poll, a copy) is asked again when the VM or its service blips: a 30 s exec timeout
@@ -46,7 +46,7 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
     if (!f || !path.isAbsolute(f)) return f;
     const normData = path.resolve(localDataDir) + path.sep;
     const normF = path.resolve(f);
-    if (normF.startsWith(normData)) return '/root/unpainting/data/' + normF.slice(normData.length);
+    if (normF.startsWith(normData)) return `${vmRepo()}/data/` + normF.slice(normData.length);
     if (fs.existsSync(normF) && fs.statSync(normF).isFile()) {
       const base = `${uploads.length}-${path.basename(normF)}`;
       uploads.push([normF, `${remoteJobIn}/${base}`]);
@@ -73,9 +73,9 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
       const normPrep = path.resolve(localDataDir, '..', 'work', 'drawing-prepared') + path.sep;
       const normV = path.resolve(val);
       if (normV.startsWith(normData)) {
-        out[i + 1] = '/root/unpainting/data/' + normV.slice(normData.length);
+        out[i + 1] = `${vmRepo()}/data/` + normV.slice(normData.length);
       } else if (normV.startsWith(normPrep)) {
-        out[i + 1] = '/root/unpainting/work/drawing-prepared/' + normV.slice(normPrep.length);
+        out[i + 1] = `${vmRepo()}/work/drawing-prepared/` + normV.slice(normPrep.length);
       } else {
         const stem = `${remoteJobIn}/drawing-${uploads.length}`;
         for (const suf of ['-lines.json', '-vectors.json']) {
@@ -115,7 +115,7 @@ export async function runPainterOnVm(command, { cwd, logFile, onLine = () => {} 
   // Verify remote VM runs an identical clean src/ tree before dispatching any paint job
   const wantSrcTree = localSrcTree(cwd);
   const provRaw = await vmRetry(['vm', 'exec', '--vm-id', vmId, '--timeout-seconds', '30', '--command',
-    'cd /root/unpainting && echo "COMMIT=$(git rev-parse HEAD 2>/dev/null || echo none)" && echo "SRCTREE=$(git rev-parse HEAD:src 2>/dev/null || echo none)" && echo "DIRTY=$(git status --porcelain -- src/ 2>/dev/null | wc -l | tr -d " ")"']);
+    `cd ${vmRepo()} && ` + 'echo "COMMIT=$(git rev-parse HEAD 2>/dev/null || echo none)" && echo "SRCTREE=$(git rev-parse HEAD:src 2>/dev/null || echo none)" && echo "DIRTY=$(git status --porcelain -- src/ 2>/dev/null | wc -l | tr -d " ")"']);
   const remoteCommit = /^COMMIT=(.+)$/m.exec(provRaw)?.[1]?.trim() ?? 'unknown';
   const remoteSrcTree = /^SRCTREE=(.+)$/m.exec(provRaw)?.[1]?.trim() ?? 'unknown';
   const remoteDirty = Number(/^DIRTY=(\d+)$/m.exec(provRaw)?.[1] ?? '0');
@@ -144,9 +144,10 @@ export async function runPainterOnVm(command, { cwd, logFile, onLine = () => {} 
       .filter(([k]) => !['W2_CACHE_DIR', 'PAINTER_SAM_CHECKPOINT', 'PAINTER_SEG_PYTHON'].includes(k))
       .map(([k, v]) => `${k}=${q(v)}`).join(' ');
     const cmdLine = [
-      'cd /root/unpainting &&',
-      `W2_CACHE_DIR=${q(`/root/unpainting/work/cache/${cacheLeaf}`)}`,
-      `PAINTER_SAM_CHECKPOINT=/root/sam_vit_b_01ec64.pth`,
+      `cd ${q(vmRepo())} &&`,
+      `W2_CACHE_DIR=${q(`${vmRepo()}/work/cache/${cacheLeaf}`)}`,
+      // the segmentation checkpoint sits beside the checkout (harness/vm-setup.sh puts it there)
+      `PAINTER_SAM_CHECKPOINT=${q(`${path.posix.dirname(vmRepo())}/sam_vit_b_01ec64.pth`)}`,
       forwarded,
       'node', ...remoteArgs.map(q),
     ].filter(Boolean).join(' ');

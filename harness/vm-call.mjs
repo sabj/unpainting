@@ -1,23 +1,29 @@
-// Calls to the VM command line (UNPAINT_VM_CLI: `<cli> vm exec --vm-id ID --command ...`, `<cli> vm cp SRC DST`) for
-// remote painting and the rebench's VM check, made to outlive a credential that lapses during a long run.
+// Calls to a render VM for remote painting and the rebench's VM check: run a command on it, copy a file to or from it.
+// Every caller asks in one form, ['vm', 'exec', '--vm-id', ID, '--timeout-seconds', N, '--command', LINE] or
+// ['vm', 'cp', SRC, DST] (a VM path is ID:/path), and UNPAINT_VM_CLI says what carries it:
+//   - `ssh`: OpenSSH, for any machine it reaches (a RunPod pod, a cloud instance, a workstation). ID is the SSH
+//     destination (user@host or a Host of ~/.ssh/config, where the port and key go); exec is `ssh ID bash -c LINE`
+//     and cp is `scp SRC DST`;
+//   - any other value: a command line that takes these arguments as they are (the Lor CLI does).
+// The calls are made to outlive what goes wrong in a long run:
 //   - a failure of an idempotent call (a status poll, a copy) is asked again with backoff;
-//   - a lapsed session credential is waited out, not thrown: the call is asked again every minute for up to
+//   - a VM that cannot be reached for the moment (SSH cannot connect; the command line says it is not running) is
+//     waited out every 30 s for up to UNPAINT_VM_WAIT_MINUTES (default 30): the call was refused before it ran, so
+//     asking again never repeats its effect. Six quick tries ended a painting that was still running;
+//   - a lapsed session credential is waited out too: the call is asked again every minute for up to
 //     UNPAINT_VM_AUTH_WAIT_MINUTES (default 240), so a run survives until fresh credentials arrive. In 0.6 that error
 //     ended the painting and crashed cli.mjs while the VM went on painting;
 //   - fresh credentials arrive through UNPAINT_VM_ENV_FILE (optional): a file of `export NAME=value` lines, re-read
-//     before every call, whose values replace the inherited ones for the command-line child only. No value is ever
-//     logged. harness/README.md says how a long run keeps that file fresh;
-//   - a VM that has briefly left its running state is waited out too, every 30 s for up to UNPAINT_VM_WAIT_MINUTES
-//     (default 30): the call was refused before it ran, so asking again never repeats its effect. Six quick tries
-//     ended a painting that was still running.
-// A lapsed credential and a VM that is not running are known by the command line's message. The messages recognised
-// are the Lor CLI's (AUTH_EXPIRED, VM_NOT_RUNNING below); another command line's are ordinary failures until added.
+//     before every call, whose values replace the inherited ones for the call's child only. No value is ever logged.
+//     harness/README.md says how a long run keeps that file fresh.
+// The messages that mean a lapsed credential and an unreachable VM are AUTH_EXPIRED and VM_NOT_RUNNING below (the
+// Lor CLI's and OpenSSH's); another command line's are ordinary failures until added there.
 import fs from 'node:fs';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const AUTH_EXPIRED = /session renewal refused|start a new tool call/i, VM_NOT_RUNNING = /this vm is not running yet/i;
+const AUTH_EXPIRED = /session renewal refused|start a new tool call/i, VM_NOT_RUNNING = /this vm is not running yet|connect to host \S+ port \d+: (?:connection refused|operation timed out|connection timed out|no route to host|network is unreachable)/i;
 
 /** True when a failure is the lapsed session credential (asking again with the same credential cannot help). */
 export function authExpired(err) {
@@ -25,7 +31,7 @@ export function authExpired(err) {
   return AUTH_EXPIRED.test(text);
 }
 
-/** True when a call was refused because the VM is not running for the moment. */
+/** True when a call was refused because the VM is not running, or cannot be reached, for the moment. */
 export function vmNotRunning(err) {
   const text = [err?.message, err?.stderr, err?.stdout].filter(Boolean).map(String).join('\n');
   return VM_NOT_RUNNING.test(text);
@@ -49,10 +55,28 @@ export function readVmEnvFile(file) {
 /** The environment of one call: this process's, with the credentials file's values on top. */
 export const vmEnv = (env = process.env) => ({ ...env, ...readVmEnvFile(env.UNPAINT_VM_ENV_FILE) });
 const cliOf = env => {
-  if (!env.UNPAINT_VM_CLI) throw new Error('UNPAINT_VM_ID needs UNPAINT_VM_CLI (the command that runs `vm exec` and `vm cp`)');
+  if (!env.UNPAINT_VM_CLI) throw new Error('UNPAINT_VM_ID needs UNPAINT_VM_CLI (`ssh`, or a command line that runs `vm exec` and `vm cp`)');
   return env.UNPAINT_VM_CLI;
 };
+/** Where the checkout is on the VM: UNPAINT_VM_REPO, /root/unpainting when unset. */
+export const vmRepo = (env = process.env) => (env.UNPAINT_VM_REPO || '/root/unpainting').replace(/\/+$/, '');
 
+const sq = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// no password prompt can hang a run; a dead connection is noticed within the minute
+const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'];
+/**
+ * The program of one VM call: {cmd, args, timeout?}. With UNPAINT_VM_CLI=ssh, `vm exec` is ssh (bash runs the line,
+ * whatever the login shell; the call's own time limit is kept here, since ssh has none) and `vm cp` is scp.
+ */
+export function vmCommand(args, env = process.env) {
+  const cli = cliOf(env);
+  if (cli !== 'ssh') return { cmd: cli, args };
+  const [, verb] = args, value = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
+  if (args[0] === 'vm' && verb === 'cp' && args.length === 4) return { cmd: 'scp', args: ['-q', ...SSH_OPTIONS, args[2], args[3]] };
+  const id = value('--vm-id'), line = value('--command'), seconds = Number(value('--timeout-seconds'));
+  if (args[0] !== 'vm' || verb !== 'exec' || !id || line === undefined || !(seconds > 0)) throw new Error(`vm-call: the SSH backend takes 'vm exec --vm-id ID --timeout-seconds N --command LINE' and 'vm cp SRC DST', not '${args.slice(0, 2).join(' ')} ...'`);
+  return { cmd: 'ssh', args: [...SSH_OPTIONS, id, `bash -c ${sq(line)}`], timeout: (seconds + 30) * 1000 };
+}
 const authWaitMs = env => Math.max(0, Number(env.UNPAINT_VM_AUTH_WAIT_MINUTES ?? 240)) * 60000;
 const AUTH_EVERY_MS = 60000;
 const vmWaitMs = env => Math.max(0, Number(env.UNPAINT_VM_WAIT_MINUTES ?? 30)) * 60000;
@@ -67,7 +91,7 @@ const note = (env, say) => say(`vm: the session credential has lapsed; waiting f
  * `run(args, env)` and `sleep(ms)` are for tests.
  */
 export async function vmCall(args, { opts = {}, tries = 6, idempotent = true, env = process.env, say = m => console.error(m),
-  run = (a, e) => execFileAsync(cliOf(e), a, { maxBuffer: 64 * 1024 * 1024, ...opts, env: e }).then(r => r.stdout),
+  run = (a, e) => { const c = vmCommand(a, e); return execFileAsync(c.cmd, c.args, { maxBuffer: 64 * 1024 * 1024, ...opts, ...(c.timeout ? { timeout: c.timeout } : {}), env: e }).then(r => r.stdout); },
   sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
   let failures = 0, authSince = null, vmSince = null;
   for (;;) {
@@ -91,7 +115,7 @@ export async function vmCall(args, { opts = {}, tries = 6, idempotent = true, en
 
 /** The same, synchronous (the rebench's VM check before any cell starts). Returns stdout; throws as vmCall does. */
 export function vmCallSync(args, { tries = 3, env = process.env, say = m => console.error(m),
-  run = (a, e) => { const cli = cliOf(e), r = spawnSync(cli, a, { encoding: 'utf8', env: e, maxBuffer: 64 * 1024 * 1024 }); if (r.status === 0) return r.stdout; const err = new Error(`${cli} ${a.slice(0, 2).join(' ')} failed (exit ${r.status}): ${(r.stderr || '').trim().split('\n')[0]}`); err.stderr = r.stderr; throw err; },
+  run = (a, e) => { const c = vmCommand(a, e), cli = c.cmd, r = spawnSync(c.cmd, c.args, { encoding: 'utf8', env: e, maxBuffer: 64 * 1024 * 1024, ...(c.timeout ? { timeout: c.timeout } : {}) }); if (r.status === 0) return r.stdout; const err = new Error(`${cli} ${a.slice(0, 2).join(' ')} failed (exit ${r.status}): ${(r.stderr || '').trim().split('\n')[0]}`); err.stderr = r.stderr; throw err; },
   sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), now = Date.now } = {}) {
   let failures = 0, authSince = null, vmSince = null;
   for (;;) {

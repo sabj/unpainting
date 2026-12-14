@@ -25,7 +25,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadRunSets, picturesAt } from './run-sets.mjs';
 import { runStatus, writeRunStatus, SCORED } from './run-status.mjs';
-import { vmCallSync } from './vm-call.mjs';
+import { vmCallSync, vmRepo } from './vm-call.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.dirname(HERE);
 const LEVELS = ['Auto', 'L1', 'L2', 'L3', 'L4'];
@@ -125,7 +125,7 @@ function vmsReady(vms) {
   const want = execFileSync('git', ['rev-parse', 'HEAD:src'], { cwd: ROOT, encoding: 'utf8' }).trim(), ok = [];
   for (const vm of vms) {
     try {
-      const got = vmCallSync(['vm', 'exec', '--vm-id', vm, '--timeout-seconds', '60', '--command', 'cd /root/unpainting && git rev-parse HEAD:src']);
+      const got = vmCallSync(['vm', 'exec', '--vm-id', vm, '--timeout-seconds', '60', '--command', `cd ${vmRepo()} && git rev-parse HEAD:src`]);
       if (got.includes(want)) ok.push(vm); else console.error(`VM ${vm}: its src/ tree is not this checkout's (${want.slice(0, 12)}); left out`);
     } catch (e) { console.error(`VM ${vm}: not reached (${e.message.split('\n')[0]}); left out`); }
   }

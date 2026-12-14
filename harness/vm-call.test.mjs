@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { authExpired, vmNotRunning, readVmEnvFile, vmEnv, vmCall, vmCallSync } from './vm-call.mjs';
+import { authExpired, vmNotRunning, readVmEnvFile, vmEnv, vmCall, vmCallSync, vmCommand, vmRepo } from './vm-call.mjs';
 
 const refused = () => Object.assign(new Error('Command failed: cli vm exec'), { stderr: 'Error: Session renewal refused; start a new Tool call' });
 
@@ -67,4 +67,53 @@ test('a VM briefly not running is waited out (past the tries, for any call) and 
   assert.equal(calls, 5);
   calls = 0; t = 0;
   assert.equal(vmCallSync(['vm', 'exec'], { tries: 1, run: () => { if (++calls <= 3) throw down(); return 'ok'; }, say: () => {}, sleep: ms => { t += ms; }, now: () => t }), 'ok');
+});
+
+test('UNPAINT_VM_CLI: a command line takes the call as it is; none set is refused', () => {
+  const args = ['vm', 'exec', '--vm-id', 'v1', '--timeout-seconds', '30', '--command', 'ls'];
+  assert.deepEqual(vmCommand(args, { UNPAINT_VM_CLI: 'mycloud' }), { cmd: 'mycloud', args });
+  assert.throws(() => vmCommand(args, {}), /UNPAINT_VM_ID needs UNPAINT_VM_CLI/);
+});
+
+test('UNPAINT_VM_CLI=ssh: exec is ssh with bash running the quoted line under the call\'s time limit, cp is scp', () => {
+  const env = { UNPAINT_VM_CLI: 'ssh' };
+  const exec = vmCommand(['vm', 'exec', '--vm-id', 'root@pod', '--timeout-seconds', '30', '--command', `echo "it's $(date)"`], env);
+  assert.equal(exec.cmd, 'ssh'); assert.equal(exec.timeout, 60000);
+  assert.deepEqual(exec.args.slice(-2), ['root@pod', `bash -c 'echo "it'\\''s $(date)"'`]);
+  assert.ok(exec.args.includes('BatchMode=yes'), 'no password prompt can hang a run');
+  const cp = vmCommand(['vm', 'cp', '/tmp/a.json', 'root@pod:/tmp/job/a.json'], env);
+  assert.equal(cp.cmd, 'scp'); assert.deepEqual(cp.args.slice(-2), ['/tmp/a.json', 'root@pod:/tmp/job/a.json']); assert.equal(cp.timeout, undefined);
+  assert.throws(() => vmCommand(['vm', 'delete', '--vm-id', 'x'], env), /SSH backend takes/);
+  assert.throws(() => vmCommand(['vm', 'exec', '--vm-id', 'x', '--command', 'ls'], env), /SSH backend takes/, 'a call with no time limit is refused');
+});
+
+test('UNPAINT_VM_CLI=ssh, end to end with stand-in ssh and scp: the line runs in bash, files copy both ways', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-ssh-')), bin = path.join(dir, 'bin'), vm = path.join(dir, 'vm');
+  fs.mkdirSync(bin); fs.mkdirSync(vm);
+  // ssh: drop the options and the destination, run what is left as a remote shell would; scp: strip "ID:" and copy
+  fs.writeFileSync(path.join(bin, 'ssh'), '#!/bin/sh\nwhile [ "$1" = -o ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'scp'), '#!/bin/sh\n[ "$1" = -q ] && shift\nwhile [ "$1" = -o ]; do shift 2; done\nexec /bin/cp "${1#pod:}" "${2#pod:}"\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, UNPAINT_VM_CLI: 'ssh' };
+  const out = await vmCall(['vm', 'exec', '--vm-id', 'pod', '--timeout-seconds', '20', '--command', `cd ${vm} && echo "N=$(( 6 * 7 ))" && echo 'a b' > f.txt`], { env });
+  assert.equal(out, 'N=42\n');
+  await vmCall(['vm', 'cp', `pod:${vm}/f.txt`, path.join(dir, 'back.txt')], { env });
+  assert.equal(fs.readFileSync(path.join(dir, 'back.txt'), 'utf8'), 'a b\n');
+  fs.writeFileSync(path.join(dir, 'up.txt'), 'up');
+  await vmCall(['vm', 'cp', path.join(dir, 'up.txt'), `pod:${vm}/up.txt`], { env });
+  assert.equal(vmCallSync(['vm', 'exec', '--vm-id', 'pod', '--timeout-seconds', '20', '--command', `cat ${vm}/up.txt`], { env }), 'up');
+  await assert.rejects(vmCall(['vm', 'exec', '--vm-id', 'pod', '--timeout-seconds', '20', '--command', 'exit 3'], { env, tries: 1 }), 'a failing line fails the call');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('SSH that cannot connect is a VM to wait out; a refused key is an ordinary failure', () => {
+  const err = stderr => Object.assign(new Error('Command failed: ssh'), { stderr });
+  assert.ok(vmNotRunning(err('ssh: connect to host 203.0.113.7 port 22022: Connection refused')));
+  assert.ok(vmNotRunning(err('ssh: connect to host pod.example port 22: Operation timed out')));
+  assert.ok(!vmNotRunning(err('root@pod: Permission denied (publickey).')));
+  assert.ok(!authExpired(err('root@pod: Permission denied (publickey).')));
+});
+
+test('the checkout on the VM: UNPAINT_VM_REPO, /root/unpainting when unset', () => {
+  assert.equal(vmRepo({}), '/root/unpainting');
+  assert.equal(vmRepo({ UNPAINT_VM_REPO: '/workspace/unpainting/' }), '/workspace/unpainting');
 });

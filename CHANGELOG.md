@@ -12,7 +12,8 @@ Harness
 - A session writes only in its own folder and temp folder, and L1–L3 rounds see nothing of the home folder.
 - `run.json` records where every look and the final were painted, and each run gets a status before scoring: clean, budget stop, model failure, disqualified or machine failure.
 - `rebench.mjs` runs the full grid on cloud VMs and resumes from disk.
-- Remote painting outlasts a lapsed credential, a VM that briefly stops and an output of several gigabytes. It works with any command line that takes `vm exec` and `vm cp` (`UNPAINT_VM_CLI`).
+- Remote painting outlasts a lapsed credential, a VM that briefly stops and an output of several gigabytes.
+- Remote painting works over SSH (`UNPAINT_VM_CLI=ssh`: RunPod, any cloud instance) or through a provider's own command line. `vm-sync.mjs` sets a VM up and checks it.
 - The L4b brief describes the real judging.
 
 Scoring
