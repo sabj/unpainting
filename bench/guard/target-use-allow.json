@@ -1,0 +1,12 @@
+{
+ "note": "Findings of bench/guard/lint-target-use.mjs that have been reviewed and allowed. Each entry: key (from --json), file, rule, reason, approvedBy.",
+ "allow": [
+  {
+   "key": "65029587149d",
+   "file": "src/painter/stages/paint.mjs",
+   "rule": "target-at-paint",
+   "reason": "--skywarm splits sky passages by the target's red minus blue per cell at paint time. Not allowed: SKY_WARM_RB is sealed where it is made, so a --skywarm run fails in gentle and hard. No benchmark or default run sets it; restate it at planning or delete.",
+   "approvedBy": "033-honest: listed only; the runtime guard blocks this read in gentle and hard (bench/guard/seal-maps.mjs)"
+  }
+ ]
+}

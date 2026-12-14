@@ -1,5 +1,5 @@
 {
- "_about": "The owner’s sets: \"core is 1 photo per group\"; \"extended is all 15\". Each -qs registration uses the quarter-sheet area. levelOne identifies a target in the older freehand kit. node tools/paint/run-sets.mjs core lists the schedule.",
+ "_about": "The owner’s sets: \"core is 1 photo per group\"; \"extended is all 15\". Each -qs registration uses the quarter-sheet area. levelOne identifies a target in the older freehand kit. node harness/run-sets.mjs core lists the schedule.",
  "depths": {
   "full": { "levels": ["Auto", "L1", "L2", "L3", "L4"], "what": "the whole ladder: levels 1 to 4, and Auto, which every score is measured against" },
   "auto-l2": { "levels": ["Auto", "L2"], "what": "Auto and level 2 only" }
@@ -9,7 +9,7 @@
   "extended": { "what": "all fifteen: the core five on the whole ladder, the other ten at Auto and level 2", "pictures": "all", "depth": { "core": "full", "others": "auto-l2" } }
  },
  "roster": {
-  "what": "Ten painters at medium effort, retained from the 0.4 roster (the owner, 23 Nov: \"muse top end, gemini the family, codex the family, anthropic the family\"). The keys are in tools/paint/authors.json.",
+  "what": "Ten painters at medium effort, retained from the 0.4 roster (the owner, 23 Nov: \"muse top end, gemini the family, codex the family, anthropic the family\"). The keys are in harness/authors.json.",
   "models": ["wonderfull-m", "neon-m", "carbon-m", "argon-m", "astra-m", "sol-m", "terra-m", "fable-m", "opus-m", "sonnet-m"]
  },
  "rounds": {
@@ -19,8 +19,8 @@
    { "key": "neon-m", "name": "Gemini 4 Neon", "family": "gemini" },
    { "key": "carbon-m", "name": "Gemini 4 Carbon", "family": "gemini" },
    { "key": "argon-m", "name": "Gemini 4 Argon", "family": "gemini" },
-   { "key": "astra-m", "name": "Codex Astra", "family": "codex" },
-   { "key": "sol-m", "name": "Codex Sol", "family": "codex" },
+   { "key": "astra-m", "name": "Codex Astra 6.2", "family": "codex" },
+   { "key": "sol-m", "name": "Codex Sol 6.1", "family": "codex" },
    { "key": "terra-m", "name": "Codex Terra", "family": "codex" },
    { "key": "fable-m", "name": "Anthropic Fable 5.2", "family": "anthropic" },
    { "key": "opus-m", "name": "Anthropic Opus 5.5", "family": "anthropic" },

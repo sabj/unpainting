@@ -17,3 +17,10 @@ _site/
 .DS_Store
 *.log
 .claude/worktrees/
+# Generated browser copies of src/media (rebuilt by tools/lab/sync-site-media.mjs)
+demos/lab/media/*
+!demos/lab/media/dryer.js
+!demos/lab/media/lab-media.js
+!demos/lab/media/mixing.js
+!demos/lab/media/papers.js
+!demos/lab/media/pigments.js

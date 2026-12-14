@@ -4,12 +4,12 @@
 //   guard     the paint step ran under the target guard and made no blocked read
 //   looks     the painter took no look at the target while painting
 //   hfCorr    fine-detail correlation with the target is at or under the ceiling for the plate's width
-//   strokes   paint strokes are at or under the sheet's stroke ceiling (tools/guard/cheat-risk.mjs)
+//   strokes   paint strokes are at or under the sheet's stroke ceiling (bench/guard/cheat-risk.mjs)
 //
 // Each is an absolute ceiling on the plate itself. None compares the plate with another build, so a change that
 // repaints the whole sheet another way is judged by the same limits as a one-line fix. What a change costs in
 // strokes and render time is reported beside the limits (cost, costChange) and never passes or fails anything.
-import { strokeCeiling } from '../../tools/guard/cheat-risk.mjs';
+import { strokeCeiling } from '../guard/cheat-risk.mjs';
 
 /** rec: { hfCorr, hfCeiling, guard: { guarded, violations }, looks, strokes, sheetMm, width, height, smallShare?,
  *  seconds? }; sheetMm is the sheet's width, width and height the painting's pixels. A missing number is an error,

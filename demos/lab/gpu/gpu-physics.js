@@ -218,14 +218,24 @@ export class StepfullAdapter {
     }
   }
 
-  async advance(steps, { checkWet = true } = {}) {
+  async advance(steps, { checkWet = true, yieldControl = null } = {}) {
     await this.ensureReady();
     if (this.gs.knownDry) {
       this.surfaceWet = false; this.wetTiles = 0; this.surfaceTiles = 0;
       return false;
     }
     const epoch = this.gs.epoch;
-    await this.gs.advance(steps);
+    // A cold broad wash can exhaust the small parallel levelling budget and
+    // enter a 40+ ms single-workgroup continuation. Keep the same CG iterates,
+    // tolerance and transport; spend more parallel dispatches before continuing.
+    // Replays retain their learned budgets and existing submission cadence.
+    if (yieldControl && this.gs.lv && this.gs.lv.iters < 128) {
+      this.gs.lv.iters = 128;
+      this.gs.setOptions({});
+    }
+    this.gs.yieldControl = yieldControl;
+    try { await this.gs.advance(steps); }
+    finally { this.gs.yieldControl = null; }
     if (!checkWet) return true;
     const c = await this.gs.counters({ wet: true });
     if (this.gs.hold > 0) this.gs.hold--;
@@ -592,7 +602,8 @@ export class GpuPhysics {
     }
     if (this.captureBase(sheet, options)) planes.push({ buffer: this.composer.base, field: 'baseR', Type: Float32Array, words: n * 3 });
     const buffers = [], enc = d.createCommandEncoder();
-    const limit = d.limits.maxBufferSize;
+    // Keep mapping/copying a staging group below a frame's CPU budget.
+    const limit = Math.min(d.limits.maxBufferSize, 8 * 1024 * 1024);
     let bytes = 0, group = [];
     const flush = () => {
       if (!bytes) return;
@@ -601,26 +612,50 @@ export class GpuPhysics {
       for (const p of group) { enc.copyBufferToBuffer(p.buffer, p.offset ?? 0, rb, at, p.words * 4); p.at = at; at += p.words * 4; }
       buffers.push({ rb, planes: group }); group = []; bytes = 0;
     };
-    for (const p of planes) { if (bytes + p.words * 4 > limit) flush(); group.push(p); bytes += p.words * 4; }
+    for (const p of planes) for (let wordOffset = 0; wordOffset < p.words; wordOffset += limit / 4) {
+      const words = Math.min(p.words - wordOffset, limit / 4);
+      if (bytes + words * 4 > limit) flush();
+      group.push({ ...p, offset: (p.offset ?? 0) + wordOffset * 4, words, wordOffset, totalWords: p.words });
+      bytes += words * 4;
+    }
     flush(); d.queue.submit([enc.finish()]);
     const dispose = () => { for (const { rb } of buffers) rb.destroy(); };
-    return { bytes: planes.reduce((sum, p) => sum + p.words * 4, 0), dispose, read: async () => {
-      const fields = {}, result = { fields, top };
+    const fields = {}, result = { fields, top };
+    let bufferAt = 0, planeAt = 0;
+    return { bytes: planes.reduce((sum, p) => sum + p.words * 4, 0), dispose, read: async (yieldControl = null) => {
+      let interrupted = false;
+      const checkpoint = async () => {
+        if (!yieldControl) return;
+        try { await yieldControl(); } catch (error) { interrupted = true; throw error; }
+      };
       try {
-        for (const { rb, planes } of buffers) {
+        for (; bufferAt < buffers.length; bufferAt++, planeAt = 0) {
+          await checkpoint();
+          const { rb, planes } = buffers[bufferAt];
           await rb.mapAsync(GPUMapMode.READ);
           const data = rb.getMappedRange();
-          for (const p of planes) {
-            const raw = new (p.field === 'M' || p.field === 'ever' ? Uint32Array : Float32Array)(data, p.at, p.words);
-            const value = new p.Type(raw);
-            if (p.field === 'baseR') result.baseR = value;
-            else if (p.k === undefined) fields[p.field] = value;
-            else (fields[p.field] ??= [])[p.k] = value;
-          }
-          rb.unmap();
+          try {
+            for (; planeAt < planes.length; planeAt++) {
+              await checkpoint();
+              const p = planes[planeAt];
+              const raw = new (p.field === 'M' || p.field === 'ever' ? Uint32Array : Float32Array)(data, p.at, p.words);
+              let value;
+              if (p.wordOffset === 0) {
+                value = new p.Type(p.totalWords);
+                if (p.field === 'baseR') result.baseR = value;
+                else if (p.k === undefined) fields[p.field] = value;
+                else (fields[p.field] ??= [])[p.k] = value;
+              } else value = p.field === 'baseR' ? result.baseR : p.k === undefined ? fields[p.field] : fields[p.field][p.k];
+              value.set(raw, p.wordOffset);
+            }
+          } finally { rb.unmap(); }
         }
         return result;
-      } finally { dispose(); }
+      } finally {
+        // Input may interrupt between planes. Retain the immutable snapshot and
+        // cursor for the next idle attempt; no readback or undo boundary is lost.
+        if (!interrupted) dispose();
+      }
     } };
   }
 
@@ -714,7 +749,7 @@ class SectionPlanLink {
     if (plan.flows > 0) phys.topStale = true;
     this.stats.sectionGpuStrokes = (this.stats.sectionGpuStrokes ?? 0) + 1;
     phys.sectionPending = phys.sheet.runSectionStroke(data, {
-      planFloats: S0, nSteps: plan.n, sp: SP, s0: S0, rect, h0: H0, mask: plan.mask,
+      planFloats: S0, nSteps: plan.n, sp: SP, s0: S0, rect, h0: H0, mask: plan.mask, onChunk: phys.sectionProgress,
     }).then(out => {
       for (let j = 0; j <= lanes; j++) {
         const b = H0 + j * HS, hr = brush.hairs[j];

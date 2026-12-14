@@ -1,39 +1,33 @@
-# Ink & Line Drawing
+# Ink and pencil
 
-Pen and wash pairs a simulated dip-pen or graphite drawing with transparent washes. Every run saves the separated line layer (`ink.jpg`) and wash layer (`wash.jpg`) alongside the finished painting (`painting.png`).
+Some pictures are pen and wash, some have a pencil lay-in, some have no drawing at all. Each run also saves the line layer (`ink.jpg`) and the wash layer (`wash.jpg`) next to `painting.png`.
 
-![How drawing decomposition works on Yale Rosewalk and Prout’s Laundresses: target, Qwen line extraction and traced paths, dip-pen lay-in, wash layer, and finished painting](img/ink-decomposition.webp)
+![Drawing decomposition on Yale Rosewalk and Prout's Laundresses: target, extracted and traced lines, pen lay-in, wash layer, finished painting](img/ink-decomposition.webp)
 
-## How the Qwen passes work
+## Getting the drawing
 
-Before painting begins, three automated prep passes turn a finished picture into ordered millimetre strokes (never reading the target again during painting):
+All of this happens before painting ([prepare](../prepare/README.md)):
 
-1. **Medium classification (`tools/seg/classify-medium.py`):** Measures how much of the picture is pen line vs. dry pencil vs. pure wash, routing it to `ink`, `pencil`, `mixed`, or `none`. Pure watercolours never get black pen outlines.
-2. **Qwen-Image-Edit 2511 extraction (`tools/prepare/studies.sh`):** Runs the 8-step Lightning model across three seeds (`42, 7, 11`) with two dedicated prompts in `tools/prepare/prompts/`:
-   - **`e6` (ink):** Redraws visible architectural and contour structure in black line on white paper — explicitly forbidding shading, hatching, sky, or cast shadows.
-   - **`l1` (pencil lay-in):** Produces a sparse, light watercolourist’s graphite underdrawing — main form outlines and essential facial/structural landmarks only.
-   - `choose_layin.py` picks the cleanest seed automatically.
-3. **Vector tracing, tagging & ordering (`trace-drawing.py`, `tag-medium.py`, `order-strokes.mjs`):** Skeletonises the extracted drawing into smooth millimetre polylines, tags regions ink vs. pencil on mixed works, and orders strokes **one SAM object at a time** so the pen finishes a window, arch, or figure before moving on.
+1. `prepare/vision/classify-medium.py` measures how much of the picture is pen line, pencil or plain wash. A pure watercolour gets no pen outlines.
+2. `prepare/studies.sh` asks Qwen-Image-Edit to redraw the picture as lines: `e6` for ink, `l1` for a light pencil lay-in (prompts in `prepare/prompts/`). `prepare/choose_layin.py` picks the cleanest seed.
+3. `prepare/vision/trace-drawing.py` traces it into strokes in millimetres, `prepare/vision/tag-medium.py` tags ink vs pencil, and `prepare/vision/order-strokes.mjs` orders them one object at a time.
 
-![Guardi and Tiepolo: original, Auto’s opening pen drawing, first dried washes, isolated wash layer, and finished painting](img/ink.webp)
+![Guardi and Tiepolo: original, Auto's opening pen drawing, first washes, wash layer, finished painting](img/ink.webp)
 
-## Dip pen & pencil physics
+## Pen and pencil on the sheet
 
-`src/media/pen.mjs` simulates a physical dip pen (after Kim et al.; see [reading list](reading-list.md)):
+`src/physics/pen.mjs` is a dip pen after Kim et al. ([reading list](reading-list.md)). Slow strokes go down wide and dark, fast ones thin. A fresh dip lays a rich line that thins and skips on the paper's tooth until the next dip. Black ink is waterproof once dry. Sepia ink rewets and runs into clean water. Graphite (`src/physics/pencil.mjs`) mostly stays put under washes; a wash picks up a little of its loose dust.
 
-- **Pressure & speed:** More pressure spreads the nib; slower strokes deposit wider, darker ink; fast strokes thin out.
-- **Ink exhaustion:** A fresh dip lays a rich bead, then thins and skips over cold-press paper crests until the pen re-dips.
-- **Wet vs. dry paper:** Waterproof `black` ink stays locked under later washes; soluble `sepia` pulls into clean water; damp paper feathers the line along paper fibres.
-- **Pencil (`graphite`):** Stays fixed under water and goes down in phases just ahead of the washes that need it.
+Auto inks a pen drawing whole before the first wash. A pencil drawing goes down in phases: the lay-in first, other lines just before the wash that needs them (`src/planner/drawing/drawing-phases.mjs`).
 
-![Dip-pen lines at varying speeds, soluble ink pulled with clean water, and ink drawn over a dried wash](img/technique-inking.webp)
+![Dip-pen lines at different speeds, soluble ink pulled by water, ink over a dried wash](img/technique-inking.webp)
 
-## Common options
+## Options
 
-| Option | What it controls |
+| Option | What it does |
 |---|---|
-| `--outlinemedium auto\|ink\|graphite` | Auto picks ink when ≥0.5% of the source is pen line, else faint pencil |
-| `--inkrecipe wash` | Pen-and-wash preset: opening ink (`prepink`), matched ink darkness, closing accents (`finishink`) |
-| `--drawing first\|both\|last\|none` | When lines are drawn relative to the washes (`--drawingonly 1` skips washes) |
-| `--inkfast auto\|1\|0` | Whether opening ink dries and sets before the first wash |
-| `--inkdarkmatch c` / `--inkdarkcap c` | Calibrates pen ink darkness on scrap paper against the target’s firm lines |
+| `--outlinemedium auto\|ink\|graphite` | ink or pencil for pictures with a drawing |
+| `--inkrecipe wash` | pen-and-wash preset: opening ink, matched darkness, closing accents |
+| `--drawing first\|both\|last\|none` | when lines go down relative to the washes (`--drawingonly 1` skips the washes) |
+| `--inkfast auto\|1\|0` | whether the opening ink dries and sets before the first wash |
+| `--inkdarkmatch c`, `--inkdarkcap c` | calibrate ink darkness on scrap against the target's firm lines |

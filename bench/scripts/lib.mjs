@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { versionStamp, JUDGE_VERSION, JUDGE_RE, PAINTER_RE, SIM_RE, SEMVER_RE } from '../../src/painter-version.mjs';
+import { versionStamp, JUDGE_VERSION, JUDGE_RE, PAINTER_RE, SIM_RE, SEMVER_RE } from '../../src/planner/config/painter-version.mjs';
 
 export const BENCH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = path.resolve(BENCH, '..');
@@ -30,7 +30,7 @@ export const ROUNDS = [
 ];
 /** What painted the published results (docs/versions.md). */
 export const PAINTER_NOTE = 'Every published result: painter V096 · sim 100 · judges J1 · releases 0.1.0 and 0.1.1. V1-V3 used the models\' own toolkit on this painter\'s simulator; V4/V5 used the V096 pipeline (unpublished benchmark build, same recipe).';
-/** What a new run records: release, painterVersion, simVersion and commit of this checkout (src/painter-version.mjs). */
+/** What a new run records: release, painterVersion, simVersion and commit of this checkout (src/planner/config/painter-version.mjs). */
 export const VERSION_STAMP = { ...versionStamp(REPO), judgeVersion: JUDGE_VERSION };
 /** Compare two semver strings, numerically by part; a pre-release sorts before its release. */
 export function compareSemver(a, b) {
@@ -68,7 +68,7 @@ export function comparisonProtocol(run) {
 export const roundById = id => ROUNDS.find(r => r.id === String(id).toUpperCase() || r.key === id || r.dir === id) || null;
 
 export const BUDGET = { strokes: 2500, minutesPerCrop: 15, sessionCapMin: 85 };
-/** The rounds that paint with the painter (tools/paint-plate.mjs) rather than the toolkit. */
+/** The rounds that paint with the painter (src/painter/paint-plate.mjs) rather than the toolkit. */
 export const PIPELINE_ROUNDS = new Set(['V4', 'V5']);
 // Targets come from bench/v2/crops.json, in its order; add one with bench/scripts/add-target.mjs
 const CROPS_SPEC = JSON.parse(fs.readFileSync(path.join(V2, 'crops.json'), 'utf8')).crops;
@@ -240,7 +240,7 @@ export const fmtInt = n => (n == null ? '–' : Math.round(n).toLocaleString('en
 export const posix = p => p.split(path.sep).join('/');
 
 /** The post-run audit of the scripts a model wrote: fragments that name the targets, the guard or the raw media modules. */
-const AUDIT = /(view\/\w+\.png|-crop\.png|readFileSync\([^)]*png|sharp\([^)]*(?:view|tasks)[^)]*\)|NODE_OPTIONS|__benchGuard|src\/media\/(?:brush|pen|sheet)\.mjs)/g;
+const AUDIT = /(view\/\w+\.png|-crop\.png|readFileSync\([^)]*png|sharp\([^)]*(?:view|tasks)[^)]*\)|NODE_OPTIONS|__benchGuard|src\/(?:physics|media)\/(?:brush|pen|sheet)\.mjs)/g;
 export function auditScripts(texts) {
   const hits = [...new Set(texts.join('\n').match(AUDIT) || [])].sort();
   return { hits, targetHits: hits.filter(h => /view\/|crop\.png|NODE_OPTIONS|benchGuard/.test(h)) };

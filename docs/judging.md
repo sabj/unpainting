@@ -1,40 +1,36 @@
 # Judging
 
-Scores evaluate a painting **only after it dries** and never feed back into the painter ([honesty](honesty.md)). In **0.5.1**, every benchmark run is scored by the **`open2`** panel — two open-weight vision models (**Qwen 3.8 27B** and **Gemma 4 31B**) that run identically on local Apple Silicon (MLX) or OpenRouter.
+Judges only see a painting after it's dry, and nothing they say goes back into the painter ([honesty](honesty.md)). In 0.6 two open-weight vision models judge every run: Qwen 3.8 27B and Gemma 4 31B. They run locally, on a cloud GPU, or through OpenRouter.
 
-![How 0.5.1 judges a painting: blind Versus-Auto craft scoring, 10-frame Human-ness gate, and anti-cheat enforcement](img/judging-rubric.svg)
+## Elo
 
-## 1. Craft (`Q`) + Human-ness gate (`H`)
+Every painting plays matches against other paintings of the same picture: against Auto 0.6 and against other models. A match is worth the share of the judges' readings it wins. One fit turns the matches into three ratings, with Auto 0.6 at 1000:
 
-A finished image alone is easy to game: hill-climbing random dabs or sampling pixels can look close while painting like a broken printer. Judging therefore splits **finished craft** from **painting process**:
+- **Quality:** the two finished paintings side by side with the target, whole and as a 1:1 detail crop, so speckle can't hide in a downscale. Each pair is read 4 times, shown both ways round.
+- **Process:** the two build-ups as films (paper, drawing, ten stills, finish). The judge picks the one that looks more like a person painting ([rubric](../bench/docs/human-ness-rubric-06.md)).
+- **Combined:** each match scored as the average of its quality and process result, then fitted once.
 
-- **Craft `Q` (Versus Auto):** Each judge compares the finished painting side-by-side against **Auto 0.5** and the target twice — once as `(A, B)` and once swapped as `(B, A)` — cancelling position bias without an inflated 9/10 reference anchor.
-- **Human-ness `H` (10 replay stills):** Each judge inspects 10 frames from blank paper to finish. Below `65%`, craft is scaled proportionally: **`Combined = Q × min(1, H / 65)`**.
+A failed run counts as a lost match. +200 means winning about 3 matches in 4.
 
-![Sargent’s White Ships four ways: target, hill-climbing cheat, paint-by-numbers cheat, and honest 0.5 Fair Mode](img/cheat-white-ships.webp)
+A finished image alone is easy to game. Random dabs hill-climbed toward the target, or sampled pixels, can look close while painting like a broken printer. That's why process gets its own rating.
 
-![Sargent’s White Ships, with Auto 0.5 sliding across the original](img/wipe-white-ships.webp)
+![Sargent's White Ships four ways: target, hill-climbing cheat, paint-by-numbers cheat, and an honest painting](img/cheat-white-ships.webp)
 
-## 2. Difficulty-adjusted scoring & why pixel metrics fail
+Matches only ever compare two paintings of the same picture, so a hard picture is hard for both sides.
 
-Pictures vary by ~20 points in average difficulty: loose, bright scenes (*Cézanne*, *White Ships*) score much higher than dense architectural ink-and-wash (*Guardi*, *Prout*, *Yale Rosewalk*). Comparing raw scores across different pictures rewards whoever got the easiest subject.
+![Mittens and Prout's Laundresses: the target, Auto 0.6, and the top five L4 painters](img/benchmark-overview.webp)
 
-![Real 0.5.1 subject difficulty spread across all 15 pictures, difficulty-adjusted Δ wins, and the L4b open-book pixel-error control](img/difficulty-scoring.svg)
+Why not `ΔE` or `SSIM`? In an open-book control (`L4b`), models could read the target's pixels with Python. Their colour error dropped a lot, but the judges still marked the muddy, overworked paint down against honest washes.
 
-- **Head-to-head rankings** always compare models on the **exact same 15-picture panel** (`All 15 · L2`) or `Core 5 · L1–L4`.
-- **Standout highlights** subtract each picture’s field mean (**`Adjusted Δ = score − subject mean`**) so a strong painting on a hard subject beats a mediocre painting on an easy one:
+## Checks
 
-![0.5.1 Benchmark Overview: each model’s best difficulty-adjusted painting across all 15 pictures and White Ships head-to-head](img/benchmark-overview.webp)
-
-- **Why not `ΔE` or `SSIM`?** In our **`L4b` Open-Book control**, giving frontier models full Python/OpenCV access to the target’s pixels cuts colour error `ΔE` by **19–53%** and doubles SSIM — yet judges reject the muddy, over-painted result **`0 / 5`** against honest Auto 0.5 washes.
-
-## 3. Automated checks & CLI
-
-| Check | Command | What it catches |
+| Check | Command | Catches |
 |---|---|---|
-| **Plate metrics** | `node tools/judge/judge-plate.mjs --image TARGET --painted PAINTING.jpg` | Tone balance, bare paper (`values.mjs`), regional fidelity, colour error |
-| **Stage order** | `node tools/judge/stage-check.mjs RUN_DIR` | Early speckle, front-loaded darks (`>70%` at ¼), or timid washes (`<50%` at ⅓) |
-| **Stroke gate** | `node tools/stroke-gate.mjs RUN_DIR --mode reject` | Filling broad areas with `>30%` tiny dabs (`<1 mm` wide or `<3 mm` long) |
-| **Blind rounds** | `tools/judge/rounds/run.mjs` & `tally.mjs` | Shuffled control checks that drop any judge ranking controls out of order |
+| Scorer | `python3 bench/scorer/score.py --profile 0.6 --out OUT RUN...` | quality and process readings against Auto |
+| Overfit scan | `node bench/guard/subject-scan.mjs` | code that branches on a subject's name, hash or size |
+| Target guard | `node bench/guard/lint-target-use.mjs`, `node bench/guard/copy-test.mjs` | code that reads the target or copies a planted pattern |
+| Cheat risk | `plate/cheat-risk.json`, written every run | copy correlation, stroke-count ceilings, tiny dabs |
 
-See [bench/docs/scoring.md](../bench/docs/scoring.md) for the exact `open2` prompt templates, judge weights, and calibration data.
+Before 0.6 I checked the two judges on a 12-pair bake-off and the full Core 5 runs, and tuned the process rubric until its ratings spread out.
+
+Prompts, rubric and noise: [scoring](../bench/docs/scoring.md). The ladders and how to refit them: [bench/elo06](../bench/elo06/README.md).

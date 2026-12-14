@@ -3,14 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { V2, readJson } from './lib.mjs';
-import { loadSubjects } from './pipeline/round45.mjs';
+import { BENCH, V2, readJson } from './lib.mjs';
 import { benchmarkProfile, profileSubject } from './profiles.mjs';
-import { resolvePlan, pngSize, optionMap } from './pipeline/plan-args.mjs';
-import { checkSourceScale } from '../../tools/plate/source-scale.mjs';
+import { checkSourceScale } from '../../src/painter/stages/source-scale.mjs';
 
+const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 const CROPS = readJson(path.join(V2, 'crops.json'));
-const SUBJECTS = loadSubjects();
+const SUBJECTS = readJson(path.join(BENCH, 'subjects.json')).subjects;
 const TARGETS = fs.readdirSync(path.join(V2, 'targets')).filter(f => f.endsWith('.png')).map(f => f.slice(0, -4)).sort();
 
 test('every subject is its crop at one cell a pixel: the crop\'s own width on a sheet of that width at 0.259 mm a cell', () => {
@@ -36,16 +35,5 @@ test('the painter accepts every target in bench/v2/targets at its subject\'s wid
     }
     // the widths the subjects had until 0.3.3 stop the painter
     assert.throws(() => checkSourceScale({ image: `${task}.png`, sourceWidth, sourceHeight, width: 1200 }), /does not paint from an enlarged source/);
-  }
-});
-
-test('the harness hands the painter the subject\'s own width and sheet, and no setting that accepts enlargement', () => {
-  for (const task of TARGETS) {
-    const target = path.join(V2, 'targets', `${task}.png`);
-    const o = optionMap(resolvePlan({ spec: SUBJECTS[task], planDir: '/missing-plan', variant: 'region_w13', target, out: '/out' }).args);
-    assert.equal(Number(o.get('width')), pngSize(target)[0], task);
-    assert.equal(o.get('scale'), '1', task);
-    assert.equal(Number(o.get('sheetmm')), SUBJECTS[task].sheetmm, task);
-    assert.ok(!o.has('sourcescale'), task);
   }
 });

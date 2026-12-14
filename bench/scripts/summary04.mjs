@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { summarize, subjectTable, LEVEL_NOTE } from './levels.mjs';
-import { loadRunSets, picturesAt } from '../../tools/paint/run-sets.mjs';
-import { LEVELS as paintingLevels } from '../../tools/paint/levels.mjs';
+import { loadRunSets, picturesAt } from '../../harness/run-sets.mjs';
+import { LEVELS as paintingLevels } from '../../harness/levels.mjs';
 
 const SCALE = Object.freeze({ id: 'combined100', min: 0, max: 100 });
 const MODEL_LEVELS = ['L1', 'L2', 'L3', 'L4'];

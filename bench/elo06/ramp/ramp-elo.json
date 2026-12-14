@@ -1,0 +1,389 @@
+{
+ "what": "Auto ladder 0.1.0 -> 0.6 on the head-to-head Elo scale (Auto 0.6 = 1000; one match = one painting pair, worth its share of the 8 readings; Bradley-Terry with one half-win virtual match vs 1000 per player; 95% CI = bootstrap over subjects)",
+ "auto052": "release",
+ "players": {
+  "0.1.0": {
+   "label": "Auto 0.1.0",
+   "q": {
+    "elo": 532,
+    "ci95": [
+     424,
+     602
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 651,
+    "ci95": [
+     531,
+     742
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 612,
+    "ci95": [
+     564,
+     639
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 10,
+    "sequence": 8
+   },
+   "filmJudged": true
+  },
+  "0.2.1": {
+   "label": "Auto 0.2.1",
+   "q": {
+    "elo": 516,
+    "ci95": [
+     439,
+     558
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 835,
+    "ci95": [
+     645,
+     993
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 658,
+    "ci95": [
+     443,
+     775
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 15,
+    "sequence": 12
+   },
+   "filmJudged": true
+  },
+  "0.3.0": {
+   "label": "Auto 0.3.0",
+   "q": {
+    "elo": 469,
+    "ci95": [
+     369,
+     530
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 832,
+    "ci95": [
+     662,
+     946
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 624,
+    "ci95": [
+     386,
+     750
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 18,
+    "sequence": 13
+   },
+   "filmJudged": true
+  },
+  "x1": {
+   "label": "X1: 0.4.0 engine, no prepared inputs",
+   "q": {
+    "elo": 623,
+    "ci95": [
+     491,
+     740
+    ],
+    "bootN": 1970
+   },
+   "p": {
+    "elo": 585,
+    "ci95": [
+     417,
+     608
+    ],
+    "bootN": 1361
+   },
+   "c": {
+    "elo": 665,
+    "ci95": [
+     535,
+     783
+    ],
+    "bootN": 1979
+   },
+   "matches": {
+    "single": 9,
+    "sequence": 3
+   },
+   "filmJudged": true
+  },
+  "0.4.0": {
+   "label": "Auto 0.4.0",
+   "q": {
+    "elo": 979,
+    "ci95": [
+     850,
+     1086
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 905,
+    "ci95": [
+     812,
+     974
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 944,
+    "ci95": [
+     861,
+     1016
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 18,
+    "sequence": 15
+   },
+   "filmJudged": true
+  },
+  "0.5.2": {
+   "label": "Auto 0.5.2",
+   "q": {
+    "elo": 993,
+    "ci95": [
+     872,
+     1179
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 937,
+    "ci95": [
+     735,
+     1145
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 966,
+    "ci95": [
+     833,
+     1088
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 13,
+    "sequence": 13
+   },
+   "filmJudged": true
+  },
+  "x2": {
+   "label": "X2: 0.5.2 engine, 0.6 inputs",
+   "q": {
+    "elo": 972,
+    "ci95": [
+     859,
+     1083
+    ],
+    "bootN": 1970
+   },
+   "p": {
+    "elo": 1011,
+    "ci95": [
+     860,
+     1179
+    ],
+    "bootN": 1977
+   },
+   "c": {
+    "elo": 992,
+    "ci95": [
+     929,
+     1051
+    ],
+    "bootN": 1979
+   },
+   "matches": {
+    "single": 6,
+    "sequence": 6
+   },
+   "filmJudged": true
+  },
+  "0.6": {
+   "label": "Auto 0.6",
+   "q": {
+    "elo": 1000,
+    "ci95": [
+     1000,
+     1000
+    ],
+    "bootN": 2000
+   },
+   "p": {
+    "elo": 1000,
+    "ci95": [
+     1000,
+     1000
+    ],
+    "bootN": 2000
+   },
+   "c": {
+    "elo": 1000,
+    "ci95": [
+     1000,
+     1000
+    ],
+    "bootN": 2000
+   },
+   "matches": {
+    "single": 31,
+    "sequence": 26
+   },
+   "filmJudged": true
+  }
+ },
+ "waterfall": [
+  {
+   "from": "0.1.0",
+   "to": "0.2.1",
+   "what": "release 0.1.0 -> 0.2.1 (engine + inputs together)",
+   "q": -16,
+   "c": 46,
+   "p": 184
+  },
+  {
+   "from": "0.2.1",
+   "to": "0.3.0",
+   "what": "release 0.2.1 -> 0.3.0 (engine + inputs together)",
+   "q": -47,
+   "c": -34,
+   "p": -3
+  },
+  {
+   "from": "0.3.0",
+   "to": "x1",
+   "what": "0.3 -> 0.4 ENGINE (X1 = v0.4.0 engine, no prepared inputs)",
+   "q": 154,
+   "c": 41,
+   "p": -247
+  },
+  {
+   "from": "x1",
+   "to": "0.4.0",
+   "what": "0.4 INPUTS (studies, named forms, prepared drawing)",
+   "q": 356,
+   "c": 279,
+   "p": 320
+  },
+  {
+   "from": "0.4.0",
+   "to": "0.5.2",
+   "what": "0.4.0 -> 0.5.2 (engine; studies/forms byte-identical)",
+   "q": 14,
+   "c": 22,
+   "p": 32
+  },
+  {
+   "from": "0.5.2",
+   "to": "x2",
+   "what": "0.6 INPUTS (the 0.6 drawing only) on the 0.5.2 engine",
+   "q": -21,
+   "c": 26,
+   "p": 74
+  },
+  {
+   "from": "x2",
+   "to": "0.6",
+   "what": "0.5.2 -> 0.6 ENGINE",
+   "q": 28,
+   "c": 8,
+   "p": -11
+  }
+ ],
+ "modelL4": {
+  "Codex Astra 6.3 (medium) L4": {
+   "q": 1329,
+   "p": 1143,
+   "c": 1210
+  },
+  "Gemini 4 Carbon (medium) L4": {
+   "q": 1012,
+   "p": 1032,
+   "c": 1021
+  },
+  "Claude Fable 5.2 (medium) L4": {
+   "q": 964,
+   "p": 1010,
+   "c": 988
+  },
+  "Codex Astra 6.2 (medium) L4": {
+   "q": 1081,
+   "p": 888,
+   "c": 980
+  },
+  "Gemini 4 Neon (medium) L4": {
+   "q": 882,
+   "p": 1043,
+   "c": 968
+  },
+  "Claude Opus 5.5 (medium) L4": {
+   "q": 779,
+   "p": 987,
+   "c": 896
+  },
+  "Codex Sol 6.2 (medium) L4": {
+   "q": 694,
+   "p": 834,
+   "c": 781
+  },
+  "Claude Sonnet 5.5 (medium) L4": {
+   "q": 327,
+   "p": 686,
+   "c": 560
+  }
+ },
+ "subjects": [
+  "manet-morisot-fan-crop-qs",
+  "mittens-closeup-qs",
+  "prout-laundresses-qs",
+  "turner-esseillon-qs",
+  "white-ships-1488-qs"
+ ],
+ "noFilm": [
+  "chain 0.1.0 vs 0.2.1 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.1.0--mittens/painting.png: 8 frames from the first wash (frame 6) to just before the finished sheet; the 10 stills need at ",
+  "chain 0.2.1 vs 0.3.0 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.2.1--mittens/painting.png: 7 frames from the first wash (frame 9) to just before the finished sheet; the 10 stills need at ",
+  "chain 0.3.0 vs 0.4.0 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.3.0--mittens/painting.png: 7 frames from the first wash (frame 9) to just before the finished sheet; the 10 stills need at ",
+  "vs-0.6 0.1.0 vs 0.6 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.1.0--mittens/painting.png: 8 frames from the first wash (frame 6) to just before the finished sheet; the 10 stills need at l",
+  "vs-0.6 0.2.1 vs 0.6 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.2.1--mittens/painting.png: 7 frames from the first wash (frame 9) to just before the finished sheet; the 10 stills need at l",
+  "vs-0.6 0.3.0 vs 0.6 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.3.0--mittens/painting.png: 7 frames from the first wash (frame 9) to just before the finished sheet; the 10 stills need at l",
+  "waterfall x1 vs 0.6 mittens sequence: no film (k/06-analysis/waterfall/x1--mittens/plate/painting.png: 9 frames from the first wash (frame 2) to just before the finished sheet; the 10 stills need at l",
+  "waterfall 0.3.0 vs x1 mittens sequence: no film (g/work/06-elo-ramp/frames/v0.3.0--mittens/painting.png: 7 frames from the first wash (frame 9) to just before the finished sheet; the 10 stills need at",
+  "waterfall x1 vs 0.4.0 mittens sequence: no film (k/06-analysis/waterfall/x1--mittens/plate/painting.png: 9 frames from the first wash (frame 2) to just before the finished sheet; the 10 stills need at",
+  "waterfall x1 vs 0.6 turner sequence: no film (rk/06-analysis/waterfall/x1--turner/plate/painting.png: 7 frames from the first wash (frame 3) to just before the finished sheet; the 10 stills need at le",
+  "waterfall 0.3.0 vs x1 turner sequence: no film (rk/06-analysis/waterfall/x1--turner/plate/painting.png: 7 frames from the first wash (frame 3) to just before the finished sheet; the 10 stills need at ",
+  "waterfall x1 vs 0.4.0 turner sequence: no film (rk/06-analysis/waterfall/x1--turner/plate/painting.png: 7 frames from the first wash (frame 3) to just before the finished sheet; the 10 stills need at "
+ ],
+ "notes": [
+  "Combined: each pair counts the mean of its quality and process shares; a pair without a readable film on both sides counts its quality share alone (see noFilm: 12 match-kinds, mostly 0.1.0-0.3.0 on mittens and X1 on mittens/turner). X1 has film on ships only, so its Combined leans on quality.",
+  "0.5.2 = the release-era Auto 0.5.2 (release-052/prepared/<subject>/9f541bf5). X2 (0.5.2 engine + 0.6 drawing) vs 0.5.2 = the drawing's effect; 0.6 vs X2 = the engine's.",
+  "0.1.0-0.3.0 were rendered at --width 700 (their documented size): the 1:1 detail crop is softer for them."
+ ],
+ "matchesUsed": 108
+}

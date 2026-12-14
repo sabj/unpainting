@@ -1,4 +1,4 @@
-// 0.4's scoring tests (bench/scorer/score04-test.py, a stub judge: no model is called), run under BENCH_SCORE_PYTHON
+// 0.4's scoring tests (bench/scorer/score-test.py, a stub judge: no model is called), run under BENCH_SCORE_PYTHON
 // (else the checkout's .venv-seg python when there is one, else python3). A python without bench/scorer/requirements.txt
 // FAILS with a plain message: a skipped scoring test proves nothing.
 import test from 'node:test';
@@ -14,9 +14,9 @@ const PY = process.env.BENCH_SCORE_PYTHON || venv || 'python3';
 const NOT_READY = `${PY} cannot import the scoring packages (bench/scorer/requirements.txt: numpy, scipy, scikit-image, pillow). Set BENCH_SCORE_PYTHON to a python that has them (the segmentation venv does). This is a failure, not a skip: an untested scorer proves nothing.`;
 const ready = spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status === 0;
 
-test('python bench/scorer/score04-test.py', { timeout: 300000 }, () => {
+test('python bench/scorer/score-test.py', { timeout: 300000 }, () => {
   assert.ok(ready, NOT_READY);
-  const r = spawnSync(PY, ['-B', 'bench/scorer/score04-test.py'], { cwd: ROOT, encoding: 'utf8', timeout: 290000 });
+  const r = spawnSync(PY, ['-B', 'bench/scorer/score-test.py'], { cwd: ROOT, encoding: 'utf8', timeout: 290000 });
   assert.equal(r.status, 0, r.stderr.slice(-3000));
   assert.match(r.stderr, /Ran [1-9]\d* tests? in [\d.]+s\n+OK/);
 });

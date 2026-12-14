@@ -1,4 +1,4 @@
-# Builds the demos site (tools/lab/build-site.mjs reads demos/) and deploys it to GitHub Pages.
+# Builds the demos site (scripts/lab/build-site.mjs reads demos/) and deploys it to GitHub Pages.
 # Runs on push to main when demos/ or the site build changes, and by hand.
 # Needs Settings > Pages > Build and deployment > Source set to "GitHub Actions".
 name: pages
@@ -8,7 +8,7 @@ on:
     branches: [main]
     paths:
       - 'demos/**'
-      - 'tools/lab/build-site.mjs'
+      - 'scripts/lab/build-site.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 25
-      - run: node tools/lab/build-site.mjs _site
+      - run: node scripts/lab/build-site.mjs _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

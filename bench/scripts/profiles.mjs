@@ -1,5 +1,5 @@
 // Benchmark budgets, separate from painter recipes and judge versions.
-// Both profiles paint a subject at its own width, the crop's width in pixels (bench/v4v5/subjects.json): the painter does
+// Both profiles paint a subject at its own width, the crop's width in pixels (bench/subjects.json): the painter does
 // not paint from an enlarged source. width is a cap in cells for a profile that paints smaller; it never raises a width.
 // lite-v1 capped at 540, which was under the 1200 px subjects of the time and is over every crop now, so lite-v2 has no
 // cap. The ids became v2 when the subjects went to source scale, so a v1 record (enlarged) never shares a group or a

@@ -1,0 +1,2033 @@
+{
+ "what": "Bradley-Terry Elo over vs-Auto + head-to-head matches (painting = unit, share of readings won; Auto 0.6 = 1000; prior = one half-win virtual match vs 1000 per cell; 95% CI = bootstrap over paintings within cells)",
+ "matches": {
+  "vsAuto": 135,
+  "h2h": 409,
+  "h2hIncomplete": 0
+ },
+ "skipped": [],
+ "staleMatches": [
+  [
+   "prout--wonderfull-m--L3",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "mittens--sol62-m--L3",
+   "mittens--carbon-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L3",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--carbon-high--L1",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--carbon-high--L3",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--sol-m--L3",
+   "single"
+  ],
+  [
+   "prout--sol62-m--L2",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--sonnet-m--L3",
+   "single"
+  ],
+  [
+   "mittens--sol-m--L3",
+   "mittens--neon-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L4",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol62-m--L2",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--sol-m--L2",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--neon-m--L1",
+   "single"
+  ],
+  [
+   "mittens--carbon-high--L1",
+   "mittens--neon-m--L4",
+   "single"
+  ],
+  [
+   "prout--astra63-m--L4",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--neon-m--L4",
+   "single"
+  ],
+  [
+   "turner--astra63-m--L4",
+   "turner--carbon-m--L4",
+   "single"
+  ],
+  [
+   "prout--sol-m--L2",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "prout--astra63-m--L3",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "ships--sol-m--L2",
+   "ships--carbon-m--L4",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra63-m--L2",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol-m--L2",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--astra-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--sol62-m--L2",
+   "single"
+  ],
+  [
+   "turner--sonnet-m--L3",
+   "turner--carbon-m--L4",
+   "single"
+  ],
+  [
+   "turner--sol-m--L2",
+   "turner--carbon-m--L4",
+   "single"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L2",
+   "single"
+  ],
+  [
+   "mittens--neon-m--L4",
+   "mittens--opus-m--L4",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol62-m--L4",
+   "single"
+  ],
+  [
+   "prout--carbon-high--L2",
+   "prout--carbon-m--L4",
+   "single"
+  ],
+  [
+   "mittens--sol-m--L3",
+   "mittens--carbon-m--L4",
+   "single"
+  ],
+  [
+   "ships--wonderfull-m--L2",
+   "ships--carbon-m--L4",
+   "single"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--astra63-m--L4",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra63-m--L4",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--opus-m--L4",
+   "single"
+  ],
+  [
+   "turner--carbon-high--L2",
+   "turner--carbon-m--L4",
+   "single"
+  ],
+  [
+   "turner--astra-m--L4",
+   "turner--carbon-m--L4",
+   "single"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra-m--L4",
+   "sequence"
+  ],
+  [
+   "prout--astra63-m--L3",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--neon-m--L1",
+   "sequence"
+  ],
+  [
+   "prout--sol62-m--L2",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "prout--sol-m--L2",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--neon-m--L4",
+   "mittens--opus-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--astra63-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--carbon-high--L3",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol62-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--wonderfull-m--L2",
+   "ships--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "turner--sonnet-m--L3",
+   "turner--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "turner--astra-m--L4",
+   "turner--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra63-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L2",
+   "sequence"
+  ],
+  [
+   "prout--wonderfull-m--L3",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "turner--carbon-high--L2",
+   "turner--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "turner--sol-m--L2",
+   "turner--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--opus-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--sol-m--L3",
+   "mittens--neon-m--L4",
+   "sequence"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--sonnet-m--L3",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--carbon-high--L1",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--sol62-m--L2",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--sol-m--L3",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--sol-m--L2",
+   "ships--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--astra63-m--L3",
+   "sequence"
+  ],
+  [
+   "mittens--sol62-m--L3",
+   "mittens--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--sol-m--L3",
+   "mittens--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "prout--carbon-high--L2",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "prout--astra63-m--L4",
+   "prout--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "turner--astra63-m--L4",
+   "turner--carbon-m--L4",
+   "sequence"
+  ],
+  [
+   "ships--carbon-m--L4",
+   "ships--neon-m--L4",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol-m--L2",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-high--L1",
+   "mittens--neon-m--L4",
+   "sequence"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--astra63-m--L2",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--sol62-m--L2",
+   "sequence"
+  ],
+  [
+   "manet--carbon-m--L4",
+   "manet--sol-m--L2",
+   "sequence"
+  ],
+  [
+   "mittens--carbon-m--L4",
+   "mittens--astra-m--L4",
+   "sequence"
+  ]
+ ],
+ "vsAutoProcessFrames": "today",
+ "failedRuns": [
+  "prout--sol62-m--L3"
+ ],
+ "vsAutoProcessRejudged": [
+  "manet--astra-m--L2",
+  "manet--astra-m--L4",
+  "manet--carbon-high--L1",
+  "manet--carbon-high--L2",
+  "manet--carbon-high--L3",
+  "manet--neon-m--L2",
+  "manet--neon-m--L3",
+  "manet--opus-m--L2",
+  "manet--sol-m--L2",
+  "manet--sol-m--L3",
+  "manet--sonnet-m--L2",
+  "manet--sonnet-m--L3",
+  "manet--wonderfull-m--L2",
+  "manet--wonderfull-m--L3",
+  "mittens--astra-m--L2",
+  "mittens--astra-m--L4",
+  "mittens--carbon-high--L1",
+  "mittens--carbon-high--L2",
+  "mittens--carbon-high--L3",
+  "mittens--neon-m--L2",
+  "mittens--opus-m--L2",
+  "mittens--opus-m--L3",
+  "mittens--sol-m--L2",
+  "mittens--sol-m--L3",
+  "mittens--sonnet-m--L2",
+  "mittens--sonnet-m--L3",
+  "mittens--wonderfull-m--L2",
+  "mittens--wonderfull-m--L3",
+  "prout--astra-m--L2",
+  "prout--carbon-high--L1",
+  "prout--carbon-high--L2",
+  "prout--carbon-high--L3",
+  "prout--neon-m--L2",
+  "prout--neon-m--L3",
+  "prout--sol-m--L2",
+  "prout--sol-m--L3",
+  "prout--sonnet-m--L2",
+  "prout--sonnet-m--L3",
+  "prout--wonderfull-m--L2",
+  "prout--wonderfull-m--L3",
+  "ships--astra-m--L2",
+  "ships--carbon-high--L1",
+  "ships--carbon-high--L2",
+  "ships--carbon-high--L3",
+  "ships--neon-m--L2",
+  "ships--neon-m--L3",
+  "ships--opus-m--L2",
+  "ships--sol-m--L2",
+  "ships--sol-m--L3",
+  "ships--sonnet-m--L2",
+  "ships--wonderfull-m--L2",
+  "ships--wonderfull-m--L3",
+  "turner--astra-m--L2",
+  "turner--astra-m--L4",
+  "turner--carbon-high--L1",
+  "turner--carbon-high--L2",
+  "turner--carbon-high--L3",
+  "turner--neon-m--L2",
+  "turner--neon-m--L3",
+  "turner--sol-m--L2",
+  "turner--sol-m--L3",
+  "turner--sonnet-m--L2",
+  "turner--sonnet-m--L3",
+  "turner--wonderfull-m--L2",
+  "turner--wonderfull-m--L3"
+ ],
+ "positionBias": [
+  {
+   "judge": "Qwen/Qwen3.8-27B",
+   "kind": "sequence",
+   "n": 1772,
+   "firstWins": 43.8,
+   "ties": 0.0
+  },
+  {
+   "judge": "Qwen/Qwen3.8-27B",
+   "kind": "single",
+   "n": 1772,
+   "firstWins": 33.2,
+   "ties": 0.0
+  },
+  {
+   "judge": "google/gemma-4-31b-it",
+   "kind": "sequence",
+   "n": 1772,
+   "firstWins": 68.3,
+   "ties": 0.0
+  },
+  {
+   "judge": "google/gemma-4-31b-it",
+   "kind": "single",
+   "n": 1772,
+   "firstWins": 43.6,
+   "ties": 0.0
+  }
+ ],
+ "players": [
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 16,
+   "h2h": {
+    "q": {
+     "elo": 1443,
+     "ci95": [
+      1287,
+      1747
+     ]
+    },
+    "p": {
+     "elo": 1271,
+     "ci95": [
+      1163,
+      1461
+     ]
+    },
+    "c": {
+     "elo": 1334,
+     "ci95": [
+      1226,
+      1512
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1307,
+     "ci95": [
+      1232,
+      1417
+     ]
+    },
+    "p": {
+     "elo": 1211,
+     "ci95": [
+      1120,
+      1338
+     ]
+    },
+    "c": {
+     "elo": 1255,
+     "ci95": [
+      1191,
+      1338
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 1,
+    "vsauto": 1
+   }
+  },
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 38,
+   "h2h": {
+    "q": {
+     "elo": 1329,
+     "ci95": [
+      1234,
+      1501
+     ]
+    },
+    "p": {
+     "elo": 1143,
+     "ci95": [
+      998,
+      1327
+     ]
+    },
+    "c": {
+     "elo": 1210,
+     "ci95": [
+      1114,
+      1327
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1280,
+     "ci95": [
+      1120,
+      1417
+     ]
+    },
+    "p": {
+     "elo": 971,
+     "ci95": [
+      768,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 1104,
+     "ci95": [
+      1044,
+      1154
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 2,
+    "vsauto": 2
+   }
+  },
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 19,
+   "h2h": {
+    "q": {
+     "elo": 1414,
+     "ci95": [
+      1256,
+      1706
+     ]
+    },
+    "p": {
+     "elo": 956,
+     "ci95": [
+      862,
+      1045
+     ]
+    },
+    "c": {
+     "elo": 1137,
+     "ci95": [
+      1085,
+      1192
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1307,
+     "ci95": [
+      1172,
+      1417
+     ]
+    },
+    "p": {
+     "elo": 956,
+     "ci95": [
+      720,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 1104,
+     "ci95": [
+      1029,
+      1191
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 3,
+    "vsauto": 3
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 20,
+   "h2h": {
+    "q": {
+     "elo": 1165,
+     "ci95": [
+      1001,
+      1327
+     ]
+    },
+    "p": {
+     "elo": 1032,
+     "ci95": [
+      814,
+      1268
+     ]
+    },
+    "c": {
+     "elo": 1089,
+     "ci95": [
+      952,
+      1267
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1073,
+     "ci95": [
+      863,
+      1280
+     ]
+    },
+    "p": {
+     "elo": 986,
+     "ci95": [
+      789,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 1029,
+     "ci95": [
+      949,
+      1137
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 4,
+    "vsauto": 4
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 37,
+   "h2h": {
+    "q": {
+     "elo": 1090,
+     "ci95": [
+      1006,
+      1190
+     ]
+    },
+    "p": {
+     "elo": 1027,
+     "ci95": [
+      853,
+      1231
+     ]
+    },
+    "c": {
+     "elo": 1053,
+     "ci95": [
+      947,
+      1152
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1000,
+     "ci95": [
+      809,
+      1191
+     ]
+    },
+    "p": {
+     "elo": 1014,
+     "ci95": [
+      809,
+      1211
+     ]
+    },
+    "c": {
+     "elo": 1007,
+     "ci95": [
+      880,
+      1104
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 5,
+    "vsauto": 7
+   }
+  },
+  {
+   "author": "carbon-m",
+   "label": "Gemini 4 Carbon (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 37,
+   "h2h": {
+    "q": {
+     "elo": 1012,
+     "ci95": [
+      733,
+      1289
+     ]
+    },
+    "p": {
+     "elo": 1032,
+     "ci95": [
+      919,
+      1148
+     ]
+    },
+    "c": {
+     "elo": 1021,
+     "ci95": [
+      867,
+      1195
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1029,
+     "ci95": [
+      768,
+      1338
+     ]
+    },
+    "p": {
+     "elo": 1029,
+     "ci95": [
+      846,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 1029,
+     "ci95": [
+      846,
+      1191
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 6,
+    "vsauto": 5
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 45,
+   "h2h": {
+    "q": {
+     "elo": 960,
+     "ci95": [
+      863,
+      1040
+     ]
+    },
+    "p": {
+     "elo": 1071,
+     "ci95": [
+      933,
+      1217
+     ]
+    },
+    "c": {
+     "elo": 1019,
+     "ci95": [
+      921,
+      1100
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 971,
+     "ci95": [
+      809,
+      1089
+     ]
+    },
+    "p": {
+     "elo": 1073,
+     "ci95": [
+      956,
+      1232
+     ]
+    },
+    "c": {
+     "elo": 1022,
+     "ci95": [
+      971,
+      1081
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 7,
+    "vsauto": 6
+   }
+  },
+  {
+   "author": "sol-m",
+   "label": "Codex Sol 6.1 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 28,
+   "h2h": {
+    "q": {
+     "elo": 1071,
+     "ci95": [
+      848,
+      1318
+     ]
+    },
+    "p": {
+     "elo": 975,
+     "ci95": [
+      735,
+      1199
+     ]
+    },
+    "c": {
+     "elo": 1016,
+     "ci95": [
+      811,
+      1156
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 956,
+     "ci95": [
+      809,
+      1104
+     ]
+    },
+    "p": {
+     "elo": 942,
+     "ci95": [
+      745,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 949,
+     "ci95": [
+      828,
+      1051
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 8,
+    "vsauto": 13
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L1",
+   "paintings": 5,
+   "h2hMatches": 34,
+   "h2h": {
+    "q": {
+     "elo": 974,
+     "ci95": [
+      852,
+      1089
+     ]
+    },
+    "p": {
+     "elo": 1049,
+     "ci95": [
+      869,
+      1241
+     ]
+    },
+    "c": {
+     "elo": 1011,
+     "ci95": [
+      912,
+      1099
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 971,
+     "ci95": [
+      809,
+      1089
+     ]
+    },
+    "p": {
+     "elo": 971,
+     "ci95": [
+      846,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 971,
+     "ci95": [
+      942,
+      1000
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 9,
+    "vsauto": 11
+   }
+  },
+  {
+   "author": "astra-m",
+   "label": "Codex Astra 6.2 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 27,
+   "h2h": {
+    "q": {
+     "elo": 1123,
+     "ci95": [
+      1033,
+      1224
+     ]
+    },
+    "p": {
+     "elo": 873,
+     "ci95": [
+      710,
+      1024
+     ]
+    },
+    "c": {
+     "elo": 996,
+     "ci95": [
+      910,
+      1095
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1000,
+     "ci95": [
+      846,
+      1191
+     ]
+    },
+    "p": {
+     "elo": 846,
+     "ci95": [
+      626,
+      1044
+     ]
+    },
+    "c": {
+     "elo": 927,
+     "ci95": [
+      828,
+      1014
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 10,
+    "vsauto": 14
+   }
+  },
+  {
+   "author": "fable-m",
+   "label": "Claude Fable 5.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 47,
+   "h2h": {
+    "q": {
+     "elo": 964,
+     "ci95": [
+      792,
+      1089
+     ]
+    },
+    "p": {
+     "elo": 1010,
+     "ci95": [
+      910,
+      1103
+     ]
+    },
+    "c": {
+     "elo": 988,
+     "ci95": [
+      893,
+      1065
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 956,
+     "ci95": [
+      768,
+      1120
+     ]
+    },
+    "p": {
+     "elo": 986,
+     "ci95": [
+      911,
+      1073
+     ]
+    },
+    "c": {
+     "elo": 971,
+     "ci95": [
+      896,
+      1044
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 11,
+    "vsauto": 12
+   }
+  },
+  {
+   "author": "astra-m",
+   "label": "Codex Astra 6.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 38,
+   "h2h": {
+    "q": {
+     "elo": 1081,
+     "ci95": [
+      970,
+      1200
+     ]
+    },
+    "p": {
+     "elo": 888,
+     "ci95": [
+      700,
+      1023
+     ]
+    },
+    "c": {
+     "elo": 980,
+     "ci95": [
+      902,
+      1051
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1073,
+     "ci95": [
+      880,
+      1211
+     ]
+    },
+    "p": {
+     "elo": 927,
+     "ci95": [
+      720,
+      1089
+     ]
+    },
+    "c": {
+     "elo": 1000,
+     "ci95": [
+      911,
+      1089
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 12,
+    "vsauto": 9
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 21,
+   "h2h": {
+    "q": {
+     "elo": 997,
+     "ci95": [
+      794,
+      1335
+     ]
+    },
+    "p": {
+     "elo": 942,
+     "ci95": [
+      737,
+      1135
+     ]
+    },
+    "c": {
+     "elo": 969,
+     "ci95": [
+      793,
+      1162
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 1044,
+     "ci95": [
+      809,
+      1338
+     ]
+    },
+    "p": {
+     "elo": 971,
+     "ci95": [
+      789,
+      1137
+     ]
+    },
+    "c": {
+     "elo": 1007,
+     "ci95": [
+      819,
+      1145
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 13,
+    "vsauto": 8
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 41,
+   "h2h": {
+    "q": {
+     "elo": 882,
+     "ci95": [
+      689,
+      997
+     ]
+    },
+    "p": {
+     "elo": 1043,
+     "ci95": [
+      855,
+      1233
+     ]
+    },
+    "c": {
+     "elo": 968,
+     "ci95": [
+      880,
+      1056
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 880,
+     "ci95": [
+      768,
+      971
+     ]
+    },
+    "p": {
+     "elo": 911,
+     "ci95": [
+      693,
+      1073
+     ]
+    },
+    "c": {
+     "elo": 896,
+     "ci95": [
+      809,
+      993
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 14,
+    "vsauto": 18
+   }
+  },
+  {
+   "author": "sol-m",
+   "label": "Codex Sol 6.1 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 24,
+   "h2h": {
+    "q": {
+     "elo": 926,
+     "ci95": [
+      820,
+      1004
+     ]
+    },
+    "p": {
+     "elo": 946,
+     "ci95": [
+      784,
+      1074
+     ]
+    },
+    "c": {
+     "elo": 938,
+     "ci95": [
+      844,
+      1005
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 986,
+     "ci95": [
+      828,
+      1120
+     ]
+    },
+    "p": {
+     "elo": 986,
+     "ci95": [
+      828,
+      1089
+     ]
+    },
+    "c": {
+     "elo": 986,
+     "ci95": [
+      919,
+      1073
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 15,
+    "vsauto": 10
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 29,
+   "h2h": {
+    "q": {
+     "elo": 799,
+     "ci95": [
+      673,
+      874
+     ]
+    },
+    "p": {
+     "elo": 1000,
+     "ci95": [
+      860,
+      1153
+     ]
+    },
+    "c": {
+     "elo": 912,
+     "ci95": [
+      817,
+      1004
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 789,
+     "ci95": [
+      626,
+      911
+     ]
+    },
+    "p": {
+     "elo": 1000,
+     "ci95": [
+      880,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 903,
+     "ci95": [
+      828,
+      971
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 16,
+    "vsauto": 16
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 46,
+   "h2h": {
+    "q": {
+     "elo": 779,
+     "ci95": [
+      616,
+      873
+     ]
+    },
+    "p": {
+     "elo": 987,
+     "ci95": [
+      890,
+      1084
+     ]
+    },
+    "c": {
+     "elo": 896,
+     "ci95": [
+      826,
+      950
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 809,
+     "ci95": [
+      583,
+      942
+     ]
+    },
+    "p": {
+     "elo": 986,
+     "ci95": [
+      896,
+      1120
+     ]
+    },
+    "c": {
+     "elo": 903,
+     "ci95": [
+      809,
+      978
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 17,
+    "vsauto": 17
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 31,
+   "h2h": {
+    "q": {
+     "elo": 786,
+     "ci95": [
+      526,
+      1101
+     ]
+    },
+    "p": {
+     "elo": 910,
+     "ci95": [
+      681,
+      1171
+     ]
+    },
+    "c": {
+     "elo": 862,
+     "ci95": [
+      660,
+      1111
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 880,
+     "ci95": [
+      583,
+      1120
+     ]
+    },
+    "p": {
+     "elo": 911,
+     "ci95": [
+      720,
+      1058
+     ]
+    },
+    "c": {
+     "elo": 896,
+     "ci95": [
+      745,
+      1066
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 18,
+    "vsauto": 19
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 26,
+   "h2h": {
+    "q": {
+     "elo": 855,
+     "ci95": [
+      681,
+      999
+     ]
+    },
+    "p": {
+     "elo": 836,
+     "ci95": [
+      582,
+      1065
+     ]
+    },
+    "c": {
+     "elo": 852,
+     "ci95": [
+      665,
+      1007
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 911,
+     "ci95": [
+      768,
+      1058
+     ]
+    },
+    "p": {
+     "elo": 911,
+     "ci95": [
+      626,
+      1120
+     ]
+    },
+    "c": {
+     "elo": 911,
+     "ci95": [
+      745,
+      1051
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 19,
+    "vsauto": 15
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 34,
+   "h2h": {
+    "q": {
+     "elo": 739,
+     "ci95": [
+      552,
+      889
+     ]
+    },
+    "p": {
+     "elo": 886,
+     "ci95": [
+      722,
+      1027
+     ]
+    },
+    "c": {
+     "elo": 826,
+     "ci95": [
+      723,
+      940
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 846,
+     "ci95": [
+      583,
+      1029
+     ]
+    },
+    "p": {
+     "elo": 896,
+     "ci95": [
+      846,
+      956
+     ]
+    },
+    "c": {
+     "elo": 871,
+     "ci95": [
+      789,
+      949
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 20,
+    "vsauto": 20
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L1",
+   "paintings": 5,
+   "h2hMatches": 20,
+   "h2h": {
+    "q": {
+     "elo": 745,
+     "ci95": [
+      442,
+      931
+     ]
+    },
+    "p": {
+     "elo": 842,
+     "ci95": [
+      562,
+      1023
+     ]
+    },
+    "c": {
+     "elo": 805,
+     "ci95": [
+      600,
+      953
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 789,
+     "ci95": [
+      662,
+      880
+     ]
+    },
+    "p": {
+     "elo": 927,
+     "ci95": [
+      720,
+      1120
+     ]
+    },
+    "c": {
+     "elo": 863,
+     "ci95": [
+      745,
+      949
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 21,
+    "vsauto": 21
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 36,
+   "h2h": {
+    "q": {
+     "elo": 694,
+     "ci95": [
+      517,
+      856
+     ]
+    },
+    "p": {
+     "elo": 834,
+     "ci95": [
+      694,
+      969
+     ]
+    },
+    "c": {
+     "elo": 781,
+     "ci95": [
+      665,
+      895
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 720,
+     "ci95": [
+      583,
+      809
+     ]
+    },
+    "p": {
+     "elo": 927,
+     "ci95": [
+      768,
+      1073
+     ]
+    },
+    "c": {
+     "elo": 837,
+     "ci95": [
+      720,
+      934
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 22,
+    "vsauto": 22
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 35,
+   "h2h": {
+    "q": {
+     "elo": 563,
+     "ci95": [
+      178,
+      817
+     ]
+    },
+    "p": {
+     "elo": 865,
+     "ci95": [
+      673,
+      1007
+     ]
+    },
+    "c": {
+     "elo": 748,
+     "ci95": [
+      516,
+      930
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 626,
+     "ci95": [
+      583,
+      693
+     ]
+    },
+    "p": {
+     "elo": 971,
+     "ci95": [
+      809,
+      1154
+     ]
+    },
+    "c": {
+     "elo": 837,
+     "ci95": [
+      693,
+      949
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 23,
+    "vsauto": 23
+   }
+  },
+  {
+   "author": "wonderfull-m",
+   "label": "Muse Wonder Full (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "h2hMatches": 26,
+   "h2h": {
+    "q": {
+     "elo": 493,
+     "ci95": [
+      180,
+      648
+     ]
+    },
+    "p": {
+     "elo": 851,
+     "ci95": [
+      709,
+      1017
+     ]
+    },
+    "c": {
+     "elo": 708,
+     "ci95": [
+      560,
+      840
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 583,
+     "ci95": [
+      583,
+      583
+     ]
+    },
+    "p": {
+     "elo": 880,
+     "ci95": [
+      789,
+      986
+     ]
+    },
+    "c": {
+     "elo": 768,
+     "ci95": [
+      707,
+      837
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 24,
+    "vsauto": 24
+   }
+  },
+  {
+   "author": "wonderfull-m",
+   "label": "Muse Wonder Full (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 22,
+   "h2h": {
+    "q": {
+     "elo": 585,
+     "ci95": [
+      387,
+      725
+     ]
+    },
+    "p": {
+     "elo": 611,
+     "ci95": [
+      445,
+      708
+     ]
+    },
+    "c": {
+     "elo": 628,
+     "ci95": [
+      519,
+      704
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 626,
+     "ci95": [
+      583,
+      693
+     ]
+    },
+    "p": {
+     "elo": 662,
+     "ci95": [
+      583,
+      768
+     ]
+    },
+    "c": {
+     "elo": 645,
+     "ci95": [
+      583,
+      693
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 25,
+    "vsauto": 26
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "h2hMatches": 20,
+   "h2h": {
+    "q": {
+     "elo": 327,
+     "ci95": [
+      57,
+      475
+     ]
+    },
+    "p": {
+     "elo": 686,
+     "ci95": [
+      534,
+      807
+     ]
+    },
+    "c": {
+     "elo": 560,
+     "ci95": [
+      445,
+      646
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 583,
+     "ci95": [
+      583,
+      583
+     ]
+    },
+    "p": {
+     "elo": 662,
+     "ci95": [
+      583,
+      768
+     ]
+    },
+    "c": {
+     "elo": 626,
+     "ci95": [
+      583,
+      693
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 26,
+    "vsauto": 27
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "h2hMatches": 21,
+   "h2h": {
+    "q": {
+     "elo": 268,
+     "ci95": [
+      4,
+      391
+     ]
+    },
+    "p": {
+     "elo": 639,
+     "ci95": [
+      401,
+      797
+     ]
+    },
+    "c": {
+     "elo": 509,
+     "ci95": [
+      341,
+      627
+     ]
+    }
+   },
+   "vsauto": {
+    "q": {
+     "elo": 583,
+     "ci95": [
+      583,
+      583
+     ]
+    },
+    "p": {
+     "elo": 789,
+     "ci95": [
+      583,
+      927
+     ]
+    },
+    "c": {
+     "elo": 707,
+     "ci95": [
+      583,
+      799
+     ]
+    }
+   },
+   "rank": {
+    "h2h": 27,
+    "vsauto": 25
+   }
+  }
+ ]
+}

@@ -5,11 +5,11 @@ description: Plans a whole watercolor or ink-and-wash painting for the unpaintin
 
 # Painting planner
 
-Write the plan before rendering. Take material, moisture and density decisions from the [watercolor-technique skill](../watercolor-technique/SKILL.md). Stroke plans for `tools/run-plan.mjs` follow `docs/plan-format.md`.
+Write the plan before rendering. Take material, moisture and density decisions from the [watercolor-technique skill](../watercolor-technique/SKILL.md). Stroke plans for `src/painter/run-plan.mjs` follow `docs/plan-format.md`.
 
 For the image painter, the plan is its inputs ([running.md](../../../docs/running.md#your-own-image), [the V6 draft plan](../../../docs/plan-format.md#the-v6-draft-plan)):
 
-- A drawing file. Ask an image model for a clean line drawing at the ink level you want, trace it with `tools/seg/trace-drawing.py` and order it with `tools/seg/order-strokes.mjs` (or `tools/seg/pencil-hand.mjs` for pencil). Pass it as `--drawingfile`. The painter draws its lines as they are.
+- A drawing file. Ask an image model for a clean line drawing at the ink level you want, trace it with `prepare/vision/trace-drawing.py` and order it with `prepare/vision/order-strokes.mjs` (or `prepare/vision/pencil-hand.mjs` for pencil). Pass it as `--drawingfile`. The painter draws its lines as they are.
 - Block-in studies. Ask an image model for the subject simplified to flat shapes, lights left as paper: a coarse one for the first layer, richer ones later. Pass them as `--washplan STUDY.png[:MIN[:glaze]],...`.
 - The medium, the paints (`--paints`), the sheet (`--sheetmm`) and when to stop.
 

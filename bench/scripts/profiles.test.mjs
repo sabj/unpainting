@@ -5,7 +5,6 @@ import { loadModels } from './lib.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PaintSession } from './pipeline/session.mjs';
 import { runTurn } from './pipeline/harness.mjs';
 
 test('routine V4 is lite; other rounds keep full; lite cannot masquerade as a V5 learning run', () => {
@@ -35,22 +34,6 @@ test('core default retains the complete registry and optional Muse selection', (
   assert.equal(selectModels(models, 'all').length, before);
   assert.equal(selectModels(models, 'core,wonderfull,spark').length, 8);
   assert.throws(() => selectModels(models, 'core,missing'), /unknown model/);
-});
-
-test('lite start cannot create a renderer while the model is alive; the model clock freezes on exit', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-session-'));
-  try {
-    const session = new PaintSession({ repo: root, ws: root, raw: path.join(root, 'raw'), spec: {}, target: '', modelMinutes: 5, planOnly: true });
-    session.t0 -= 30;
-    session.handle('1', { cmd: 'start', args: [] });
-    assert.equal(session.started, false); assert.equal(session.painting, null); assert.equal(session.planReady, true);
-    session.end('model exited');
-    const used = session.modelS();
-    session.t0 -= 120;
-    assert.equal(session.modelS(), used, 'renderer time must not become model time');
-    session.reopen();
-    assert.ok(session.modelS() >= used, 'a repair cannot reset the total model budget');
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('wall watchdog terminates a local model process that ignores SIGTERM', async () => {

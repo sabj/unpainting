@@ -9,8 +9,8 @@ import sharp from 'sharp';
 import { BENCH, readJson, loadModels, loadLevelOneCrops } from './lib.mjs';
 import { addLevelOneTarget, unitFrom } from './add-level-one-target.mjs';
 import { guarded } from './v3.mjs';
-import { standardSheet } from '../../tools/paint/sheet-rule.mjs';
-import { levelOneTargets, picturesAt } from '../../tools/paint/run-sets.mjs';
+import { standardSheet } from '../../harness/sheet-rule.mjs';
+import { levelOneTargets, picturesAt } from '../../harness/run-sets.mjs';
 
 async function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'level-one-target-')), base = path.join(root, 'registry');
@@ -68,11 +68,11 @@ test('the five core pictures have level 1 targets on the standard sheet; each wi
   assert.doesNotThrow(() => guarded(tasks, specs));
 });
 
-test('the 0.4 models carry one key, id and effort at level 1 (bench/models.json) and at levels 2 to 4 (tools/paint/authors.json)', () => {
-  const models = loadModels(), authors = readJson(path.join(BENCH, '..', 'tools', 'paint', 'authors.json')).authors, cli = { agy: 'agy', claude: 'claude', codex: 'codex' };
+test('the 0.4 models carry one key, id and effort at level 1 (bench/models.json) and at levels 2 to 4 (harness/authors.json)', () => {
+  const models = loadModels(), authors = readJson(path.join(BENCH, '..', 'harness', 'authors.json')).authors, cli = { agy: 'agy', claude: 'claude', codex: 'codex' };
   for (const key of ['argon-m', 'neon-m', 'hydrogen-m', 'carbon-m', 'sonnet-m']) {
     const m = models.find(x => x.key === key), a = authors.find(x => x.key === key);
-    assert.ok(m, `${key} in bench/models.json`); assert.ok(a, `${key} in tools/paint/authors.json`);
+    assert.ok(m, `${key} in bench/models.json`); assert.ok(a, `${key} in harness/authors.json`);
     assert.deepEqual([m.id, m.effort, cli[m.runner], m.name], [a.id, a.effort, a.cli, a.name], key);
   }
   assert.equal(new Set(models.map(m => m.key)).size, models.length, 'no key twice');

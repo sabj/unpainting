@@ -3,7 +3,7 @@
   "subject": "White Ships",
   "width": 540,
   "sourceCommit": "95ff690bb17fa04526b8e092ec22ba81c2c0e5ea",
-  "command": "node tools/paint-plate.mjs --image examples/targets/white-ships.jpg --width 540 --mode fast --planmasses 12 --maskblur 8 --maxvalues 6 --marks 1 --filmby pass --out work/white-ships-masses-audit",
+  "command": "node src/painter/paint-plate.mjs --image examples/targets/white-ships.jpg --width 540 --mode fast --planmasses 12 --maskblur 8 --maxvalues 6 --marks 1 --filmby pass --out work/white-ships-masses-audit",
   "inputs": {
     "target": "examples/targets/white-ships.jpg",
     "targetSHA256": "f01465f15dcaef015568c6e1f14603e7c5a77227c491a71a4332d70d4b87ef14",

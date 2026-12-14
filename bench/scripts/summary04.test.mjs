@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { recordsOf, summarizeResults, summaryMarkdown, scheduleOf } from './summary04.mjs';
-import { loadRunSets } from '../../tools/paint/run-sets.mjs';
+import { loadRunSets } from '../../harness/run-sets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);

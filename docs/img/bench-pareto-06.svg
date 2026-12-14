@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="760" height="440" fill="#fbf9f5"/>
+<text x="20" y="26" font-size="15" font-weight="700" fill="#2b2723">Better and cheaper: Elo vs. cost per painting (L4, medium effort)</text>
+<text x="20" y="45" font-size="11.5" fill="#6b645c">up = better · left = cheaper · the line joins the models nothing beats on both</text>
+<line x1="70" x2="730" y1="390.0" y2="390.0" stroke="#ece6dc" stroke-width="1"/><text x="62" y="394.0" font-size="11" fill="#6b645c" text-anchor="end">500</text>
+<line x1="70" x2="730" y1="349.5" y2="349.5" stroke="#ece6dc" stroke-width="1"/><text x="62" y="353.5" font-size="11" fill="#6b645c" text-anchor="end">600</text>
+<line x1="70" x2="730" y1="309.0" y2="309.0" stroke="#ece6dc" stroke-width="1"/><text x="62" y="313.0" font-size="11" fill="#6b645c" text-anchor="end">700</text>
+<line x1="70" x2="730" y1="268.5" y2="268.5" stroke="#ece6dc" stroke-width="1"/><text x="62" y="272.5" font-size="11" fill="#6b645c" text-anchor="end">800</text>
+<line x1="70" x2="730" y1="228.0" y2="228.0" stroke="#ece6dc" stroke-width="1"/><text x="62" y="232.0" font-size="11" fill="#6b645c" text-anchor="end">900</text>
+<line x1="70" x2="730" y1="187.5" y2="187.5" stroke="#9a8f80" stroke-width="1.3"/><text x="62" y="191.5" font-size="11" fill="#6b645c" text-anchor="end">1000</text>
+<line x1="70" x2="730" y1="147.0" y2="147.0" stroke="#ece6dc" stroke-width="1"/><text x="62" y="151.0" font-size="11" fill="#6b645c" text-anchor="end">1100</text>
+<line x1="70" x2="730" y1="106.5" y2="106.5" stroke="#ece6dc" stroke-width="1"/><text x="62" y="110.5" font-size="11" fill="#6b645c" text-anchor="end">1200</text>
+<line x1="70" x2="730" y1="66.0" y2="66.0" stroke="#ece6dc" stroke-width="1"/><text x="62" y="70.0" font-size="11" fill="#6b645c" text-anchor="end">1300</text>
+<text x="99.4" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$0.25</text>
+<text x="190.7" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$0.5</text>
+<text x="282.0" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$1</text>
+<text x="373.3" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$2</text>
+<text x="494.0" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$5</text>
+<text x="585.3" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$10</text>
+<text x="676.6" y="408" font-size="11" fill="#6b645c" text-anchor="middle">$20</text>
+<text x="76" y="181.5" font-size="11" fill="#6b645c">Auto 0.6 = 1000 (free)</text>
+<polyline fill="none" stroke="#2b2723" stroke-width="1.2" stroke-dasharray="4 3" points="129.6,365.7 381.6,229.6 459.3,192.4 488.8,102.5"/>
+<circle cx="488.8" cy="102.5" r="6" fill="#0b4fbf" stroke="#fff" stroke-width="1.2"/><text x="497.8" y="106.5" font-size="12" fill="#2b2723">Astra 6.3 <tspan fill="#6b645c">1210</tspan></text>
+<circle cx="619.5" cy="179.0" r="6" fill="#2da44e" stroke="#fff" stroke-width="1.2"/><text x="628.5" y="183.0" font-size="12" fill="#2b2723">Carbon <tspan fill="#6b645c">1021</tspan></text>
+<circle cx="459.3" cy="192.4" r="6" fill="#e07a5f" stroke="#fff" stroke-width="1.2"/><text x="468.3" y="196.4" font-size="12" fill="#2b2723">Fable 5.2 <tspan fill="#6b645c">988</tspan></text>
+<circle cx="565.9" cy="195.6" r="6" fill="#2d7ff9" stroke="#fff" stroke-width="1.2"/><text x="574.9" y="199.6" font-size="12" fill="#2b2723">Astra 6.2 <tspan fill="#6b645c">980</tspan></text>
+<circle cx="500.9" cy="200.5" r="6" fill="#63b86b" stroke="#fff" stroke-width="1.2"/><text x="509.9" y="204.5" font-size="12" fill="#2b2723">Neon <tspan fill="#6b645c">968</tspan></text>
+<circle cx="381.6" cy="229.6" r="6" fill="#b3593a" stroke="#fff" stroke-width="1.2"/><text x="390.6" y="233.6" font-size="12" fill="#2b2723">Opus 5.5 <tspan fill="#6b645c">896</tspan></text>
+<circle cx="397.5" cy="276.2" r="6" fill="#8cc4ff" stroke="#fff" stroke-width="1.2"/><text x="406.5" y="280.2" font-size="12" fill="#2b2723">Sol 6.2 <tspan fill="#6b645c">781</tspan></text>
+<circle cx="129.6" cy="365.7" r="6" fill="#d4772c" stroke="#fff" stroke-width="1.2"/><text x="138.6" y="369.7" font-size="12" fill="#2b2723">Sonnet 5.5 <tspan fill="#6b645c">560</tspan></text>
+<text x="400" y="430" font-size="11.5" fill="#6b645c" text-anchor="middle">model API cost per painting (log scale)</text>
+</svg>

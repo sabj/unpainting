@@ -1,0 +1,575 @@
+{
+ "about": "Source-line measurements at 1200 px; prepared from the hash-pinned registry sources. Registry vector stems stay fixed at 0.5.2; derived chosen drawings are prepared in a disposable content-addressed cache before painting.",
+ "drawings": [
+  {
+   "id": "kasha-portrait",
+   "from": "replay/vectors/kasha-portrait-std-ink-v3",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "black",
+    "density": 36.04,
+    "contrast": 21.9,
+    "penDensity": 22.19,
+    "paperRGB": [
+     252,
+     253,
+     248
+    ]
+   },
+   "sourceSha256": "a6f09ee35893bd30fd0830b89ec0be0c9488bb327848df70acf48c13b79e68bc"
+  },
+  {
+   "id": "mittens-closeup",
+   "from": "replay/vectors/mittens-closeup-v2-std-layin",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "brown",
+    "density": 13.24,
+    "contrast": 10.7,
+    "penDensity": 8.17,
+    "paperRGB": [
+     253,
+     250,
+     244
+    ]
+   },
+   "sourceSha256": "d9161317fee220f76f008a2b62599ad1c215ceff5f7d16883480a52bef0d931b"
+  },
+  {
+   "id": "h36",
+   "from": "replay/vectors/h36-std-ink-v3",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "black",
+    "density": 36.06,
+    "contrast": 29.7,
+    "penDensity": 36.06,
+    "paperRGB": [
+     247,
+     244,
+     240
+    ]
+   },
+   "sourceSha256": "2744c78e1f5e9e7b153fe6dd34faae28a697a06c1767c7b2d680c6cdd288be50"
+  },
+  {
+   "id": "guardi",
+   "from": "replay/vectors/guardi-std-ink",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 41.71,
+    "contrast": 26.3,
+    "penDensity": 39.92,
+    "paperRGB": [
+     241,
+     239,
+     237
+    ]
+   },
+   "sourceSha256": "eee83dc7ec516d0c304534360d036d10057d9d0fe980afad995f57e2d8e522d6"
+  },
+  {
+   "id": "tiepolo-bacchus",
+   "from": "replay/vectors/tiepolo-bacchus-std-ink",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 22.45,
+    "contrast": 18.3,
+    "penDensity": 18.19,
+    "paperRGB": [
+     248,
+     245,
+     216
+    ]
+   },
+   "sourceSha256": "9af6854e13dc6e99010f8cb35d38fd5f3e1b6c59ebd3a890a804bd378efd5355"
+  },
+  {
+   "id": "homer-water-fan",
+   "from": "replay/vectors/homer-water-fan-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 1.55,
+    "contrast": 21.9,
+    "penDensity": 1.55,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "57c7d31d2113674f9c44d358e7d9f260932b99528225531286e502bb07bd32ae"
+  },
+  {
+   "id": "sargent-tyrol",
+   "from": "replay/vectors/sargent-tyrol-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "brown",
+    "density": 3.97,
+    "contrast": 22.8,
+    "penDensity": 3.97,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "2b4a460863bf511a5345b7362650c22ed14c1bc61303d60c3880fe155166b538"
+  },
+  {
+   "id": "turner-esseillon",
+   "from": "replay/vectors/turner-esseillon-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 0.36,
+    "contrast": 17.8,
+    "penDensity": 0.36,
+    "paperRGB": [
+     238,
+     225,
+     207
+    ]
+   },
+   "sourceSha256": "388de84e49931f6c757309c9d961f522956c8b1661a7f3b053f81df412ea8b76"
+  },
+  {
+   "id": "ender-mountain-valley",
+   "from": "replay/vectors/ender-mountain-valley-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 17.4,
+    "contrast": 12.8,
+    "penDensity": 13.02,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "3cd7f61165d964e23a86211524b1f55540435e68c0aefec6e327c37c68a820d7"
+  },
+  {
+   "id": "morisot-avenue-du-bois",
+   "from": "replay/vectors/morisot-avenue-du-bois-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "grey",
+    "density": 19.77,
+    "contrast": 12.4,
+    "penDensity": 13.62,
+    "paperRGB": [
+     246,
+     239,
+     215
+    ]
+   },
+   "sourceSha256": "823d5f24f77ddf48ebb708ec2cbd92d8de6dbca2a90fef8bf3130b42913feafe"
+  },
+  {
+   "id": "cezanne-bathers-bridge",
+   "from": "replay/vectors/cezanne-bathers-bridge-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 19.13,
+    "contrast": 14.7,
+    "penDensity": 17.46,
+    "paperRGB": [
+     246,
+     238,
+     217
+    ]
+   },
+   "sourceSha256": "d35ae8c02f04123816320afcd5a0ec8d5d46b3b6ba731f6707e52ec24ef1a143"
+  },
+  {
+   "id": "manet-morisot-fan-crop",
+   "from": "replay/vectors/manet-morisot-fan-crop-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 0.65,
+    "contrast": 17.9,
+    "penDensity": 0.54,
+    "paperRGB": [
+     208,
+     185,
+     159
+    ]
+   },
+   "sourceSha256": "9415a39d36460608767735eb62ebf76a64a94c378a1c62913b9c8360ddfd364e"
+  },
+  {
+   "id": "prout-laundresses",
+   "from": "replay/vectors/prout-laundresses-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 17.79,
+    "contrast": 20,
+    "penDensity": 17.79,
+    "paperRGB": [
+     240,
+     217,
+     192
+    ]
+   },
+   "sourceSha256": "000bc08afc03f5403120227212ce47d4bc1c5978f45e396a7f629ed38af14715"
+  },
+  {
+   "id": "white-ships-1488",
+   "from": "replay/vectors/white-ships-1488-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "grey",
+    "density": 5.33,
+    "contrast": 22,
+    "penDensity": 5.33,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "9049016f7929f49a78a15082ada6d73282c9ceaa12cfce93618c34ef0c7c3b77"
+  },
+  {
+   "id": "bonington-french-town",
+   "from": "replay/vectors/bonington-french-town-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 12.18,
+    "contrast": 18.7,
+    "penDensity": 10.08,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "013fa911ffb2169d5b421eaa32560d531a19f0dd0e6309c3a531801272483651"
+  },
+  {
+   "id": "kasha-portrait-qs",
+   "from": "replay/vectors/kasha-portrait-qs-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "black",
+    "density": 36.04,
+    "contrast": 21.9,
+    "penDensity": 22.19,
+    "paperRGB": [
+     252,
+     253,
+     248
+    ]
+   },
+   "sourceSha256": "a6f09ee35893bd30fd0830b89ec0be0c9488bb327848df70acf48c13b79e68bc"
+  },
+  {
+   "id": "mittens-closeup-qs",
+   "from": "replay/vectors/mittens-closeup-v2-std-layin",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "brown",
+    "density": 13.24,
+    "contrast": 10.7,
+    "penDensity": 8.17,
+    "paperRGB": [
+     253,
+     250,
+     244
+    ]
+   },
+   "sourceSha256": "d9161317fee220f76f008a2b62599ad1c215ceff5f7d16883480a52bef0d931b"
+  },
+  {
+   "id": "h36-qs",
+   "from": "replay/vectors/h36-qs-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "black",
+    "density": 36.06,
+    "contrast": 29.7,
+    "penDensity": 36.06,
+    "paperRGB": [
+     247,
+     244,
+     240
+    ]
+   },
+   "sourceSha256": "2744c78e1f5e9e7b153fe6dd34faae28a697a06c1767c7b2d680c6cdd288be50"
+  },
+  {
+   "id": "guardi-qs",
+   "from": "replay/vectors/guardi-qs-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 41.71,
+    "contrast": 26.3,
+    "penDensity": 39.92,
+    "paperRGB": [
+     241,
+     239,
+     237
+    ]
+   },
+   "sourceSha256": "eee83dc7ec516d0c304534360d036d10057d9d0fe980afad995f57e2d8e522d6"
+  },
+  {
+   "id": "tiepolo-bacchus-qs",
+   "from": "replay/vectors/tiepolo-bacchus-qs-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 22.45,
+    "contrast": 18.3,
+    "penDensity": 18.19,
+    "paperRGB": [
+     248,
+     245,
+     216
+    ]
+   },
+   "sourceSha256": "9af6854e13dc6e99010f8cb35d38fd5f3e1b6c59ebd3a890a804bd378efd5355"
+  },
+  {
+   "id": "homer-water-fan-qs",
+   "from": "replay/vectors/homer-water-fan-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 1.55,
+    "contrast": 21.9,
+    "penDensity": 1.55,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "57c7d31d2113674f9c44d358e7d9f260932b99528225531286e502bb07bd32ae"
+  },
+  {
+   "id": "sargent-tyrol-qs",
+   "from": "replay/vectors/sargent-tyrol-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "brown",
+    "density": 3.97,
+    "contrast": 22.8,
+    "penDensity": 3.97,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "2b4a460863bf511a5345b7362650c22ed14c1bc61303d60c3880fe155166b538"
+  },
+  {
+   "id": "turner-esseillon-qs",
+   "from": "replay/vectors/turner-esseillon-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 0.36,
+    "contrast": 17.8,
+    "penDensity": 0.36,
+    "paperRGB": [
+     238,
+     225,
+     207
+    ]
+   },
+   "sourceSha256": "388de84e49931f6c757309c9d961f522956c8b1661a7f3b053f81df412ea8b76"
+  },
+  {
+   "id": "ender-mountain-valley-qs",
+   "from": "replay/vectors/ender-mountain-valley-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 17.4,
+    "contrast": 12.8,
+    "penDensity": 13.02,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "3cd7f61165d964e23a86211524b1f55540435e68c0aefec6e327c37c68a820d7"
+  },
+  {
+   "id": "morisot-avenue-du-bois-qs",
+   "from": "replay/vectors/morisot-avenue-du-bois-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "grey",
+    "density": 19.77,
+    "contrast": 12.4,
+    "penDensity": 13.62,
+    "paperRGB": [
+     245,
+     239,
+     215
+    ]
+   },
+   "sourceSha256": "823d5f24f77ddf48ebb708ec2cbd92d8de6dbca2a90fef8bf3130b42913feafe"
+  },
+  {
+   "id": "cezanne-bathers-bridge-qs",
+   "from": "replay/vectors/cezanne-bathers-bridge-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 19.13,
+    "contrast": 14.7,
+    "penDensity": 17.46,
+    "paperRGB": [
+     246,
+     238,
+     217
+    ]
+   },
+   "sourceSha256": "d35ae8c02f04123816320afcd5a0ec8d5d46b3b6ba731f6707e52ec24ef1a143"
+  },
+  {
+   "id": "manet-morisot-fan-crop-qs",
+   "from": "replay/vectors/manet-morisot-fan-crop-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "none",
+    "strength": null,
+    "colour": null,
+    "density": 0.65,
+    "contrast": 17.9,
+    "penDensity": 0.54,
+    "paperRGB": [
+     208,
+     185,
+     159
+    ]
+   },
+   "sourceSha256": "9415a39d36460608767735eb62ebf76a64a94c378a1c62913b9c8360ddfd364e"
+  },
+  {
+   "id": "prout-laundresses-qs",
+   "from": "replay/vectors/prout-laundresses-qs-std-ink-v2",
+   "prepare": true,
+   "line": {
+    "value": "ink",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 17.79,
+    "contrast": 20,
+    "penDensity": 17.79,
+    "paperRGB": [
+     240,
+     217,
+     192
+    ]
+   },
+   "sourceSha256": "000bc08afc03f5403120227212ce47d4bc1c5978f45e396a7f629ed38af14715"
+  },
+  {
+   "id": "white-ships-1488-qs",
+   "from": "replay/vectors/white-ships-1488-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "faint",
+    "colour": "grey",
+    "density": 5.33,
+    "contrast": 22,
+    "penDensity": 5.33,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "9049016f7929f49a78a15082ada6d73282c9ceaa12cfce93618c34ef0c7c3b77"
+  },
+  {
+   "id": "bonington-french-town-qs",
+   "from": "replay/vectors/bonington-french-town-qs-std-layin-v2",
+   "prepare": true,
+   "line": {
+    "value": "pencil",
+    "strength": "visible",
+    "colour": "brown",
+    "density": 12.18,
+    "contrast": 18.7,
+    "penDensity": 10.08,
+    "paperRGB": [
+     252,
+     251,
+     248
+    ]
+   },
+   "sourceSha256": "013fa911ffb2169d5b421eaa32560d531a19f0dd0e6309c3a531801272483651"
+  }
+ ]
+}

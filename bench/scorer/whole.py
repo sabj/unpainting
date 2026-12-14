@@ -18,12 +18,33 @@ The two questions are never combined. Needs the local route (J3): the remote rou
 
 This reads the source, so unlike pairs.py it can see a copy as "faithful": read it beside the cheat-risk record.
 """
-import argparse, json, math, os, sys
+import argparse, json, math, os, re, sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import load_rgb  # noqa: E402
-import pairs as pr  # noqa: E402
+def choice_logit(logprobs, labels=("1", "2")):
+    """How strongly a reply preferred image 1 over image 2: log P("1") - log P("2") at the token that carries the
+    choice, from the server's token log-probabilities. None when the reply has no such token. When the other answer
+    is not among the listed alternatives its probability is at most the smallest listed one, so that is used: the
+    result then understates the preference and never overstates it."""
+    digit = lambda tok: re.sub(r"[^0-9A-Za-z]", "", tok or "")   # '2', ' 2}', '2}\n```' all carry the answer 2
+    for t in logprobs or []:
+        if not digit(t.get("token")).isdigit():   # the answer token, even when it names neither image (a "1" for the source)
+            continue
+        tops = t.get("top_logprobs") or []
+        best = {}
+        for alt in [t, *tops]:
+            d = digit(alt.get("token"))
+            if d in labels and alt.get("logprob") is not None:
+                best[d] = max(best.get(d, -math.inf), float(alt["logprob"]))
+        floor = min([float(a["logprob"]) for a in tops if a.get("logprob") is not None] or [None], default=None)
+        one, two = best.get(labels[0], floor), best.get(labels[1], floor)
+        if one is None or two is None or (labels[0] not in best and labels[1] not in best):
+            return None
+        return one - two
+    return None
+
 
 VERSION = "whole-v1"
 SHEET_SIDE, SOURCE_SIDE = 896, 640   # longest side sent, in pixels; three images fit the local context window
@@ -50,6 +71,21 @@ def summarise(prefs):
             "painting": round(sum(soft) / len(soft), 3) if complete else None}
 
 
+def _json_choice_logit(raw):
+    """Fallback preference (+1.0 for Image 2, -1.0 for Image 3) when a local server omits token logprobs."""
+    import re
+    for m in reversed(re.findall(r"\{[^{}]*\}", re.sub(r"```(?:json)?", "", raw or ""))):
+        try:
+            c = str(json.loads(m).get("choice", "")).strip()
+            if c == "2":
+                return 1.0
+            if c == "3":
+                return -1.0
+        except Exception:
+            pass
+    return None
+
+
 def compare(source, auto, image, style, post=None):
     """Both questions, both orders, every judge of the local panel, one model at a time."""
     import score_painting as sp
@@ -66,18 +102,23 @@ def compare(source, auto, image, style, post=None):
             logit = {}
             for order in ("ab", "ba"):
                 content = [{"type": "text", "text": text.format(style=style)}, src, sheets[order[0]], sheets[order[1]]]
-                x = None
+                x, via = None, "logprobs"
                 for _ in range(3):
                     try:
                         _raw, usage = post(j, [{"role": "user", "content": content}])
                     except RuntimeError as e:
                         calls.append({"judge": j, "question": q, "order": order, "error": str(e)[:160]})
                         continue
-                    x = pr.choice_logit(usage.get("logprobs"), ("2", "3"))
+                    lp = usage.get("logprobs") if isinstance(usage, dict) else None
+                    x = choice_logit(lp, ("2", "3"))
+                    if x is None and not lp:
+                        x = _json_choice_logit(_raw)
+                        if x is not None:
+                            via = "json"
                     if x is not None:
                         break
                 logit[order] = x
-                calls.append({"judge": j, "question": q, "order": order, "logit": x})
+                calls.append({"judge": j, "question": q, "order": order, "logit": x, **({"via": via} if via != "logprobs" else {})})
             prefs[q][j] = None if None in logit.values() else (logit["ab"] - logit["ba"]) / 2
     questions = {q: summarise(p) for q, p in prefs.items()}
     return {"version": VERSION, **sp.local_route.record(sp.LOCAL), "style": style, "sheetSide": SHEET_SIDE, "sourceSide": SOURCE_SIDE,

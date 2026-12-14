@@ -2,11 +2,16 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "src/**/*.test.mjs",
-    "tools/**/*.mjs",
+    "src/painter/*.mjs",
+    "src/painter/stages/*.mjs",
+    "src/painter/aware/*.mjs",
+    "src/painter/speed/*.mjs",
+    "harness/**/*.mjs",
+    "prepare/**/*.mjs",
+    "bench/guard/**/*.mjs",
+    "scripts/**/*.mjs",
     "bench/scripts/*.mjs",
     "bench/scripts/pipeline/*.mjs",
-    "bench/v6/*.test.mjs",
-    "bench/v4v5/**/*.mjs",
     "demos/lab/lab.js",
     "demos/lab/worker.js",
     "demos/lab/strokes/strokes.js",
@@ -14,8 +19,10 @@
   ],
   "project": [
     "src/**/*.mjs",
-    "tools/**/*.mjs",
+    "harness/**/*.mjs",
+    "prepare/**/*.mjs",
     "bench/**/*.mjs",
+    "scripts/**/*.mjs",
     "demos/lab/**/*.js"
   ],
   "ignore": [
@@ -23,13 +30,11 @@
     "bench/scripts/dry-painter.mjs",
     "bench/v3/tips/**"
   ],
-  "ignoreBinaries": [
-    "codex",
-    "ffmpeg",
-    "sandbox-exec"
-  ],
   "ignoreIssues": {
-    "src/media/sheet-size.mjs": [
+    "src/physics/brush.mjs": [
+      "exports"
+    ],
+    "src/physics/sheet-size.mjs": [
       "duplicates"
     ],
     "demos/lab/media/**": [
@@ -39,5 +44,10 @@
       "exports",
       "unresolved"
     ]
-  }
+  },
+  "ignoreUnresolved": [
+    "\\.\\./\\.\\./demos/lab/media/gpu/.+",
+    "\\.\\./media/gpu/.+",
+    "\\./media/gpu/.+"
+  ]
 }

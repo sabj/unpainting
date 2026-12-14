@@ -13,7 +13,7 @@ Write a plan before rendering. Read the watercolor-technique skill for drawing o
 
 Use the intended painting target and any structural reference. Record paper color, style, physical dimensions, simulation cell density and the important forms. Prior paintings and review notes can inform another attempt; identify which feedback the planner used.
 
-Choose the balance of connected washes, wet blending, distinct glazes, drawing and broken contact from the reference. Locate the areas that need fine detail at the simulation's original resolution. A profile in `src/paint/tuned/subjects.json` can provide a starting point; explain any overrides.
+Choose the balance of connected washes, wet blending, distinct glazes, drawing and broken contact from the reference. Locate the areas that need fine detail at the simulation's original resolution. A profile in `src/planner/tuned/subjects.json` can provide a starting point; explain any overrides.
 
 ## Regions and passages
 

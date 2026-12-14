@@ -9,7 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { BENCH, V2 } from './lib.mjs';
-import { applyNativeFastGpuEnv, NATIVE_FAST_GPU_ENV } from '../../tools/painter/native-gpu-env.mjs';
+import { applyNativeFastGpuEnv, NATIVE_FAST_GPU_ENV } from '../../src/painter/runtime.mjs';
 
 const REPO = path.resolve(BENCH, '..');
 function run(script) {

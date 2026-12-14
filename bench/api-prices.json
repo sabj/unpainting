@@ -1,6 +1,6 @@
 {
  "retrieved": "2026-11-24",
- "note": "USD per million tokens, standard (non-batch) short-context API list prices: input (fresh), cachedInput or cacheRead (cached input), output. Used for the estimated API-equivalent cost of subscription runs in the benchmark tables, and for usage.json's model.costUSD when a command reports tokens but no money (tools/paint/prices.mjs: marked 'estimated from list prices'). Cached input is a tenth of input where the provider lists none. OpenAI figures read on the OpenAI pricing page (Standard, Short context) on 2026-10-07 and again on 2026-11-24 (Terra added); Anthropic from its pricing page; Gemini as the owner gave them on 2026-11-24. An entry with 'after' changes price on that date. A key matches a model id exactly, or the id less its effort (-low, -medium, -high, -xhigh).",
+ "note": "USD per million tokens, standard (non-batch) short-context API list prices: input (fresh), cachedInput or cacheRead (cached input), output. Used for the estimated API-equivalent cost of subscription runs in the benchmark tables, and for usage.json's model.costUSD when a command reports tokens but no money (harness/prices.mjs: marked 'estimated from list prices'). Cached input is a tenth of input where the provider lists none. OpenAI figures read on the OpenAI pricing page (Standard, Short context) on 2026-10-07 and again on 2026-11-24 (Terra added); Anthropic from its pricing page; Gemini as the owner gave them on 2026-11-24. An entry with 'after' changes price on that date. A key matches a model id exactly, or the id less its effort (-low, -medium, -high, -xhigh).",
  "models": {
   "claude-opus-5-5": {
    "label": "Claude Opus 5.5",
@@ -30,7 +30,7 @@
    "output": 5
   },
   "gpt-6-astra": {
-   "label": "Codex Astra",
+   "label": "Codex Astra 6",
    "source": "https://developers.openai.com/api/docs/pricing",
    "input": 10,
    "cachedInput": 1,
@@ -45,6 +45,22 @@
    "output": 40,
    "verified": "2026-11-26"
   },
+  "gpt-6.3-astra": {
+   "label": "Codex Astra 6.3",
+   "source": "Provisional (matches gpt-6.2-astra list pricing until published)",
+   "input": 8,
+   "cachedInput": 0.8,
+   "output": 40,
+   "verified": "2026-12-12"
+  },
+  "gpt-6.2-sol": {
+   "label": "Codex Sol 6.2",
+   "source": "Provisional (matches gpt-6.1-sol list pricing until published)",
+   "input": 2,
+   "cachedInput": 0.1,
+   "output": 10,
+   "verified": "2026-12-12"
+  },
   "gpt-6-luna": {
    "label": "Codex Luna",
    "source": "https://developers.openai.com/api/docs/pricing",
@@ -54,7 +70,7 @@
    "verified": "2026-10-07"
   },
   "gpt-6.1-sol": {
-   "label": "Codex Sol",
+   "label": "Codex Sol 6.1",
    "source": "https://developers.openai.com/api/docs/pricing",
    "input": 2,
    "cachedInput": 0.1,

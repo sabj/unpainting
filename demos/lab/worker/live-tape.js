@@ -87,14 +87,14 @@ export async function runTape(tape,api,resume=null){
   else if(m.k==='y')await operation('dry',()=>api.flow(true,m));
   else if(['r','R','c','b'].includes(m.k)){
    let mask=null;
-   if(m.m)mask=Uint8Array.from(field(m.m));
+   if(m.m)mask=m.k==='b'?field(m.m,m.div||1):Uint8Array.from(field(m.m));
    if(m.k==='c'&&m.r){const a=new Uint8Array(tape.w*tape.h);for(let j=0;j<m.r.length;j+=2)a.fill(1,m.r[j],m.r[j]+m.r[j+1]);mask=Uint8Array.from(field(a));}
    const kind=m.k==='r'?'mask':m.k==='R'?'unmask':m.k==='b'?'blot':mask?'clip':'unclip';
    await operation(kind,()=>api.mutate(()=>{
     const s=api.sheet();
     if(m.k==='r')applyResist(s,mask,m.s?field(m.s,100):null);
     else if(m.k==='R')liftResist(s,{byPlane:true});
-    else if(m.k==='b')blot(s,mask,{strength:m.s,pigmentShare:m.p});
+    else if(m.k==='b')blot(s,mask,{strength:m.s,pigmentShare:m.p,looseShare:m.l});
     else setClip(s,mask);
    },{kind}),mask??(m.k==='R'?api.sheet().resist:api.sheet().clip));
   }else if(m.k!=='m')throw new Error(`Unsupported recorded operation: ${m.k}`);

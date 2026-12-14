@@ -1,7 +1,7 @@
 // dilate and erode by a small radius (the capped transform in raster.js) give the transform's cells.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { distanceToOne, distanceToZero, dilate, erode } from './raster.js';
+import { distanceToOne, distanceToZero, dilate, erode } from './planner/config/raster.js';
 
 const refDilate = (m, w, h, r) => { const d = distanceToOne(m, w, h); return Uint8Array.from(d, v => (v <= r ? 1 : 0)); };
 const refErode = (m, w, h, r) => { const d = distanceToZero(m, w, h); return Uint8Array.from(d, v => (v > r ? 1 : 0)); };

@@ -1,0 +1,846 @@
+{
+ "what": "Three Elo ladders from the 0.6 leaderboard, every painting a match against Auto 0.6 on its subject (Auto = 1000):",
+ "results": [
+  "results-fair-06.json"
+ ],
+ "players": [
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1307,
+    "ci95": [
+     1211,
+     1417
+    ],
+    "winShare": 92.5
+   },
+   "p": {
+    "elo": 1211,
+    "ci95": [
+     1120,
+     1338
+    ],
+    "winShare": 82.5
+   },
+   "c": {
+    "elo": 1255,
+    "ci95": [
+     1191,
+     1338
+    ],
+    "winShare": 87.5
+   }
+  },
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1307,
+    "ci95": [
+     1172,
+     1417
+    ],
+    "winShare": 92.5
+   },
+   "p": {
+    "elo": 956,
+    "ci95": [
+     720,
+     1172
+    ],
+    "winShare": 42.5
+   },
+   "c": {
+    "elo": 1104,
+    "ci95": [
+     1029,
+     1191
+    ],
+    "winShare": 67.5
+   }
+  },
+  {
+   "author": "astra63-m",
+   "label": "Codex Astra 6.3 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1280,
+    "ci95": [
+     1120,
+     1417
+    ],
+    "winShare": 90.0
+   },
+   "p": {
+    "elo": 971,
+    "ci95": [
+     809,
+     1154
+    ],
+    "winShare": 45.0
+   },
+   "c": {
+    "elo": 1104,
+    "ci95": [
+     1044,
+     1154
+    ],
+    "winShare": 67.5
+   }
+  },
+  {
+   "author": "carbon-m",
+   "label": "Gemini 4 Carbon (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1029,
+    "ci95": [
+     768,
+     1338
+    ],
+    "winShare": 55.0
+   },
+   "p": {
+    "elo": 1029,
+    "ci95": [
+     846,
+     1154
+    ],
+    "winShare": 55.0
+   },
+   "c": {
+    "elo": 1029,
+    "ci95": [
+     846,
+     1191
+    ],
+    "winShare": 55.0
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1073,
+    "ci95": [
+     863,
+     1280
+    ],
+    "winShare": 62.5
+   },
+   "p": {
+    "elo": 986,
+    "ci95": [
+     789,
+     1154
+    ],
+    "winShare": 47.5
+   },
+   "c": {
+    "elo": 1029,
+    "ci95": [
+     949,
+     1137
+    ],
+    "winShare": 55.0
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1044,
+    "ci95": [
+     809,
+     1338
+    ],
+    "winShare": 57.5
+   },
+   "p": {
+    "elo": 986,
+    "ci95": [
+     828,
+     1137
+    ],
+    "winShare": 47.5
+   },
+   "c": {
+    "elo": 1014,
+    "ci95": [
+     855,
+     1172
+    ],
+    "winShare": 52.5
+   }
+  },
+  {
+   "author": "astra-m",
+   "label": "Codex Astra 6.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1073,
+    "ci95": [
+     880,
+     1211
+    ],
+    "winShare": 62.5
+   },
+   "p": {
+    "elo": 896,
+    "ci95": [
+     662,
+     1058
+    ],
+    "winShare": 32.5
+   },
+   "c": {
+    "elo": 986,
+    "ci95": [
+     911,
+     1073
+    ],
+    "winShare": 47.5
+   }
+  },
+  {
+   "author": "sol-m",
+   "label": "Codex Sol 6.1 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 986,
+    "ci95": [
+     828,
+     1120
+    ],
+    "winShare": 47.5
+   },
+   "p": {
+    "elo": 971,
+    "ci95": [
+     745,
+     1172
+    ],
+    "winShare": 45.0
+   },
+   "c": {
+    "elo": 978,
+    "ci95": [
+     896,
+     1051
+    ],
+    "winShare": 46.2
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 971,
+    "ci95": [
+     809,
+     1089
+    ],
+    "winShare": 45.0
+   },
+   "p": {
+    "elo": 971,
+    "ci95": [
+     662,
+     1232
+    ],
+    "winShare": 45.0
+   },
+   "c": {
+    "elo": 971,
+    "ci95": [
+     896,
+     1058
+    ],
+    "winShare": 45.0
+   }
+  },
+  {
+   "author": "fable-m",
+   "label": "Claude Fable 5.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 956,
+    "ci95": [
+     768,
+     1104
+    ],
+    "winShare": 42.5
+   },
+   "p": {
+    "elo": 986,
+    "ci95": [
+     911,
+     1073
+    ],
+    "winShare": 47.5
+   },
+   "c": {
+    "elo": 971,
+    "ci95": [
+     896,
+     1051
+    ],
+    "winShare": 45.0
+   }
+  },
+  {
+   "author": "astra-m",
+   "label": "Codex Astra 6.2 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1000,
+    "ci95": [
+     846,
+     1191
+    ],
+    "winShare": 50.0
+   },
+   "p": {
+    "elo": 927,
+    "ci95": [
+     693,
+     1120
+    ],
+    "winShare": 37.5
+   },
+   "c": {
+    "elo": 964,
+    "ci95": [
+     819,
+     1097
+    ],
+    "winShare": 43.8
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L1",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 971,
+    "ci95": [
+     809,
+     1089
+    ],
+    "winShare": 45.0
+   },
+   "p": {
+    "elo": 956,
+    "ci95": [
+     809,
+     1154
+    ],
+    "winShare": 42.5
+   },
+   "c": {
+    "elo": 964,
+    "ci95": [
+     934,
+     993
+    ],
+    "winShare": 43.8
+   }
+  },
+  {
+   "author": "carbon-high",
+   "label": "Gemini 4 Carbon (high)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 1000,
+    "ci95": [
+     809,
+     1191
+    ],
+    "winShare": 50.0
+   },
+   "p": {
+    "elo": 911,
+    "ci95": [
+     626,
+     1137
+    ],
+    "winShare": 35.0
+   },
+   "c": {
+    "elo": 956,
+    "ci95": [
+     828,
+     1081
+    ],
+    "winShare": 42.5
+   }
+  },
+  {
+   "author": "sol-m",
+   "label": "Codex Sol 6.1 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 956,
+    "ci95": [
+     768,
+     1104
+    ],
+    "winShare": 42.5
+   },
+   "p": {
+    "elo": 880,
+    "ci95": [
+     626,
+     1104
+    ],
+    "winShare": 30.0
+   },
+   "c": {
+    "elo": 919,
+    "ci95": [
+     779,
+     1036
+    ],
+    "winShare": 36.2
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 911,
+    "ci95": [
+     768,
+     1058
+    ],
+    "winShare": 35.0
+   },
+   "p": {
+    "elo": 911,
+    "ci95": [
+     626,
+     1137
+    ],
+    "winShare": 35.0
+   },
+   "c": {
+    "elo": 911,
+    "ci95": [
+     733,
+     1051
+    ],
+    "winShare": 35.0
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 809,
+    "ci95": [
+     583,
+     942
+    ],
+    "winShare": 20.0
+   },
+   "p": {
+    "elo": 986,
+    "ci95": [
+     896,
+     1120
+    ],
+    "winShare": 47.5
+   },
+   "c": {
+    "elo": 903,
+    "ci95": [
+     809,
+     978
+    ],
+    "winShare": 33.8
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 880,
+    "ci95": [
+     768,
+     971
+    ],
+    "winShare": 30.0
+   },
+   "p": {
+    "elo": 911,
+    "ci95": [
+     693,
+     1058
+    ],
+    "winShare": 35.0
+   },
+   "c": {
+    "elo": 896,
+    "ci95": [
+     809,
+     993
+    ],
+    "winShare": 32.5
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 789,
+    "ci95": [
+     626,
+     911
+    ],
+    "winShare": 17.5
+   },
+   "p": {
+    "elo": 927,
+    "ci95": [
+     583,
+     1172
+    ],
+    "winShare": 37.5
+   },
+   "c": {
+    "elo": 863,
+    "ci95": [
+     662,
+     1029
+    ],
+    "winShare": 27.5
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 846,
+    "ci95": [
+     583,
+     1029
+    ],
+    "winShare": 25.0
+   },
+   "p": {
+    "elo": 880,
+    "ci95": [
+     693,
+     1058
+    ],
+    "winShare": 30.0
+   },
+   "c": {
+    "elo": 863,
+    "ci95": [
+     720,
+     971
+    ],
+    "winShare": 27.5
+   }
+  },
+  {
+   "author": "opus-m",
+   "label": "Claude Opus 5.5 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 880,
+    "ci95": [
+     583,
+     1120
+    ],
+    "winShare": 30.0
+   },
+   "p": {
+    "elo": 846,
+    "ci95": [
+     662,
+     1000
+    ],
+    "winShare": 25.0
+   },
+   "c": {
+    "elo": 863,
+    "ci95": [
+     693,
+     1044
+    ],
+    "winShare": 27.5
+   }
+  },
+  {
+   "author": "neon-m",
+   "label": "Gemini 4 Neon (medium)",
+   "level": "L1",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 789,
+    "ci95": [
+     662,
+     880
+    ],
+    "winShare": 17.5
+   },
+   "p": {
+    "elo": 927,
+    "ci95": [
+     720,
+     1120
+    ],
+    "winShare": 37.5
+   },
+   "c": {
+    "elo": 863,
+    "ci95": [
+     745,
+     956
+    ],
+    "winShare": 27.5
+   }
+  },
+  {
+   "author": "sol62-m",
+   "label": "Codex Sol 6.2 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 720,
+    "ci95": [
+     583,
+     809
+    ],
+    "winShare": 10.0
+   },
+   "p": {
+    "elo": 927,
+    "ci95": [
+     768,
+     1058
+    ],
+    "winShare": 37.5
+   },
+   "c": {
+    "elo": 837,
+    "ci95": [
+     720,
+     934
+    ],
+    "winShare": 23.8
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 626,
+    "ci95": [
+     583,
+     693
+    ],
+    "winShare": 2.5
+   },
+   "p": {
+    "elo": 896,
+    "ci95": [
+     693,
+     1104
+    ],
+    "winShare": 32.5
+   },
+   "c": {
+    "elo": 789,
+    "ci95": [
+     662,
+     927
+    ],
+    "winShare": 17.5
+   }
+  },
+  {
+   "author": "wonderfull-m",
+   "label": "Muse Wonder Full (medium)",
+   "level": "L3",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 583,
+    "ci95": [
+     583,
+     583
+    ],
+    "winShare": 0.0
+   },
+   "p": {
+    "elo": 896,
+    "ci95": [
+     693,
+     1044
+    ],
+    "winShare": 32.5
+   },
+   "c": {
+    "elo": 779,
+    "ci95": [
+     645,
+     871
+    ],
+    "winShare": 16.2
+   }
+  },
+  {
+   "author": "wonderfull-m",
+   "label": "Muse Wonder Full (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 626,
+    "ci95": [
+     583,
+     693
+    ],
+    "winShare": 2.5
+   },
+   "p": {
+    "elo": 720,
+    "ci95": [
+     583,
+     880
+    ],
+    "winShare": 10.0
+   },
+   "c": {
+    "elo": 678,
+    "ci95": [
+     583,
+     779
+    ],
+    "winShare": 6.2
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L2",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 583,
+    "ci95": [
+     583,
+     583
+    ],
+    "winShare": 0.0
+   },
+   "p": {
+    "elo": 720,
+    "ci95": [
+     583,
+     880
+    ],
+    "winShare": 10.0
+   },
+   "c": {
+    "elo": 662,
+    "ci95": [
+     583,
+     768
+    ],
+    "winShare": 5.0
+   }
+  },
+  {
+   "author": "sonnet-m",
+   "label": "Claude Sonnet 5.5 (medium)",
+   "level": "L4",
+   "paintings": 5,
+   "subjects": 5,
+   "q": {
+    "elo": 583,
+    "ci95": [
+     583,
+     583
+    ],
+    "winShare": 0.0
+   },
+   "p": {
+    "elo": 662,
+    "ci95": [
+     583,
+     768
+    ],
+    "winShare": 5.0
+   },
+   "c": {
+    "elo": 626,
+    "ci95": [
+     583,
+     693
+    ],
+    "winShare": 2.5
+   }
+  }
+ ],
+ "skipped": []
+}

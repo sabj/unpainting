@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A level 1 target for a registered benchmark picture (bench/v3/crops.json): the picture at the standard sheet's cells
-// (tools/paint/sheet-rule.mjs: a quarter sheet's area in the picture's proportions, 0.26 mm a cell, one cell a target
+// (harness/sheet-rule.mjs: a quarter sheet's area in the picture's proportions, 0.26 mm a cell, one cell a target
 // pixel), its coarse map, its credit, and its rendering unit for the runaway guard. Level 1 needs nothing else of a
 // picture. The run sets file (bench/run-sets.json "levelOne") is pointed at it.
 //   node bench/scripts/add-level-one-target.mjs <subject id> --name <Name> --style <style: what is in it> \
@@ -18,8 +18,8 @@ import sharp from 'sharp';
 import { pathToFileURL } from 'node:url';
 import { BENCH, readJson, writeJson } from './lib.mjs';
 import { coarseMap } from './add-target.mjs';
-import { standardSheet, SHEET_RULE } from '../../tools/paint/sheet-rule.mjs';
-import { loadRegistry } from '../../tools/paint/subjects.mjs';
+import { standardSheet, SHEET_RULE } from '../../harness/sheet-rule.mjs';
+import { loadRegistry } from '../../harness/subjects.mjs';
 
 const MEDIUM = { ink: 'pen', pencil: 'pencil', none: 'pencil' };   // the kit's `medium` of a target: the pen only where the picture is pen-led
 

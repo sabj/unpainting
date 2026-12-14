@@ -1,5 +1,5 @@
 {
-  "note": "Designed paths and how to tell each ran (SWARM rule 0f). Built 2026-11-11 22:40 by ua-033-unrun from ~/wt/final/designed-not-run.md (row numbers match). unrun-coverage.md did not exist yet: fold it in when it lands. Checks read one render's output folder: paint log (stdout of tools/paint-plate.mjs), run-card.json and the named files. 'signal: seen' means the log line or file was seen in a real run of main 14acd991 (~/wt/final/harvest/renders/main); 'signal: from docs' means it is what the docs or code say the path writes and was not seen run. 'today' is main 14acd991 on the frozen eval args.",
+  "note": "Designed paths and how to tell each ran (SWARM rule 0f). Built 2026-11-11 22:40 by ua-033-unrun from ~/wt/final/designed-not-run.md (row numbers match). unrun-coverage.md did not exist yet: fold it in when it lands. Checks read one render's output folder: paint log (stdout of src/painter/paint-plate.mjs), run-card.json and the named files. 'signal: seen' means the log line or file was seen in a real run of main 14acd991 (~/wt/final/harvest/renders/main); 'signal: from docs' means it is what the docs or code say the path writes and was not seen run. 'today' is main 14acd991 on the frozen eval args.",
   "routes": {
     "bench": "strict token route: --recipe none --inkrecipe v2 --valueplan (mittens, trumbull, dog-ink, dog-paint, h36a eval args)",
     "default": "default recipe, no plan (rembrandt eval args)"
@@ -79,7 +79,7 @@
       "row": 3,
       "id": "subject-medium",
       "stage": "8 lines",
-      "designed": "docs/how-it-paints.md:206; bench/v4v5/subjects.json",
+      "designed": "docs/how-it-paints.md:206; bench/subjects.json",
       "applies": {
         "routes": [
           "bench"
@@ -103,7 +103,7 @@
           "log": "^drawing: \\d+ pen gestures"
         }
       ],
-      "signal": "seen (not_ran_if); ran_if log line from src/paint/subject-medium.mjs:77",
+      "signal": "seen (not_ran_if); ran_if log line from src/planner/config/subject-medium.mjs:77",
       "today": "fail on mittens and trumbull (eval args lack the flag)",
       "owner": "evalbot (args), harness already does it",
       "required": true,
@@ -305,7 +305,7 @@
           "test": "args carry --detailpasses or --detailscale above 0"
         }
       ],
-      "signal": "from code (tools/plate/paint.mjs:649)",
+      "signal": "from code (src/painter/stages/paint.mjs:649)",
       "today": "fail",
       "owner": "none",
       "required": false,
@@ -381,7 +381,7 @@
       },
       "ran_if": [
         {
-          "file": "bench/v4v5/TASK.md",
+          "file": "docs/plan-format.md",
           "test": "names washes, order, drawing.stages and drawingRole"
         },
         {

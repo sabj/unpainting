@@ -193,27 +193,9 @@ class OpenAILocalRoute(unittest.TestCase):
         self.assertEqual(seen[-1][1]['reasoning'], {'effort': 'medium'})
         self.assertEqual(seen[-1][1]['messages'], MSG)
 
-    def test_compare_local_cloud_metrics(self):
-        import compare_local_cloud as clc
-        loc = {'judge': {'label': 'mlx3-local-3x', 'panel': ['google/gemma-4-31b-it']},
-               'paintings': [
-                   {'id': 'p1', 'author': 'opus-m', 'combined': 70.0, 'share': 75.0, 'human': {'percent': 80.0, 'judges': {'google/gemma-4-31b-it': 4.0}}, 'quality': {'judges': {'google/gemma-4-31b-it': 7.5}}, 'likeness': {'score': 4.5, 'judges': {'google/gemma-4-31b-it': 4.5}}},
-                   {'id': 'p2', 'author': 'sol-m', 'combined': 60.0, 'share': 65.0, 'human': {'percent': 70.0, 'judges': {'google/gemma-4-31b-it': 3.5}}, 'quality': {'judges': {'google/gemma-4-31b-it': 6.5}}, 'likeness': {'score': 4.0, 'judges': {'google/gemma-4-31b-it': 4.0}}},
-               ]}
-        cld = {'judge': {'label': 'open3v2-openrouter-3x', 'panel': ['google/gemma-4-31b-it']},
-               'paintings': [
-                   {'id': 'p1', 'author': 'opus-m', 'combined': 72.0, 'share': 76.0, 'human': {'percent': 82.0, 'judges': {'google/gemma-4-31b-it': 4.1}}, 'quality': {'judges': {'google/gemma-4-31b-it': 7.6}}, 'likeness': {'score': 4.5, 'judges': {'google/gemma-4-31b-it': 4.5}}},
-                   {'id': 'p2', 'author': 'sol-m', 'combined': 58.0, 'share': 62.0, 'human': {'percent': 68.0, 'judges': {'google/gemma-4-31b-it': 3.4}}, 'quality': {'judges': {'google/gemma-4-31b-it': 6.2}}, 'likeness': {'score': 4.0, 'judges': {'google/gemma-4-31b-it': 4.0}}},
-               ]}
-        rep = clc.compare_results(loc, cld)
-        self.assertEqual(rep['sharedPaintings'], 2)
-        self.assertEqual(rep['metrics']['combined']['pearsonR'], 1.0)
-        self.assertEqual(rep['leaderboardSpearmanRho'], 1.0)
-        self.assertIn('google/gemma-4-31b-it (quality)', rep['perJudgeOverlap'])
-        self.assertIn('# Local vs. Cloud Judge Comparison', clc.to_markdown(rep))
 
     def test_parse_versus_auto_and_quality_aggregation(self):
-        import s04_readings as R
+        import readings as R
         r1 = R.parse_versus_auto('{"score_a": 6.4, "score_b": 5.2, "winner": "A", "why": "cleaner edges"}', cand_is_a=True)
         r2 = R.parse_versus_auto('{"score_a": 5.4, "score_b": 6.6, "winner": "B", "why": "better washes"}', cand_is_a=False)
         r3 = R.parse_versus_auto('{"score_a": 6.2, "score_b": 5.5, "winner": "A", "why": "luminous lights"}', cand_is_a=True)

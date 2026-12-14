@@ -1,5 +1,5 @@
 // The fungi plate's cold-press appearance field: elliptical bumps (and pits) of the given sizes in mm, and a slower swell,
-// normalised to 0..1. It was src/media/paper.mjs coldPressField until the painter's paper took its relief in micrometres
+// normalised to 0..1. It was src/physics/paper.mjs coldPressField until the painter's paper took its relief in micrometres
 // (paper-relief.mjs); the plate keeps it for the look of its sheet.
 export function coldPressField(w, h, mmPerCell, seed = 1, { bumpMm = [0.5, 2], cover = 2.2, swell = 0.3, swellMm = [3, 6], pits = 0 } = {}) {
   const n = w * h, f = new Float32Array(n);

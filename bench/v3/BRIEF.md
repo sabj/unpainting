@@ -21,8 +21,8 @@ want is the last one completed (it ended with `kit.finish`), stop.
   `bench/out/` are readable.
 - Paint only from the box: colours come from `kit.mix()` over the brush paints in `kit.BRUSH_PAINTS`; the pen takes
   `sepia` or `lampblack`. The kit rejects anything else.
-- Import only `bench/kit.mjs` in your painting scripts (it wraps `src/media/`); you may read any source to learn how
-  the brush, pen and sheet behave. Do not use the repo's existing painting pipeline (`tools/`, `src/paint/`,
+- Import only `bench/kit.mjs` in your painting scripts (it wraps `src/physics/`); you may read any source to learn how
+  the brush, pen and sheet behave. Do not use the repo's existing painting pipeline (`tools/`, `src/planner/`,
   `src/plan.js`, `src/painter.js` and similar).
 - Paint like a person: light before dark, broad before detail, washes and strokes rather than pixel fills. Stage frames
   are saved automatically at 10%, 25%, 50%, 75% and 100% of your strokes, and the kit films the painting: judges

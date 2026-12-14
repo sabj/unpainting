@@ -1,0 +1,1622 @@
+{
+  "_about": "Whole-picture source detail scale in physical sheet millimetres for every -qs benchmark subject (prepare/detail-scale.mjs). Pinned by source sha256. Whole-picture scalars only: enlargement, sourcePxPerSheetMm, 1-octave CIELAB L* DoG mark-scale spectrum (0.25..16 mm), finest significant mark width (mm), and perceptual feature density (Delta E >= 8 transitions per cm2). No per-region spatial maps and no pixel data.",
+  "version": 1,
+  "scalesMm": [
+    0.25,
+    0.5,
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "parameters": {
+    "dogSigmaFactor": 0.353553,
+    "significantP95L": 1.5,
+    "significantExcessP95L": 0.6,
+    "finestEnergyShare": 0.1,
+    "featureDeltaE": 8,
+    "featureStepMm": 0.5,
+    "featureSmoothMm": 0.35,
+    "featureTileMm": 8
+  },
+  "subjects": {
+    "manet-morisot-fan-crop-qs": {
+      "id": "manet-morisot-fan-crop-qs",
+      "sourcePath": "studio/img/manet-morisot-fan-crop.jpg",
+      "sha256": "9415a39d36460608767735eb62ebf76a64a94c378a1c62913b9c8360ddfd364e",
+      "sourcePx": [
+        2100,
+        1767
+      ],
+      "sheet": {
+        "widthMm": 355.42,
+        "heightMm": 299.06,
+        "cells": 1367,
+        "rows": 1150,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 2.116,
+        "realWidthMm": 168,
+        "realHeightMm": 209,
+        "kind": "part",
+        "nominal": false,
+        "part": true,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 5.909,
+      "sourcePxPerCell": 1.536,
+      "nyquistMm": 0.338,
+      "finestMarkMm": 1.23,
+      "featureDensityPerCm2": 1.03,
+      "activeFeatureDensityPerCm2": 1.88,
+      "activeTileShare": 0.549,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0422,
+          "2": 0.0709,
+          "4": 0.1431,
+          "8": 0.2525,
+          "16": 0.4251,
+          "0.25": 0.0334,
+          "0.5": 0.033
+        },
+        "rms": {
+          "1": 1.274,
+          "2": 1.652,
+          "4": 2.346,
+          "8": 3.116,
+          "16": 4.044,
+          "0.25": 1.133,
+          "0.5": 1.126
+        },
+        "energy": {
+          "1": 1.622,
+          "2": 2.728,
+          "4": 5.503,
+          "8": 9.711,
+          "16": 16.351,
+          "0.25": 1.284,
+          "0.5": 1.268
+        },
+        "p50": {
+          "1": 0.56,
+          "2": 0.56,
+          "4": 0.76,
+          "8": 1.2,
+          "16": 1.98,
+          "0.25": 0.61,
+          "0.5": 0.56
+        },
+        "p95": {
+          "1": 2.71,
+          "2": 3.74,
+          "4": 5.4,
+          "8": 7.01,
+          "16": 8.52,
+          "0.25": 2.27,
+          "0.5": 2.27
+        },
+        "excessP95": {
+          "1": 1.08,
+          "2": 2.11,
+          "4": 3.2,
+          "8": 3.54,
+          "16": 2.79,
+          "0.25": 0.5,
+          "0.5": 0.64
+        },
+        "totalEnergy": 38.466,
+        "finestMarkMm": 1.23
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1.536,
+        "fineShareLe1Mm": 0.1086,
+        "rolloff05To1": 0.884,
+        "rolloff025To05": 1.006,
+        "flags": []
+      }
+    },
+    "tiepolo-bacchus-qs": {
+      "id": "tiepolo-bacchus-qs",
+      "sourcePath": "studio/img/tiepolo-bacchus-ariadne.jpg",
+      "sha256": "9af6854e13dc6e99010f8cb35d38fd5f3e1b6c59ebd3a890a804bd378efd5355",
+      "sourcePx": [
+        1600,
+        2035
+      ],
+      "sheet": {
+        "widthMm": 289.12,
+        "heightMm": 367.72,
+        "cells": 1112,
+        "rows": 1414,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.19,
+        "realWidthMm": 243,
+        "realHeightMm": 312,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 5.534,
+      "sourcePxPerCell": 1.439,
+      "nyquistMm": 0.361,
+      "finestMarkMm": 0.38,
+      "featureDensityPerCm2": 2.26,
+      "activeFeatureDensityPerCm2": 3.92,
+      "activeTileShare": 0.576,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1127,
+          "2": 0.1373,
+          "4": 0.1655,
+          "8": 0.2093,
+          "16": 0.2418,
+          "0.25": 0.052,
+          "0.5": 0.0815
+        },
+        "rms": {
+          "1": 2.089,
+          "2": 2.306,
+          "4": 2.532,
+          "8": 2.848,
+          "16": 3.061,
+          "0.25": 1.419,
+          "0.5": 1.777
+        },
+        "energy": {
+          "1": 4.365,
+          "2": 5.319,
+          "4": 6.412,
+          "8": 8.11,
+          "16": 9.37,
+          "0.25": 2.014,
+          "0.5": 3.157
+        },
+        "p50": {
+          "1": 0.27,
+          "2": 0.37,
+          "4": 0.56,
+          "8": 0.71,
+          "16": 1.05,
+          "0.25": 0.22,
+          "0.5": 0.22
+        },
+        "p95": {
+          "1": 4.76,
+          "2": 5.3,
+          "4": 5.69,
+          "8": 6.18,
+          "16": 6.57,
+          "0.25": 3,
+          "0.5": 3.98
+        },
+        "excessP95": {
+          "1": 3.98,
+          "2": 4.24,
+          "4": 4.06,
+          "8": 4.13,
+          "16": 3.52,
+          "0.25": 2.37,
+          "0.5": 3.34
+        },
+        "totalEnergy": 38.747,
+        "finestMarkMm": 0.38
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1.439,
+        "fineShareLe1Mm": 0.2462,
+        "rolloff05To1": 0.851,
+        "rolloff025To05": 0.799,
+        "flags": []
+      }
+    },
+    "homer-water-fan-qs": {
+      "id": "homer-water-fan-qs",
+      "sourcePath": "studio/img/homer-water-fan.jpg",
+      "sha256": "57c7d31d2113674f9c44d358e7d9f260932b99528225531286e502bb07bd32ae",
+      "sourcePx": [
+        3000,
+        2089
+      ],
+      "sheet": {
+        "widthMm": 390.78,
+        "heightMm": 272.11,
+        "cells": 1503,
+        "rows": 1047,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 0.732,
+        "realWidthMm": 534,
+        "realHeightMm": 374,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 7.677,
+      "sourcePxPerCell": 1.996,
+      "nyquistMm": 0.261,
+      "finestMarkMm": 0.73,
+      "featureDensityPerCm2": 2,
+      "activeFeatureDensityPerCm2": 2.3,
+      "activeTileShare": 0.871,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.069,
+          "2": 0.1048,
+          "4": 0.1664,
+          "8": 0.2275,
+          "16": 0.3259,
+          "0.25": 0.0496,
+          "0.5": 0.0568
+        },
+        "rms": {
+          "1": 1.75,
+          "2": 2.156,
+          "4": 2.716,
+          "8": 3.176,
+          "16": 3.801,
+          "0.25": 1.483,
+          "0.5": 1.587
+        },
+        "energy": {
+          "1": 3.061,
+          "2": 4.648,
+          "4": 7.377,
+          "8": 10.088,
+          "16": 14.451,
+          "0.25": 2.199,
+          "0.5": 2.52
+        },
+        "p50": {
+          "1": 0.81,
+          "2": 0.81,
+          "4": 1.15,
+          "8": 1.54,
+          "16": 1.98,
+          "0.25": 0.9,
+          "0.5": 0.85
+        },
+        "p95": {
+          "1": 3.79,
+          "2": 4.81,
+          "4": 5.98,
+          "8": 7.01,
+          "16": 7.79,
+          "0.25": 3,
+          "0.5": 3.25
+        },
+        "excessP95": {
+          "1": 1.45,
+          "2": 2.47,
+          "4": 2.66,
+          "8": 2.55,
+          "16": 2.05,
+          "0.25": 0.38,
+          "0.5": 0.77
+        },
+        "totalEnergy": 44.345,
+        "finestMarkMm": 0.73
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1.996,
+        "fineShareLe1Mm": 0.1754,
+        "rolloff05To1": 0.907,
+        "rolloff025To05": 0.934,
+        "flags": []
+      }
+    },
+    "prout-laundresses-qs": {
+      "id": "prout-laundresses-qs",
+      "sourcePath": "studio/img/prout-laundresses.jpg",
+      "sha256": "000bc08afc03f5403120227212ce47d4bc1c5978f45e396a7f629ed38af14715",
+      "sourcePx": [
+        2902,
+        4036
+      ],
+      "sheet": {
+        "widthMm": 276.38,
+        "heightMm": 384.38,
+        "cells": 1063,
+        "rows": 1478,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.28,
+        "realWidthMm": 216,
+        "realHeightMm": 302,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 10.5,
+      "sourcePxPerCell": 2.73,
+      "nyquistMm": 0.19,
+      "finestMarkMm": 0.33,
+      "featureDensityPerCm2": 4.03,
+      "activeFeatureDensityPerCm2": 5.19,
+      "activeTileShare": 0.778,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.127,
+          "2": 0.1474,
+          "4": 0.1733,
+          "8": 0.1987,
+          "16": 0.1994,
+          "0.25": 0.0605,
+          "0.5": 0.0936
+        },
+        "rms": {
+          "1": 2.303,
+          "2": 2.481,
+          "4": 2.69,
+          "8": 2.88,
+          "16": 2.885,
+          "0.25": 1.59,
+          "0.5": 1.977
+        },
+        "energy": {
+          "1": 5.302,
+          "2": 6.156,
+          "4": 7.236,
+          "8": 8.297,
+          "16": 8.325,
+          "0.25": 2.528,
+          "0.5": 3.91
+        },
+        "p50": {
+          "1": 0.81,
+          "2": 0.9,
+          "4": 1.05,
+          "8": 1.34,
+          "16": 1.59,
+          "0.25": 0.66,
+          "0.5": 0.71
+        },
+        "p95": {
+          "1": 5.15,
+          "2": 5.59,
+          "4": 5.98,
+          "8": 6.23,
+          "16": 5.98,
+          "0.25": 3.49,
+          "0.5": 4.42
+        },
+        "excessP95": {
+          "1": 2.82,
+          "2": 2.97,
+          "4": 2.94,
+          "8": 2.33,
+          "16": 1.38,
+          "0.25": 1.58,
+          "0.5": 2.37
+        },
+        "totalEnergy": 41.752,
+        "finestMarkMm": 0.33
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.73,
+        "fineShareLe1Mm": 0.2811,
+        "rolloff05To1": 0.858,
+        "rolloff025To05": 0.804,
+        "flags": []
+      }
+    },
+    "guardi-qs": {
+      "id": "guardi-qs",
+      "sourcePath": "studio/img/guardi-colonnade.jpg",
+      "sha256": "eee83dc7ec516d0c304534360d036d10057d9d0fe980afad995f57e2d8e522d6",
+      "sourcePx": [
+        1600,
+        2394
+      ],
+      "sheet": {
+        "widthMm": 266.5,
+        "heightMm": 398.75,
+        "cells": 1025,
+        "rows": 1534,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 0.885,
+        "realWidthMm": 301,
+        "realHeightMm": 454,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 6.004,
+      "sourcePxPerCell": 1.561,
+      "nyquistMm": 0.333,
+      "finestMarkMm": 0.31,
+      "featureDensityPerCm2": 5.94,
+      "activeFeatureDensityPerCm2": 6.25,
+      "activeTileShare": 0.95,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0943,
+          "2": 0.1096,
+          "4": 0.1765,
+          "8": 0.2167,
+          "16": 0.2373,
+          "0.25": 0.0707,
+          "0.5": 0.0949
+        },
+        "rms": {
+          "1": 3.284,
+          "2": 3.541,
+          "4": 4.493,
+          "8": 4.979,
+          "16": 5.21,
+          "0.25": 2.844,
+          "0.5": 3.295
+        },
+        "energy": {
+          "1": 10.782,
+          "2": 12.538,
+          "4": 20.187,
+          "8": 24.786,
+          "16": 27.14,
+          "0.25": 8.086,
+          "0.5": 10.857
+        },
+        "p50": {
+          "1": 1.2,
+          "2": 1.64,
+          "4": 2.42,
+          "8": 3.15,
+          "16": 3.49,
+          "0.25": 0.71,
+          "0.5": 0.9
+        },
+        "p95": {
+          "1": 7.3,
+          "2": 7.65,
+          "4": 9.4,
+          "8": 9.84,
+          "16": 10.14,
+          "0.25": 6.62,
+          "0.5": 7.6
+        },
+        "excessP95": {
+          "1": 3.83,
+          "2": 2.9,
+          "4": 2.39,
+          "8": 0.71,
+          "16": 0.01,
+          "0.25": 4.57,
+          "0.5": 4.98
+        },
+        "totalEnergy": 114.375,
+        "finestMarkMm": 0.31
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1.561,
+        "fineShareLe1Mm": 0.2599,
+        "rolloff05To1": 1.003,
+        "rolloff025To05": 0.863,
+        "flags": []
+      }
+    },
+    "bonington-french-town-qs": {
+      "id": "bonington-french-town-qs",
+      "sourcePath": "studio/img/bonington-french-town.jpg",
+      "sha256": "013fa911ffb2169d5b421eaa32560d531a19f0dd0e6309c3a531801272483651",
+      "sourcePx": [
+        1664,
+        2104
+      ],
+      "sheet": {
+        "widthMm": 289.9,
+        "heightMm": 366.56,
+        "cells": 1115,
+        "rows": 1410,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 2.027,
+        "realWidthMm": 143,
+        "realHeightMm": 181,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 5.74,
+      "sourcePxPerCell": 1.492,
+      "nyquistMm": 0.348,
+      "finestMarkMm": 0.46,
+      "featureDensityPerCm2": 4.16,
+      "activeFeatureDensityPerCm2": 5.7,
+      "activeTileShare": 0.73,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0933,
+          "2": 0.1235,
+          "4": 0.1671,
+          "8": 0.2245,
+          "16": 0.2836,
+          "0.25": 0.0406,
+          "0.5": 0.0674
+        },
+        "rms": {
+          "1": 2.204,
+          "2": 2.536,
+          "4": 2.951,
+          "8": 3.42,
+          "16": 3.843,
+          "0.25": 1.454,
+          "0.5": 1.873
+        },
+        "energy": {
+          "1": 4.858,
+          "2": 6.433,
+          "4": 8.706,
+          "8": 11.693,
+          "16": 14.771,
+          "0.25": 2.115,
+          "0.5": 3.509
+        },
+        "p50": {
+          "1": 0.66,
+          "2": 0.81,
+          "4": 1.1,
+          "8": 1.44,
+          "16": 1.78,
+          "0.25": 0.56,
+          "0.5": 0.61
+        },
+        "p95": {
+          "1": 4.91,
+          "2": 5.64,
+          "4": 6.52,
+          "8": 7.5,
+          "16": 8.23,
+          "0.25": 3.2,
+          "0.5": 4.13
+        },
+        "excessP95": {
+          "1": 3,
+          "2": 3.3,
+          "4": 3.33,
+          "8": 3.32,
+          "16": 3.06,
+          "0.25": 1.57,
+          "0.5": 2.36
+        },
+        "totalEnergy": 52.086,
+        "finestMarkMm": 0.46
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1.492,
+        "fineShareLe1Mm": 0.2013,
+        "rolloff05To1": 0.85,
+        "rolloff025To05": 0.776,
+        "flags": []
+      }
+    },
+    "turner-esseillon-qs": {
+      "id": "turner-esseillon-qs",
+      "sourcePath": "studio/img/turner-esseillon.jpg",
+      "sha256": "388de84e49931f6c757309c9d961f522956c8b1661a7f3b053f81df412ea8b76",
+      "sourcePx": [
+        3451,
+        2363
+      ],
+      "sheet": {
+        "widthMm": 393.9,
+        "heightMm": 269.71,
+        "cells": 1515,
+        "rows": 1037,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.407,
+        "realWidthMm": 280,
+        "realHeightMm": 197,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 8.761,
+      "sourcePxPerCell": 2.278,
+      "nyquistMm": 0.228,
+      "finestMarkMm": 0.25,
+      "featureDensityPerCm2": 0.61,
+      "activeFeatureDensityPerCm2": 0.89,
+      "activeTileShare": 0.684,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1146,
+          "2": 0.1013,
+          "4": 0.1098,
+          "8": 0.1534,
+          "16": 0.2345,
+          "0.25": 0.1483,
+          "0.5": 0.138
+        },
+        "rms": {
+          "1": 1.103,
+          "2": 1.037,
+          "4": 1.08,
+          "8": 1.276,
+          "16": 1.578,
+          "0.25": 1.255,
+          "0.5": 1.211
+        },
+        "energy": {
+          "1": 1.217,
+          "2": 1.076,
+          "4": 1.165,
+          "8": 1.629,
+          "16": 2.49,
+          "0.25": 1.575,
+          "0.5": 1.466
+        },
+        "p50": {
+          "1": 0.56,
+          "2": 0.51,
+          "4": 0.56,
+          "8": 0.71,
+          "16": 1,
+          "0.25": 0.66,
+          "0.5": 0.61
+        },
+        "p95": {
+          "1": 2.27,
+          "2": 2.17,
+          "4": 2.22,
+          "8": 2.61,
+          "16": 3.1,
+          "0.25": 2.66,
+          "0.5": 2.52
+        },
+        "excessP95": {
+          "1": 0.64,
+          "2": 0.69,
+          "4": 0.59,
+          "8": 0.56,
+          "16": 0.2,
+          "0.25": 0.75,
+          "0.5": 0.74
+        },
+        "totalEnergy": 10.618,
+        "finestMarkMm": 0.25
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.278,
+        "fineShareLe1Mm": 0.4009,
+        "rolloff05To1": 1.098,
+        "rolloff025To05": 1.036,
+        "flags": [
+          "source-grain-above-1mm"
+        ]
+      }
+    },
+    "sargent-tyrol-qs": {
+      "id": "sargent-tyrol-qs",
+      "sourcePath": "studio/img/sargent-tyrol.jpg",
+      "sha256": "2b4a460863bf511a5345b7362650c22ed14c1bc61303d60c3880fe155166b538",
+      "sourcePx": [
+        3332,
+        2230
+      ],
+      "sheet": {
+        "widthMm": 398.58,
+        "heightMm": 266.76,
+        "cells": 1533,
+        "rows": 1026,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 0.882,
+        "realWidthMm": 452,
+        "realHeightMm": 299,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 8.36,
+      "sourcePxPerCell": 2.174,
+      "nyquistMm": 0.239,
+      "finestMarkMm": 0.37,
+      "featureDensityPerCm2": 4.35,
+      "activeFeatureDensityPerCm2": 4.8,
+      "activeTileShare": 0.906,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1001,
+          "2": 0.1378,
+          "4": 0.1825,
+          "8": 0.2228,
+          "16": 0.2264,
+          "0.25": 0.0576,
+          "0.5": 0.0729
+        },
+        "rms": {
+          "1": 1.985,
+          "2": 2.329,
+          "4": 2.681,
+          "8": 2.963,
+          "16": 2.986,
+          "0.25": 1.506,
+          "0.5": 1.694
+        },
+        "energy": {
+          "1": 3.942,
+          "2": 5.426,
+          "4": 7.186,
+          "8": 8.777,
+          "16": 8.916,
+          "0.25": 2.268,
+          "0.5": 2.871
+        },
+        "p50": {
+          "1": 0.76,
+          "2": 0.85,
+          "4": 1.2,
+          "8": 1.54,
+          "16": 1.78,
+          "0.25": 0.81,
+          "0.5": 0.76
+        },
+        "p95": {
+          "1": 4.32,
+          "2": 5.15,
+          "4": 5.84,
+          "8": 6.28,
+          "16": 6.18,
+          "0.25": 3.05,
+          "0.5": 3.54
+        },
+        "excessP95": {
+          "1": 2.13,
+          "2": 2.67,
+          "4": 2.37,
+          "8": 1.81,
+          "16": 1.01,
+          "0.25": 0.72,
+          "0.5": 1.35
+        },
+        "totalEnergy": 39.386,
+        "finestMarkMm": 0.37
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.174,
+        "fineShareLe1Mm": 0.2306,
+        "rolloff05To1": 0.853,
+        "rolloff025To05": 0.889,
+        "flags": []
+      }
+    },
+    "ender-mountain-valley-qs": {
+      "id": "ender-mountain-valley-qs",
+      "sourcePath": "studio/img/ender-mountain-valley.jpg",
+      "sha256": "3cd7f61165d964e23a86211524b1f55540435e68c0aefec6e327c37c68a820d7",
+      "sourcePx": [
+        3437,
+        2512
+      ],
+      "sheet": {
+        "widthMm": 381.42,
+        "heightMm": 278.77,
+        "cells": 1467,
+        "rows": 1072,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.338,
+        "realWidthMm": 285,
+        "realHeightMm": 210,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 9.011,
+      "sourcePxPerCell": 2.343,
+      "nyquistMm": 0.222,
+      "finestMarkMm": 0.31,
+      "featureDensityPerCm2": 1.03,
+      "activeFeatureDensityPerCm2": 1.79,
+      "activeTileShare": 0.576,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0991,
+          "2": 0.1182,
+          "4": 0.1479,
+          "8": 0.1823,
+          "16": 0.2936,
+          "0.25": 0.0726,
+          "0.5": 0.0863
+        },
+        "rms": {
+          "1": 1.283,
+          "2": 1.401,
+          "4": 1.568,
+          "8": 1.741,
+          "16": 2.209,
+          "0.25": 1.099,
+          "0.5": 1.197
+        },
+        "energy": {
+          "1": 1.646,
+          "2": 1.964,
+          "4": 2.458,
+          "8": 3.03,
+          "16": 4.878,
+          "0.25": 1.207,
+          "0.5": 1.433
+        },
+        "p50": {
+          "1": 0.37,
+          "2": 0.42,
+          "4": 0.56,
+          "8": 0.76,
+          "16": 1.05,
+          "0.25": 0.37,
+          "0.5": 0.37
+        },
+        "p95": {
+          "1": 2.86,
+          "2": 3.15,
+          "4": 3.44,
+          "8": 3.83,
+          "16": 4.71,
+          "0.25": 2.47,
+          "0.5": 2.61
+        },
+        "excessP95": {
+          "1": 1.8,
+          "2": 1.95,
+          "4": 1.81,
+          "8": 1.64,
+          "16": 1.67,
+          "0.25": 1.4,
+          "0.5": 1.55
+        },
+        "totalEnergy": 16.617,
+        "finestMarkMm": 0.31
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.343,
+        "fineShareLe1Mm": 0.258,
+        "rolloff05To1": 0.933,
+        "rolloff025To05": 0.918,
+        "flags": []
+      }
+    },
+    "white-ships-1488-qs": {
+      "id": "white-ships-1488-qs",
+      "sourcePath": "studio/img/white-ships-1488.jpg",
+      "sha256": "9049016f7929f49a78a15082ada6d73282c9ceaa12cfce93618c34ef0c7c3b77",
+      "sourcePx": [
+        1488,
+        1057
+      ],
+      "sheet": {
+        "widthMm": 386.88,
+        "heightMm": 274.82,
+        "cells": 1488,
+        "rows": 1057,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 0.786,
+        "realWidthMm": 492,
+        "realHeightMm": 352,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 3.846,
+      "sourcePxPerCell": 1,
+      "nyquistMm": 0.52,
+      "finestMarkMm": 0.34,
+      "featureDensityPerCm2": 4.28,
+      "activeFeatureDensityPerCm2": 4.62,
+      "activeTileShare": 0.925,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0915,
+          "2": 0.152,
+          "4": 0.1964,
+          "8": 0.2142,
+          "16": 0.2092,
+          "0.25": 0.0715,
+          "0.5": 0.0652
+        },
+        "rms": {
+          "1": 2.123,
+          "2": 2.735,
+          "4": 3.11,
+          "8": 3.247,
+          "16": 3.21,
+          "0.25": 1.877,
+          "0.5": 1.792
+        },
+        "energy": {
+          "1": 4.505,
+          "2": 7.482,
+          "4": 9.67,
+          "8": 10.545,
+          "16": 10.302,
+          "0.25": 3.522,
+          "0.5": 3.212
+        },
+        "p50": {
+          "1": 0.85,
+          "2": 1.29,
+          "4": 1.73,
+          "8": 1.98,
+          "16": 1.93,
+          "0.25": 0.85,
+          "0.5": 0.76
+        },
+        "p95": {
+          "1": 4.67,
+          "2": 5.89,
+          "4": 6.52,
+          "8": 6.52,
+          "16": 6.57,
+          "0.25": 3.98,
+          "0.5": 3.93
+        },
+        "excessP95": {
+          "1": 2.19,
+          "2": 2.13,
+          "4": 1.49,
+          "8": 0.78,
+          "16": 0.97,
+          "0.25": 1.5,
+          "0.5": 1.74
+        },
+        "totalEnergy": 49.238,
+        "finestMarkMm": 0.34
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1,
+        "fineShareLe1Mm": 0.2282,
+        "rolloff05To1": 0.844,
+        "rolloff025To05": 1.047,
+        "flags": [
+          "source-grain-at-0.25mm"
+        ]
+      }
+    },
+    "morisot-avenue-du-bois-qs": {
+      "id": "morisot-avenue-du-bois-qs",
+      "sourcePath": "studio/img/morisot-avenue-du-bois.jpg",
+      "sha256": "823d5f24f77ddf48ebb708ec2cbd92d8de6dbca2a90fef8bf3130b42913feafe",
+      "sourcePx": [
+        3193,
+        2943
+      ],
+      "sheet": {
+        "widthMm": 339.56,
+        "heightMm": 312.97,
+        "cells": 1306,
+        "rows": 1204,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.213,
+        "realWidthMm": 280,
+        "realHeightMm": 200,
+        "kind": "sheet",
+        "nominal": false,
+        "part": false,
+        "sheet": true
+      },
+      "sourcePxPerSheetMm": 9.403,
+      "sourcePxPerCell": 2.445,
+      "nyquistMm": 0.213,
+      "finestMarkMm": 0.41,
+      "featureDensityPerCm2": 2.69,
+      "activeFeatureDensityPerCm2": 3.58,
+      "activeTileShare": 0.751,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1035,
+          "2": 0.1584,
+          "4": 0.2035,
+          "8": 0.2046,
+          "16": 0.2095,
+          "0.25": 0.05,
+          "0.5": 0.0705
+        },
+        "rms": {
+          "1": 1.782,
+          "2": 2.204,
+          "4": 2.498,
+          "8": 2.505,
+          "16": 2.535,
+          "0.25": 1.238,
+          "0.5": 1.471
+        },
+        "energy": {
+          "1": 3.174,
+          "2": 4.858,
+          "4": 6.242,
+          "8": 6.275,
+          "16": 6.427,
+          "0.25": 1.533,
+          "0.5": 2.163
+        },
+        "p50": {
+          "1": 0.42,
+          "2": 0.71,
+          "4": 1.05,
+          "8": 1.2,
+          "16": 1.34,
+          "0.25": 0.27,
+          "0.5": 0.32
+        },
+        "p95": {
+          "1": 4.03,
+          "2": 4.86,
+          "4": 5.5,
+          "8": 5.35,
+          "16": 5.3,
+          "0.25": 2.37,
+          "0.5": 3.1
+        },
+        "excessP95": {
+          "1": 2.83,
+          "2": 2.81,
+          "4": 2.45,
+          "8": 1.88,
+          "16": 1.4,
+          "0.25": 1.59,
+          "0.5": 2.18
+        },
+        "totalEnergy": 30.672,
+        "finestMarkMm": 0.41
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.445,
+        "fineShareLe1Mm": 0.224,
+        "rolloff05To1": 0.825,
+        "rolloff025To05": 0.842,
+        "flags": []
+      }
+    },
+    "cezanne-bathers-bridge-qs": {
+      "id": "cezanne-bathers-bridge-qs",
+      "sourcePath": "studio/img/cezanne-bathers-bridge.jpg",
+      "sha256": "d35ae8c02f04123816320afcd5a0ec8d5d46b3b6ba731f6707e52ec24ef1a143",
+      "sourcePx": [
+        3859,
+        2984
+      ],
+      "sheet": {
+        "widthMm": 370.76,
+        "heightMm": 286.69,
+        "cells": 1426,
+        "rows": 1103,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.363,
+        "realWidthMm": 272,
+        "realHeightMm": 210,
+        "kind": "measured",
+        "nominal": false,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 10.408,
+      "sourcePxPerCell": 2.706,
+      "nyquistMm": 0.192,
+      "finestMarkMm": 0.25,
+      "featureDensityPerCm2": 2.88,
+      "activeFeatureDensityPerCm2": 3.07,
+      "activeTileShare": 0.941,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1095,
+          "2": 0.1288,
+          "4": 0.1422,
+          "8": 0.1805,
+          "16": 0.2478,
+          "0.25": 0.0918,
+          "0.5": 0.0994
+        },
+        "rms": {
+          "1": 1.549,
+          "2": 1.68,
+          "4": 1.765,
+          "8": 1.989,
+          "16": 2.33,
+          "0.25": 1.418,
+          "0.5": 1.476
+        },
+        "energy": {
+          "1": 2.399,
+          "2": 2.823,
+          "4": 3.116,
+          "8": 3.955,
+          "16": 5.43,
+          "0.25": 2.011,
+          "0.5": 2.179
+        },
+        "p50": {
+          "1": 0.66,
+          "2": 0.85,
+          "4": 1.1,
+          "8": 1.39,
+          "16": 1.54,
+          "0.25": 0.51,
+          "0.5": 0.56
+        },
+        "p95": {
+          "1": 3.35,
+          "2": 3.54,
+          "4": 3.59,
+          "8": 3.83,
+          "16": 4.57,
+          "0.25": 2.96,
+          "0.5": 3.15
+        },
+        "excessP95": {
+          "1": 1.43,
+          "2": 1.06,
+          "4": 0.4,
+          "8": 0,
+          "16": 0.11,
+          "0.25": 1.47,
+          "0.5": 1.52
+        },
+        "totalEnergy": 21.915,
+        "finestMarkMm": 0.25
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 2.706,
+        "fineShareLe1Mm": 0.3007,
+        "rolloff05To1": 0.953,
+        "rolloff025To05": 0.961,
+        "flags": []
+      }
+    },
+    "mittens-closeup-qs": {
+      "id": "mittens-closeup-qs",
+      "sourcePath": "handoff/sources/mittens-closeup.png",
+      "sha256": "d9161317fee220f76f008a2b62599ad1c215ceff5f7d16883480a52bef0d931b",
+      "sourcePx": [
+        1086,
+        1448
+      ],
+      "sheet": {
+        "widthMm": 282.36,
+        "heightMm": 376.48,
+        "cells": 1086,
+        "rows": 1448,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.228,
+        "realWidthMm": 230,
+        "realHeightMm": 305,
+        "kind": "nominal",
+        "nominal": true,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 3.846,
+      "sourcePxPerCell": 1,
+      "nyquistMm": 0.52,
+      "finestMarkMm": 0.44,
+      "featureDensityPerCm2": 1.15,
+      "activeFeatureDensityPerCm2": 1.83,
+      "activeTileShare": 0.626,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.0589,
+          "2": 0.0616,
+          "4": 0.111,
+          "8": 0.2388,
+          "16": 0.4171,
+          "0.25": 0.0491,
+          "0.5": 0.0635
+        },
+        "rms": {
+          "1": 0.988,
+          "2": 1.01,
+          "4": 1.355,
+          "8": 1.988,
+          "16": 2.628,
+          "0.25": 0.901,
+          "0.5": 1.025
+        },
+        "energy": {
+          "1": 0.976,
+          "2": 1.02,
+          "4": 1.837,
+          "8": 3.954,
+          "16": 6.905,
+          "0.25": 0.812,
+          "0.5": 1.052
+        },
+        "p50": {
+          "1": 0.32,
+          "2": 0.32,
+          "4": 0.46,
+          "8": 0.81,
+          "16": 1.34,
+          "0.25": 0.32,
+          "0.5": 0.32
+        },
+        "p95": {
+          "1": 2.13,
+          "2": 2.22,
+          "4": 3.05,
+          "8": 4.42,
+          "16": 5.69,
+          "0.25": 1.88,
+          "0.5": 2.17
+        },
+        "excessP95": {
+          "1": 1.2,
+          "2": 1.3,
+          "4": 1.71,
+          "8": 2.08,
+          "16": 1.8,
+          "0.25": 0.96,
+          "0.5": 1.25
+        },
+        "totalEnergy": 16.555,
+        "finestMarkMm": 0.44
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1,
+        "fineShareLe1Mm": 0.1715,
+        "rolloff05To1": 1.037,
+        "rolloff025To05": 0.879,
+        "flags": []
+      }
+    },
+    "kasha-portrait-qs": {
+      "id": "kasha-portrait-qs",
+      "sourcePath": "handoff/sources/kasha-portrait.jpg",
+      "sha256": "a6f09ee35893bd30fd0830b89ec0be0c9488bb327848df70acf48c13b79e68bc",
+      "sourcePx": [
+        896,
+        1200
+      ],
+      "sheet": {
+        "widthMm": 281.84,
+        "heightMm": 377.46,
+        "cells": 1084,
+        "rows": 1452,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.225,
+        "realWidthMm": 230,
+        "realHeightMm": 305,
+        "kind": "nominal",
+        "nominal": true,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 3.179,
+      "sourcePxPerCell": 0.827,
+      "nyquistMm": 0.629,
+      "finestMarkMm": 0.38,
+      "featureDensityPerCm2": 4.65,
+      "activeFeatureDensityPerCm2": 7.28,
+      "activeTileShare": 0.638,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1148,
+          "2": 0.1464,
+          "4": 0.1698,
+          "8": 0.1928,
+          "16": 0.239,
+          "0.25": 0.0474,
+          "0.5": 0.0898
+        },
+        "rms": {
+          "1": 3.393,
+          "2": 3.832,
+          "4": 4.127,
+          "8": 4.397,
+          "16": 4.897,
+          "0.25": 2.181,
+          "0.5": 3.001
+        },
+        "energy": {
+          "1": 11.515,
+          "2": 14.688,
+          "4": 17.03,
+          "8": 19.334,
+          "16": 23.977,
+          "0.25": 4.757,
+          "0.5": 9.003
+        },
+        "p50": {
+          "1": 0.66,
+          "2": 0.71,
+          "4": 0.95,
+          "8": 1.49,
+          "16": 2.03,
+          "0.25": 0.42,
+          "0.5": 0.56
+        },
+        "p95": {
+          "1": 8.04,
+          "2": 8.92,
+          "4": 9.31,
+          "8": 9.94,
+          "16": 10.58,
+          "0.25": 4.91,
+          "0.5": 7.01
+        },
+        "excessP95": {
+          "1": 6.12,
+          "2": 6.86,
+          "4": 6.54,
+          "8": 5.62,
+          "16": 4.7,
+          "0.25": 3.71,
+          "0.5": 5.38
+        },
+        "totalEnergy": 100.303,
+        "finestMarkMm": 0.38
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 0.827,
+        "fineShareLe1Mm": 0.252,
+        "rolloff05To1": 0.884,
+        "rolloff025To05": 0.727,
+        "flags": [
+          "upscaled-below-sheet-cell",
+          "coarse-source-pixels"
+        ]
+      }
+    },
+    "h36-qs": {
+      "id": "h36-qs",
+      "sourcePath": "handoff/sources/h36-artwork.png",
+      "sha256": "2744c78e1f5e9e7b153fe6dd34faae28a697a06c1767c7b2d680c6cdd288be50",
+      "sourcePx": [
+        1536,
+        1024
+      ],
+      "sheet": {
+        "widthMm": 399.36,
+        "heightMm": 266.24,
+        "cells": 1536,
+        "rows": 1024,
+        "cellMm": 0.26
+      },
+      "enlargement": {
+        "factor": 1.051,
+        "realWidthMm": 380,
+        "realHeightMm": 280,
+        "kind": "nominal",
+        "nominal": true,
+        "part": false,
+        "sheet": false
+      },
+      "sourcePxPerSheetMm": 3.846,
+      "sourcePxPerCell": 1,
+      "nyquistMm": 0.52,
+      "finestMarkMm": 0.28,
+      "featureDensityPerCm2": 9.25,
+      "activeFeatureDensityPerCm2": 9.63,
+      "activeTileShare": 0.961,
+      "spectrum": {
+        "scalesMm": [
+          0.25,
+          0.5,
+          1,
+          2,
+          4,
+          8,
+          16
+        ],
+        "share": {
+          "1": 0.1349,
+          "2": 0.1578,
+          "4": 0.1598,
+          "8": 0.1715,
+          "16": 0.1835,
+          "0.25": 0.0812,
+          "0.5": 0.1114
+        },
+        "rms": {
+          "1": 3.891,
+          "2": 4.208,
+          "4": 4.234,
+          "8": 4.387,
+          "16": 4.538,
+          "0.25": 3.02,
+          "0.5": 3.535
+        },
+        "energy": {
+          "1": 15.139,
+          "2": 17.711,
+          "4": 17.931,
+          "8": 19.243,
+          "16": 20.596,
+          "0.25": 9.119,
+          "0.5": 12.499
+        },
+        "p50": {
+          "1": 1.59,
+          "2": 2.13,
+          "4": 2.42,
+          "8": 2.66,
+          "16": 3.2,
+          "0.25": 1,
+          "0.5": 1.2
+        },
+        "p95": {
+          "1": 8.52,
+          "2": 9.01,
+          "4": 8.67,
+          "8": 8.92,
+          "16": 8.67,
+          "0.25": 6.81,
+          "0.5": 7.89
+        },
+        "excessP95": {
+          "1": 3.92,
+          "2": 2.85,
+          "4": 1.66,
+          "8": 1.19,
+          "16": 0,
+          "0.25": 3.91,
+          "0.5": 4.42
+        },
+        "totalEnergy": 112.239,
+        "finestMarkMm": 0.28
+      },
+      "sourceQuality": {
+        "sourcePxPerCell": 1,
+        "fineShareLe1Mm": 0.3275,
+        "rolloff05To1": 0.909,
+        "rolloff025To05": 0.854,
+        "flags": []
+      }
+    }
+  }
+}

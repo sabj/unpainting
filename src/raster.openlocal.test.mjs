@@ -1,7 +1,7 @@
-// openLocal gives the same cells as open (src/raster.js), on random blobs, edge-touching ones and empty masks.
+// openLocal gives the same cells as open (src/planner/config/raster.js), on random blobs, edge-touching ones and empty masks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, openLocal } from './raster.js';
+import { open, openLocal } from './planner/config/raster.js';
 
 test('openLocal equals open', () => {
   let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
