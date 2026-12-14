@@ -103,11 +103,11 @@ def fit_from(inputs, labels, res_files=(), seed=6, boots=2000):
 
 
 def markdown(doc):
-    md = ["| Painter | Level | n | Quality Elo | Process Elo | **Combined Elo** |", "|---|---|---:|---:|---:|---:|", "| Auto 0.6 | Auto | — | 1000 | 1000 | **1000** |"]
+    md = ["# Elo against Auto only (Unpainting 0.6)\n", "| Painter | Level | n | Quality Elo | Process Elo | **Combined Elo** |", "|---|---|---:|---:|---:|---:|", "| Auto 0.6 | Auto | — | 1000 | 1000 | **1000** |"]
     for r in doc["players"]:
         c = lambda k: (f"≤ {r[k]['elo']} (0 wins)" if r[k]['winShare'] == 0 else f"≥ {r[k]['elo']} (all wins)" if r[k]['winShare'] == 100
                        else f"{r[k]['elo']} ({r[k]['ci95'][0]}–{r[k]['ci95'][1]})" if r['paintings'] > 1 else f"{r[k]['elo']} (n=1)")
-        md.append(f"| {r['label']} | {r['level']} | {r['paintings']} | {c('q')} | {c('p')} | **{c('c')}** |")
+        md.append(f"| {paths.tagged(r['label'])} | {r['level']} | {r['paintings']} | {c('q')} | {c('p')} | **{c('c')}** |")
     return "\n".join(md) + "\n"
 
 

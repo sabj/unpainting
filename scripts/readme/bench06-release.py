@@ -225,7 +225,7 @@ def money(x):
 def md_count(d):
     c = d.counts()
     s = "" if c["failed"] == 1 else "s"
-    return (f"`{c['paintings']}` paintings in the fair set (`{c['models']}` by models, `{c['auto']}` by Auto; "
+    return (f"`{c['paintings']}` paintings scored (`{c['models']}` by models, `{c['auto']}` by Auto; "
             f"`{c['failed']}` model failure{s}, counted as a lost match); `{c['vsAuto']}` matches against Auto and "
             f"`{c['h2h']}` head-to-head")
 
@@ -313,7 +313,7 @@ def md_fairness(d):
         f"removed (" + ", ".join(f"{n} {k}" for k, n in sup_by.most_common()) + "). Old L4 numbers are superseded and "
         f"appear only in the effort illustration below.",
         f"- **Machine failures redone, never scored.** Runs that broke for machine reasons (lost cloud looks, quota "
-        f"stops, an expired login, a full disk) were painted again. With the L4 reruns, {c['added']} runs in the fair set "
+        f"stops, an expired login, a full disk) were painted again. With the L4 reruns, {c['added']} runs "
         f"were painted after the fixes. "
         f"A genuine model failure stays in and counts as a lost match ({fails}).",
         "- **Gemini shell fixes.** Gemini's own terminal sandbox refused shell commands inside the harness sandbox; "
@@ -340,7 +340,7 @@ def md_limits(d):
         "- **The studies are old block-ins.** The three colour studies that L2 to L4 hand to the model are the older "
         "block-in prompts relabelled, so the middle study is not the glaze stage it is named for. Fixed in 0.6.1.",
         (f"- **Hollow ink on Auto Prout.** An engine bug laid the masking fluid before the opening ink, so ink under it "
-        f"came out pale. In the fair set it touched one painting, Auto's Prout ({lifted}% of the drawn line pixels); no "
+        f"came out pale. It touched one painting, Auto's Prout ({lifted}% of the drawn line pixels); no "
         f"model run used masking fluid. Not rescored. Fixed in 0.6.1.") if lifted is not None else
         "- **Hollow ink on Auto Prout.** (reach-06.json missing)",
         "- **Core 5 only.** The Extended 10 pictures were not run for 0.6.",
@@ -365,7 +365,7 @@ def md_effort(d):
 
 
 def md_scoring_subjects(d):
-    out = ["| Subject | Paintings scored | Top L4 painter on the ladder | Its painting's quality readings won vs Auto |",
+    out = ["| Subject | Paintings scored | Best L4 painter | Won vs Auto (quality) |",
            "|---|---:|---|---:|"]
     top = d.ranked("L4")
     for sid, short, title, *_ in CORE5:

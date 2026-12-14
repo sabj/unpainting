@@ -9,6 +9,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--ramp", default=f"{REPO}/bench/elo06/ramp/ramp-elo.json")
 ap.add_argument("--h2h", default=f"{REPO}/bench/elo06/elo-h2h.json")
 ap.add_argument("--out", default=f"{REPO}/docs/img/auto-evolution.svg")
+ap.add_argument("--md", default=f"{REPO}/bench/elo06/ramp/ramp-elo.md", help="the ramp table for readers")
 A = ap.parse_args()
 d = json.load(open(A.ramp)); P = d["players"]
 st = {(w["from"], w["to"]): w for w in d["waterfall"]}
@@ -67,4 +68,15 @@ for i, (k, l) in enumerate((("Engine", "paint engine"), ("Prep", "prepared studi
     s.append(f'<rect x="{22+i*235}" y="{ly-11}" width="12" height="12" rx="2" fill="{KC[k]}"/><text x="{40+i*235}" y="{ly}" fill="#4a453d" font-size="13">{l}</text>')
 s.append("</svg>")
 open(A.out, "w").write("\n".join(s))
+
+RELEASES = ("0.1.0", "0.2.1", "0.3.0", "0.4.0", "0.5.2", "0.6")
+ci = lambda e: f"{e['elo']} ({e['ci95'][0]}–{e['ci95'][1]})"
+md = ["# Auto 0.1 to 0.6 on one ladder", "",
+      "Auto 0.6 = 1000. Each match is two paintings of the same picture.", "",
+      "| Release | Quality | Process | **Combined** | matches (quality / process) |", "|---|---:|---:|---:|---:|"]
+for r in RELEASES:
+    pl = P[r]
+    md.append(f"| {r} | {ci(pl['q'])} | {ci(pl['p'])} | **{ci(pl['c'])}** | {pl['matches']['single']} / {pl['matches']['sequence']} |")
+md += ["", "0.1 to 0.3 were rendered smaller, so the close-up crop is softer for them."]
+open(A.md, "w").write("\n".join(md) + "\n")
 print("wrote auto-evolution.svg")

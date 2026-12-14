@@ -516,11 +516,14 @@ def fit_from(inp, boots=1000, seed=6):
 
 def markdown(doc):
     f = lambda d: f"{d['elo']} ({d['ci95'][0]}–{d['ci95'][1]})"
-    md = [f"# Head-to-head Elo (Unpainting 0.6, analysis)\n", f"{doc['matches']['vsAuto']} vs-Auto + {doc['matches']['h2h']} head-to-head matches. Auto 0.6 = 1000. 95% CI: bootstrap over paintings. '#' = rank here, 'was' = rank in the vs-Auto-only fit (same model, h2h matches left out). vs-Auto process readings: {len(doc['vsAutoProcessRejudged'])} paintings re-read with today's frames ({doc['vsAutoProcessFrames']}).\n",
-          "| # | was | Painter | Level | n | h2h | Quality | Process | **Combined** | vs-Auto-only Combined (Q / P) |", "|---:|---:|---|---|---:|---:|---:|---:|---:|---|"]
+    md = ["# Head-to-head Elo (Unpainting 0.6)\n",
+          f"{doc['matches']['vsAuto']} matches against Auto and {doc['matches']['h2h']} head to head. Auto 0.6 = 1000. "
+          "95% CI: bootstrap over paintings.\n",
+          "| # | Painter | Level | n | h2h matches | Quality | Process | **Combined** |", "|---:|---|---|---:|---:|---:|---:|---:|"]
     for r in doc["players"]:
-        h, v = r["h2h"], r["vsauto"]
-        md.append(f"| {r['rank']['h2h']} | {r['rank']['vsauto']} | {r['label']} | {r['level']} | {r['paintings']} | {r['h2hMatches']} | {f(h['q'])} | {f(h['p'])} | **{f(h['c'])}** | {v['c']['elo']} ({v['q']['elo']} / {v['p']['elo']}) |")
+        h = r["h2h"]
+        md.append(f"| {r['rank']['h2h']} | {paths.tagged(r['label'])} | {r['level']} | {r['paintings']} | {r['h2hMatches']} | "
+                  f"{f(h['q'])} | {f(h['p'])} | **{f(h['c'])}** |")
     md.append("\nPosition bias (share of readings won by the painting shown first, head-to-head only; 50% = none):\n")
     md.append("| Judge | Kind | readings | first-shown wins | ties |\n|---|---|---:|---:|---:|")
     for b in doc["positionBias"]:
