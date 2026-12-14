@@ -24,10 +24,10 @@ The older gated score `C = Q × min(1, H / 65)` is still in `results.json` as a 
 
 ## Core 5
 
-<!-- rel06:count:start -->`140` paintings in the fair set (`135` by models, `5` by Auto; `1` model failure, counted as a lost match); `135` matches against Auto and `409` head-to-head<!-- rel06:count:end -->.
+<!-- rel06:count:start -->`140` paintings scored (`135` by models, `5` by Auto; `1` model failure, counted as a lost match); `135` matches against Auto and `409` head-to-head<!-- rel06:count:end -->.
 
 <!-- rel06:subjects:start -->
-| Subject | Paintings scored | Top L4 painter on the ladder | Its painting's quality readings won vs Auto |
+| Subject | Paintings scored | Best L4 painter | Won vs Auto (quality) |
 |---|---:|---|---:|
 | **Mittens** | 27 | Codex Astra 6.3 [Med] | 100.0% |
 | **Turner** | 27 | Codex Astra 6.3 [Med] | 100.0% |

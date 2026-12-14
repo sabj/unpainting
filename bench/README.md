@@ -156,7 +156,7 @@ ELO06_READINGS=work/my-06/scores/readings python3 bench/elo06/elo3.py work/my-06
 
 ## Older rounds
 
-V1–V5 ran on 0.1 and 0.3 with the scoring of the time ([leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md), [findings](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/FINDINGS.md)). The 0.5.1 tables are in tag [`v0.5.1`](https://github.com/sabj/unpainting/blob/v0.5.1/bench/README.md).
+V1–V5 ran on 0.1.0 and 0.1.1 with the scoring of the time ([leaderboard](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/leaderboard.md), [gallery](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/gallery.md), [findings](https://github.com/sabj/unpainting/blob/v0.3.2/bench/results/FINDINGS.md)). The 0.5.1 tables are in tag [`v0.5.1`](https://github.com/sabj/unpainting/blob/v0.5.1/bench/README.md).
 
 <!-- rounds-table:start -->
 | Round | What the model gets | Learns between tries | Winning painting (J1) |

@@ -10,7 +10,7 @@ whose runs live in <checkout>/work (or a worktree inside that work/ folder).
   ELO06_READINGS   vs-Auto readings folders (score.py --out <dir> writes <dir>/readings), ':'-separated, later win
                                                                               (default the 0.6 scoring passes)
 """
-import json, os
+import json, os, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -48,3 +48,11 @@ def read_dirs():
 
 def labels():
     return {a["key"]: a["name"] for a in json.load(open(f"{REPO}/harness/authors.json"))["authors"]}
+
+
+EFFORT_TAG = {"low": "Lo", "medium": "Med", "high": "Hi", "xhigh": "XHi"}
+
+
+def tagged(label):
+    """'Codex Astra 6.3 (medium)' -> 'Codex Astra 6.3 [Med]', the style the release docs use."""
+    return re.sub(r"\s*\((low|medium|high|xhigh)\)", lambda m: f" [{EFFORT_TAG[m.group(1)]}]", label)
