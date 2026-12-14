@@ -1,14 +1,71 @@
 name: test
 
+# Runs for main and for pull requests, when something other than documentation changed, and by hand
+# (Actions, "Run workflow", any branch). A newer push to the same branch stops the run before it.
 on:
   push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # The physics tests are slow on the runner's software GPU (about 25 minutes), so they run only when the physics,
+  # Paint Lab, the packages or this workflow changed, and on a run started by hand.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      physics: ${{ steps.diff.outputs.physics }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^(src/physics/|demos/lab/|package(-lock)?\.json$|scripts/test-runner\.mjs$|\.github/workflows/test\.yml$)'; then
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "physics=false" >> "$GITHUB_OUTPUT"
+          fi
+
   node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      # ffmpeg films each painting; zsh runs the preparation scripts; the Mesa Vulkan driver gives WebGPU a software adapter
+      - name: ffmpeg, zsh and a software Vulkan driver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh mesa-vulkan-drivers libvulkan1
+      - run: npm ci --no-audit --no-fund
+      # the preparation scripts' Python (line tracing, study simplification); SAM's torch is left out
+      - name: Python environment
+        run: python3 -m venv .venv-seg && .venv-seg/bin/pip install -q numpy scipy scikit-image Pillow opencv-python-headless
+      - name: Node tests, all but the physics
+        run: node scripts/test-runner.mjs rest
+      - name: Benchmark records and generated results
+        run: npm run bench:test
+      - name: Stroke-plan example
+        run: npm run example:plan
+
+  physics:
+    needs: changes
+    if: needs.changes.outputs.physics == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -16,13 +73,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 25
+      # ffmpeg films each painting; zsh runs the preparation scripts; the Mesa Vulkan driver gives WebGPU a software adapter
+      - name: ffmpeg, zsh and a software Vulkan driver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh mesa-vulkan-drivers libvulkan1
       - run: npm ci --no-audit --no-fund
-      - name: Node tests
-        run: npm test
-      - name: Benchmark records and generated results
-        run: npm run bench:test
-      - name: Stroke-plan example
-        run: npm run example:plan
+      - name: WebGPU adapter
+        run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
+      - name: Physics tests
+        run: node scripts/test-runner.mjs physics
 
   # Spore Studies' own suite: one serial file of about 8 min here, an
   # estimated 12-16 min on a hosted runner, in parallel with the job above.

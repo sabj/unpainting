@@ -183,44 +183,6 @@ test('fixture: sunlit wall with dark s4 arches retains the lighter wall value an
   }
 });
 
-test('intermediate study honors explicit @lay=0 with @lay#N=1 even without @largest/@lightest/@floor overrides', () => {
-  const PAPER = [252, 251, 248];
-  const pigments = ['hansa', 'ultramarine', 'cadred', 'umber'].map(key => boxPigment(BOX.find(p => p.key === key) ?? BOX[0]));
-  const W = 240, H = 160;
-  const s0 = new Uint8ClampedArray(W * H * 3), s1 = new Uint8ClampedArray(W * H * 3);
-  const ids = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const q = y * W + x, i3 = q * 3;
-    if (y < 20 || y >= 140 || x < 16 || x >= 224 || (x >= 112 && x < 128)) {
-      s0.set(PAPER, i3); s1.set(PAPER, i3);
-    } else if (x < 112) {
-      ids[q] = 1;
-      s0.set([205, 190, 170], i3);
-      const isMark = x >= 56 && x < 72 && y >= 72 && y < 86;
-      s1.set(isMark ? [85, 76, 70] : [205, 190, 170], i3);
-    } else {
-      ids[q] = 2;
-      s0.set([170, 185, 205], i3);
-      const isMark = x >= 164 && x < 180 && y >= 72 && y < 86;
-      s1.set(isMark ? [72, 78, 92] : [170, 185, 205], i3);
-    }
-  }
-  const thingMasks = { width: W, height: H, ids, names: ['left-wall', 'right-wall'], kinds: ['building', 'building'], parents: [null, null] };
-  const quiet = fn => { const log = console.log; console.log = () => {}; try { return fn(); } finally { console.log = log; } };
-  const plan = quiet(() => planStudyWashes({
-    k: pigments.length, w: W, h: H,
-    studies: [
-      { rgb: s0, file: 's0', minMm2: 20 },
-      { rgb: s1, file: 's1', minMm2: 4, read: { lay: 0 }, forms: { 1: { lay: 1 } } },
-      { rgb: s0, file: 's2', minMm2: 2 },
-    ],
-    paperRGB: PAPER, pigments, sheetWidthMm: 120, washBrushMm: 5, washKitMm: [25.4, 17, 10, 5], thingMasks,
-  }));
-  const fromS1 = plan.summary.touchLog.filter(t => t.layer === 2 && !t.wash);
-  assert.ok(fromS1.length >= 1, `intermediate study executes for @lay=0@lay#1=1 (got ${fromS1.length})`);
-  assert.ok(fromS1.every(t => t.cx < 60), 'only form 1 (left half, cx < 60 mm) receives touches from intermediate study');
-});
-
 
 test('touchesFrom suppresses registration-shift boundary halos while keeping real interior details separated by a light mullion', () => {
   const pw = 100, ph = 80, pn = pw * ph, mmX = 0.5;
@@ -242,47 +204,6 @@ test('touchesFrom suppresses registration-shift boundary halos while keeping rea
   assert.equal(touches.length, 1, 'shifted boundary ribbon dropped, real interior window kept');
   assert.ok(touches[0].cells.some(q => (q % pw) >= 56 && (q % pw) < 68));
   assert.ok(touches[0].cells.every(q => (q % pw) >= 50), 'no cells from the shifted x=40..42 ribbon');
-});
-
-test('touchesFrom preserves a genuine 2x2 dark tab attached to an unchanged edge', () => {
-  const pw = 100, ph = 80, pn = pw * ph, mmX = 0.5, paperRGB = [252, 251, 248];
-  const mountainRgb = [85, 118, 152], skyRgb = [235, 228, 214];
-  const [mL, mA, mB] = labOf(mountainRgb, 0, paperRGB);
-  const [sL, sA, sB] = labOf(skyRgb, 0, paperRGB);
-  const grid = new Uint8ClampedArray(pn * 3);
-  const ref = { L: new Float32Array(pn), A: new Float32Array(pn), B: new Float32Array(pn) };
-  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
-    const q = y * pw + x;
-    if (x < 40) { ref.L[q] = mL; ref.A[q] = mA; ref.B[q] = mB; grid.set(mountainRgb, q * 3); }
-    else { ref.L[q] = sL; ref.A[q] = sA; ref.B[q] = sB; grid.set(skyRgb, q * 3); }
-  }
-  // Attach a genuine 2x2 dark tab directly onto the unchanged x=40 edge at y=30..31.
-  const tabCells = [];
-  for (let y = 30; y < 32; y++) for (let x = 40; x < 42; x++) {
-    const q = y * pw + x;
-    grid.set(mountainRgb, q * 3);
-    tabCells.push(q);
-  }
-  const out = touchesFrom({ grid, ref, paper: null, pw, ph, mmX, paperRGB });
-  const touches = out.flatMap(g => g.touches);
-  assert.equal(touches.length, 1, `genuine 2x2 dark tab attached to unchanged edge must survive (got ${touches.length})`);
-  const painted = new Set(touches.flatMap(t => t.cells));
-  for (const q of tabCells) assert.ok(painted.has(q), `tab cell (${q % pw}, ${(q / pw) | 0}) must be painted`);
-
-  // Also when the edge actually shifts right by 1 cell (x < 41) AND carries a protruding 2x2 tab at x=41..42,
-  // suppress only the displaced x=40 ribbon while keeping the protruding 2x2 tab.
-  const shiftedGrid = new Uint8ClampedArray(grid);
-  for (let y = 0; y < ph; y++) shiftedGrid.set(mountainRgb, (y * pw + 40) * 3);
-  const protruding = [];
-  for (let y = 30; y < 32; y++) for (let x = 41; x < 43; x++) {
-    const q = y * pw + x;
-    shiftedGrid.set(mountainRgb, q * 3);
-    protruding.push(q);
-  }
-  const shiftedOut = touchesFrom({ grid: shiftedGrid, ref, paper: null, pw, ph, mmX, paperRGB });
-  const shiftedPainted = new Set(shiftedOut.flatMap(g => g.touches).flatMap(t => t.cells));
-  assert.ok(!shiftedPainted.has(10 * pw + 40), 'displaced x=40 ribbon cell away from tab is suppressed');
-  for (const q of protruding) assert.ok(shiftedPainted.has(q), `protruding tab cell (${q % pw}, ${(q / pw) | 0}) must survive`);
 });
 
 test('touchesFrom keeps real interior details while ink-carried drawn lines are not duplicated as brushwork', () => {

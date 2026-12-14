@@ -26,17 +26,14 @@ test('resolveSubjects expands core/extended sets and explicit lists', () => {
   assert.deepEqual(resolveSubjects('mittens-closeup-qs,turner-esseillon-qs'), ['mittens-closeup-qs', 'turner-esseillon-qs']);
 });
 
-test('planPrepare builds local and pool commands accurately', () => {
+test('planPrepare builds the local command and refuses the removed render pool', () => {
   const local = planPrepare(['core', '--jobs', '3', '--dry-run']);
   assert.equal(local.pool, 'local');
   assert.equal(local.subjects.length, 5);
   assert.deepEqual(local.env, {});
   assert.ok(local.args.includes('prepare') && local.args.includes('--level') && local.args.includes('L3') && local.args.includes('--jobs') && local.args.includes('3') && local.args.includes('--dry-run'));
 
-  const pooled = planPrepare(['mittens-closeup-qs', '--pool', 'mini,pod', '--level', 'L2']);
-  assert.equal(pooled.env.UNPAINT_RENDER, 'pool');
-  assert.equal(pooled.env.UNPAINT_POOL_ONLY, 'mini,pod');
-  assert.ok(!pooled.args.includes('--jobs'));
+  assert.throws(() => planPrepare(['mittens-closeup-qs', '--pool', 'mini,pod', '--level', 'L2']), /the render pool was removed/);
 });
 
 test('runSummary reports a benchmark run accurately on a temp folder', () => {

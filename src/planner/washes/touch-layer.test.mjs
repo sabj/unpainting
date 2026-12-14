@@ -3,21 +3,41 @@ import assert from 'node:assert/strict';
 import { labOf } from '../../palette/colour.mjs';
 import { touchesFrom } from './touch-layer.mjs';
 
-test('richer-study darker and off-hue features get marks while lighter patches are not painted dark; groups are lightest first', () => {
+// ref is the previous study, not the paint on the sheet. A patch lighter than that study can still be tinted where
+// nothing is laid yet (an enclosed light accent on bare paper), so it gets a touch; where paint is already laid the
+// caller marks it satisfied (coarse-plan-details.mjs: laid paint at least as dark as the study) and it is left alone,
+// since transparent watercolour cannot lighten what is laid. (0.6 merged 613aae58's code with 9a3e7a35's test, which
+// expected the lighter patch dropped with no laid-paint information at all.)
+const richerStudy = () => {
   const pw = 80, ph = 60, pn = pw * ph, grid = new Uint8ClampedArray(pn * 3).fill(0);
   for (let q = 0; q < pn; q++) grid.set([220, 205, 170], q * 3);
-  // a darker streak, a cool stone and a lighter patch (which transparent watercolour cannot lighten over darker paint)
+  // a darker streak, a cool stone and an enclosed lighter patch
   for (let y = 10; y < 14; y++) for (let x = 10; x < 50; x++) grid.set([150, 140, 130], (y * pw + x) * 3);
   for (let y = 30; y < 36; y++) for (let x = 30; x < 36; x++) grid.set([170, 190, 205], (y * pw + x) * 3);
   for (let y = 45; y < 55; y++) for (let x = 50; x < 60; x++) grid.set([250, 248, 240], (y * pw + x) * 3);
   const [baseL,baseA,baseB] = labOf([220,205,170],0,[252,251,248]);
   const ref = { L:new Float32Array(pn).fill(baseL), A:new Float32Array(pn).fill(baseA), B:new Float32Array(pn).fill(baseB) };
+  const lighter = new Uint8Array(pn);
+  for (let y = 45; y < 55; y++) for (let x = 50; x < 60; x++) lighter[y * pw + x] = 1;
+  return { pw, ph, grid, ref, lighter };
+};
+
+test('richer-study darker and off-hue features get marks, an enclosed lighter accent on unpainted ground is tinted; groups are lightest first', () => {
+  const { pw, ph, grid, ref } = richerStudy();
   const out = touchesFrom({ grid, ref, paper: null, pw, ph, mmX: 0.5, paperRGB: [252, 251, 248], minMm2: 2 });
   const touches = out.flatMap(g => g.touches);
-  assert.equal(touches.length, 2);
+  assert.equal(touches.length, 3);
   assert.ok(touches.some(t => ['taper', 'bar', 'swell'].includes(t.name) && t.strokes?.length !== 0));
-  assert.ok(!touches.some(t => t.cells.includes(50 * pw + 55)), 'lighter patch is not overpainted as a dark touch');
+  assert.ok(touches.some(t => t.cells.includes(50 * pw + 55) && t.strokes.length), 'the enclosed lighter accent is tinted');
   for (let i = 1; i < out.length; i++) assert.ok(out[i - 1].lab[0] >= out[i].lab[0]);
+});
+
+test('a lighter patch over laid paint (satisfied) is not painted: watercolour cannot lighten what is laid', () => {
+  const { pw, ph, grid, ref, lighter } = richerStudy();
+  const out = touchesFrom({ grid, ref, paper: null, satisfiedMask: lighter, pw, ph, mmX: 0.5, paperRGB: [252, 251, 248], minMm2: 2 });
+  const touches = out.flatMap(g => g.touches);
+  assert.equal(touches.length, 2);
+  assert.ok(!touches.some(t => t.cells.includes(50 * pw + 55)), 'lighter patch over laid paint is left alone');
 });
 
 test('detail touches retain genuine small marks and coherent faint features without a contrast or area veto', () => {
