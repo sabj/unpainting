@@ -11,7 +11,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadRegistry, resolveSubject, checkInputs } from './subjects.mjs';
-import { loadRunSets, picturesAt } from './run-sets.mjs';
+import { loadRunSets, picturesAt, standardSheetOnly } from './run-sets.mjs';
+import { prepareDrawing } from './prepare-drawing.mjs';
 import { preparedRoot, preparedKey } from './prepared.mjs';
 import { vmCall, vmRepo } from './vm-call.mjs';
 
@@ -71,6 +72,8 @@ async function main() {
     const files = dataFiles(registry, ids, commit), list = path.join(tmp, 'data.list');
     fs.writeFileSync(list, files.join('\n') + '\n');
     execFileSync('tar', ['-czhf', path.join(tmp, 'data.tgz'), '-C', registry.base, '-T', list], { stdio: 'inherit' });
+    // each picture's opening drawing as cli.mjs prepares it before the painter starts: the painter on the VM is given its path
+    for (const id of ids) prepareDrawing(checkInputs(standardSheetOnly(resolveSubject(registry, id))));
     if (fs.existsSync(path.join(ROOT, 'work', 'drawing-prepared'))) execFileSync('tar', ['-czhf', path.join(tmp, 'drawprep.tgz'), '-C', ROOT, 'work/drawing-prepared'], { stdio: 'inherit' });
     else fs.writeFileSync(path.join(tmp, 'drawprep.tgz'), '');
     console.log(`${ids.length} pictures, ${files.length} preparation entries, src ${want.slice(0, 12)}`);
