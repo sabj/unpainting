@@ -485,6 +485,7 @@ if (!isMainThread) {
     .then(res => parentPort.postMessage({ ok: true, res }))
     .catch(err => parentPort.postMessage({ ok: false, error: err.stack || String(err) }));
 } else {
+  const noSubjects = !fs.existsSync(path.join(DATA_DIR, 'SUBJECTS.json')) && 'the subject list is not on this machine';
   let cachedRun = null;
   function runAllSubjectsParallel() {
     if (cachedRun) return cachedRun;
@@ -556,7 +557,7 @@ if (!isMainThread) {
     }
   });
 
-  test('plan stability and 3-wavelength copy diagnostic (strict copy-test admission lives in bench/guard/copy-test.mjs)', { timeout: 420000 }, async t => {
+  test('plan stability and 3-wavelength copy diagnostic (strict copy-test admission lives in bench/guard/copy-test.mjs)', { timeout: 420000, skip: noSubjects }, async t => {
     const perSubject = await runAllSubjectsParallel();
     const rows = perSubject.flatMap(s => s.rows);
     const copyFailures = rows.filter(r => !r.copyOk);
@@ -632,7 +633,7 @@ if (!isMainThread) {
     assert.ok(tin.paperLum - tin.lightGlintLum <= 4.0, `small 3.6 mm2 s4 tin glint must stay bare paper (lum=${tin.lightGlintLum.toFixed(1)} vs paper=${tin.paperLum.toFixed(1)})`);
   });
 
-  test('T1 s4 funnel regression diagnostic on Bonington, Prout, and Mittens (ink, reserves or grouped washes may lower layer-3 counts)', { timeout: 420000 }, async t => {
+  test('T1 s4 funnel regression diagnostic on Bonington, Prout, and Mittens (ink, reserves or grouped washes may lower layer-3 counts)', { timeout: 420000, skip: noSubjects }, async t => {
     const perSubject = await runAllSubjectsParallel();
     for (const s of perSubject) {
       const ref = STABILITY_GUARD.t1PlannedFloors[s.id];

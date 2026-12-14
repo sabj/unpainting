@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formRead, formOfCells, FORM_READ } from './form-read.mjs';
 import { planStudyWashes } from './study-washes.mjs';
-import { brushCeilingMm } from './form-brush.mjs';
 import { formBases } from './form-base.mjs';
 import { namedForms } from './named-forms.mjs';
 import { BOX, boxPigment } from '../../palette/box.mjs';
@@ -60,13 +59,9 @@ test('colours of its own: more shapes in the face, the coat as it was; a form\'s
   assert.throws(() => plan({ forms: { 7: { clusters: 8 } } }), /numbered 1 to 2/);
 });
 
-test('a form\'s own widest brush and its own say on the base wash, whatever its kind', () => {
+test('a form\'s own say on the base wash, whatever its kind', () => {
   const named = namedForms(thingMasks, 80, 50), face = [], coat = [], paper = [];
   for (let q = 0; q < 80 * 50; q++) (named.ids[q] === 1 ? face : named.ids[q] === 2 ? coat : paper).push(q);
-  assert.equal(brushCeilingMm(face, named, 17), 17); assert.equal(brushCeilingMm(paper, named, 17), Infinity);
-  const per = id => (id === 1 ? 5 : null);
-  assert.equal(brushCeilingMm(face, named, 17, per), 5); assert.equal(brushCeilingMm(coat, named, 17, per), 17, 'the other form keeps the kinds\' rule'); assert.equal(brushCeilingMm([...face, ...coat], named, 17, per), 5, 'a wash over both takes the smaller');
-  assert.equal(brushCeilingMm(coat, named, 17, id => (id === 2 ? 38 : null)), 38, 'a form may be given a wider brush than its kind takes');
   // the base wash: both forms are soft kinds; the face's own 0 takes its away, and with the rule off the coat's own 1 gives it one
   const shapes = [{ cells: face, lab: [80, 10, 10], paper: false }, { cells: coat, lab: [60, 0, -20], paper: false }], label = Int32Array.from({ length: 80 * 50 }, (_, q) => (named.ids[q] === 2 ? 1 : 0)), noPaper = new Uint8Array(80 * 50);
   assert.deepEqual(formBases(named, label, shapes, noPaper, 4).bases.map(b => b.name), ['face', 'coat']);

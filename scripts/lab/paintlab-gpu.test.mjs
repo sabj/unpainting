@@ -20,7 +20,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const KEEP = [];
 
 test('presenting long hand contacts in chunks preserves the complete Section plan',async t=>{
-  const gpu=await getGpu();if(!gpu)return t.skip('no WebGPU adapter');
+  const gpu=await getGpu();if(!gpu)return t.skip('no hardware WebGPU adapter');
   const {createBrush,dip,stroke}=await import('../../demos/lab/media/brush.js');
   const pigments=[BY_KEY.rose,BY_KEY.ultramarine],phys=await GpuPhysics.create(pigments,{...DEFAULTS,edgeEvap:0},gpu);
   try {
@@ -52,7 +52,7 @@ test('presenting long hand contacts in chunks preserves the complete Section pla
 });
 
 test('interrupted idle geometry leaves paint untouched and resumes the same physical step',async t=>{
-  const gpu=await getGpu();if(!gpu)return t.skip('no WebGPU adapter');
+  const gpu=await getGpu();if(!gpu)return t.skip('no hardware WebGPU adapter');
   const {device}=await openDevice(gpu),paper=makePaper(80,72,{seed:7,mmPerCell:.3});
   const make=()=>{const s=createSheet(paper,[BY_KEY.rose]);for(let y=4;y<68;y++)for(let x=4;x<76;x++)deposit(s,y*s.w+x,.3,[.07]);return s;};
   const actual=make(),reference=make(),o={...DEFAULTS,dt:.1,realtime:true};let a,b;
@@ -76,6 +76,9 @@ async function getGpu() {
     Object.assign(globalThis, w.globals);
     const gpu = w.create([]);
     KEEP.push(gpu);
+    // Paint Lab refuses a software adapter (openDevice), so on a machine with no GPU or only a software one these tests skip
+    const adapter = await gpu.requestAdapter(), info = adapter?.info ?? {};
+    if (!adapter || adapter.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`)) throw new Error('no hardware WebGPU adapter');
     return gpu;
   } catch (e) {
     if (process.env.GPU_REQUIRED === '1') throw e;
@@ -113,7 +116,7 @@ test('demos/lab contains zero static Node-only imports (node:*, sharp, webgpu)',
 
 test('Paint Lab browser makePaperGpu matches CPU makePaper across all surfaces (non-physical) and physical sheets', async t => {
   const gpu = await getGpu();
-  if (!gpu) return t.skip('no WebGPU adapter');
+  if (!gpu) return t.skip('no hardware WebGPU adapter');
   const { adapter, device } = await openDevice(gpu);
   KEEP.push(adapter);
   try {
@@ -153,7 +156,7 @@ test('Paint Lab browser makePaperGpu matches CPU makePaper across all surfaces (
 
 test('Paint Lab GpuFinish matches CPU 2x sub-cell KM finish (max |dRGB| <= 1) and supports non-physical + multi-layer fold', async t => {
   const gpu = await getGpu();
-  if (!gpu) return t.skip('no WebGPU adapter');
+  if (!gpu) return t.skip('no hardware WebGPU adapter');
   const { adapter, device } = await openDevice(gpu);
   KEEP.push(adapter);
   try {
@@ -224,7 +227,7 @@ test('Paint Lab GpuFinish matches CPU 2x sub-cell KM finish (max |dRGB| <= 1) an
 
 test('Paint Lab GpuPhysics GPU foldTop, wetMask, ef_small, lv.light, and dry() match CPU with zero Dawn warnings', async t => {
   const gpu = await getGpu();
-  if (!gpu) return t.skip('no WebGPU adapter');
+  if (!gpu) return t.skip('no hardware WebGPU adapter');
   const pigments = [BY_KEY.rose, BY_KEY.ultramarine];
   const phys = await GpuPhysics.create(pigments, { ...DEFAULTS }, gpu);
   try {
@@ -311,7 +314,7 @@ test('Paint Lab GpuPhysics GPU foldTop, wetMask, ef_small, lv.light, and dry() m
 
 test('Paint Lab Section strokes execute on WebGPU with CPU parity, continuation, clip/resist and no Dawn warnings', async t => {
   const gpu = await getGpu();
-  if (!gpu) return t.skip('no WebGPU adapter');
+  if (!gpu) return t.skip('no hardware WebGPU adapter');
   const { createBrush, dip, stroke, thirsty } = await import('../../demos/lab/media/brush.js');
   const pigments = [BY_KEY.rose, BY_KEY.ultramarine, BY_KEY.sienna];
   const phys = await GpuPhysics.create(pigments, { ...DEFAULTS, edgeEvap: 0 }, gpu);
@@ -372,7 +375,7 @@ test('Paint Lab Section strokes execute on WebGPU with CPU parity, continuation,
 
 test('fused small runs match parallel GPU exchange across radius changes, NONE/OFFSHEET and signed zero', async t => {
   const { SMALL_CELLS, SMALL_LANES } = await import('../../demos/lab/media/gpu/section-brush-wgsl.js');
-  const gpu = await getGpu(); if (!gpu) return t.skip('no WebGPU adapter');
+  const gpu = await getGpu(); if (!gpu) return t.skip('no hardware WebGPU adapter');
   const { createBrush, dip, stroke } = await import('../../demos/lab/media/brush.js');
   const pigments = [BY_KEY.rose, BY_KEY.ultramarine, BY_KEY.sienna];
   const phys = await GpuPhysics.create(pigments, { ...DEFAULTS, edgeEvap: 0 }, gpu);
@@ -441,7 +444,7 @@ test('fused small runs match parallel GPU exchange across radius changes, NONE/O
 
 
 test('Paint Lab efRefresh uses browser GPU distance and pressure on a 40 mm wash with CPU parity', async t => {
-  const gpu = await getGpu(); if (!gpu) return t.skip('no WebGPU adapter');
+  const gpu = await getGpu(); if (!gpu) return t.skip('no hardware WebGPU adapter');
   const { adapter, device } = await openDevice(gpu); KEEP.push(adapter);
   const errors = []; device.addEventListener('uncapturederror', e => errors.push(e.error.message));
   device.pushErrorScope('validation');
@@ -480,7 +483,7 @@ test('Paint Lab efRefresh uses browser GPU distance and pressure on a 40 mm wash
 });
 
 test('Paint Lab fixed-bed glazes retain support through GPU fix and masked full uploads', async t => {
-  const gpu = await getGpu(); if (!gpu) return t.skip('no WebGPU adapter');
+  const gpu = await getGpu(); if (!gpu) return t.skip('no hardware WebGPU adapter');
   const pigments = [BY_KEY.ultramarine, BY_KEY.sienna], w = 48, h = 36;
   const paper = makePaper(w, h, { mmPerCell: .3, seed: 9 });
   const make = () => {

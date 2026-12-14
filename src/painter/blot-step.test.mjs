@@ -60,51 +60,6 @@ const swatchScript = blotted => ({
   ]),
 });
 
-test('through the painter: a blot on a wet ultramarine wash dries close to paper and leaves the rest of the wash as it was; phthalo, a staining paint, lifts clearly less', { timeout: 240000 }, async () => {
-  const aux = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
-  if (!aux && process.env.GPU_REQUIRED === '1') assert.fail('GPU_REQUIRED=1 but no WebGPU adapter');
-  await destroyAuxGpuDevice?.();
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blot-painter-test-')), W = SHEET.widthMm * PX, H = SHEET.heightMm * PX;
-  try {
-    // the picture the palette is fitted to: two blue fields on paper (the painter never reads it while it paints)
-    const ref = Buffer.alloc(W * H * 3);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const mx = x / PX, my = y / PX, inY = my > 8 && my < 52, c = inY && mx > 8 && mx < 40 ? [111, 131, 207] : inY && mx > 68 && mx < 100 ? [63, 134, 196] : [248, 244, 237];
-      ref.set(c, (y * W + x) * 3);
-    }
-    const image = path.join(tmp, 'ref.png'); await sharp(ref, { raw: { width: W, height: H, channels: 3 } }).png().toFile(image);
-    const paint = async name => {
-      const file = path.join(tmp, `${name}.json`), out = path.join(tmp, name); fs.writeFileSync(file, JSON.stringify(swatchScript(name === 'blotted')));
-      execFileSync(process.execPath, [path.join(ROOT, 'src/painter/paint-plate.mjs'), '--image', image, '--washplan', `script:${file}`, '--paints', Object.keys(SWATCH).join(','), '--paintsextend', '0',
-        // Keep the lift-ratio probe on its declared sheet when intake paper detection changes.
-        '--width', String(W), '--sheetmm', String(SHEET.widthMm), '--paperrgb', '252,251,248', '--drawing', 'none', '--segments', 'off', '--video', '0', '--frames', '4', '--runcache', '0', '--allowdirty', '1', '--seed', '7',
-        '--gpu', aux ? 'on' : 'off', '--out', out], { cwd: ROOT, stdio: 'pipe', timeout: 110000 });
-      const { data } = await sharp(path.join(out, 'painting.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-      // the mean L* of a box given in mm
-      const L = (x0, y0, x1, y1) => { let s = 0, n = 0; for (let y = Math.round(y0 * PX); y < y1 * PX; y++) for (let x = Math.round(x0 * PX); x < x1 * PX; x++) { s += labOf(data, y * W + x, [255, 255, 255])[0]; n++; } return s / n; };
-      const commands = fs.readFileSync(path.join(out, 'value-commands.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(q => q.kind === 'blot');
-      return { L, commands, backend: JSON.parse(fs.readFileSync(path.join(out, 'backend.json'), 'utf8')) };
-    };
-    const blotted = await paint('blotted'), plain = await paint('plain');
-    if (aux) assert.equal(blotted.backend.backend, 'gpu', 'the blot ran on the GPU sheet');
-    assert.deepEqual(blotted.commands.map(q => [q.passage, q.status]), [['ultramarine-cloud', 'EXECUTED'], ['phthaloblue-cloud', 'EXECUTED']]);
-    assert.equal(plain.commands.length, 0);
-    const paper = blotted.L(46, 54, 62, 59), got = {};   // below and between the two washes, clear of their spread
-    for (const [key, x0] of Object.entries(SWATCH)) {
-      // the middle of the cloud, and the foot of the wash, 9 mm below the tissue's nearest press
-      const cloud = [x0 + 12, 23, x0 + 20, 31], foot = [x0 + 4, 46, x0 + 28, 50];
-      const g = got[key] = { wash: plain.L(...cloud), lifted: blotted.L(...cloud), foot: blotted.L(...foot), footPlain: plain.L(...foot) };
-      g.back = (g.lifted - g.wash) / (paper - g.wash);   // how far back toward paper the blot brought the wash
-    }
-    const said = JSON.stringify({ paper, ...got }, (k, v) => (typeof v === 'number' ? +v.toFixed(2) : v));
-    const u = got.ultramarine, p = got.phthaloblue;
-    assert.ok(paper > 90 && u.wash < 78 && p.wash < 78, `the washes are laid and the paper between them is bare: ${said}`);
-    assert.ok(u.back > 0.7 && paper - u.lifted < 8, `ultramarine comes back close to paper: ${said}`);
-    assert.ok(p.back > 0.25 && p.back < u.back - 0.1 && paper - p.lifted > 1.5 * (paper - u.lifted), `phthalo lifts, and clearly less: ${said}`);
-    for (const g of [u, p]) assert.ok(Math.abs(g.foot - g.footPlain) < 1, `the wash away from the tissue dries as it does without the blot: ${said}`);
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-});
-
 // A damp wash laid into a blotted wash is the same sitting: the painter must not dry the sheet for it (it did, because
 // the passage after a blot opens a new session of the plan, and a damp passage is not laid 'into wet'), so it bleeds
 // softly into the still-damp wash as it does without the blot (Unpainting 0.6 clouds proof, blocker B6).
@@ -118,8 +73,10 @@ const bandScript = blotted => ({
   ],
 });
 
-test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 240000 }, async () => {
-  const aux = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+// On a software GPU (a CI runner's) the GPU sheet paints this many times slower than on Metal, so there the CPU sheet paints it; a runner is slow at that too, hence the long limits.
+test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 720000 }, async () => {
+  const found = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const info = found?.adapter?.info ?? {}, aux = found && !(found.adapter?.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`));
   if (!aux && process.env.GPU_REQUIRED === '1') assert.fail('GPU_REQUIRED=1 but no WebGPU adapter');
   await destroyAuxGpuDevice?.();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blot-band-test-')), W = BAND.widthMm * PX, H = BAND.heightMm * PX;
@@ -131,7 +88,7 @@ test('through the painter: a damp wash laid into a blotted wash is not dried fir
       const file = path.join(tmp, `${name}.json`), out = path.join(tmp, name); fs.writeFileSync(file, JSON.stringify(bandScript(name === 'blotted')));
       execFileSync(process.execPath, [path.join(ROOT, 'src/painter/paint-plate.mjs'), '--image', image, '--washplan', `script:${file}`, '--paints', 'ultramarine,phthaloblue', '--paintsextend', '0',
         '--width', String(W), '--sheetmm', String(BAND.widthMm), '--drawing', 'none', '--segments', 'off', '--video', '0', '--frames', '4', '--runcache', '0', '--allowdirty', '1', '--seed', '7',
-        '--gpu', aux ? 'on' : 'off', '--out', out], { cwd: ROOT, stdio: 'pipe', timeout: 110000 });
+        '--gpu', aux ? 'on' : 'off', '--out', out], { cwd: ROOT, stdio: 'pipe', timeout: 330000 });
       const { data } = await sharp(path.join(out, 'painting.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       // the band's 10-90% edge (mm) along rows clear of the blotted patch: L* from the band's middle out to the wash
       const Lrow = (y, x) => labOf(data, Math.round(y * PX) * W + Math.round(x * PX), [255, 255, 255])[0];

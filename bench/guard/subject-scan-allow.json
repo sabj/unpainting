@@ -10,8 +10,14 @@
     {
       "file": "scripts/readme/bench06-release.py",
       "rule": "name",
-      "count": 23,
+      "count": 28,
       "reason": "Release docs generator: names the Core 5 pictures for captions and credits, and the Mittens process grid. Reporting only; it never runs in the painter."
+    },
+    {
+      "file": "scripts/readme/make-rules-figures.py",
+      "rule": "name",
+      "count": 2,
+      "reason": "Docs figure generator: the default run folder and a bar label name the Prout run the rules figure is drawn from. Reporting only; it never runs in the painter."
     },
     {
       "file": "src/planner/washes/marks-kinds.mjs",
