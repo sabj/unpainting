@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
-<title>0.6 Benchmark Graphs</title>
+<title>Unpainting 0.6 benchmark · Graphs</title><link rel="icon" href="data:,">
 <style>
 :root{--bg:#3a3a3d;--fg:#f4f4f5;--mut:#a9a9b1;--dim:#d2d2d7;--line:#55555c;--card:#29292c;--tint:#232326;--bar:#4a4a50;--acc:#ffb27a;--on:#f0f0f2;--onfg:#1b1b1e;color-scheme:dark}
 html{padding-top:38px;background:var(--bg)}
@@ -91,20 +91,36 @@ table.elo td .ci{color:var(--mut);font-weight:400}
 .clk{cursor:pointer}
 .clk:hover{opacity:.82}
 @media(max-width:900px){.grid,.history-facets{grid-template-columns:1fr}}
-</style></head><body>
-<nav class="nav" style="position:fixed;top:0;left:0;right:0;height:38px;background:#262629;border-bottom:1px solid #3f3f46;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:9999;font:500 13px/1 system-ui,-apple-system,sans-serif;color:#e4e4e7">
-  <strong>Unpainting 0.6 Benchmark</strong>
-  <a style="color:#a1a1aa;text-decoration:none" href="./index.html">Viewer</a>
-  <a style="color:#fff;text-decoration:none;border-bottom:2px solid #ffb27a;padding:10px 0" href="./graphs.html">Graphs</a>
-  <a style="color:#a1a1aa;text-decoration:none" href="./sources.html">Sources &amp; Elo</a>
-  <a style="margin-left:auto;color:#a1a1aa;text-decoration:none" href="https://github.com/sabj/unpainting/blob/0.6/bench/README.md">Docs &amp; Replicate ↗</a>
-</nav>
-<div style="margin:0;padding:8px 16px;background:#2a2622;color:#e4d9c8;font:13px/1.4 system-ui,-apple-system,sans-serif;border-bottom:1px solid #3f3f46">Studio's analysis view of the same fair run set and head-to-head ladder (tables on <a href="./sources.html" style="color:#ffb27a">Sources &amp; Elo</a>). The "C (old gated)" option is the retired score.<br><b>Start with panel 0 (the ladder) and 5a. The rest is for digging.</b> The effort chart (2b) is an illustration from superseded runs (no starting pictures).</div>
+
+body{font-size:14px;max-width:1680px;padding:6px 10px 24px}
+h1{font-size:18px;margin:4px 0 4px;gap:10px}
+h1 .seg button{font-size:13px;padding:3px 9px}
+.lead{margin:0 0 8px;color:var(--dim);font-size:13.5px}
+#optBox{margin-bottom:8px}
+.controls{position:static;box-shadow:none;margin-bottom:0}
+.panel{padding:7px 10px;margin-bottom:8px}.grid{gap:8px;margin-bottom:8px}
+.panel h2{font-size:16px}details.fold>summary{font-size:15px}
+.panel h3,details.fold h3{font-size:14px!important}
+.cap{font-size:12.5px}
+table{font-size:13.5px}th{font-size:12.5px}th,td{padding:3px 7px}
+table.hm{font-size:13px}table.hm th,table.hm th.rowh{font-size:12.5px}table.hm td{min-width:44px;padding:3px 5px}
+.seg button,.btn{font-size:12.5px;padding:3px 8px}.chip{font-size:12px}.clbl{font-size:11px}
+#tip{font-size:13px}
+.matrix-meter{width:150px;height:26px}
+@media(max-width:640px){table.elo td .ci{display:none}.matrix-meter{width:116px;height:20px}}
+</style><style>:root{color-scheme:dark;--bg:#3a3a3d;--panel:#29292c;--bd:#55555c;--tx:#f4f4f5;--mut:#a9a9b1;--acc:#ffb27a}
+  .nav{position:fixed;top:0;left:0;right:0;height:38px;z-index:9999;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .nav a{color:#d2d2d7;text-decoration:none}.nav a:hover{color:#fff}
+  .nav .brand{color:#fff;font-weight:700}.nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  .nav .ext{margin-left:auto;font-weight:500}
+  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}</style></head><body>
+<nav class="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a><a href="./index.html">Viewer</a><a class="on" href="./graphs.html">Graphs</a><a href="./sources.html">Sources<span class="long"> &amp; Elo</span></a><a class="ext" href="https://github.com/sabj/unpainting/tree/main/bench#readme"><span class="long">Benchmark </span>README ↗</a></nav>
 
 <div id="tip"></div>
-<h1>0.6 Benchmark Graphs <span id="srcPill" class="pill base"></span></h1>
+<h1>How the models compare <span id="srcPill" class="pill base" hidden></span><button class="btn" id="optBtn">Options</button></h1>
+<p class="lead">Elo against Auto 0.6, which is 1000. Every painting played Auto and other models' paintings of the same picture. Hover a point for details.</p>
 <p class="sub" id="metaLine" style="display:none"></p>
-<p class="exnote" id="exclNote"></p>
+<div id="optBox" hidden><p class="exnote" id="exclNote"></p>
 
 <div class="controls" id="ctlBar">
   <div class="crow">
@@ -190,23 +206,23 @@ table.elo td .ci{color:var(--mut);font-weight:400}
       </div>
     </div>
   </details>
-</div>
+</div></div>
 
 <p id="takeaways" class="takeaways" style="display:none"></p>
 
 <div class="panel" id="eloPanel">
-  <h2><span>0. Elo (Auto 0.6 = 1000; head-to-head ladder)</span><span class="cap" id="eloCap" style="margin:0"></span></h2>
+  <h2><span>Elo by model, Auto 0.6 = 1000</span><span class="cap" id="eloCap" style="margin:0"></span></h2>
   <div class="tw" id="chElo"></div>
 </div>
 
 <div class="panel">
-  <h2><span>1. Family × Level</span><span class="cap" style="margin:0">family = mean of its full-cohort models · s subjects · m models · faded = partial cohort</span></h2>
+  <h2><span>Elo by model and level</span><span class="cap" style="margin:0">family row = mean of its models · s = pictures, m = models · faded = not every picture</span></h2>
   <div class="tw" id="chFamilyMatrix"></div>
 </div>
 
 <div class="panel">
   <h2>
-    <span>2. Autonomy &amp; Effort Scaling</span>
+    <span>Level and effort</span>
     <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <span class="seg" id="trajXSeg">
         <button data-v="step" class="on">X: Step</button>
@@ -220,15 +236,15 @@ table.elo td .ci{color:var(--mut);font-weight:400}
       </span>
     </span>
   </h2>
-  <p class="cap">Each line is one matched-subject cohort · ±1 SE · tiers with fewer than 3 subjects are not drawn</p>
+  <p class="cap">±1 SE · a point needs 3 or more pictures</p>
   <div class="grid" style="margin-bottom:0">
     <div>
-      <h3 style="margin:0 0 1px;font-size:12.2px;color:#f4f4f5">2a. Autonomy Trajectory (<span id="trajLSlice">Core 5</span> · med effort: L1 → L2 → L3 → L4)</h3>
+      <h3 style="margin:0 0 1px;font-size:12.2px;color:#f4f4f5">By level (<span id="trajLSlice">Core 5</span>, medium effort)</h3>
       <p class="cap" id="trajLSum" style="margin:0 0 4px"></p>
       <div id="chTrajL"></div>
     </div>
     <div>
-      <h3 style="margin:0 0 1px;font-size:12.2px;color:#f4f4f5">2b. Effort Trajectory (<span id="trajESlice">Core 5</span> · L4: low → med → high → xhigh)</h3>
+      <h3 style="margin:0 0 1px;font-size:12.2px;color:#f4f4f5">By effort (<span id="trajESlice">Core 5</span>, L4, older runs)</h3>
       <p class="cap" id="trajESum" style="margin:0 0 4px"></p>
       <div id="chTrajE"></div>
     </div>
@@ -237,56 +253,55 @@ table.elo td .ci{color:var(--mut);font-weight:400}
 
 <div class="grid">
   <div class="panel">
-    <h2><span id="paretoTitle">3a. Wait-Free Cost vs. Score (Pareto)</span><span class="cap" id="paretoCohort" style="margin:0"></span></h2>
+    <h2><span id="paretoTitle">Cost per painting vs Elo</span><span class="cap" id="paretoCohort" style="margin:0"></span></h2>
     <div id="chPareto"></div>
   </div>
   <div class="panel">
-    <h2><span>3b. Quality vs. Human-ness</span><span class="cap" id="qhCohort" style="margin:0"></span></h2>
+    <h2><span>Quality vs process</span><span class="cap" id="qhCohort" style="margin:0"></span></h2>
     <div id="chQH"></div>
   </div>
 </div>
 
-<!-- panel 4 (Lor harness vs native CLI) removed 2026-12-13: its Lor runs (Dec 11, older code) were never paired with
-     the fair native reruns (Dec 13, with the starting pictures); the 0.6.1 Lor-bench track replaces it -->
+
 
 <details class="fold" open>
-  <summary><span>5. Model Leaderboard (95% Bootstrap CI) &amp; Compact Painting Heatmap</span><span class="cap" id="lbNote" style="margin:0"></span></summary>
+  <summary><span>Each model's paintings</span><span class="cap" id="lbNote" style="margin:0"></span></summary>
   <div class="grid" style="margin-bottom:0">
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">5a. Model Leaderboard <span id="lbKey" style="font-weight:400;color:#a9a9b1"></span></h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Rating and paintings <span id="lbKey" style="font-weight:400;color:#a9a9b1"></span></h3>
       <div id="chLeaderboard"></div>
     </div>
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">5b. Model × Painting Heatmap (Core-5 × Model matrix)</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Elo per picture</h3>
       <div class="hm-wrap" id="chHeatmap"></div>
     </div>
   </div>
 </details>
 
 <details class="fold">
-  <summary><span>6. L4b "Open-Book Optimizer" vs. Honest L4 &amp; Auto 0.6</span><span class="cap" style="margin:0">control track · never pooled into a model's row</span></summary>
+  <summary><span>L4b open-book control</span><span class="cap" style="margin:0">control track · never pooled into a model's row</span></summary>
   <div class="tw" id="chL4b"></div>
 </details>
 
 <details class="fold">
-  <summary><span>7. Autonomy Lanes (L1–L4 &amp; Ext 10) &amp; Per-Judge Bias Audit</span></summary>
+  <summary><span>Levels in detail and judges</span></summary>
   <div class="grid" style="margin-bottom:0">
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">7a. Score by Model &amp; Autonomy Lane (95% CI · hollow = completed-only · faded = partial cohort)</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Score by model and level</h3>
       <div id="chLevels"></div>
     </div>
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">7b. Per-Judge Scoring Comparison (C formula)</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Per judge</h3>
       <div id="chJudges"></div>
     </div>
   </div>
 </details>
 
 <details class="fold">
-  <summary><span>8. Reference &amp; Audits · Published 0.2.1 V1→V5 · Failure Audit (<span id="failCount">0</span>) · API Cost &amp; Auto Complexity (<span id="autoCnt"></span>)</span></summary>
+  <summary><span>History, cost and failures (<span id="failCount">0</span>)<span id="autoCnt" hidden></span></span></summary>
   <div class="grid">
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">8a. Published 0.2.1 Round Progression (V1 → V5 · J1 Panel)</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">0.2.1 rounds</h3>
       <div id="chHist021"></div>
     </div>
     <div>
@@ -296,11 +311,11 @@ table.elo td .ci{color:var(--mut);font-weight:400}
   </div>
   <div class="grid" style="margin-bottom:0">
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">8c. Auto 0.6 Complexity by Painting</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Auto 0.6 by picture</h3>
       <div id="chAutoBars"></div>
     </div>
     <div>
-      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">8d. Failures and runs that lost every reading</h3>
+      <h3 style="margin:0 0 3px;font-size:12.2px;color:#f4f4f5">Failures and runs that lost every reading</h3>
       <div class="tw" id="failTable"></div>
     </div>
   </div>
@@ -865,7 +880,7 @@ function renderLeaderboard(ctx) {
 
 function renderPareto(ctx) {
   if ($("paretoCohort")) $("paretoCohort").textContent = cohortLabel();
-  if ($("paretoTitle")) $("paretoTitle").textContent = `3a. ${costWord()} Cost vs. Score (Pareto)`;
+  if ($("paretoTitle")) $("paretoTitle").textContent = `Cost per painting vs Elo`;
   const pts = ctx.shown.filter(r => costVal(r) != null && costVal(r) > 0);
   if (!pts.length) { $("chPareto").innerHTML = '<div class="empty">No scored runs with model API cost data in this slice.</div>'; return; }
   const unit = unitOf(st.diffAdj), isDelta = deltaView(), elo = isElo();
@@ -1086,8 +1101,7 @@ function renderQH(ctx) {
     s += `<line x1="${sx(xv).toFixed(1)}" y1="${padT}" x2="${sx(xv).toFixed(1)}" y2="${H-padB}" stroke="#3e3e44" stroke-dasharray="2,3"/>`;
     if (xv <= 100) s += `<text x="${sx(xv).toFixed(1)}" y="${H-padB+15}" fill="#a9a9b1" font-size="10" text-anchor="middle">${xv.toFixed(0)}${qUnit}</text>`;
   }
-  s += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W-padR}" y2="${gy.toFixed(1)}" stroke="#ff8a80" stroke-width="1.4" stroke-dasharray="4,3"/>`;
-  s += `<text x="${padL+5}" y="${(gy+12).toFixed(1)}" fill="#ff8a80" font-size="9.5">H ≥ ${st.gateF}% gate · applied per painting</text>`;
+  
   if (autoQ != null) {
     const ax = sx(autoQ), right = ax < W - padR - 150;
     s += `<line x1="${ax.toFixed(1)}" y1="${padT}" x2="${ax.toFixed(1)}" y2="${H-padB}" stroke="#ffb27a" stroke-width="1.4" stroke-dasharray="4,3"/>`;
@@ -1730,7 +1744,7 @@ function renderElo(ctx) {
     h += `<tr data-mkey="${esc(r.key)}"><td class="l"><span class="dot" style="background:${colorOf(r.key)}"></span>${esc(nameOf(r.key))}</td><td class="l">${esc(r.level)}</td><td>${r.n}</td><td>${r.subjs}</td>${cell(r, "q")}${cell(r, "p")}${cell(r, "c")}</tr>`;
   });
   $("chElo").innerHTML = h + `</tbody></table>`;
-  $("eloCap").textContent = `${cohortLabel()} · ${rows.length} rows · full Core-5 view: head-to-head ladder (model-vs-model + vs-Auto matches); narrower views: matches vs Auto only · sorted by ${ELO_NAME[act]}`;
+  $("eloCap").textContent = `${cohortLabel()} · ${rows.length} rows · matches vs Auto and head-to-head on the full Core 5 view, vs Auto only on narrower views · sorted by ${ELO_NAME[act]}`;
   bindTips($("chElo"));
 }
 
@@ -1766,7 +1780,7 @@ function renderStaticBottom() {
   // Mean cost per painting of the completed clean runs (the active level, the active cost)
   const byM = {};
   DATA.liveRuns.forEach(r => { if (costVal(r) != null && (st.lvl === "all" || r.level === st.lvl)) (byM[r.key] ||= []).push(costVal(r)); });
-  if ($("liveCostTitle")) $("liveCostTitle").textContent = `8b. ${costWord()} Model API Cost per Painting · ${st.lvl === "all" ? "all levels" : st.lvl} (±SE)`;
+  if ($("liveCostTitle")) $("liveCostTitle").textContent = `Cost per painting · ${st.lvl === "all" ? "all levels" : st.lvl} (±SE)`;
   const items = Object.entries(byM).map(([k, cs]) => ({ key: k, cost: mean(cs), se: sem(cs), n: cs.length })).sort((a,b)=>a.cost-b.cost);
   if (!items.length) { $("chLiveCost").innerHTML = '<div class="empty">No completed clean runs with a cost at this level.</div>'; }
   else {
@@ -1965,5 +1979,15 @@ document.querySelectorAll("[data-pre]").forEach(b => b.onclick = () => {
 })();
 rebuildJudges();
 renderAll();
+})();
+</script><script>
+(function(){
+  // the level switch stays in view; everything else is under Options
+  var h = document.querySelector("h1"), lv = document.getElementById("lvlSeg"), b = document.getElementById("optBtn"), box = document.getElementById("optBox");
+  if (h && lv) h.insertBefore(lv, b);
+  b.onclick = function(){ box.hidden = !box.hidden; b.classList.toggle("on", !box.hidden); };
+  // chart labels a size larger (the charts scale with the page; their own sizes were set for Studio's small type)
+  function grow(){ document.querySelectorAll("svg.chart text:not([data-g])").forEach(function(t){ var f = parseFloat(t.getAttribute("font-size")); t.setAttribute("data-g", "1"); if (f) t.setAttribute("font-size", (f * 1.18).toFixed(1)); }); }
+  grow(); new MutationObserver(grow).observe(document.body, { childList: true, subtree: true });
 })();
 </script></body></html>

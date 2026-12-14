@@ -15,7 +15,7 @@ Outputs (rewritten every run, so a rerun after the last runs refreshes everythin
   docs/img/benchmark-overview.webp                    Prout and Manet: original, Auto 0.6, top L4 paintings
   docs/img/bench-06-*.{webp,gif}                      bench README: the 12-painter Prout grid, what each level gets, Neon L1-L4,
                                                       one run's test looks, and screenshots of the Graphs panels
-  demos/bench-06/{index,sources,graphs}.html + img/   GitHub Pages snapshot (graphs.html = sanitized Studio Graphs)
+  demos/bench-06/{sources,graphs}.html               GitHub Pages (graphs.html = Studio Graphs); the Viewer via build-pages06.py
   <post>/data/bench-06.json, <post>/images/v06/benchmark-overview.webp   Part 3 post data (with --post)
 
 Usage:
@@ -48,7 +48,7 @@ DEFAULT_POST = MAIN.parent / "websites/samjackson.org.worktrees/06-release-docs/
 
 CORE5 = [  # subject id, short id, title, target file (repo-relative), credit (from bench/PICTURES.md only)
     ("mittens-closeup-qs", "mittens", "Mittens", "data/handoff/sources/mittens-closeup.png",
-     "photo by Sam Jackson, made into a watercolour image with an image generator"),
+     "photo by Sam Jackson made into a watercolour image with an image generator"),
     ("turner-esseillon-qs", "turner", "Turner · L'Esseillon", "data/studio/img/turner-esseillon.jpg",
      "Joseph Mallord William Turner, The Fort of L'Esseillon, Val de la Maurienne, France, 1835–36 · The Metropolitan Museum of Art"),
     ("manet-morisot-fan-crop-qs", "manet", "Manet · Morisot", "data/studio/img/manet-morisot-fan-crop.jpg",
@@ -58,6 +58,12 @@ CORE5 = [  # subject id, short id, title, target file (repo-relative), credit (f
     ("white-ships-1488-qs", "ships", "Sargent · White Ships", "data/studio/img/white-ships-1488.jpg",
      "John Singer Sargent, White Ships, 1908 · Brooklyn Museum"),
 ]
+SOURCE_URL = {   # the museum pages in bench/PICTURES.md
+    "turner-esseillon-qs": "https://www.metmuseum.org/art/collection/search/343384",
+    "manet-morisot-fan-crop-qs": "https://www.artic.edu/artworks/18667",
+    "prout-laundresses-qs": "https://www.nga.gov/artworks/70364-laundresses-wasserturm-nuremberg",
+    "white-ships-1488-qs": "https://www.brooklynmuseum.org/objects/20397",
+}
 GENERATED = {"mittens-closeup-qs"}   # targets made with an image generator (bench/PICTURES.md): called "Target", not "Original"
 
 
@@ -979,126 +985,29 @@ def bench_pictures(d):
 
 # ------------------------------------------------------------------ Pages
 
-NAV_CSS = """:root{color-scheme:dark;--bg:#1c1c1f;--panel:#26262a;--bd:#3a3a42;--tx:#f4f4f5;--mut:#a1a1aa;--acc:#ffb27a}
-  .nav{position:fixed;top:0;left:0;right:0;height:38px;background:#262629;border-bottom:1px solid #3f3f46;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:99;font-size:13px}
-  .nav a{color:var(--mut);text-decoration:none;padding:10px 0}
-  .nav a.on{color:#fff;border-bottom:2px solid var(--acc)}"""
+NAV_CSS = """:root{color-scheme:dark;--bg:#3a3a3d;--panel:#29292c;--bd:#55555c;--tx:#f4f4f5;--mut:#a9a9b1;--acc:#ffb27a}
+  .nav{position:fixed;top:0;left:0;right:0;height:38px;z-index:9999;display:flex;align-items:center;gap:20px;padding:0 14px;background:#232326;border-bottom:1px solid #111;font:600 14px/38px -apple-system,system-ui,sans-serif;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .nav a{color:#d2d2d7;text-decoration:none}.nav a:hover{color:#fff}
+  .nav .brand{color:#fff;font-weight:700}.nav .on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  .nav .ext{margin-left:auto;font-weight:500}
+  @media (max-width:640px){.nav{gap:14px;padding:0 10px;font-size:13px}.nav .long{display:none}}"""
+README_URL = "https://github.com/sabj/unpainting/tree/main/bench#readme"   # Pages deploys from main
 
 
 def nav(on):
-    tabs = [("index.html", "Viewer"), ("graphs.html", "Graphs"), ("sources.html", "Sources &amp; Elo")]
+    tabs = [("index.html", "Viewer"), ("graphs.html", "Graphs"), ("sources.html", 'Sources<span class="long"> &amp; Elo</span>')]
     on_attr = 'class="on" '
-    a = "".join(f'\n  <a {on_attr if f == on else ""}href="./{f}">{t}</a>' for f, t in tabs)
-    return (f'<nav class="nav">\n  <strong>Unpainting 0.6 Benchmark</strong>{a}\n'
-            f'  <a href="https://github.com/sabj/unpainting/blob/0.6/bench/README.md" style="margin-left:auto">Docs &amp; Replicate ↗</a>\n</nav>')
+    a = "".join(f'<a {on_attr if f == on else ""}href="./{f}">{t}</a>' for f, t in tabs)
+    return (f'<nav class="nav"><a class="brand" href="./index.html">Unpainting 0.6<span class="long"> benchmark</span></a>{a}'
+            f'<a class="ext" href="{README_URL}"><span class="long">Benchmark </span>README ↗</a></nav>')
 
 
 def pages(d, images=True):
-    img = PAGES / "img"
+    """Sources & Elo and Graphs. The Viewer (index.html, data.js, img/) is build-pages06.py's, run from here."""
     if images:
-        if img.is_dir():
-            shutil.rmtree(img)
-        img.mkdir(parents=True)
-    removed = d.fair.get("dropped", [])
-    viewer = []
-    for sid, short, title, orig_rel, credit in CORE5:
-        if images:
-            save_webp(MAIN / orig_rel, img / f"{short}--original.webp", 840, 84)
-        auto = next(p for p in d.rows if p.get("auto") and p["subject"] == sid)
-        if images and painting_png(auto):
-            save_webp(painting_png(auto), img / f"{short}--auto--Auto.webp", 720, 80)
-        cards = []
-        for p in d.rows:
-            if p["subject"] != sid or p.get("auto"):
-                continue
-            pl = d.players.get((p["author"], p["level"]))
-            fn = f"{short}--{p['author']}--{p['level']}.webp"
-            png = None if p.get("failed") else painting_png(p)
-            if images and png:
-                save_webp(png, img / fn, 720, 80)
-            if not p.get("failed") and not png:
-                warn(f"{p['id']}: no local painting.png for the Viewer")
-            cards.append({
-                "label": f"{pl['label'] if pl else p['author']} · {p['level']}", "level": p["level"],
-                "img": f"./img/{fn}" if png else None, "failed": bool(p.get("failed")),
-                "elo": pl["h2h"]["c"]["elo"] if pl else None, "q": pl["h2h"]["q"]["elo"] if pl else None,
-                "p": pl["h2h"]["p"]["elo"] if pl else None,
-                "w": (p.get("quality") or {}).get("winPct"),
-            })
-        cards.sort(key=lambda c: -(c["elo"] or 0))
-        gone = [x for x in removed if x["id"].startswith(short + "--")]
-        viewer.append({"id": sid, "title": title, "credit": credit, "ref": ref_name(sid), "orig": f"./img/{short}--original.webp",
-                       "auto": f"./img/{short}--auto--Auto.webp", "cards": cards,
-                       "removed": len(gone), "removedWhy": dict(Counter(x["why"] for x in gone))})
+        import subprocess
+        subprocess.run([sys.executable, str(Path(__file__).with_name("build-pages06.py"))], check=True)
     c = d.counts()
-    note = (f"{c['models']} model paintings ({c['failed']} failure, a lost match), {c['vsAuto']} matches against Auto, {c['h2h']} "
-            f"head-to-head. Numbers on a card are its painter's Elo at that level (Auto 0.6 = 1000); 'won N% vs Auto' is "
-            f"this painting's share of quality readings won against Auto's painting. Superseded runs are removed and not shown.")
-    vhtml = f'''<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Unpainting 0.6 Benchmark · Viewer</title>
-<style>
-  {NAV_CSS}
-  *{{box-sizing:border-box}}
-  body{{margin:0;padding-top:46px;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,sans-serif}}
-  .bar{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--bd);position:sticky;top:38px;z-index:50}}
-  .btn{{background:#323238;color:#e4e4e7;border:1px solid #484852;border-radius:6px;padding:5px 11px;cursor:pointer;font-size:12.5px}}
-  .btn.on{{background:var(--acc);color:#18181b;border-color:var(--acc);font-weight:600}}
-  .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;padding:14px 16px}}
-  .card{{background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}}
-  .card.ref{{border-color:var(--acc)}}
-  .card img{{width:100%;aspect-ratio:4/3;object-fit:contain;background:#141416;cursor:zoom-in}}
-  .card .fail{{width:100%;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;background:#141416;color:var(--mut);font-size:12.5px;padding:12px;text-align:center}}
-  .sec-hd{{padding:14px 16px 4px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);display:flex;align-items:center;gap:10px}}
-  .sec-hd::after{{content:"";flex:1;height:1px;background:var(--bd)}}
-  .ref-grid{{display:grid;grid-template-columns:repeat(2,minmax(260px,380px));gap:14px;padding:6px 16px 12px}}
-  .meta{{padding:9px 11px;display:flex;flex-direction:column;gap:3px}}
-  .nm{{font-weight:700;font-size:13.5px;color:#fff;line-height:1.25}}
-  .sc{{font-size:12.5px;color:#d4d4d8;line-height:1.25}}
-  .sc b{{color:var(--acc);font-weight:700}}
-  .note{{padding:8px 16px 0;color:var(--mut);font-size:12.5px;max-width:1100px}}
-  #lb{{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:999;cursor:zoom-out}}
-  #lb img{{max-width:94vw;max-height:86vh;object-fit:contain}}
-</style></head><body>
-{nav("index.html")}
-<div class="bar" id="subjBar"></div>
-<p class="note">{html.escape(note)}</p>
-<div class="sec-hd">Reference · Original or target &amp; Auto 0.6</div><div class="ref-grid" id="refGrid"></div><div class="sec-hd">Models · ranked by Combined Elo</div><div class="grid" id="grid"></div>
-<p class="note" id="removed"></p>
-<div id="lb" onclick="this.style.display='none'"><img id="lbImg"><div id="lbCap" style="color:#e4e4e7;font-size:13px"></div></div>
-<script>
-const DATA = {json.dumps(viewer, ensure_ascii=False)};
-const LV = ["ALL","L4","L3","L2","L1"];
-const _qp = new URLSearchParams(location.search || location.hash.replace(/^#/, ""));
-const _s = _qp.get("s") || _qp.get("subject");
-let cur = Math.max(0, DATA.findIndex(d => d.id === _s));
-let lvl = LV.includes((_qp.get("lvl") || _qp.get("level") || "").toUpperCase()) ? (_qp.get("lvl") || _qp.get("level")).toUpperCase() : "ALL";
-function syncUrl(){{ try{{ const u=new URLSearchParams(); u.set("s",DATA[cur].id); if(lvl!=="ALL") u.set("lvl",lvl); history.replaceState(null,"","?"+u.toString()); }}catch(e){{}} }}
-function esc(s){{ return String(s).replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}})[c]); }}
-function render() {{
-  const s = DATA[cur];
-  document.getElementById("subjBar").innerHTML = DATA.map((x, i) => `<button class="btn ${{i===cur?'on':''}}" onclick="cur=${{i}};render()">${{esc(x.title)}}</button>`).join("")
-    + `<span style="margin-left:auto;color:var(--mut);font-size:12px">Level:</span>`
-    + LV.map(l => `<button class="btn ${{l===lvl?'on':''}}" onclick="lvl='${{l}}';render()">${{l}}</button>`).join("");
-  document.getElementById("refGrid").innerHTML =
-    `<div class="card ref"><img src="${{s.orig}}" data-cap="${{esc(s.ref + ' · ' + s.title + ' (' + s.credit + ')')}}"><div class="meta"><span class="nm">${{s.ref}} · ${{esc(s.title)}}</span><span class="sc"><b>Reference</b> · ${{esc(s.credit)}}</span></div></div>`
-  + `<div class="card ref"><img src="${{s.auto}}" data-cap="Auto 0.6 · Elo 1000"><div class="meta"><span class="nm">Auto 0.6 (house baseline)</span><span class="sc"><b>1000</b> by definition · $0 API</span></div></div>`;
-  let h = "";
-  for (const c of s.cards.filter(c => lvl === "ALL" || c.level === lvl)) {{
-    const sc = c.elo == null ? "not on the ladder" : `<b>${{c.elo}}</b> Combined · Q ${{c.q}} · P ${{c.p}}` + (c.w != null ? ` · won ${{Math.round(c.w)}}% vs Auto` : "");
-    const pic = c.img ? `<img loading="lazy" src="${{c.img}}" data-cap="${{esc(c.label + ' · Combined ' + c.elo)}}">` : `<div class="fail">${{c.failed ? "Failed run (no painting): counts as a lost match" : "painting not found"}}</div>`;
-    h += `<div class="card">${{pic}}<div class="meta"><span class="nm">${{esc(c.label)}}</span><span class="sc">${{sc}}</span></div></div>`;
-  }}
-  document.getElementById("grid").innerHTML = h;
-  document.getElementById("removed").textContent = s.removed ? `Removed, not shown: ${{Object.entries(s.removedWhy).map(([w,n]) => n + " " + w).join("; ")}}.` : "";
-  syncUrl();
-}}
-document.addEventListener("click", e => {{ const im = e.target.closest("img[data-cap]"); if (!im) return; document.getElementById("lbImg").src = im.src; document.getElementById("lbCap").textContent = im.dataset.cap; document.getElementById("lb").style.display = "flex"; }});
-render();
-</script></body></html>'''
-    (PAGES / "index.html").write_text(vhtml)
 
     # Sources & Elo
     def rows(pls, key):
@@ -1117,13 +1026,18 @@ render();
     if d.effort:
         eff = "".join(f"<tr><td>{html.escape(cc['model'])}</td><td>{cc['effort']}</td><td>{cc['paintings']}</td><td><strong>{fmt_ci(cc['c'])}</strong></td>"
                       f"<td>{cc['q']['elo']}</td><td>{cc['p']['elo']}</td><td>{money(cc.get('costUSD'))}</td></tr>" for cc in d.effort["cells"])
-    src_cards = "".join(f'<div class="card"><img src="./img/{short}--original.webp"><div class="meta"><span class="nm">{ref_name(sid)} · {html.escape(title)}</span>'
-                        f'<span class="sc">{html.escape(credit)}</span></div></div>' for sid, short, title, _, credit in CORE5)
+    src_cards = "".join(
+        f'<div class="card"><a href="./index.html?s={sid}"><img src="./img/{short}/target.webp" alt="{html.escape(title)}"></a>'
+        f'<div class="meta"><span class="nm">{ref_name(sid)} · {html.escape(title)}</span>'
+        f'<span class="sc">{html.escape(credit)}' + (f' · <a href="{SOURCE_URL[sid]}">source</a>' if sid in SOURCE_URL else "")
+        + '</span></div></div>' for sid, short, title, _, credit in CORE5)
+    why = Counter(x["why"] for x in d.fair.get("dropped", []))
+    dropped = "; ".join(f"{n} {w}" for w, n in why.most_common())
     shtml = f'''<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Unpainting 0.6 Benchmark · Sources &amp; Elo</title>
+<title>Unpainting 0.6 benchmark · Sources &amp; Elo</title><link rel="icon" href="data:,">
 <style>
   {NAV_CSS}
   body{{margin:0;padding:54px 20px 40px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,sans-serif;max-width:1200px;margin-inline:auto}}
@@ -1133,6 +1047,7 @@ render();
   .meta{{padding:8px 10px;display:flex;flex-direction:column;gap:2px}}
   .nm{{font-weight:600;font-size:13px}}.sc{{font-size:11.5px;color:var(--mut)}}
   .mut{{color:var(--mut);margin-top:-6px}}
+  a{{color:var(--acc)}}
   table{{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--bd);border-radius:8px;overflow:hidden;font-size:13px;margin-bottom:26px}}
   th,td{{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left}}
   th{{background:#2f2f35;color:var(--mut);font-weight:600}}
@@ -1140,9 +1055,11 @@ render();
 {nav("sources.html")}
 <h2>Core 5 pictures</h2>
 <div class="grid">{src_cards}</div>
+<p class="mut">Rights and sizes: <a href="https://github.com/sabj/unpainting/blob/main/bench/PICTURES.md">bench/PICTURES.md</a>. Click a picture to see its paintings.</p>
 <h2>L4 leaderboard (medium effort)</h2>
 <p class="mut">Head-to-head ladder, Auto 0.6 = 1000. One match per painting, worth its share of readings won; {c['vsAuto']} matches against Auto and {c['h2h']} head-to-head. A failed run counts as a lost match. {COMBINED}</p>
 <table><thead>{head}</thead><tbody>{rows(l4, "h2h")}</tbody></table>
+<p class="mut">Removed from the fair set, not shown anywhere here: {dropped}.</p>
 <h2>Every cell (head-to-head ladder)</h2>
 <table><thead>{head}</thead><tbody>{rows(allp, "h2h")}</tbody></table>
 <h2>vs-Auto-only ladder</h2>
@@ -1154,27 +1071,99 @@ render();
 </body></html>'''
     (PAGES / "sources.html").write_text(shtml)
 
-    # Graphs: Studio's Graphs page (it reads the same fair file), with the Pages nav and no local paths
+    # Graphs: Studio's Graphs page (it reads the same fair file), made easier to read for a newcomer
     if STUDIO_GRAPHS.is_file():
         if os.path.getmtime(STUDIO_GRAPHS) < os.path.getmtime(FAIR):
             warn(f"Studio Graphs ({time.ctime(os.path.getmtime(STUDIO_GRAPHS))}) is older than the fair file; rebuild it "
                  f"(python3 data/studio/graphs/make.py) and rerun this script")
-        g = STUDIO_GRAPHS.read_text()
-        nav_g = nav("graphs.html").replace('<nav class="nav">', '<nav class="nav" style="position:fixed;top:0;left:0;right:0;height:38px;background:#262629;border-bottom:1px solid #3f3f46;display:flex;align-items:center;gap:18px;padding:0 16px;z-index:9999;font:500 13px/1 system-ui,-apple-system,sans-serif;color:#e4e4e7">')
-        nav_g = nav_g.replace('class="on" href', 'style="color:#fff;text-decoration:none;border-bottom:2px solid #ffb27a;padding:10px 0" href').replace('<a href', '<a style="color:#a1a1aa;text-decoration:none" href').replace(
-            '" style="margin-left:auto">', '">').replace('style="color:#a1a1aa;text-decoration:none" href="https://', 'style="margin-left:auto;color:#a1a1aa;text-decoration:none" href="https://')
-        banner = ('<div style="margin:0;padding:8px 16px;background:#2a2622;color:#e4d9c8;font:13px/1.4 system-ui,'
-                  '-apple-system,sans-serif;border-bottom:1px solid #3f3f46">Studio\'s analysis view of the same fair run set and '
-                  'head-to-head ladder (tables on <a href="./sources.html" style="color:#ffb27a">Sources &amp; Elo</a>). '
-                  'The "C (old gated)" option is the retired score.<br><b>Start with panel 0 (the ladder) and 5a. The rest is for '
-                  'digging.</b> The effort chart (2b) is an illustration from superseded runs (no starting pictures).</div>')
-        g = re.sub(r"<nav\b[^>]*>.*?</nav>", "", g, flags=re.S)
-        g = re.sub(r"<body([^>]*)>", lambda m: f"<body{m.group(1)}>\n{nav_g}\n{banner}", g, count=1)
-        g = re.sub(r"/Users/[^\"'<\s]+", "<local>", g)
-        g = g.replace('<script src="../nav.js"></script>', "")
-        (PAGES / "graphs.html").write_text(g)
+        (PAGES / "graphs.html").write_text(graphs_page(STUDIO_GRAPHS.read_text()))
     else:
         warn(f"{STUDIO_GRAPHS} missing: graphs.html left as it was")
+
+
+GRAPH_TITLES = [   # (Studio text, Pages text); each must be found, so a Studio change shows up here
+    ("<title>0.6 Benchmark Graphs</title>", '<title>Unpainting 0.6 benchmark · Graphs</title><link rel="icon" href="data:,">'),
+    ("<span>0. Elo (Auto 0.6 = 1000; head-to-head ladder)</span>", "<span>Elo by model, Auto 0.6 = 1000</span>"),
+    ("<span>1. Family × Level</span>", "<span>Elo by model and level</span>"),
+    ("<span>2. Autonomy &amp; Effort Scaling</span>", "<span>Level and effort</span>"),
+    ("2a. Autonomy Trajectory (", "By level ("), (" · med effort: L1 → L2 → L3 → L4)", ", medium effort)"),
+    ("2b. Effort Trajectory (", "By effort ("), (" · L4: low → med → high → xhigh)", ", L4, older runs)"),
+    ("`3a. ${costWord()} Cost vs. Score (Pareto)`", "`Cost per painting vs Elo`"),
+    ("3a. Wait-Free Cost vs. Score (Pareto)", "Cost per painting vs Elo"),
+    ("<span>3b. Quality vs. Human-ness</span>", "<span>Quality vs process</span>"),
+    ("<span>5. Model Leaderboard (95% Bootstrap CI) &amp; Compact Painting Heatmap</span>", "<span>Each model's paintings</span>"),
+    ("5a. Model Leaderboard <span", "Rating and paintings <span"),
+    ("5b. Model × Painting Heatmap (Core-5 × Model matrix)", "Elo per picture"),
+    ("<span>6. L4b \"Open-Book Optimizer\" vs. Honest L4 &amp; Auto 0.6</span>", "<span>L4b open-book control</span>"),
+    ("<span>7. Autonomy Lanes (L1–L4 &amp; Ext 10) &amp; Per-Judge Bias Audit</span>", "<span>Levels in detail and judges</span>"),
+    ("7a. Score by Model &amp; Autonomy Lane (95% CI · hollow = completed-only · faded = partial cohort)", "Score by model and level"),
+    ("7b. Per-Judge Scoring Comparison (C formula)", "Per judge"),
+    ("<span>8. Reference &amp; Audits · Published 0.2.1 V1→V5 · Failure Audit (", "<span>History, cost and failures ("),
+    (') · API Cost &amp; Auto Complexity (<span id="autoCnt"></span>)</span>', ')<span id="autoCnt" hidden></span></span>'),
+    ("· full Core-5 view: head-to-head ladder (model-vs-model + vs-Auto matches); narrower views: matches vs Auto only · sorted by",
+     "· matches vs Auto and head-to-head on the full Core 5 view, vs Auto only on narrower views · sorted by"),
+    ("family = mean of its full-cohort models · s subjects · m models · faded = partial cohort",
+     "family row = mean of its models · s = pictures, m = models · faded = not every picture"),
+    ("Each line is one matched-subject cohort · ±1 SE · tiers with fewer than 3 subjects are not drawn",
+     "±1 SE · a point needs 3 or more pictures"),
+    ('s += `<text x="${padL+5}" y="${(gy+12).toFixed(1)}" fill="#ff8a80" font-size="9.5">H ≥ ${st.gateF}% gate · applied per painting</text>`;', ""),
+    ('s += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W-padR}" y2="${gy.toFixed(1)}" stroke="#ff8a80" stroke-width="1.4" stroke-dasharray="4,3"/>`;\n  ', ""),
+    ("8a. Published 0.2.1 Round Progression (V1 → V5 · J1 Panel)", "0.2.1 rounds"),
+    ("`8b. ${costWord()} Model API Cost per Painting", "`Cost per painting"),
+    ("8c. Auto 0.6 Complexity by Painting", "Auto 0.6 by picture"),
+    ("8d. Failures and runs that lost every reading", "Failures and runs that lost every reading"),
+]
+GRAPH_CSS = """
+body{font-size:14px;max-width:1680px;padding:6px 10px 24px}
+h1{font-size:18px;margin:4px 0 4px;gap:10px}
+h1 .seg button{font-size:13px;padding:3px 9px}
+.lead{margin:0 0 8px;color:var(--dim);font-size:13.5px}
+#optBox{margin-bottom:8px}
+.controls{position:static;box-shadow:none;margin-bottom:0}
+.panel{padding:7px 10px;margin-bottom:8px}.grid{gap:8px;margin-bottom:8px}
+.panel h2{font-size:16px}details.fold>summary{font-size:15px}
+.panel h3,details.fold h3{font-size:14px!important}
+.cap{font-size:12.5px}
+table{font-size:13.5px}th{font-size:12.5px}th,td{padding:3px 7px}
+table.hm{font-size:13px}table.hm th,table.hm th.rowh{font-size:12.5px}table.hm td{min-width:44px;padding:3px 5px}
+.seg button,.btn{font-size:12.5px;padding:3px 8px}.chip{font-size:12px}.clbl{font-size:11px}
+#tip{font-size:13px}
+.matrix-meter{width:150px;height:26px}
+@media(max-width:640px){table.elo td .ci{display:none}.matrix-meter{width:116px;height:20px}}
+"""
+GRAPH_JS = """<script>
+(function(){
+  // the level switch stays in view; everything else is under Options
+  var h = document.querySelector("h1"), lv = document.getElementById("lvlSeg"), b = document.getElementById("optBtn"), box = document.getElementById("optBox");
+  if (h && lv) h.insertBefore(lv, b);
+  b.onclick = function(){ box.hidden = !box.hidden; b.classList.toggle("on", !box.hidden); };
+  // chart labels a size larger (the charts scale with the page; their own sizes were set for Studio's small type)
+  function grow(){ document.querySelectorAll("svg.chart text:not([data-g])").forEach(function(t){ var f = parseFloat(t.getAttribute("font-size")); t.setAttribute("data-g", "1"); if (f) t.setAttribute("font-size", (f * 1.18).toFixed(1)); }); }
+  grow(); new MutationObserver(grow).observe(document.body, { childList: true, subtree: true });
+})();
+</script>"""
+
+
+def graphs_page(g):
+    """Studio's Graphs page for Pages: the Pages nav, plain titles, larger type, the expert controls under Options."""
+    for old, new in GRAPH_TITLES:
+        if old not in g:
+            warn(f"graphs: Studio text not found, title left as Studio has it: {old[:60]}")
+        g = g.replace(old, new)
+    g = g.replace('<script src="../nav.js"></script>', "")
+    g = re.sub(r"<!--.*?-->", "", g, flags=re.S)
+    g = g.replace("</style></head>", GRAPH_CSS + "</style><style>" + NAV_CSS + "</style></head>", 1)
+    h1 = re.search(r"<h1>.*?</h1>", g, flags=re.S)
+    g = g.replace(h1.group(0), '<h1>How the models compare <span id="srcPill" class="pill base" hidden></span>'
+                  '<button class="btn" id="optBtn">Options</button></h1>\n'
+                  '<p class="lead">Elo against Auto 0.6, which is 1000. Every painting played Auto and other models\' '
+                  'paintings of the same picture. Hover a point for details.</p>', 1)
+    i, j = g.index('<p class="exnote" id="exclNote">'), g.index('<p id="takeaways"')
+    g = g[:i] + '<div id="optBox" hidden>' + g[i:j].rstrip() + "</div>\n\n" + g[j:]
+    g = re.sub(r"<body([^>]*)>", lambda m: f"<body{m.group(1)}>\n{nav('graphs.html')}", g, count=1)
+    g = g.replace("</body>", GRAPH_JS + "</body>", 1)
+    g = re.sub(r"/Users/[^\"'<\s]+", "<local>", g)
+    return g
 
 
 # ------------------------------------------------------------------ Part 3 post data
