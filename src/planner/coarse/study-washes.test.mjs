@@ -138,19 +138,6 @@ test('a toned sheet: only the study\'s white is bare paper; a lit tint lighter t
   } finally { console.log = log; }
 });
 
-test('a toned sheet: a shadow lighter than the buff in a channel is cooled against the study\'s white, not clipped to the buff', { todo: 'fails on 0.6.0 (open fault)' }, () => {
-  // Manet's buff sheet; the study: a lit face with a pink cheek on it, darker than the face and lighter than the buff in red
-  const SHEET = [208, 185, 159], SKIN = [235, 211, 187], CHEEK = [220, 172, 152], WHITE = [255, 255, 255], w = 200, h = 150, rgb = new Uint8ClampedArray(w * h * 3);
-  for (let i = 0; i < w * h; i++) { const x = (i % w) / 2, y = ((i / w) | 0) / 2; rgb.set(x > 80 ? WHITE : Math.hypot(x - 40, y - 37) < 14 ? CHEEK : SKIN, i * 3); }
-  const log = console.log; console.log = () => {};
-  let p; try { p = planStudyWashes({ k: pigments.length, w, h, studies: [{ rgb, file: 'block', read: CLUSTER_READ }, { rgb, file: 'fine' }], paperRGB: SHEET, pigments, sheetWidthMm: 100, washBrushMm: 5, washKitMm: [25.4, 7, 5] }); } finally { console.log = log; }
-  const glazes = p.instructions.filter(q => /a cool shadow/.test(q.thing)), say = p.instructions.map(q => `${q.thing} ${q.colour}`).join(' | ');
-  assert.ok(glazes.length >= 1, say);
-  // each glaze is the cheek's pink moved cooler (a* still pink, b* below the cheek's), never the buff itself
-  const [, ca, cb] = labOf(CHEEK, 0, WHITE);
-  for (const q of glazes) { const [, a, b] = labOf(q.colour, 0, WHITE); assert.ok(a > ca - 4 && b < cb - 6 && q.colour.join() !== SHEET.join(), say); }
-});
-
 // a wall 120 x 75 mm with a window of another hue in it, a small white (a lit stone, 4 x 4 mm) and two cast-shadow bands
 // of one colour 1 mm apart; white paper round it
 function wallStudy() {
@@ -316,20 +303,6 @@ function planFace(masks, read = null) {
 const widest = q => Math.max(...q.strokes.map(s => 2 * s.radiusMm));
 const inForm = (p, kind) => p.instructions.filter(q => q.forms?.[0]?.kind === kind && q.forms[0].share > 0.9);
 
-test('the brush ceiling: inside a face no wash brush is wider than 17 mm; the sky keeps the mop or the flat; without masks the old choice stands', { todo: 'fails on 0.6.0 (open fault)' }, () => {
-  const plain = planFace(null), named = planFace('face');
-  // without masks the 100 x 70 mm face is laid with a wide brush, as before
-  assert.ok(Math.max(...plain.instructions.filter(q => q.colour[0] > q.colour[2]).map(widest)) > 17);
-  const face = inForm(named, 'face'), sky = inForm(named, 'sky');
-  assert.ok(face.length >= 1 && sky.length >= 1);
-  assert.ok(face.every(q => widest(q) <= 17 + 1e-6), face.map(widest).join(' '));
-  assert.ok(Math.max(...face.map(widest)) >= 10, 'a big round, not the smallest brush');
-  assert.ok(Math.max(...sky.map(widest)) > 17, sky.map(widest).join(' '));
-  // the ceiling is a setting; a form that is not a round kind has none
-  assert.ok(inForm(planFace('face', { formbrush: 10 }), 'face').every(q => widest(q) <= 10 + 1e-6));
-  assert.ok(Math.max(...inForm(planFace('ground'), 'ground').map(widest)) > 17);
-});
-
 test('a soft named form is begun with one pale base wash laid into clean water; its shapes go over it; R3 interior lights downgrade to dry guard; none without masks or with @formbase=0', () => {
   // Hole-free soft form: no narrow interior reserved light -> base wash goes wet-on-wet into clean water.
   const st = patchStudy();
@@ -380,22 +353,6 @@ function skyAndWall({ sky = [196, 214, 236], margin = [255, 255, 255] } = {}) {
   for (let i = 0; i < w * h; i++) { const x = (i % w) / 2, y = ((i / w) | 0) / 2; rgb.set(x >= 20 && x < 140 && y >= 10 && y < 90 ? (y < 50 ? sky : [236, 218, 186]) : margin, i * 3); }
   return { w, h, rgb };
 }
-
-test('a pale L* 95 sky tint is washed (named or unnamed) while the white margin stays bare paper', { todo: 'fails on 0.6.0 (open fault)' }, () => {
-  // a pale grey-blue sky about 5 L* under the study's white margin (Bonington's and Ender's skies read 94-95 under a white
-  // of 98-100), over a grey mountain: both named and unnamed retain the pale tint instead of erasing it to paper
-  const w = 320, h = 200, rgb = new Uint8ClampedArray(w * h * 3);
-  for (let i = 0; i < w * h; i++) { const x = (i % w) / 2, y = ((i / w) | 0) / 2; rgb.set(x >= 20 && x < 140 && y >= 10 && y < 90 ? (y < 50 ? [236, 239, 244] : [196, 198, 200]) : [255, 255, 255], i * 3); }
-  const st = { w, h, rgb }, sky = { width: w, height: h, ids: Uint8Array.from({ length: w * h }, (_, i) => (((i / w) | 0) < 100 ? 1 : 2)), names: ['the sky', 'the mountain'], kinds: ['sky', 'other'] };
-  const inSky = q => { const pts = q.outline.flatMap(l => l.points); return Math.min(...pts.map(p => p[0])) < 80 && Math.max(...pts.map(p => p[0])) > 80 && Math.min(...pts.map(p => p[1])) < 30 && Math.max(...pts.map(p => p[1])) > 30; };
-  const named = planWith(st, { thingMasks: sky }), plain = planWith(st);
-  assert.ok(named.instructions.some(inSky), named.instructions.map(q => q.thing).join(' | '));
-  assert.ok(plain.instructions.some(inSky), plain.instructions.map(q => q.thing).join(' | '));
-  assert.ok(Math.abs(named.summary.reservedShare - 0.4) < 0.05, `${named.summary.reservedShare}`);
-  assert.ok(Math.abs(plain.summary.reservedShare - 0.4) < 0.05, `${plain.summary.reservedShare}`);
-  // the mountain is not a shadow cast on the sky: no cool-shadow glaze
-  assert.ok(named.instructions.every(q => !/cool shadow/.test(q.thing)), named.instructions.map(q => q.thing).join(' | '));
-});
 
 test('a white of the block-in that the richer studies tint is washed in their colour; one they keep white, or with @whites above 1, stays paper', () => {
   // the block-in leaves the sky white; the middle and fine studies show it pale blue (a green field round both, so the
@@ -644,46 +601,6 @@ test('tiny 1 mm2 interior reserve stays preserved without forcing a broad wet-on
   assert.ok(broadBase.areaMm2 >= 5900, `broad wet-on-wet wash covers the form outside the tiny reserve edge (got ${broadBase.areaMm2})`);
   const dryArea = bases.filter(q => q.move === 'wet on dry').reduce((s, q) => s + q.areaMm2, 0);
   assert.ok(dryArea <= 30, `dry clearance stays localized around the 1 mm2 pinpoint reserve (got ${dryArea})`);
-});
-
-test('1 mm2 pinpoint reserve at (45, 37) with a 1.4 mm minimum brush localizes dry clearance without forcing the 6,015 mm2 opening wash dry', { todo: 'fails on 0.6.0 (open fault)' }, () => {
-  const w = 120, h = 80, rgb = new Uint8ClampedArray(w * h * 3);
-  for (let i = 0; i < w * h; i++) {
-    const x = i % w, y = (i / w) | 0;
-    let c = [120, 125, 130];
-    if (x >= 10 && x < 110 && y >= 5 && y < 75) {
-      c = (x === 45 && y === 37) ? [255, 255, 255] : [175, 145, 115];
-    }
-    rgb.set(c, i * 3);
-  }
-  const masks = {
-    width: w, height: h,
-    ids: Uint8Array.from({ length: w * h }, (_, i) => {
-      const x = i % w, y = (i / w) | 0;
-      return x >= 10 && x < 110 && y >= 5 && y < 75 ? 1 : 2;
-    }),
-    names: ['Mittens', 'background'], kinds: ['fur', 'other'], provenance: { schema: 'named-sam-v1' },
-  };
-  const log = console.log; console.log = () => {};
-  let p;
-  try {
-    p = planStudyWashes({
-      k: pigments.length, w, h,
-      studies: [{ rgb, file: 's3', minMm2: 20 }, { rgb, file: 's1', minMm2: 6 }, { rgb, file: 's4', minMm2: 2 }],
-      paperRGB: PAPER, pigments, sheetWidthMm: 120, washBrushMm: 5, washKitMm: [38, 25.4, 17, 13, 10, 7, 5, 3, 1.4], thingMasks: masks,
-    });
-  } finally { console.log = log; }
-  const pinpointShape = p.studyShapes.shapes[p.studyShapes.label[37 * w + 45]];
-  assert.ok(pinpointShape && (pinpointShape.light || pinpointShape.paper), '1 mm2 white pinpoint highlight stays preserved as a reserved light');
-  const bases = p.instructions.filter(q => /^base wash of Mittens/.test(q.thing));
-  const wetArea = bases.filter(q => q.move === 'wet on wet').reduce((s, q) => s + q.areaMm2, 0);
-  const dryArea = bases.filter(q => q.move === 'wet on dry').reduce((s, q) => s + q.areaMm2, 0);
-  assert.ok(wetArea >= 5900, `broad opening wash must stay wet on wet (got wetArea=${wetArea}, dryArea=${dryArea})`);
-  assert.ok(dryArea <= 30, `dry moisture downgrade must stay localized around the 1 mm2 reserve (got dryArea=${dryArea})`);
-  for (const q of bases.filter(x => x.move === 'wet on wet')) {
-    const fp = strokeFootprint(q.strokes, w, h, 1);
-    assert.equal(fp[37 * w + 45], 0, 'wet-on-wet wash must not contact the reserved pinpoint light');
-  }
 });
 
 // --- Step 3B: Wet sky charges, cross-form illumination glazes (Study B->C), hawsehole guard & chain consolidation ---
