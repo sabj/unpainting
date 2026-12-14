@@ -18,12 +18,14 @@ permissions:
   contents: read
 
 jobs:
-  # The physics tests are slow on the runner's software GPU (about 25 minutes), so they run only when the physics,
-  # Paint Lab, the packages or this workflow changed, and on a run started by hand.
+  # The physics tests are slow on the runner's software GPU (about 25 minutes), so they and the Paint Lab
+  # tests run only when the physics, Paint Lab, the packages or this workflow changed. The demo tests (Spore Studies takes about 15 minutes) run only
+  # when a demo, the physics the demos paint with, the packages or this workflow changed. A run started by hand runs both.
   changes:
     runs-on: ubuntu-latest
     outputs:
       physics: ${{ steps.diff.outputs.physics }}
+      demos: ${{ steps.diff.outputs.demos }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,13 +35,16 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          shared='package(-lock)?\.json$|\.github/workflows/test\.yml$'
           if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "physics=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE" HEAD | grep -qE '^(src/physics/|demos/lab/|package(-lock)?\.json$|scripts/test-runner\.mjs$|\.github/workflows/test\.yml$)'; then
-            echo "physics=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "physics=false" >> "$GITHUB_OUTPUT"
+            echo "demos=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          changed=$(git diff --name-only "$BASE" HEAD)
+          touched() { if echo "$changed" | grep -qE "^($1|$shared)"; then echo true; else echo false; fi; }
+          echo "physics=$(touched 'src/physics/|demos/lab/|scripts/lab/|scripts/test-runner\.mjs$')" >> "$GITHUB_OUTPUT"
+          echo "demos=$(touched 'demos/|src/physics/|src/palette/|scripts/lab/sync-site-media\.mjs$')" >> "$GITHUB_OUTPUT"
 
   node:
     runs-on: ubuntu-latest
@@ -56,7 +61,7 @@ jobs:
       # the preparation scripts' Python (line tracing, study simplification); SAM's torch is left out
       - name: Python environment
         run: python3 -m venv .venv-seg && .venv-seg/bin/pip install -q numpy scipy scikit-image Pillow opencv-python-headless
-      - name: Node tests, all but the physics
+      - name: Node tests, all but the physics and Paint Lab
         run: node scripts/test-runner.mjs rest
       - name: Benchmark records and generated results
         run: npm run bench:test
@@ -81,10 +86,14 @@ jobs:
         run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
       - name: Physics tests
         run: node scripts/test-runner.mjs physics
+      - name: Paint Lab tests
+        run: node scripts/test-runner.mjs lab
 
   # Spore Studies' own suite: one serial file of about 8 min here, an
   # estimated 12-16 min on a hosted runner, in parallel with the job above.
-  fungi:
+  demos:
+    needs: changes
+    if: needs.changes.outputs.demos == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,7 +101,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 25
+      - run: npm ci --no-audit --no-fund
       - name: Generate browser media
         run: node scripts/lab/sync-site-media.mjs
+      - name: Cloud Studies tests
+        run: node --test demos/clouds/clouds.test.mjs
       - name: Spore Studies tests
         run: node --test --test-timeout=1800000 demos/fungi/mushrooms.test.mjs
