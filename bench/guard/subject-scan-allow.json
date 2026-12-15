@@ -36,6 +36,12 @@
       "rule": "name",
       "count": 3,
       "reason": "Subject registry onboarding tool: maps museum catalog metadata (medium/source records) for registered subjects; never runs in the painter."
+    },
+    {
+      "file": "scripts/fetch-inputs.mjs",
+      "rule": "hash",
+      "count": 1,
+      "reason": "The sha256 of the published inputs download, checked after fetching. It names the bundle, not a picture, and no painting code reads it."
     }
   ]
 }
