@@ -15,6 +15,7 @@ test('GPU paintings are painter processes that are not --gpu off; one over --job
   assert.deepEqual(gpuPaints(PS).map(p => p.pid), [101, 102]);
   assert.throws(() => refuseExtraGpuPaint(2, PS), /2 GPU paintings are already running \(pids 101, 102\)/);
   assert.equal(refuseExtraGpuPaint(4, PS), 2); assert.equal(gpuPaintCount(PS), 2);
+  assert.equal(refuseExtraGpuPaint(1, PS, { UNPAINT_VM_ID: 'vm-1' }), 0, 'a painting sent to a cloud VM takes no place on this GPU');
   assert.equal(refuseExtraGpuPaint(2, PS.split('\n').slice(1).join('\n')), 1);
   assert.ok(Number.isInteger(gpuPaintCount()) && gpuPaintCount() >= 0);
 });

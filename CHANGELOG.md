@@ -10,6 +10,7 @@ Cleaner washes, and the benchmark moves to Elo.
 - Outlines no longer swell into blobs, and the last stage lays a tenth as many tiny strokes, so paintings render about twice as fast.
 - Fixed a memory leak (Kasha's peak went from over 50 GB to 8 GB).
 - New Clouds demo; Layers and Paint Lab updated to 0.6.
+- Paintings can run on a cloud GPU over SSH (`UNPAINT_VM_CLI=ssh`, `harness/vm-sync.mjs`), checked on RunPod.
 
 ### How Auto improved, 0.1 → 0.6
 
