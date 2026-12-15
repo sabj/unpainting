@@ -92,7 +92,7 @@ def run(request_path, python, launcher):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('request', type=Path)
-    parser.add_argument('--python', type=Path, default=Path.home()/'.local/share/uv/tools/mflux/bin/python')
-    parser.add_argument('--launcher', type=Path, default=Path.home()/'unpainting-033/bin/one-model')
+    parser.add_argument('--python', type=Path, required=True, help='the mflux python (harness/studies.mjs qwenRoute finds it)')
+    parser.add_argument('--launcher', type=Path, required=True, help='the one-model launcher (UNPAINT_QWEN_LAUNCHER)')
     args = parser.parse_args()
     run(args.request, args.python, args.launcher)

@@ -24,3 +24,6 @@ demos/lab/media/*
 !demos/lab/media/mixing.js
 !demos/lab/media/papers.js
 !demos/lab/media/pigments.js
+
+# Private personal terms the pre-push hook checks (never committed)
+.pii-terms

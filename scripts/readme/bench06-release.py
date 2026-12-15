@@ -613,7 +613,7 @@ def overview(d, outs, subjects=OVERVIEW_SUBJECTS):
 
 # ------------------------------------------------------------------ animated process grid (Mittens, L4)
 
-AUTO052_MITTENS = Path.home() / "unpainting-clock/work/release-052/auto-runs/auto-mittens-closeup-qs"   # 0.5.2 release run (9f541bf5)
+AUTO052_MITTENS = Path(os.environ["UNPAINT_AUTO052_MITTENS"]) if os.environ.get("UNPAINT_AUTO052_MITTENS") else None   # the 0.5.2 release Auto run of Mittens (9f541bf5), for the README grid
 GRID_STEPS, GRID_MS, GRID_HOLD_MS = 40, 110, 3000
 
 
@@ -694,12 +694,12 @@ def process_grid(d, out_dir):
         ("Target", "", [MAIN / "data/handoff/sources/mittens-closeup.png"], True, None),
         ("Auto v0.6", "", f06[0], True, f06[1]),
     ]
-    a052 = AUTO052_MITTENS / "plate/painting.png"
-    if a052.is_file():
+    a052 = AUTO052_MITTENS / "plate/painting.png" if AUTO052_MITTENS else None
+    if a052 and a052.is_file():
         f052 = film(a052)
         tiles.append(("Auto v0.5.2", "", f052[0], True, f052[1]))
     else:
-        warn(f"{AUTO052_MITTENS}: no 0.5.2 Auto run; its tile is left blank")
+        warn(f"no 0.5.2 Auto run of Mittens (set UNPAINT_AUTO052_MITTENS to its run folder); its tile is left blank")
         tiles.append(("Auto v0.5.2 (missing)", "", [], True, None))
     for row in (0, 1):   # middle row: each family's flagship; bottom row: its mid tier
         for fam in GRID_FAMILIES:
