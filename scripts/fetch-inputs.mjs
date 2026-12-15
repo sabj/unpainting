@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.0/unpainting-0.6-inputs.tar.zst';
-const SHA = 'f19f70391eb4c76744135a4936356491049d2b24170ff6c87f58f8bb1b31843d';
+const SHA = 'c83c0a7b75c75e9c79e91213b9eb558aa3c46ad23af0e220ccd6a5c7be2541d5';
 const DATA = path.join(ROOT, 'data');
 const tmp = path.join(ROOT, 'work', 'unpainting-0.6-inputs.tar.zst');
 
