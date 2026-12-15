@@ -130,6 +130,7 @@ For each picture the session has 60 minutes on the clock and about ten half-size
 Needs Node 25+, Python 3.10+, `pip install -r bench/scorer/requirements.txt`, and a signed-in model CLI (`codex`, `claude`, `agy` or `muse`).
 
 ```sh
+npm run fetch-inputs   # the 15 pictures' studies, drawings and forms (300 MB)
 # 1. Prepare Auto 0.6 (once per commit)
 npm run paint -- mittens-closeup-qs prepare --level L4
 

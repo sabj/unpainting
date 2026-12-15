@@ -12,6 +12,12 @@ Cleaner washes, and the benchmark moves to Elo.
 - New Clouds demo; Layers and Paint Lab updated to 0.6.
 - Paintings can run on a cloud GPU over SSH (`UNPAINT_VM_CLI=ssh`, `harness/vm-sync.mjs`), checked on RunPod.
 
+
+### Fixes since 0.6.0
+
+- The benchmark's pictures are a release download: `npm run fetch-inputs` (300 MB, checked against `bench/inputs-manifest.json`). The harness no longer looks in a folder on the author's Mac.
+- README: the examples need Python and SAM; `--gpu off` runs on the CPU.
+
 ### How Auto improved, 0.1 → 0.6
 
 <!-- rel06:ramp:start -->

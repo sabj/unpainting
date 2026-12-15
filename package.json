@@ -11,6 +11,7 @@
     "test": "node scripts/test-runner.mjs source",
     "unpaint": "node src/painter/unpaint.mjs",
     "paint": "node harness/cli.mjs",
+    "fetch-inputs": "node scripts/fetch-inputs.mjs",
     "example": "node src/painter/run-plan.mjs examples/plans/graded-wash.json",
     "example:portrait": "node src/painter/paint-plate.mjs --image examples/targets/sargent-a-tramp.jpg --washplan examples/studies/sargent-a-tramp-study.png --drawing none --thingmasks none --width 360 --sheetmm 240 --mode fast --video 0 --out work/sargent-a-tramp",
     "example:animal": "node src/painter/paint-plate.mjs --image examples/targets/tiepolo-punchinello-camel.jpg --drawingfile examples/drawings/tiepolo-punchinello-camel --drawing first --stages none --washplan examples/studies/tiepolo-punchinello-camel-study.png --inkrecipe wash --thingmasks none --width 360 --sheetmm 152.4 --mode fast --video 0 --out work/tiepolo-punchinello-camel",

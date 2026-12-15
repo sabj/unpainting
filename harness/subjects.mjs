@@ -4,7 +4,6 @@
 // `deviations`, and every pinned input is checked against its sha256 before anything runs.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SHEET_RULE, standardSheet } from './sheet-rule.mjs';
@@ -24,12 +23,11 @@ const FORM_KEY = /^form([1-9][0-9]{0,2})\.study([1-9])\.([a-z]+)$/;
 const DRAWING_ORDERS = ['first', 'both', 'last', 'none'];
 const isSubjectKey = k => SUBJECT_KEYS.has(k) || STUDY_KEY.test(k) || FORM_KEY.test(k);
 
-/** Where SUBJECTS.json is: $UNPAINT_SUBJECTS, else repo data/SUBJECTS.json, else unpainting-033 in the home folder. */
+/** Where SUBJECTS.json is: $UNPAINT_SUBJECTS, else repo data/SUBJECTS.json (npm run fetch-inputs puts it there). */
 const REPO_SUBJECTS = path.resolve(fileURLToPath(new URL('../data/SUBJECTS.json', import.meta.url)));
 export function registryPath(env = process.env) {
   if (env.UNPAINT_SUBJECTS) return path.resolve(env.UNPAINT_SUBJECTS);
-  if (fs.existsSync(REPO_SUBJECTS)) return REPO_SUBJECTS;
-  return path.resolve(path.join(os.homedir(), 'Scratch', 'unpainting-033', 'SUBJECTS.json'));
+  return REPO_SUBJECTS;
 }
 
 /** Where the reviewed named-form receipts are: $UNPAINT_FORMS, else the folder named-forms beside SUBJECTS.json. */
@@ -72,7 +70,7 @@ export function applyDrawingOverlay(subjects, overlay) {
 }
 
 export function loadRegistry(file = registryPath(), overlayFile = DRAWING_OVERLAY) {
-  if (!fs.existsSync(file)) throw new Error(`no subject list at ${file} (set UNPAINT_SUBJECTS to its SUBJECTS.json)`);
+  if (!fs.existsSync(file)) throw new Error(`no subject list at ${file}: run npm run fetch-inputs, or set UNPAINT_SUBJECTS to a SUBJECTS.json`);
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!Array.isArray(doc.subjects)) throw new Error(`${file}: no "subjects" list`);
   if (overlayFile) applyDrawingOverlay(doc.subjects, JSON.parse(fs.readFileSync(overlayFile, 'utf8')));
