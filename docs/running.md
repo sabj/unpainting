@@ -1,13 +1,24 @@
 # Getting started
 
-You need [Node.js 25+](https://nodejs.org/en/download) and `npm ci`. `ffmpeg` is optional, for MP4s (`--video 0` skips them). The painter needs WebGPU: Metal on Apple Silicon, Vulkan on NVIDIA. `--gpu auto` lets it fall back to the CPU. For tracing drawings, SAM or scoring, also `pip install -r` [`requirements.txt`](../requirements.txt).
+You need [Node.js 25+](https://nodejs.org/en/download) and `npm ci`. `ffmpeg` is optional, for MP4s (`--video 0` skips them). The painter needs WebGPU: Metal on Apple Silicon, Vulkan on NVIDIA. With no GPU, `--gpu off` paints on the CPU, slowly. On a Linux NVIDIA box WebGPU also needs `libvulkan1` and the EGL driver file that [`harness/vm-setup.sh`](../harness/vm-setup.sh) writes.
+
+The examples and your own pictures also need Python and SAM:
+
+```sh
+bash prepare/setup-seg.sh     # .venv-seg and the SAM checkpoint, about 6 GB
+bash prepare/setup-lines.sh   # .venv-lines, for tracing drawings
+npm run doctor                # says what's missing
+```
+
+By hand: [vision tools](../prepare/vision/README.md). Run the Python scripts with `.venv-seg/bin/python`.
 
 ## Try the examples
 
 ```sh
-npm run quick-start        # a graded wash, a few seconds → work/plan-graded-wash/result.png
+npm run quick-start        # a graded wash → work/plan-graded-wash/result.png
 npm run example:animal     # Tiepolo pen and wash
 npm run example:portrait   # Sargent watercolour, no ink
+npm run example:animal -- --gpu off   # no GPU
 ```
 
 Runs never overwrite a folder, so give each one a new `--out`. Sample outputs are in `examples/output/`.
@@ -30,19 +41,30 @@ The folder gets `painting.png`, `ink.jpg` and `wash.jpg` layers, stage frames, a
 
 ## Run the benchmark
 
-Point `UNPAINT_SUBJECTS` at your prepared `SUBJECTS.json`. Models need their CLI signed in (`claude`, `codex`, `agy` or `muse`).
+`npm run fetch-inputs` puts the benchmark's pictures in `data/`. Model sessions run on a Mac (macOS `sandbox-exec`). `prepare` and `paint` need a GPU, on this machine or a [cloud GPU](../harness/README.md#painting-on-a-cloud-vm).
+
+| CLI | Install | Sign in |
+|---|---|---|
+| `claude` | `npm i -g @anthropic-ai/claude-code` | `claude`, or `ANTHROPIC_API_KEY` |
+| `codex` | `npm i -g @openai/codex` | `codex login`, or `OPENAI_API_KEY` |
+| `agy`, `muse` | | signed in |
 
 ```sh
-export UNPAINT_SUBJECTS="/path/to/inputs/SUBJECTS.json"
+npm run fetch-inputs
 npm run doctor -- --strict
 node harness/run-sets.mjs check core
 
 npm run unpaint -- prepare mittens-closeup-qs --pool local        # Auto 0.6
+npm run paint -- mittens-closeup-qs preflight --level L4 --author astra-m   # two-minute model check
+npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --dry-run   # what would run
 npm run unpaint -- paint mittens-closeup-qs paint --author astra-m --level L2 --work rounds --out work/astra-L2
 npm run unpaint -- paint mittens-closeup-qs paint --author astra-m --level L4 --out work/astra-L4
 
-JUDGE_ROUTE=openrouter python3 bench/scorer/score.py --profile 0.6 --out work/bench-06/scores AUTO_RUN MODEL_RUN...
+export OPENROUTER_API_KEY=...   # openrouter.ai/keys
+JUDGE_ROUTE=openrouter .venv-seg/bin/python bench/scorer/score.py --profile 0.6 --out work/bench-06/scores AUTO_RUN MODEL_RUN...
 ```
+
+Local judges instead of OpenRouter: [scoring](../bench/docs/scoring.md#running-it).
 
 Check a fresh clone:
 

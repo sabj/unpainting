@@ -43,7 +43,12 @@ The older gated score `C = Q × min(1, H / 65)` is still in `results.json` as a 
 JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
   --profile 0.6 --human-mode versus-auto --out OUT AUTO_RUN MODEL_RUN...
 
-# Your own vLLM server (bench/elo06/vm/swapproxy.py swaps the two judges on one GPU)
+# Your own vLLM server, on an 80 GB GPU as root, with the scorer on the same box. swapproxy.py on
+# :8080 starts vLLM on :8000 with the judge a request names, and swaps when the other is asked for.
+pip install vllm scipy scikit-image    # or start from the vllm/vllm-openai image and add the last two
+mkdir -p /root/score && openssl rand -hex 16 > /root/score/token
+python3 bench/elo06/vm/swapproxy.py &
+export JUDGE_LOCAL_TOKEN=$(cat /root/score/token)
 JUDGE_ROUTE=local JUDGE_LOCAL_URL=http://127.0.0.1:8080 JUDGE_LOCAL_API=openai JUDGE_LOCAL_PARALLEL=8 \
   JUDGE_LOCAL_TAGS="Qwen/Qwen3.8-27B=Qwen/Qwen3.8-27B,google/gemma-4-31b-it=google/gemma-4-31b-it" \
   python3 bench/scorer/score.py --profile 0.6 --human-mode versus-auto --out OUT AUTO_RUN MODEL_RUN...

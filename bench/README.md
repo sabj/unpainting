@@ -127,7 +127,7 @@ For each picture the session has 60 minutes on the clock and about ten half-size
 
 ## Run it
 
-Needs Node 25+, Python 3.10+, `pip install -r bench/scorer/requirements.txt`, and a signed-in model CLI (`codex`, `claude`, `agy` or `muse`).
+Needs a Mac, a GPU (here or a cloud VM), Node 25+, a Python with `bench/scorer/requirements.txt` (`.venv-seg/bin/python` has them), and a signed-in model CLI (`codex`, `claude`, `agy` or `muse`). Setup and sign-in: [running](../docs/running.md#run-the-benchmark).
 
 ```sh
 npm run fetch-inputs   # the 15 pictures' studies, drawings and forms (300 MB)
@@ -139,15 +139,12 @@ node harness/cli.mjs mittens-closeup-qs paint --out work/my-06/mittens--auto
 node harness/cli.mjs mittens-closeup-qs paint \
   --author astra63-m --level L4 --work session --out work/my-06/mittens--astra63-m--L4
 
-# 3. Judge with Qwen 3.8 27B and Gemma 4 31B, hosted (needs OPENROUTER_API_KEY)
+# 3. Judge with Qwen 3.8 27B and Gemma 4 31B, hosted (export OPENROUTER_API_KEY from openrouter.ai/keys)
 JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
   work/my-06/mittens--auto work/my-06/mittens--astra63-m--L4 \
   --profile 0.6 --human-mode versus-auto --out work/my-06/scores
 
-#    or locally (vLLM or MLX)
-# JUDGE_ROUTE=local JUDGE_LOCAL_URL=http://127.0.0.1:8000 JUDGE_LOCAL_API=openai \
-#   JUDGE_PANEL=custom JUDGE_LOCAL_PANEL="Qwen/Qwen3.8-27B" JUDGE_LOCAL_PARALLEL=8 \
-#   python3 bench/scorer/score.py work/my-06/* --profile 0.6 --human-mode versus-auto --out work/my-06/scores
+#    or on your own GPU: docs/scoring.md#running-it
 
 # 4. Elo against Auto
 ELO06_READINGS=work/my-06/scores/readings python3 bench/elo06/elo3.py work/my-06/scores/results.json --out work/my-06/scores

@@ -8,6 +8,7 @@
 // A model is called once, read-only, for one reply: it may open the pictures of its folder and nothing else is asked
 // of it. Its folder is a temporary one outside the repository, holding copies of the pictures only, and the prompt
 // names files by their path inside that folder. An author "script:FILE.json" replays a kept script without a model.
+import { carriesMachine } from './machine-words.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -239,8 +240,7 @@ export async function preparePacket({ dir, root, run, drawingPng, briefFile, for
   const template = fs.readFileSync(briefFile, 'utf8');
   const brief = fillBrief(template, { sheet: run.sheet, inputs, brushes, paints: BOX, forms, medium: run.drawing.medium, skills: template.includes('SKILLS_TEXT') ? skillsText(root) : '' });
   const prompt = `${brief}\nThe pictures are files in the current directory (${inputs.map(i => `\`${i.file}\``).join(', ')}). Open and look at each before answering. Write the script now. Answer with the JSON object only.`;
-  const leak = [os.homedir(), os.userInfo().username].find(w => w && prompt.includes(w));
-  if (leak) throw new Error('author: the prompt would carry a path or name of this machine; it is not sent');
+  if (carriesMachine(prompt)) throw new Error('author: the prompt would carry a path or name of this machine; it is not sent');
   fs.writeFileSync(path.join(dir, 'prompt.txt'), prompt);
   return { dir, prompt, brief, forms, images: inputs.map(i => path.join(dir, i.file)), files: inputs.map(i => i.file), tiles };
 }

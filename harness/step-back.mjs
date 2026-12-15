@@ -10,9 +10,9 @@
 //
 // writes <run>/step-back/: inputs/, prompt.txt, R.out.txt, script-first.json, script-revised.json, step-back.json,
 // and (unless --no-plan or the author kept its script) revised/, the revised script planned by `npm run paint`.
+import { carriesMachine } from './machine-words.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -156,8 +156,7 @@ export function scriptDiff(a, b) {
 export async function stepBack(author, { packet, firstPrompt, script, table, formTable = [], sheetWidthMm, run }) {
   const files = { plan: packet.files.find(f => /plan/.test(f)), source: packet.files.find(f => /source/.test(f)), study: packet.files.find(f => /study/.test(f)) };
   const prompt = stepBackPrompt({ firstPrompt, script, table, formTable, files });
-  const leak = [os.homedir(), os.userInfo().username].find(w => w && prompt.includes(w));
-  if (leak) throw new Error('step back: the prompt would carry a path or name of this machine; it is not sent');
+  if (carriesMachine(prompt)) throw new Error('step back: the prompt would carry a path or name of this machine; it is not sent');
   fs.writeFileSync(path.join(packet.dir, 'prompt.txt'), prompt);
   const got = await askAuthor(author, { ...packet, prompt }, { stem: 'R', prompt, sheetWidthMm, ...(run ? { run } : {}) });
   const use = { seconds: got.seconds, tokens: got.tokens, costUSD: got.costUSD };

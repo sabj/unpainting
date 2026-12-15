@@ -9,7 +9,7 @@ npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --out work
 npm run paint -- --help                    # every option
 ```
 
-L1–L3 need `--work rounds`. L4 is the default open session.
+L1–L3 need `--work rounds`. L4 is the default open session. Sessions run on a Mac; setup and sign-in: [running](../docs/running.md#run-the-benchmark).
 
 - `cli.mjs`: one session (`npm run paint`).
 - `run-benchmark.mjs`: every model × picture × level at once.
@@ -28,6 +28,7 @@ The harness can send every painting to a Linux VM with an NVIDIA GPU. It reaches
 | a command | that provider's VM id | a provider whose command line takes `vm exec --vm-id ID --timeout-seconds N --command ...` and `vm cp SRC ID:/path`, as the Lor CLI does |
 
 ```sh
+npm run fetch-inputs                                   # the prepared pictures it copies
 export UNPAINT_VM_CLI=ssh UNPAINT_VM_ID=root@203.0.113.7
 node harness/vm-sync.mjs $UNPAINT_VM_ID --set core     # code, preparation files and a check
 npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --out work/astra-L4

@@ -21,6 +21,7 @@
 // nothing and is no look); the folder is never trusted (no symlink is followed, no request is echoed);
 // and the model's shell cannot read the repository, the subject list, the caches or other sessions (seatbelt).
 // What this cannot stop: a model drawing its own script's polygons with its own code. Its commands are kept.
+import { carriesMachine } from './machine-words.mjs';
 import { travelLine } from './hand-travel.mjs';
 import { realSizeLine } from './real-size.mjs';
 import crypto from 'node:crypto';
@@ -202,9 +203,8 @@ export function writeSession({ dir, packet, sheet, realSize = null, medium, code
   if (forms && formsIds) { fs.copyFileSync(formsIds, path.join(dir, 'inputs/forms-ids.png')); put('inputs/forms.json', JSON.stringify(forms.map(f => ({ id: f.id, name: f.name, kind: f.kind, boxMm: f.boxMm ?? null })), null, 1) + '\n'); }
   // the drawing's lines, each one a row an author may choose, weight or move after the washes (lines-edit.mjs): `drawing` {listing, picture}
   if (drawing) { mk('drawing'); put('drawing/lines.json', JSON.stringify(drawing.listing) + '\n'); if (drawing.picture) fs.writeFileSync(path.join(dir, 'drawing/all-lines.png'), drawing.picture); }
-  const leak = [os.homedir(), os.userInfo().username].filter(Boolean);
   for (const f of ['TASK.md', 'README.md', 'own-script-brief.md', ...AUTO_FILES.filter(f => !f.endsWith('.png')), 'inputs/forms.json', 'drawing/lines.json']) {
-    if (fs.existsSync(path.join(dir, f)) && leak.some(w => fs.readFileSync(path.join(dir, f), 'utf8').includes(w))) throw new Error(`session: ${f} would carry a path or name of this machine; the session is not started`);
+    if (fs.existsSync(path.join(dir, f)) && carriesMachine(fs.readFileSync(path.join(dir, f), 'utf8'))) throw new Error(`session: ${f} would carry a path or name of this machine; the session is not started`);
   }
   // the pictures that are for looking at, never for code (eyes-only.mjs): the subject, the studies, every handed picture
   return { prompt, pictures, eyesOnly: eyesOnlyOf(packet.files, pictures) };

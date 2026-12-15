@@ -1,12 +1,9 @@
-# Python dependencies for Unpainting 0.5.1
+# Python dependencies for Unpainting 0.6.
 #
-# Note: Bundled painting examples (`npm run quick-start`, `example:animal`,
-# `example:portrait`) need Node.js 25+ ONLY — no Python required.
-#
-# Install this file in a virtualenv (e.g. `.venv-seg`) when:
-#   - tracing your own line drawings (`tools/seg/trace-drawing.py`)
-#   - cutting named forms with SAM (`tools/seg/sam_regions.py`, `npm run doctor`)
-#   - scoring benchmark runs (`bench/scorer/score04.py`)
+# `npm run quick-start` needs Node.js only. The `example:*` scripts also need SAM.
+# `bash prepare/setup-seg.sh` installs these, pinned, in .venv-seg with the SAM checkpoint;
+# `bash prepare/setup-lines.sh` makes .venv-lines for tracing (docs/running.md).
+# By hand: python3 -m venv .venv-seg && .venv-seg/bin/pip install -r requirements.txt
 
 # Core image processing, vector line tracing, and benchmark scoring
 numpy
@@ -20,10 +17,10 @@ torch
 torchvision
 segment-anything
 
-# Optional: ONNX lineart helpers (`tools/seg/lines.py`, `tools/seg/sketch-lines.py`)
+# Optional: ONNX lineart helpers (`prepare/vision/lines.py`, `prepare/vision/sketch-lines.py`)
 # onnxruntime
 # controlnet-aux
 
-# Optional: Local Apple Silicon study generation (`tools/prepare/studies.sh`, Qwen-Image-Edit 2511)
+# Optional: Local Apple Silicon study generation (`prepare/studies.sh`, Qwen-Image-Edit 2511)
 # mflux
 # mlx

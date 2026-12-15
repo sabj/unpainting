@@ -393,7 +393,7 @@ def main(argv=None, judge=judge, env=None, say=print):
         if getattr(judge, "probe", None):
             judge.probe(cfg)
     except (judge.RouteError, R.Refusal, RuntimeError) as x:
-        print("bench:score04 refused, nothing was judged:\n" + str(x), file=sys.stderr)
+        print("score.py refused, nothing was judged:\n" + str(x), file=sys.stderr)
         return 2
     import score_painting as SP  # classic.py's measurements and the scorer's picture preparation
     from common import load_rgb
