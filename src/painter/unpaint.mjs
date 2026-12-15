@@ -27,9 +27,9 @@ Commands:
 
 Examples:
   npm run unpaint -- prepare core --pool local --jobs 3 --dry-run
-  npm run unpaint -- benchmark --out work/bench-05 --set core
-  npm run unpaint -- status work/bench-05
-  JUDGE_ROUTE=openrouter npm run unpaint -- score work/bench-05 --profile 0.5.1 --out work/bench-05/scores
+  npm run unpaint -- benchmark --out work/bench --set core
+  npm run unpaint -- status work/bench
+  JUDGE_ROUTE=openrouter npm run unpaint -- score work/bench --profile 0.5.1 --out work/bench/scores
 `;
 
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -102,7 +102,7 @@ function cmdBenchmark(argv) {
 
 function cmdScore(argv) {
   const runDir = argv[0];
-  if (!runDir || runDir.startsWith('--')) throw new Error('score: give the benchmark run folder (e.g. npm run unpaint -- score work/bench-05)');
+  if (!runDir || runDir.startsWith('--')) throw new Error('score: give the benchmark run folder (e.g. npm run unpaint -- score work/bench)');
   const rest = argv.slice(1);
   const manifestOnly = rest.includes('--manifest-only');
   const noSummary = rest.includes('--no-summary');

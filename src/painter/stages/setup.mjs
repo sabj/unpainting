@@ -215,8 +215,7 @@ const RUN_METHODS = runMethods({ lineSource: LINE_SOURCE, washPlan: opt('washpla
 console.log(describeMethods(RUN_METHODS));
 // Register during intake, before any drawing or wash reaches the sheet.
 const DRAWING_REGISTRATION = opt('drawingfile','') && opt('drawing','first') !== 'none' ? await registerDrawingFile({ base: opt('drawingfile'), image: path.resolve(root, opt('image','')), root, out, width: num('width', 700), argv, log: console.log }) : null;
-const SWEEP_CACHE = path.dirname(root) === '/root/sweepwork' ? '/root/sweepwork/cache' : null;
-const RUN_CACHE = {dir:process.env.W2_CACHE_DIR || SWEEP_CACHE || path.join(root,'work','cache'),enabled:opt('runcache','1')!=='0'};
+const RUN_CACHE = {dir:process.env.W2_CACHE_DIR || path.join(root,'work','cache'),enabled:opt('runcache','1')!=='0'};
 // every paper the run makes (the sheet's, each calibration scrap's) is kept on disk beside the run cache (paper-store.mjs)
 if (RUN_CACHE.enabled) setPaperStore(diskPaperStore(RUN_CACHE.dir, codeHash(root, [], { dependencies: ['src/physics/paper.mjs'] })));
 // The target's own line darkness and pixel size, read for --inkdarkmatch, --inkdarkcap and --inkwidthfloor
@@ -346,8 +345,7 @@ console.log(`paper: declared substrate ${paperRGB.join('/')}`);
 const WASH_SPLAT_SETTINGS={enabled:num('washsplat',0)>0,water:num('splatwater',2)};
 setWashSplat(WASH_SPLAT_SETTINGS.enabled,{water:WASH_SPLAT_SETTINGS.water});
 // --runcache 0: refit the palette every run instead of reading it from work/cache (src/planner/config/run-cache.mjs). Default 1.
-// Sweep jobs unpack into a private /root/sweepwork/<job> tree which is removed after painting.
-// Keep pure, code-and-input-hashed planner entries beside those trees so a repeat target can reuse them on that box.
+// W2_CACHE_DIR moves the cache: pure, code-and-input-hashed planner entries, so a repeat target reuses them.
 // (--washplan edit:EDIT.json,STUDIES is keyed as its studies alone: the edit is applied to the plan AFTER the cached
 // steps and is no input of theirs, so an edit of a plan already made reads that plan from the cache instead of making it again)
 const CACHE_ARGV = {}; for(let i=0;i<argv.length;i++)if(argv[i].startsWith('--')) { const key=argv[i],value=argv[i+1]?.startsWith('--')?true:argv[++i];if(!['--out','--pausedir','--resumestate','--resumeprefix','--allowdirty','--speedprofile','--speedcpu'].includes(key))CACHE_ARGV[key]=outputRelative(key==='--washplan'&&typeof value==='string'?value.replace(/^edit:[^,]*,/,''):value,out); }
