@@ -43,7 +43,7 @@ test('auto cannot silently replace a missing GPU with a CPU sheet', () => {
   process.env.DAWN_FLAGS = 'backend=d3d12';
   try {
     const sheet = createSheet(makePaper(8, 8, { seed: 1 }), [{ K: [.35, .49, .66], S: [.06, .025, .014] }]);
-    assert.throws(() => attachGpu(sheet, DEFAULTS, { mode: 'auto', log() {} }), /GPU sheet is unavailable.*choose --gpu off explicitly/);
+    assert.throws(() => attachGpu(sheet, DEFAULTS, { mode: 'auto', log() {} }), /GPU sheet is unavailable.*nothing is painted on the CPU/);
     assert.equal(sheet._gpu, undefined);
     assert.equal(attachGpu(sheet, DEFAULTS, { mode: 'off' }).fallback, false);
   } finally { if (prior === undefined) delete process.env.DAWN_FLAGS; else process.env.DAWN_FLAGS = prior; }

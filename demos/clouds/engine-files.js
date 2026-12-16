@@ -3,6 +3,7 @@
 // list is checked against the imports by clouds.test.mjs.
 export const ENGINE_FILES = Object.freeze([
   './paint.mjs',
+  './blot-mask.mjs',
   '../lab/media/backrun.js',
   '../lab/media/brush-load-variance.js',
   '../lab/media/brush.js',

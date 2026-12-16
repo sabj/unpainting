@@ -9,7 +9,7 @@ import { makePaper } from '../paper.mjs';
 import { grainField, gaussianField, grainUnit } from '../grain-field.mjs';
 
 test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match CPU tightly with zero Dawn warnings', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) { t.skip('no WebGPU adapter'); return; }
   const { device } = ctx;
 
@@ -76,7 +76,7 @@ test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match 
 
 // The device draws the CPU's xorshift words bit for bit: every word of a tile's stream (2^23) and of a strength seed's.
 test('relief-gpu draws the CPU xorshift stream exactly', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) { t.skip('no WebGPU adapter'); return; }
   for (const [seed, chunks] of [[1, 131072], [102, 131072], [9 * 977 + 13, 2048], [0, 64]]) {
     const w = await reliefWordsGpu(ctx.device, seed, chunks);
@@ -91,7 +91,7 @@ test('relief-gpu draws the CPU xorshift stream exactly', async t => {
 // Measured 2026-12-15 (Apple M-series, Metal; xorshift words exact): tile max 2.9e-6 (RMS 0.71), strength max 5.4e-7,
 // hollowRms 8e-8 relative.
 test('relief-gpu makes the CPU reference relief: tiles, strength field, hollowRms, offsets', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) { t.skip('no WebGPU adapter'); return; }
   const { device } = ctx;
   const read = async (buf, n) => {

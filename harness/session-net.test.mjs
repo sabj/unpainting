@@ -138,7 +138,7 @@ test('the command line itself parses (a name clash there passes every unit test 
 test('the command line starts: a dry run of a model session and of a plan resolves everything and exits 0', t => {
   const here = path.dirname(new URL(import.meta.url).pathname), root = path.resolve(here, '..');
   const run = args => { try { return { code: 0, out: execFileSync(process.execPath, [path.join(here, 'cli.mjs'), ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: 120000 }) }; } catch (e) { return { code: e.status, out: `${e.stdout}${e.stderr}` }; } };
-  const plan = run(['mittens-closeup', 'plan', '--dry-run']);
+  const plan = run(['mittens-closeup-qs', 'plan', '--dry-run']);
   if (plan.code !== 0 && /no subject list at|not registered|no such subject|registry/i.test(plan.out)) { t.skip('the subject list is not on this machine'); return; }
   // A list copied to a machine without the pictures: the record is found but none of its files are. Skipped only when
   // the source itself is absent and every complaint is a missing file; one file gone beside a present source fails.
@@ -147,10 +147,10 @@ test('the command line starts: a dry run of a model session and of a plan resolv
     t.skip(`the subject's files are not on this machine (${faults.length} missing, the source among them)`); return;
   }
   assert.equal(plan.code, 0, plan.out.slice(-600)); assert.match(plan.out, /dry run: nothing was started/);
-  const rounds = run(['mittens-closeup', 'paint', '--author', 'argon-m', '--level', 'L2', '--work', 'rounds', '--dry-run']);
+  const rounds = run(['mittens-closeup-qs', 'paint', '--author', 'argon-m', '--level', 'L2', '--work', 'rounds', '--dry-run']);
   assert.equal(rounds.code, 0, rounds.out.slice(-600)); assert.match(rounds.out, /dry run: nothing was started/);
   assert.match(rounds.out, /fixed rounds.*level L2/); assert.doesNotMatch(rounds.out, /starts from the code planner's prepared plan/);
-  const session = run(['mittens-closeup', 'paint', '--author', 'argon-m', '--level', 'L4', '--work', 'session', '--dry-run']);
+  const session = run(['mittens-closeup-qs', 'paint', '--author', 'argon-m', '--level', 'L4', '--work', 'session', '--dry-run']);
   assert.equal(session.code, 0, session.out.slice(-600)); assert.match(session.out, /dry run: nothing was started/);
   assert.match(session.out, /level L4, try 1;.*it gets level 3's inputs/); assert.doesNotMatch(session.out, /starts from the code planner's prepared plan/);
 });

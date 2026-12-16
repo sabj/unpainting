@@ -298,7 +298,8 @@ export class SectionBrushGpu {
     } finally { done?.(); }
   }
 
-  async runNow(data, { planFloats, nSteps, sp, s0, rect, cont, h0, onChunk = null }, split) {
+  // noBrush: the caller does not take the brush back (LiveSheet brushBack false), so the stroke is submitted and nothing is read
+  async runNow(data, { planFloats, nSteps, sp, s0, rect, cont, h0, onChunk = null, noBrush = false }, split) {
     const sh = this.sheet, d = sh.device;
     if (sh.lv) sh.lv.light = false;
     const U32 = new Uint32Array(data.buffer, data.byteOffset, data.length);
@@ -336,6 +337,7 @@ export class SectionBrushGpu {
       }
     }
     pass.end();
+    if (noBrush) { d.queue.submit([enc.finish()]); sh.readCountLater(false); return null; }
     const bytes = planFloats * 4;
     let rb = this.runReadback;
     const reuse = rb && rb.size >= bytes && rb.mapState === 'unmapped';

@@ -376,6 +376,8 @@ function fieldAccess(F) {
     S: (x, y) => sampleMm(F.S, w, h, cell, x, y),
     L: (x, y) => sampleMm(F.L, w, h, cell, x, y),
     B: (x, y) => sampleMm(F.B, w, h, cell, x, y),
+    // the grids C, L and S are sampled from, for a mask made on the GPU (blot-mask.mjs)
+    grid: { w, h, cell, C: Cb, L: F.L, S: F.S },
   };
 }
 
@@ -499,7 +501,7 @@ export function skyField(spec, cell = FIELD_MM) {
  *   { op: 'stage', id, label }
  *   { op: 'sweep', brush, pts: [[x, y, p], ...] mm, conc: [NK], water, upright, speed }
  *   { op: 'lift', brush, pts, strength, feather }
- *   { op: 'blot', mask(xm, ym) -> 0..1, strength, pigmentShare, looseShare: [NK] }
+ *   { op: 'blot', mask(xm, ym) -> 0..1, tissue (the mask as data, blot-mask.mjs), strength, pigmentShare, looseShare: [NK] }
  *   { op: 'settle', seconds, dt }
  *   { op: 'dry' }
  * Every operation carries `pass`: 'base' for the washes, 'detail' for the fine brushwork painted afterwards on a
@@ -531,8 +533,11 @@ export function planSky(spec, { field = null } = {}) {
   const dryAll = () => ops.push({ op: 'dry', pass });
   const lift = (widthMm, pts, { flat = false, strength = 0.9, feather = 0.5, seed = 10 } = {}) =>
     ops.push({ op: 'lift', pass, brush: makeBrush(widthMm, { flat, seed }), pts: pts.map(([x, y, p = 0.9]) => [x, y, p]), strength, feather });
-  const tissueBlot = (maskFn, { strength = 0.9, pigmentShare = 0.85, seed = 5, loose = 0.5 } = {}) => {
+  // where the tissue touches: lit crowns, smooth(C) * smooth(L) * (1 - smooth(S)) over the edges in `where` ({ C, L, S:
+  // [e0, e1] }), crumpled. `mask` is the CPU's; `tissue` the same mask as data, for the GPU (blot-mask.mjs).
+  const tissueBlot = (where, { strength = 0.9, pigmentShare = 0.85, seed = 5, loose = 0.5 } = {}) => {
     const looseShare = PIG_KEYS.map(k => (['phthaloblue', 'rose', 'hansa'].includes(k) ? loose * 0.4 : loose));
+    const maskFn = (x, y) => smooth(where.C[0], where.C[1], A.C(x, y)) * smooth(where.L[0], where.L[1], A.L(x, y)) * (1 - smooth(where.S[0], where.S[1], A.S(x, y)));
     const mask = (xm, ym) => {
       const v = maskFn(xm, ym);
       if (v <= 0) return 0;
@@ -541,7 +546,7 @@ export function planSky(spec, { field = null } = {}) {
       const ridge = 1 - Math.abs(fbm(xm / 5.5, ym / 5.5, seed + 9, 2));
       return clamp01(v * (0.45 + 0.55 * smooth(0.25, 0.75, cr * 0.6 + ridge * 0.5)));
     };
-    ops.push({ op: 'blot', pass, mask, strength, pigmentShare, looseShare });
+    ops.push({ op: 'blot', pass, mask, tissue: { grid: A.grid, C: where.C.slice(), L: where.L.slice(), S: where.S.slice(), seed }, strength, pigmentShare, looseShare });
   };
   /** Fine brushwork: painted after the washes, on the finer sheet. */
   const detail = fn => { const was = pass; pass = 'detail'; try { fn(); } finally { pass = was; } };
@@ -846,7 +851,7 @@ export function planSky(spec, { field = null } = {}) {
     settle(12, 2);
     modelShadows(() => deep, { seed: seed + 10, level: shadeQ(0.88), width: 4, y1, water: 0.74, press: [0.4, 0.75], rings: 1 });
     stage('storm-blot', 'Tissue on the lit lobes');
-    tissueBlot((x, y) => smooth(level, level + 0.25, A.C(x, y)) * smooth(0.55, 0.85, A.L(x, y)) * (1 - smooth(0.35, 0.6, A.S(x, y))), { strength: 0.75, pigmentShare: 0.7, seed: seed + 12 });
+    tissueBlot({ C: [level, level + 0.25], L: [0.55, 0.85], S: [0.35, 0.6] }, { strength: 0.75, pigmentShare: 0.7, seed: seed + 12 });
     settle(20, 2);
     stage('storm-dry', 'Drying');
     dryAll();
@@ -1249,7 +1254,7 @@ export function planSky(spec, { field = null } = {}) {
     modelShadows(shadeCol(kk0 * 0.85), { seed: spec.seed + 30, level: Math.max(0.25, shadeQ(0.6)), width: 5, y1: hz });
     if (regime === 'cumulus') bouncedLight({ seed: spec.seed + 34, y1: hz });
     stage('blot', 'Crumpled tissue on the lit crowns');
-    tissueBlot((x, y) => smooth(0.45, 0.8, A.C(x, y)) * smooth(0.25, 0.7, A.L(x, y)) * (1 - smooth(0.25, 0.5, A.S(x, y))), { strength: 0.85, seed: spec.seed + 20 });
+    tissueBlot({ C: [0.45, 0.8], L: [0.25, 0.7], S: [0.25, 0.5] }, { strength: 0.85, seed: spec.seed + 20 });
     settle(24, 2);
     stage('undersides', 'Tucked shadows on damp paper');
     modelShadows((x, y) => scaleMix(shadeCol(kk0 * 1.45)(x, y), 1 - 0.55 * smooth(0.3, 0.85, A.B(x, y))), { seed: spec.seed + 31, level: Math.max(0.4, shadeQ(0.86)), width: 3.5, y1: hz, water: 0.74, press: [0.4, 0.75] });

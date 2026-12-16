@@ -70,7 +70,7 @@ for (const medium of ['ink', 'pencil']) test(`${medium} vectors supply opening a
   await sharp({ create: { width: 60, height: 40, channels: 3, background: '#e1d3bb' } }).png().toFile(study);
   execFileSync(process.execPath, ['src/painter/paint-plate.mjs', '--image', path.join(dir, 'target.png'), '--drawingfile', path.join(dir, 'open'),
     '--washplan', study,
-    '--outlinemedium', medium === 'pencil' ? 'graphite' : 'ink', '--inkrecipe', 'wash', '--sheetmm', '120', '--width', '60', '--gpu', 'off', '--segments', 'off', '--thingmasks', 'none',
+    '--outlinemedium', medium === 'pencil' ? 'graphite' : 'ink', '--inkrecipe', 'wash', '--sheetmm', '120', '--width', '60', '--gpu', 'off', '--valuepreviewonly', '1', '--segments', 'off', '--thingmasks', 'none',
     '--allowdirty', '1', '--out', out], { cwd: new URL('../../../', import.meta.url), env: { ...process.env, PHASE_EXIT: 'palette' }, stdio: 'pipe', timeout: 60000 });
   assert.ok(JSON.parse(fs.readFileSync(path.join(out, 'ink-lines.json'))).opening.stats.inkAbsorbance > 0);
 
@@ -78,7 +78,7 @@ for (const medium of ['ink', 'pencil']) test(`${medium} vectors supply opening a
   await sharp(path.join(dir, 'target.png')).resize(120, 80).png().toFile(source);
   execFileSync(process.execPath, ['src/painter/paint-plate.mjs', '--image', source, '--drawingfile', path.join(dir, 'open'),
     '--drawingguide', path.join(dir, 'target.png'), '--washplan', study, '--inkrecipe', 'wash', '--sheetmm', '120', '--width', '60',
-    '--inkwidthfloor', '1', '--inkres', '1', '--gpu', 'off', '--segments', 'off', '--thingmasks', 'none', '--allowdirty', '1', '--out', guided],
+    '--inkwidthfloor', '1', '--inkres', '1', '--gpu', 'off', '--valuepreviewonly', '1', '--segments', 'off', '--thingmasks', 'none', '--allowdirty', '1', '--out', guided],
   { cwd: new URL('../../../', import.meta.url), env: { ...process.env, PHASE_EXIT: 'palette' }, stdio: 'pipe', timeout: 60000 });
   assert.equal(JSON.parse(fs.readFileSync(path.join(guided, 'ink-lines.json'))).pixelMm, 2, 'an explicit 60 px guide retains its own pixel units even with a 120 px source');
 });

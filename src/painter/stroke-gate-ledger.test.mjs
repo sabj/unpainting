@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { normalize, summarize, tapeStats } from './stroke-stats.mjs';
 import { evaluateGate } from './stroke-gate.mjs';
+import { gpuSlot } from '../../scripts/gpu-test-slot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -59,7 +60,7 @@ test('soft planned edges no longer hide every broad wash from the gate; hard edg
 
 const ARGS = ['src/painter/paint-plate.mjs', '--recipe', 'none', '--image', 'bench/v2/targets/hills.png', '--width', '64', '--scale', '1', '--sheetmm', '80', '--palettewide', '1',
   '--physical', '1', '--drawing', 'none',
-  '--mode', 'fast', '--video', '0', '--targetguard', 'gentle', '--seed', '0', '--gpu', 'off', '--allowdirty', '1',
+  '--mode', 'fast', '--video', '0', '--targetguard', 'gentle', '--seed', '0', '--gpu', 'on', '--allowdirty', '1',
   // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
   '--segments', 'off', '--thingmasks', 'none'];
 const paint = (args, log) => new Promise(resolve => {
@@ -68,11 +69,14 @@ const paint = (args, log) => new Promise(resolve => {
 });
 
 test('without --marks the painter still measures the stroke gate, writes no marks.json and paints the same picture', async t => {
+  if (!await gpuSlot(t)) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'stroke-ledger-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const study = await independentStudy(path.join(work, 'study.png'), path.join(ROOT, 'bench/v2/targets/hills.png'));
   const lean = path.join(work, 'lean'), full = path.join(work, 'full');
-  const [a, b] = await Promise.all([paint([...ARGS, '--washplan', study, '--marks', '0', '--out', lean], path.join(work, 'lean.log')), paint([...ARGS, '--washplan', study, '--marks', '1', '--out', full], path.join(work, 'full.log'))]);
+  // one painting at a time on the GPU
+  const a = await paint([...ARGS, '--washplan', study, '--marks', '0', '--out', lean], path.join(work, 'lean.log'));
+  const b = await paint([...ARGS, '--washplan', study, '--marks', '1', '--out', full], path.join(work, 'full.log'));
   assert.equal(a, 0, fs.readFileSync(path.join(work, 'lean.log'), 'utf8').slice(-800));
   assert.equal(b, 0, fs.readFileSync(path.join(work, 'full.log'), 'utf8').slice(-800));
   assert.equal(fs.existsSync(path.join(lean, 'marks.json')), false);

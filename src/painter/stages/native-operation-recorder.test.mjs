@@ -223,3 +223,71 @@ test('native player awaits each exact native surface and rejects invalid seeks b
  const before=requests;for(const seek of [NaN,Infinity,-Infinity,-.1,1.1])await assert.rejects(()=>playFilm(film,null,40,30,{...options,seek}),/seek must be finite/);assert.equal(requests,before);
  let rejected=0;await assert.rejects(()=>playFilm(film,new Canvas(40,30),40,30,{...options,onFrame:async()=>{rejected++;throw Error('consumer failed');}}),/consumer failed/);assert.equal(rejected,1);
 });
+
+// GpuLink.recordSnap's answer made on the CPU: the engine keeps the last frame it was asked for and sends the box of pixels
+// that differ (frame-post-gpu.mjs FrameDelta), packed row by row. It runs in its own thread in a painting; here the boxes
+// are posted on this one, some before the recorder is told of the capture and some after.
+function fakeEngineDelta(mirror,rgb,width,height){
+ let x0=width,x1=0,y0=height,y1=0;
+ for(let p=0;p<width*height;p++)if(rgb[3*p]!==mirror[3*p]||rgb[3*p+1]!==mirror[3*p+1]||rgb[3*p+2]!==mirror[3*p+2]){const x=p%width,y=(p-x)/width;x0=Math.min(x0,x);x1=Math.max(x1,x+1);y0=Math.min(y0,y);y1=Math.max(y1,y+1);}
+ rgb.copy(mirror);
+ if(x1<=x0)return {rect:null,rgb:new Uint8Array(0)};
+ const rect={x:x0,y:y0,width:x1-x0,height:y1-y0},out=new Uint8Array(rect.width*rect.height*3);
+ for(let y=0;y<rect.height;y++)out.set(rgb.subarray(((y0+y)*width+x0)*3,((y0+y)*width+x1)*3),y*rect.width*3);
+ return {rect,rgb:out};
+}
+test('GPU captures sent as changed boxes write the same record as whole frames, around film captures and the final frame',async t=>{
+ const {MessageChannel}=await import('node:worker_threads');
+ const width=40,height=30,frames=[],rgb=Buffer.alloc(width*height*3,233);
+ frames.push(['gpu',Buffer.from(rgb)]);frames.push(['gpu',Buffer.from(rgb)]);
+ for(let i=0;i<6;i++){for(let j=0;j<5;j++)rgb[(i*97+j*131)%rgb.length]=(i*31+j*7)%256;frames.push([i===3?'cpu':'gpu',Buffer.from(rgb)]);}
+ frames.push(['gpu',Buffer.from(rgb)]);rgb[3*(width*height-1)]^=1;frames.push(['gpu',Buffer.from(rgb)]);
+ const whole=dir(t),boxed=dir(t),{port1,port2}=new MessageChannel(),mirror=Buffer.alloc(width*height*3);
+ const plain=createNativeOperationRecorder({directory:whole,width,height,diskFloor:0}),gpu=createNativeOperationRecorder({directory:boxed,width,height,diskFloor:0,gpuPort:port2});
+ let id=0;
+ for(const [kind,frame] of frames){
+  plain.capture(frame,{operation:kind});
+  if(kind==='cpu')gpu.capture(frame,{operation:kind});
+  else{const d=fakeEngineDelta(mirror,frame,width,height),at=++id,send=()=>port1.postMessage({id:at,...d},[d.rgb.buffer]);if(at%2)send();gpu.captureGpu(at,{operation:kind});if(!(at%2))send();}
+ }
+ plain.finish(rgb);gpu.finish(rgb);port1.close();
+ const a=await reconstruct(whole),b=await reconstruct(boxed);
+ assert.deepEqual(Buffer.from(b.rgb),rgb);
+ const strip=e=>{const {elapsedMs,...rest}=e;return rest;};
+ assert.deepEqual(b.manifest.events.map(strip),a.manifest.events.map(strip));
+ assert.equal(a.manifest.events[1].rectangle,null);assert.equal(b.manifest.events.length,frames.length+1);
+ for(const e of a.manifest.events)if(e.file)assert.deepEqual(fs.readFileSync(path.join(boxed,e.file)),fs.readFileSync(path.join(whole,e.file)));
+});
+test('a GPU capture failure reaches the painter instead of a hang',async t=>{
+ const {MessageChannel}=await import('node:worker_threads');
+ const directory=dir(t),{port1,port2}=new MessageChannel(),w=createNativeOperationRecorder({directory,width:2,height:2,diskFloor:0,gpuPort:port2,timeoutMs:20000});
+ w.captureGpu(1,{operation:'initial'});port1.postMessage({error:'GPU device error: lost'});
+ assert.throws(()=>w.finish(Buffer.alloc(12)),/lost/);port1.close();
+});
+
+// The painter's GPU path (sheet.mjs recordPicture): each operation's picture composed and compared on the GPU
+// (GpuLink.recordSnap), only the changed box sent to the recorder. Its record must be the whole-frame record's, byte for byte.
+test('GPU-compared captures write the same recording as whole GPU pictures', {skip:process.platform!=='darwin'&&'GPU recording parity is checked on macOS only',timeout:600000},async t=>{
+ const {attachGpu}=await import('../../physics/gpu/link.mjs');
+ const {MessageChannel}=await import('node:worker_threads');
+ const width=48,height=32,pigments=[materialProfile('graphite-HB').pigment,materialProfile('drawing-ink').pigment],whole=dir(t),boxed=dir(t);
+ const sheet=createSheet(makePaper(width,height,{seed:15}),pigments);let info;
+ try{info=attachGpu(sheet,DEFAULTS,{mode:'on',log:()=>{}});}catch(e){if(process.env.GPU_REQUIRED==='1')throw e;t.skip(`no GPU: ${e.message}`);return;}
+ if(info.backend!=='gpu'){closeGpu(sheet);if(process.env.GPU_REQUIRED==='1')assert.fail(`no GPU: ${info.reason}`);t.skip(`no GPU: ${info.reason}`);return;}
+ const link=sheet._gpu,fine=makeInkRes({N:2,W2:width,H2:height,paperOpts:{seed:15},pigments,main:sheet,inkAt:1});
+ const under=Object.assign(new Float64Array(sheet.n*3).fill(248/255),{_immutable:true}),{port1,port2}=new MessageChannel();
+ link.recordPort(port1);
+ const a=createNativeOperationRecorder({directory:whole,width:width*2,height:height*2,diskFloor:0}),b=createNativeOperationRecorder({directory:boxed,width:width*2,height:height*2,diskFloor:0,gpuPort:port2});
+ let id=0;
+ const capture=operation=>{a.capture(gpuPicture(sheet,fine,248),{operation});link.initOptical(sheet,null);link.recordSnap(sheet,++id,under,{wet:null,ink:fine.version()});b.captureGpu(id,{operation});};
+ try{
+  capture('initial');capture('unchanged');
+  const brush=createBrush({model:'section',radius:3,flat:true,capacity:10,seed:17});dip(brush,{water:.7,conc:[.3,0]});stroke(brush,sheet,[{x:4,y:6,p:.6},{x:39,y:17,p:.8}],{upright:'sweep'});capture('brush');
+  drawFineMaterial(fine,[10,17].map(y=>({points:[{x:4,y,s:.6,nw:.8},{x:39,y,s:.6,nw:.8}]})),{w:width,h:height,medium:'drawing-ink',sourceInk:true,mmPerCell:.25,O:DEFAULTS,afterStroke:()=>capture('ink'),afterDry:()=>capture('drawing-dry')});
+  dry(sheet,30000,DEFAULTS,{levelMax:90,dt:14,analyticTail:true});capture('dry');
+  const pixels=gpuPicture(sheet,fine,248);a.finish(pixels);b.finish(pixels);
+ }finally{closeGpu(sheet);port1.close();}
+ const ra=await reconstruct(whole),rb=await reconstruct(boxed),strip=({elapsedMs,...e})=>e;
+ assert.deepEqual(rb.manifest.events.map(strip),ra.manifest.events.map(strip));assert.deepEqual(Buffer.from(rb.rgb),Buffer.from(ra.rgb));
+ assert.equal(ra.manifest.events[1].rectangle,null);
+});

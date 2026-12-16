@@ -5,7 +5,7 @@ import { PAPER_GPU_WGSL } from './paper-gpu-wgsl.mjs';
 import { HEIGHT_SPAN_UM } from '../paper-relief.mjs';
 import { reliefFieldGpu, runRelief } from './relief-gpu.mjs';
 import { GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
-import { SURFACE_MM, makePaper } from '../paper.mjs';
+import { SURFACE_MM } from '../paper.mjs';
 import { fibreThroat } from '../fibre-throat.mjs';
 
 const PIPELINES = new WeakMap();
@@ -386,12 +386,13 @@ export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUni
 /**
  * Full procedural makePaper(w, h, options) accelerated on Metal/WebGPU for BOTH physical
  * (mmPerCell / coldPress) and non-physical (Paint Lab surface presets) sheets.
- * Falls back cleanly to CPU makePaper when no WebGPU device is provided.
+ * Throws (before any GPU allocation) with no device or a sheet over the device's limits: there is no CPU paper here.
  */
 export async function makePaperGpu(device, w, h, options = {}) {
   // Full-size planes dominate normal paper bindings. Check before pipelines or host arrays.
   const bytesNeeded = Math.max(64, w * h * 4);
-  if (!device || !Number.isSafeInteger(bytesNeeded) || bytesNeeded > device.limits.maxStorageBufferBindingSize || bytesNeeded > device.limits.maxBufferSize) return makePaper(w, h, options);
+  if (!device) throw new Error('makePaperGpu: no WebGPU device; the paper is made on the GPU only');
+  if (!Number.isSafeInteger(bytesNeeded) || bytesNeeded > device.limits.maxStorageBufferBindingSize || bytesNeeded > device.limits.maxBufferSize) throw new Error(`makePaperGpu: a ${w}x${h} sheet exceeds device limits`);
   const {
     seed = 1, fibres = 0.5, tooth: toothWeight = 0.5, fibreLength = 14, cmin = 0.2, cmax = 0.55, scale = 1,
     toothScale = 1, patternScale = 1, proudBlur = 1, coldPress = null, mmPerCell = 0,
@@ -420,7 +421,7 @@ export async function makePaperGpu(device, w, h, options = {}) {
         (Math.floor(x/fine+7.3)-7+2)*(Math.floor(y/fine+2.9)-2+2)*4);
     }
   } else for (const scale of [2.5*ts,7*ps]) sizes.push((Math.floor((w-1)/scale)+2)*(Math.floor((h-1)/scale)+2)*4);
-  if (sizes.some(size => !Number.isSafeInteger(size) || size > device.limits.maxStorageBufferBindingSize || size > device.limits.maxBufferSize) || device.limits.maxBufferSize < 80) return makePaper(w,h,options);
+  if (sizes.some(size => !Number.isSafeInteger(size) || size > device.limits.maxStorageBufferBindingSize || size > device.limits.maxBufferSize) || device.limits.maxBufferSize < 80) throw new Error(`makePaperGpu: the ${w}x${h} sheet's paper bindings exceed device limits`);
   const pipe = await getPipelines(device);
 
   // Fibres: fast serial LCG strand scatter (bit-identical to paper.mjs)

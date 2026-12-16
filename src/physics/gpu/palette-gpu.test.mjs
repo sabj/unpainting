@@ -13,7 +13,7 @@ import { renderLayers } from '../km.mjs';
 const fixture = JSON.parse(fs.readFileSync(new URL('../../palette/palettewide-score.fixture.json', import.meta.url)));
 
 test('palette-gpu matches CPU sampleError, localError, darkWarmth, chooseBox, widePalette, and renderUnique tightly', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) { t.skip('no WebGPU adapter'); return; }
   const { device } = ctx;
 
@@ -74,7 +74,7 @@ test('palette-gpu matches CPU sampleError, localError, darkWarmth, chooseBox, wi
 
 
 test('expanded palettes score and render all 9–16 pigments with CPU parity', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) return t.skip('no WebGPU adapter');
   const { device } = ctx, row = fixture.rows[0], px = Uint8Array.from(row.rgb), n = row.w * row.h;
   const sample = sampleSource(px, row.w, row.h, fixture.paper), colours = localColours(sample, { K: 4 });
@@ -100,7 +100,7 @@ test('expanded palettes score and render all 9–16 pigments with CPU parity', a
 });
 
 test('GPU forced palette guard matches CPU for disjoint picks, merge, and add recovery', async t => {
-  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   if (!ctx) return t.skip('no WebGPU adapter');
   const w = 24, h = 18, px = Uint8Array.from({ length: w * h * 3 }, (_, i) =>
     (Math.floor(i / (w * 3)) < 6 ? [110, 150, 215] : [170, 200, 60])[i % 3]);

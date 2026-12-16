@@ -27,12 +27,15 @@ test('reruns release shared GPU before another attach and tag every message',asy
  assert.deepEqual(messages.filter(m=>m.type==='stroke'||m.type==='done').map(m=>[m.type,m.gen]),[['stroke',3],['done',3]]);
 });
 
-test('GPU dampness counts exact W > 1e-3 cells using only the water plane',async()=>{
+test('GPU dampness is counted on the GPU in the engine turn, after the strokes are flushed, without a plane readback',async()=>{
  const source=(await fs.readFile(new URL('../../demos/lab/strokes/bench-worker.js',import.meta.url),'utf8')).replace(/^import .*;$/gm,'');
- const calls=[],live={readRect:async rect=>{calls.push(rect);return Float32Array.of(0,.001,.0011,.2,9,9);}};
- const context=vm.createContext({BY_KEY:{},Float32Array,g:{device:{},LiveSheet:{create:async()=>live}}});
+ const calls=[],W={plane:'W'};
+ class StandingCounter{constructor(device){calls.push(['counter',device.id]);}async standing(buffer,n){calls.push(['count',buffer.plane,n]);return 3;}}
+ const live={engine:{},gpu:{b:{W},flushStrokes(){calls.push(['flush']);}},run:async m=>{calls.push(['run',m.op]);return live.engine[m.op](m);},readRect:async()=>{throw Error('no plane readback');}};
+ const context=vm.createContext({BY_KEY:{},Float32Array,g:{device:{id:'d'},StandingCounter,LiveSheet:{create:async()=>live}}});
  vm.runInContext(source,context);
  const ops=vm.runInContext('gpuOps(g)',context);await ops.attach({n:4},{});
- assert.equal(await ops.standing({n:4,w:4,h:1}),3); // Float32 .001 rounds slightly above the JS threshold.
- assert.equal(JSON.stringify(calls),"[[0,0,4,1]]");
+ assert.equal(await ops.standing({n:4,w:4,h:1}),3);
+ assert.equal(await ops.standing({n:4,w:4,h:1}),3);
+ assert.equal(JSON.stringify(calls),JSON.stringify([['counter','d'],['run','standing'],['flush'],['count','W',4],['run','standing'],['flush'],['count','W',4]]));
 });

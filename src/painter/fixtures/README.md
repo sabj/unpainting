@@ -1,0 +1,1 @@
+`graded-wash-legacy.png`: `examples/plans/graded-wash.json` painted by the last plan runner that ran on the CPU, the unmodified `src/painter/run-plan.mjs` of 1a1420e (release candidate 4613f77e): `node src/painter/run-plan.mjs examples/plans/graded-wash.json`. `run-plan.test.mjs` holds the GPU runner to it.

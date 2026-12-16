@@ -80,11 +80,15 @@ export function recordGraphiteBatch({sheet,strokes,pigment,options,material,sour
 
 
 // The optical composite holds every dried layer, the first too: under it is only the paper, as reflectance.
+// One reflectance per base (the ordinary paper and the --relief/--papergrain look), so frames and marks taking turns
+// keep their own: each stays the same object, which the link sends once.
 export function paperUnder() {
- let memo=null;
+ const memo=new WeakMap();
  return base=>{
-  if(memo?.base===base)return memo.under;
-  const under=Float64Array.from(base,v=>v/255);under._immutable=true;memo={base,under};return under;
+  if(memo.has(base))return memo.get(base);
+  // a plain loop: Float64Array.from with a map function walks the Buffer as an iterator (3 s for a 1086 x 1448 sheet)
+  const under=new Float64Array(base.length);for(let i=0;i<base.length;i++)under[i]=base[i]/255;
+  under._immutable=true;memo.set(base,under);return under;
  };
 }
 

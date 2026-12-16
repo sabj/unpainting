@@ -383,3 +383,26 @@ fn clip(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x; if (i >= arrayLength(&RC) / 8u) { return; }
   RC[8u * i + 5u] = f32((BITS[i >> 5u] >> (i & 31u)) & 1u);
 }`;
+
+/** What a row stroke needs of a brush on the GPU thread (RowBrushGpu.begin): its numbers, hairs and belly, as plain data. */
+export function rowBrushState(b) {
+  const keys = ['resW', 'capacity', 'load', 'feed', 'free', 'wetness', 'give', 'film', 'breakup', 'bridge', 'bridgeSoft', 'bridgeStreak', 'depositDepth', 'wetMix', 'fine', 'coarse', 'flat'];
+  return { ...Object.fromEntries(keys.map(k => [k, b[k]])), rs: { s: b.rs.s }, resP: b.resP ? Array.from(b.resP) : null,
+    hairs: b.hairs.map(hr => ({ water: hr.water, len: hr.len, clump: hr.clump, pig: hr.pig ? Array.from(hr.pig) : null })) };
+}
+/** The brush after a row stroke (RowBrushGpu.end), packed: the generator's high and low halves, the belly's water, each
+ *  hair's water and pigments, the belly's pigments. */
+export function rowBrushAnswer(b) {
+  const out = [Math.floor(b.rs.s / 65536), b.rs.s % 65536, b.resW];
+  for (const hr of b.hairs) { out.push(hr.water); if (hr.pig) out.push(...hr.pig); }
+  if (b.resP) out.push(...b.resP);
+  return Float32Array.from(out);
+}
+/** rowBrushAnswer's numbers `F` onto `brush`. Returns the water left on it, as RowBrushGpu.end does. */
+export function settleRowBrush(brush, F) {
+  brush.rs.s = F[0] * 65536 + F[1]; brush.resW = F[2];
+  let at = 3;
+  for (const hr of brush.hairs) { hr.water = F[at++]; if (hr.pig) for (let k = 0; k < hr.pig.length; k++) hr.pig[k] = F[at++]; }
+  if (brush.resP) for (let k = 0; k < brush.resP.length; k++) brush.resP[k] = F[at++];
+  return brush.hairs.reduce((s, hr) => s + hr.water, 0) + brush.resW;
+}

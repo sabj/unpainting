@@ -16,7 +16,7 @@ import { renderLayers } from '../../physics/km.mjs';
 import { TAPE } from '../../physics/brush.mjs';
 import { layVectors } from './ink-vectors.mjs';
 
-const isGraphitePigment = p => /graphite|pencil/i.test(p?.kind ?? p?.name ?? '');
+export const isGraphitePigment = p => /graphite|pencil/i.test(p?.kind ?? p?.name ?? '');
 
 /**
  * The fine sheet for the painting's sheet `main`. It lives on the GPU when `main` does; that is known when it is first

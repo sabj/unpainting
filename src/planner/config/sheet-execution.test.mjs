@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import sharp from 'sharp';
+import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
-test('CPU sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{timeout:300000},async t=>{
+test('the sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{timeout:300000},async t => {
+  if (!await gpuSlot(t)) return;
   const root=path.resolve(import.meta.dirname,'../../..'),dir=await fs.mkdtemp(path.join(os.tmpdir(),'sheet-execution-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const w=48,h=48,image=path.join(dir,'reference.png'),study=path.join(dir,'study.png'),drawing=path.join(dir,'drawing');
@@ -20,7 +22,7 @@ test('CPU sheet handoff records executed paths and measured wash delivery, honor
   for(const draw of [1,0]) {
     const out=path.join(dir,String(draw));
     const args=['src/painter/paint-plate.mjs','--recipe','none','--image',image,'--washplan',study,'--drawingfile',drawing,
-      '--outlinemedium','ink','--draw',String(draw),'--inkres','2','--width','48','--sheetmm','48','--mode','fast','--gpu','off',
+      '--outlinemedium','ink','--draw',String(draw),'--inkres','2','--width','48','--sheetmm','48','--mode','fast','--gpu','on',
       '--segments','off','--thingmasks','none','--allowdirty','1','--video','0','--frames','1','--seed','12','--runcache','0',
       '--marks','0','--paints','ultramarine,umber,ochre','--palettewide','1','--paintsextend','0','--out',out];
     const result=await new Promise((resolve,reject)=>{

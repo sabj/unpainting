@@ -32,7 +32,7 @@ test('the painter\'s GPU settings are set where unset, and a setting already giv
   const env = { GPU_RESIDENT: '0' }, r = applyNativeFastGpuEnv(env);
   assert.equal(env.GPU_RESIDENT, '0'); assert.deepEqual(r.kept, ['GPU_RESIDENT']);
   for (const [k, v] of Object.entries(NATIVE_FAST_GPU_ENV)) if (k !== 'GPU_RESIDENT') assert.equal(env[k], v, k);
-  assert.equal(env.GPU_DEMAND_READBACK, 'fast');
+  assert.equal(env.GPU_DEMAND_READBACK, undefined, 'the resident sheet has no demand-readback mode');
 });
 
 test('every kit brush is the painter\'s section brush; a broad wash is spaced 1.4 cells, a small or dry one 0.7', () => {

@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
+import { gpuSlot } from '../../scripts/gpu-test-slot.mjs';
 
 const root = path.resolve(import.meta.dirname,'../..');
 const rootUrl = pathToFileURL(root).href;
@@ -86,6 +87,7 @@ const runWithFixedPlan = async (dir, args, { swapTarget = false } = {}) => {
 };
 
 test('once an authored script is fixed, replacing target pixels with noise leaves painting.png byte-identical', {timeout:300000}, async t => {
+  if (!await gpuSlot(t)) return;
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'target-independence-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const w=48,h=48,target=path.join(dir,'target.png'),script=path.join(dir,'script.json'),drawing=path.join(dir,'drawing');
@@ -95,7 +97,7 @@ test('once an authored script is fixed, replacing target pixels with noise leave
   await fs.writeFile(drawing+'-lines.json',JSON.stringify({inputKind:'drawing',medium:'ink',image:{w,h},lines:[{points:[[7,34],[40,34]],weight:1}]}));
   await fs.writeFile(drawing+'-vectors.json',JSON.stringify({medium:'ink',sheetMm:48,heightMm:48,strokes:[{path:[[7,34],[40,34]],width:0.7,outline:[[[7,33.5],[40,33.5],[40,34.5],[7,34.5]]],dark:0.5,seq:0}]}));
   const args=['--recipe','none','--image',target,'--washplan',`script:${script}`,'--drawingfile',drawing,'--outlinemedium','ink','--inkres','1',
-    '--width',String(w),'--sheetmm','48','--mode','fast','--gpu','off','--segments','off','--thingmasks','none','--allowdirty','1',
+    '--width',String(w),'--sheetmm','48','--mode','fast','--gpu','on','--segments','off','--thingmasks','none','--allowdirty','1',
     '--video','0','--frames','1','--seed','12','--runcache','0','--marks','1','--notargetlooks','1',
     '--paints','ultramarine,umber,ochre'];
   await write(target,pixels((x,y)=>{const v=0.5+0.5*(x+y)/(w+h);return [190*v,152*v,108*v];}));
@@ -122,6 +124,7 @@ test('once an authored script is fixed, replacing target pixels with noise leave
 });
 
 for (const finishing of [false,true]) test(`study-planned execution seals target pixels once compiled decisions are fixed (${finishing?'declared lights and finish':'default'})`, {timeout:300000}, async t => {
+  if (!await gpuSlot(t)) return;
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'target-seal-study-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const w=48,h=48,target=path.join(dir,'target.png'),study=path.join(dir,'study.png'),drawing=path.join(dir,'drawing');
@@ -132,7 +135,7 @@ for (const finishing of [false,true]) test(`study-planned execution seals target
   await fs.writeFile(drawing+'-lines.json',JSON.stringify({inputKind:'drawing',medium:'ink',image:{w,h},lines:[{points:[[7,34],[40,34]],weight:1}]}));
   await fs.writeFile(drawing+'-vectors.json',JSON.stringify({medium:'ink',sheetMm:48,heightMm:48,strokes:[{path:[[7,34],[40,34]],width:0.7,outline:[[[7,33.5],[40,33.5],[40,34.5],[7,34.5]]],dark:0.5,seq:0}]}));
   const args=['--recipe','none','--image',target,'--washplan',study,'--drawingfile',drawing,'--outlinemedium','ink','--inkres','1',
-    '--width',String(w),'--sheetmm','48','--paperrgb','252,251,248','--mode','fast','--gpu','off','--segments','off','--thingmasks','none','--allowdirty','1',
+    '--width',String(w),'--sheetmm','48','--paperrgb','252,251,248','--mode','fast','--gpu','on','--segments','off','--thingmasks','none','--allowdirty','1',
     '--video','0','--frames','1','--seed','12','--runcache','0','--marks','1','--notargetlooks','1',
     ...(finishing ? ['--skywarm','1','--finish','0.2'] : []),
     '--paints','ultramarine,umber,ochre','--palettewide','1','--paintsextend','0','--valuemaps','1'];
@@ -175,7 +178,7 @@ for (const request of ['missing palette','source paper']) test(`plate intake fai
   const image=path.join(dir,'target.png'), study=path.join(dir,'study.png');
   for (const [file,background] of [[image,'#9d7652'],[study,'#6699bb']])
     await sharp({create:{width:16,height:16,channels:3,background}}).png().toFile(file);
-  const args=['--recipe','none','--image',image,'--washplan',study,'--drawing','none','--gpu','off',
+  const args=['--recipe','none','--image',image,'--washplan',study,'--drawing','none','--gpu','off','--valuepreviewonly','1',
     '--segments','off','--thingmasks','none','--allowdirty','1','--width','16','--out',path.join(dir,'plate')];
   const extra=request==='missing palette'?['--palettefrom',path.join(dir,'absent.png')]:['--paperrgb','source'];
   const result=await run([...args,...extra],{PHASE_EXIT:'palette'});
@@ -190,7 +193,7 @@ test('script palettes use exactly the declared pans without fitting a photograph
   await sharp({create:{width:16,height:16,channels:3,background:'#9d7652'}}).png().toFile(image);
   await fs.writeFile(script,JSON.stringify({}));
   const result=await run(['--recipe','none','--image',image,'--washplan',`script:${script}`,'--paints','ultramarine,umber',
-    '--drawing','none','--gpu','off','--segments','off','--thingmasks','none','--allowdirty','1','--width','16','--out',path.join(dir,'plate')],{PHASE_EXIT:'palette'});
+    '--drawing','none','--gpu','off','--valuepreviewonly','1','--segments','off','--thingmasks','none','--allowdirty','1','--width','16','--out',path.join(dir,'plate')],{PHASE_EXIT:'palette'});
   assert.equal(result.status,0,result.log);
   assert.match(result.log,/palette: 2 pigments/);
 });

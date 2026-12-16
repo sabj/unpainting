@@ -8,6 +8,7 @@ import { createBrush, dip } from '../lab/media/brush.js';
 import { paperReflectance } from '../lab/media/papers.js';
 import { LiveSheet } from '../lab/media/gpu/live-sheet.js';
 import { PIGMENTS } from './palette.js';
+import { tissueContact } from './blot-mask.mjs';
 import { W_MM, H_MM, opCost } from './sky.mjs';
 
 /** The bare paper's reflectance (0..1, 3 a cell): its colour lit across its own cold-press relief (Paint Lab's paper). */
@@ -144,14 +145,10 @@ export class Painter {
 
   async blot(o) {
     const { sheet, cell } = this, { w, h } = sheet;
-    const m = new Float32Array(w * h);
-    for (let j = 0; j < h; j++) {
-      const ym = (j + 0.5) * cell;
-      for (let i = 0; i < w; i++) m[j * w + i] = o.mask((i + 0.5) * cell, ym);
-    }
     await this.flowPending(true);
     await this.live.pending;
-    await blot(sheet, m, { strength: o.strength, pigmentShare: o.pigmentShare, looseShare: o.looseShare });
+    // the tissue's contact is made on the GPU from the sky's fields (blot-mask.mjs); op.mask is its CPU reference
+    await blot(sheet, tissueContact(this.live.device, o.tissue, { w, h, cell }), { strength: o.strength, pigmentShare: o.pigmentShare, looseShare: o.looseShare });
     this.cursor = null;
     this.stats.blots++;
   }

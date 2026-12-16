@@ -24,7 +24,7 @@ const BYTES = 1024;
 
 class GpuDeviceError extends Error {
   constructor(reason) {
-    super(`GPU device error: ${reason}. The device dropped work, so the sheet on it is wrong; the run stops and writes no painting. Rerun, or use --gpu off for the CPU sheet.`);
+    super(`GPU device error: ${reason}. The device dropped work, so the sheet on it is wrong; the run stops and writes no painting. Rerun.`);
     this.name = 'GpuDeviceError';
   }
 }
@@ -47,6 +47,12 @@ export function brokenReason(health) {
 export function assertHealthy(health) { if (health && Atomics.load(health, 0)) throw new GpuDeviceError(brokenReason(health)); }
 
 export function assertDeviceHealthy(sheet) { assertHealthy(sheet?._gpu?.health); }
+
+/** Whether `adapter` is a software one (SwiftShader, llvmpipe, lavapipe, WARP) or Dawn's null backend: such an adapter counts as no GPU. */
+export function softwareAdapter(adapter) {
+  const info = adapter?.info ?? {}, name = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ');
+  return !!(adapter?.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software|microsoft basic render|null[- ]backend/i.test(name));
+}
 
 const KINDS = { GPUOutOfMemoryError: 'out of memory', GPUValidationError: 'validation', GPUInternalError: 'internal' };
 const errorText = e => {

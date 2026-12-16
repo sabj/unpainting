@@ -55,14 +55,19 @@ async function paintInChrome(t, sent) {
     res.writeHead(200, { 'Content-Type': name.endsWith('.js') ? 'text/javascript' : 'text/plain' }).end(media.get(name) ?? fs.readFileSync(path.join(root, name)));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal'] }); t.after(() => browser.close());
+  const args = process.platform === 'linux'
+    ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']
+    : ['--use-angle=metal'];
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', ...args] }); t.after(() => browser.close());
   const page = await browser.newPage(), complaints = [];
   page.on('pageerror', e => complaints.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.location().url)) complaints.push(m.text()); });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  // Newly launched headless Chrome on Linux can return null while the Vulkan adapter starts.
+  if (process.platform === 'linux') await page.waitForFunction(async () => Boolean(await navigator.gpu?.requestAdapter()), null, { timeout: 10000, polling: 250 });
   const out = await page.evaluate(async ({ modules, sent, options, W, H, K }) => {
     const unpack = text => JSON.parse(text, (_, a) => { if (a?.$ === 'Infinity') return Infinity; if (!a?.$) return a; const bytes = Uint8Array.from(atob(a.b), c => c.charCodeAt(0)); return new globalThis[a.$](bytes.buffer); });
     const [{ Engine }, { openGpu }] = await Promise.all(modules.map(url => import(url)));
-    const errors = [], { device } = await openGpu(navigator.gpu), [init, ...ops] = sent.map(unpack), layer = new Float32Array(K * W * H);
+    const errors = [], { device } = await openGpu(navigator.gpu, { hardware: true }), [init, ...ops] = sent.map(unpack), layer = new Float32Array(K * W * H);
     const engine = await Engine.create(device, { ...init, options, layer, onBrush() {}, onError: text => errors.push(text) });
     for (const m of ops) await engine.run(m);
     const fields = new Float32Array((await engine.run({ op: 'down', rect: [0, 0, W, H] })).slice().buffer), top = new Float32Array(K * W * H);

@@ -9,8 +9,9 @@ const glaze = { yellow: pig([0.06, 0.21, 1.78]), green: pig([1.2, 0.35, 1.3]), c
 const byId = id => BENCH_STROKES.find(s => s.id === id);
 // share of the cells under the stroke's band that hold this channel's pigment, and its total
 function marks(sheet, k) {
+  const layers = layersOf(sheet);
   let cells = 0, mass = 0;
-  for (let i = 0; i < sheet.n; i++) { let m = 0; for (const L of layersOf(sheet)) m += L[k][i]; if (m > 1e-3) cells++; mass += m; }
+  for (let i = 0; i < sheet.n; i++) { let m = 0; for (const L of layers) m += L[k][i]; if (m > 1e-3) cells++; mass += m; }
   return { share: cells / sheet.n, mass };
 }
 

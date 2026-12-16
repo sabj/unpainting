@@ -89,6 +89,14 @@ fn C_(i: u32) -> f32 { return C[i]; }
   let q = u.off + i;
   if (keep == 0.0) { DST[q] = 0.0; } else { DST[q] = DST[q] * keep; }
 }
+// what a sheet gained over a kept thickness (finish.mjs subLayer, drawing.mjs ink layer): DST = max(0, A - C), with u.off 1,
+// or max(0, A); planes whose bit is clear in u.p0 are zero (u.k planes of u.n cells). NaN gives 0, as v > 0 ? v : 0 does.
+@compute @workgroup_size(256) fn gain(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n * u.k) { return; }
+  if (((u.p0 >> (i / u.n)) & 1u) == 0u) { DST[i] = 0.0; return; }
+  var v = A[i]; if (u.off == 1u) { v = v - C[i]; }
+  DST[i] = select(0.0, v, v > 0.0);
+}
 // the box of the cells above zero of the plane at A[off ..]: min x, max x + 1, min y, max y + 1 into BOX[4 slot ..]
 @compute @workgroup_size(256) fn bbox(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = cell(g); if (i >= u.n) { return; }
@@ -102,7 +110,7 @@ export class FinishEngine {
     const d = this.device = device, module = d.createShaderModule({ code: WGSL });
     this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
     const layout = d.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'changed', 'held', 'keep_plane'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
+    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'changed', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
     this.blank = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }); this.blankW = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE });
   }
   pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW } = {}) {
@@ -187,6 +195,15 @@ export class FinishEngine {
       return out;
     }).finally(() => { rb.destroy(); P.destroy(); owned.forEach(x => x.destroy()); });
   }
+  /**
+   * A new buffer of K planes of n floats: max(0, `a` - `b`) per value (`b` null: max(0, a)), zero in the planes whose bit
+   * is clear in `mask`. The CPU's subtraction of two floats rounded to a float is the GPU's float subtraction.
+   */
+  gain(a, b, K, n, mask) {
+    const d = this.device, out = d.createBuffer({ size: Math.max(16, K * n * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder(); this.pass(enc, 'gain', [0, 0, n, K, 0, b ? 1 : 0, mask >>> 0, 0], K * n, { a, c: b ?? this.blank, dst: out }); d.queue.submit([enc.finish()]);
+    return out;
+  }
   /** inkMoved's sums for each of C channels, from thickness planes `now` and `before`: [{ total, now, left }]. */
   async held(e, { now, before, C }) {
     const d = this.device, { w, h, n } = e.gpu, width = 3 * C, bytes = Math.max(16, 256 * width * 4);
@@ -245,8 +262,12 @@ export class FinishEngine {
     const order = Array.from({ length: m }, (_, j) => j).sort((a, b) => v[a * stride] - v[b * stride]);
     return { cells: Uint32Array.from(order, j => v[j * stride]), deposits: Array.from({ length: C }, (_, c) => Float32Array.from(order, j => v[j * stride + 1 + c])) };
   }
-  /** `inkRatio` a buffer of the fine ink's ratio at this N (frame-post-gpu.mjs): the pen composed over the fine picture. */
-  async render(e, { lower, N, gain, shade, paperRGB, relief, wantCoarse, topMask, wetMask, inkRatio = null }) {
+  /**
+   * `inkRatio` a buffer of the fine ink's ratio at this N (frame-post-gpu.mjs): the pen composed over the fine picture.
+   * `look` { k, grain } the look's paper under the paint (finish-gpu.mjs); with `relief` null (a paper with no cold
+   * press) the look's paper and the layers are the sheet's enlarged bilinearly.
+   */
+  async render(e, { lower, N, gain, shade, paperRGB, relief, wantCoarse, topMask, wetMask, inkRatio = null, look = null }) {
     const g = e.gpu, d = this.device, { w, h, n } = g, owned = [];
     const stack = this.stack(e, { lower, topMask, wetMask }, owned);
     const flat = stack.flat(), boxes = await this.boxes(flat, w, h);
@@ -257,9 +278,12 @@ export class FinishEngine {
       if (!live.length) continue;
       gpuLayers.push({ ks: live.map(p => p.k), boxes: live.map(p => p.box), fill: (enc, dst) => live.forEach((p, s) => enc.copyBufferToBuffer(p.buffer, p.offset * 4, dst, s * n * 4, n * 4)) });
     }
-    const FW = w * N, FH = h * N, fg = await finishReliefAndGrainGpu(d, FW, FH, relief.mm / N, N, { seed: relief.seed, relief: relief.relief });
+    if (!relief && !look) throw new Error('finish: a paper with no cold press has no sub-cell finish; render its look');
+    if (!relief && !(g.paper?.height?.length === n)) throw new Error('finish: the look of a paper with no cold press needs its height on the GPU thread');
+    const FW = w * N, FH = h * N, fg = relief ? await finishReliefAndGrainGpu(d, FW, FH, relief.mm / N, N, { seed: relief.seed, relief: relief.relief }) : null;
     try {
-      return await renderSubgridLayersGpu({ device: d, sheetLayers: [], gpuLayers, pigments: g.pigments, paper: null, heightFine: fg.height, deltaZFine: fg.deltaZ,
+      return await renderSubgridLayersGpu({ device: d, sheetLayers: [], gpuLayers, pigments: g.pigments, paper: null, heightFine: fg?.height ?? null, deltaZFine: fg?.deltaZ ?? null,
+        look, coarseHeight: fg ? null : g.paper.height,
         paperRGB, shade, W2: w, H2: h, N, gain, wantCoarse, inkRatioGpu: inkRatio ? (enc, dst) => enc.copyBufferToBuffer(inkRatio, 0, dst, 0, inkRatio.size) : null });
     } finally { d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy())); }
   }

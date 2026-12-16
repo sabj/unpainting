@@ -1,6 +1,6 @@
 import {verifyNativeMarkCoverage} from './native-operation-recorder.mjs';
 import {PRESSURE_SOLVER} from '../../physics/drying-pressure.mjs';
-import {renderInkProof} from '../../planner/drawing/ink-res.mjs';
+import {keepThickness, gainPicture, inkProof, planesPicture, pigmentTotals} from './kept-thickness.mjs';
 // Lifting, the closing pen, gouache, and the files a finished painting writes.
 // Stage 7 of 7 of src/painter/paint-plate.mjs. The stages run in order and share one object, ctx: see the entry file.
 import {compactLowerLayers, layerStorageStats} from '../../physics/layer-storage.mjs';
@@ -23,7 +23,6 @@ import {step, layersOf, thickness, layersChanged, coherent} from '../../physics/
 import {gpuStats} from '../../physics/gpu/link.mjs';
 import {assertDeviceHealthy} from '../../physics/gpu/device-health.mjs';
 import {backendLine} from '../../physics/gpu/backend-record.mjs';
-import {renderLayers} from '../../physics/km.mjs';
 import {measureLine} from '../../planner/drawing/pencil-line.mjs';
 import {penEndPosition, eraseFactor} from '../../planner/drawing/pencil-stage.mjs';
 import {followErase} from '../../planner/drawing/fine-erase.mjs';
@@ -70,7 +69,7 @@ if (!AWARE_SKIP_POST && ctx.RESIST) { removeFilm(); dry(ctx.sheet, 20000, O, { l
 if (PREPF) { const f = fadePrep();ctx.NATIVE_CAPTURE?.('preparation-fade'); let a = 0; for (const v of PREPF.applied) a += v; console.log(`prep fade: the drawing held at ${(100 * a / N2).toFixed(1)}% on average before the closing pen (${f} cells faded in the last step)`); }
 if (DRAW_LAST && DRAWING !== 'none' && !AWARE_SKIP_POST) await awareBoundary({ kind: 'closing' });
 if (DRAW_LAST && DRAWING !== 'none') {
-  ctx.WASH_THK = thickness(ctx.sheet).map(a => Float32Array.from(a));
+  ctx.WASH_THK = keepThickness(ctx.sheet, 'wash-thickness');
   await sharp(view(), { raw: { width: W2, height: H2, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'wash.jpg'));
   if (opt('draw', '1') !== '0') await drawPass(null);
 }
@@ -87,11 +86,12 @@ if (judged.steps.length) console.log(`carried the plan: forms ${(100 * judged.en
 for (const f of judged.flags) console.log(`  ! ${f}`);
 {
   // What each pigment was planned against what the sheet holds of it, so a wrong hue can be traced to one pigment.
-  const th = thickness(ctx.sheet), rows = [], exploded = [];
+  // the sheet's sums come from the GPU there (kept-thickness.mjs pigmentTotals): K numbers, not the planes
+  const totals = pigmentTotals(ctx.sheet), rows = [], exploded = [];
   for (let j = 0; j < PIGS.length; j++) {
-    let planned = 0, got = 0;
+    let planned = 0;
     for (let i = 0; i < n; i++) planned += expected[i * PIGS.length + j];
-    for (let i = 0; i < N2; i++) got += th[j][i];
+    const got = totals[j];
     const plannedScaled = planned * SC * SC;
     const ratio = got / Math.max(1e-6, plannedScaled);
     rows.push(`${j} ${ratio.toFixed(2)}`);
@@ -114,7 +114,8 @@ const planRGB = (() => {
   }
   const flat = new Uint8ClampedArray(n * 3);
   for (let i = 0; i < n; i++) { const o = i * 3; flat[o] = paperRGB[0]; flat[o + 1] = paperRGB[1]; flat[o + 2] = paperRGB[2]; }
-  return renderLayers([layer], PIGS, flat, n, 1);
+  // composed on the sheet's GPU when it has one (kept-thickness.mjs planesPicture)
+  return planesPicture(ctx.sheet, layer, PIGS, flat, n);
 })();
 imageQueue.enqueue(() => sharp(Buffer.from(planRGB.buffer, planRGB.byteOffset, planRGB.byteLength), { raw: { width: w, height: h, channels: 3 } })
   .jpeg({ quality: 92 }).toFile(path.join(out, 'plan.jpg')));
@@ -227,31 +228,23 @@ if (MARKTAPE) {
     console.log(`marks: ${strokes.length} strokes over ${pts} points, ${lines.length} pen lines over ${lpts} points, ${MARKTAPE.length - strokes.length - lines.length} other, ${BRUSHES.length} brushes over ${BRUSHOPTS.length} shapes, ${PENS.length} pens over ${PENOPTS.length} nibs, ${(fs.statSync(file).size / 1048576).toFixed(2)} MB`);
   }
 }
-const subLayer = (a, b) => {
-  const len = a.length, out = new Float32Array(len);
-  if (!b) { for (let i = 0; i < len; i++) { const v = a[i]; out[i] = v > 0 ? v : 0; } return out; }
-  for (let i = 0; i < len; i++) { const v = a[i] - b[i]; out[i] = v > 0 ? v : 0; }
-  return out;
-};
 let inkJpgP = null;
 {
   // Pen last: the ink is what the sheet gained while drawing. Pen first: the ink is what the drawing laid, and the washes
   // are what the sheet holds beyond it (the washes moved some of that ink, so this is the layer as laid, not as left).
-  const after = thickness(ctx.sheet);
-  // with --drawing none no pen ran at all, so there is no wash snapshot to subtract and the ink layer is empty
-  const empty = () => after.map(a => new Float32Array(a.length));
-  const inkLayer = PEN_FIRST ? (ctx.INK_THK ?? empty()) : ctx.WASH_THK ? after.map((a, j) => subLayer(a, ctx.WASH_THK[j])) : empty();
-  const inkBuf = Buffer.from(renderLayers([inkLayer], SHEET_PIGS, base, N2, 1).buffer);
+  // Each layer is composed over the paper on the GPU from the thicknesses kept there (kept-thickness.mjs); only its picture
+  // comes down. With --drawing none no pen ran at all, so there is no wash snapshot to subtract and the ink layer is empty.
+  const inkSpec = PEN_FIRST ? (ctx.INK_THK ? { from: ctx.INK_THK } : { mask: 0 }) : ctx.WASH_THK ? { minus: ctx.WASH_THK } : { mask: 0 };
+  const inkBuf = Buffer.from(gainPicture(ctx.sheet, { ...inkSpec, base, pigments: SHEET_PIGS }).buffer);
   inkJpgP = imageQueue.enqueue(() => sharp(inkBuf, { raw: { width: W2, height: H2, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'ink.jpg')));
   // Proof export at the actual pen-sheet resolution; the legacy ink.jpg remains the coarse layer.
   // Unlike legacy opening-only ink.jpg, the coarse proof includes the closing pen
   // and the ink remaining after wash transport, excluding paint and graphite.
-  const nativeInk = INKRES ? INKRES.nativeInk() : renderInkProof({ thickness: after, pigments: SHEET_PIGS, inkAt: PIGS.length, width: W2, height: H2 });
+  const nativeInk = INKRES ? INKRES.nativeInk() : inkProof(ctx.sheet, { pigments: SHEET_PIGS, inkAt: PIGS.length });
   imageQueue.enqueue(() => sharp(nativeInk.pixels, { raw: { width: nativeInk.width, height: nativeInk.height, channels: 3 } }).png().toFile(path.join(out, 'ink-native.png')));
   fs.writeFileSync(path.join(out, 'ink-native.json'), JSON.stringify({ width: nativeInk.width, height: nativeInk.height, sheetWidthMm: PB?.mm ?? num('sheetmm', DEFAULT_SHEET_MM), kind: INKRES ? 'deposited ink on native pen sheet, before wash redistribution' : 'final deposited coarse ink, including wash redistribution', resized: false }) + '\n');
   if (PEN_FIRST) {
-    const washLayer = after.map((a, j) => subLayer(a, ctx.INK_THK ? ctx.INK_THK[j] : null));
-    const washBuf = Buffer.from(renderLayers([washLayer], SHEET_PIGS, base, N2, 1).buffer);
+    const washBuf = Buffer.from(gainPicture(ctx.sheet, { minus: ctx.INK_THK, base, pigments: SHEET_PIGS }).buffer);
     imageQueue.enqueue(() => sharp(washBuf, { raw: { width: W2, height: H2, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'wash.jpg')));
   }
 }

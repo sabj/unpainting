@@ -166,15 +166,19 @@ export class SheetEdits {
     this.p = Object.fromEntries(Object.keys(USES).map(entryPoint => [entryPoint, device.createComputePipeline({ label: `edit-${entryPoint}`, layout: 'auto', compute: { module, entryPoint } })]));
     this.uniform = device.createBuffer({ size: BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
+  // `press` n floats, or a function that encodes a pass writing them on the GPU (encoder, pressBuffer) and returns its
+  // temporary buffers (Cloud Studies' tissue, blot-mask.mjs); they are freed after the edit's submit as this.temps
   begin(gpu, press, values) {
     const d = this.device, n = gpu.n;
     this.press ??= d.createBuffer({ size: 2 * n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    d.queue.writeBuffer(this.press, 0, press);
+    const encoder = d.createCommandEncoder();
+    if (typeof press === 'function') this.temps = press(encoder, this.press) ?? [];
+    else d.queue.writeBuffer(this.press, 0, press);
     const raw = new ArrayBuffer(BYTES), U = new Uint32Array(raw), F = new Float32Array(raw);
     U[0] = n; U[1] = gpu.K; U[2] = values.top ? 1 : 0; U[3] = values.hasTooth ? 1 : 0;
     F.set([values.strength, values.share, values.film, values.wick, values.coupled, values.toothLo, values.toothSpan, values.relScale].map(v => v ?? 0), 4);
     F.set(values.loose ?? [], 12); d.queue.writeBuffer(this.uniform, 0, raw);
-    return d.createCommandEncoder();
+    return encoder;
   }
   pass(gpu, encoder, name, x, y = 1) {
     const b = gpu.b, buffers = [this.uniform, this.press, b.W, b.M, b.G, b.D, b.P, b.TOP, b.S, this.taken, b.BPAP];
@@ -233,6 +237,8 @@ export class SheetEdits {
     const encoder = this.begin(gpu, contact, values), rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     this.pass(gpu, encoder, 'relief', Math.ceil(n / 256)); this.pass(gpu, encoder, 'blot', x, Math.ceil(groups / x));
     encoder.copyBufferToBuffer(this.taken, 0, rb, 0, bytes); d.queue.submit([encoder.finish()]);
+    for (const b of this.temps ?? []) b.destroy();
+    this.temps = null;
     try {
       await rb.mapAsync(GPUMapMode.READ);
       const part = new Float32Array(rb.getMappedRange()), out = new Float64Array(columns);

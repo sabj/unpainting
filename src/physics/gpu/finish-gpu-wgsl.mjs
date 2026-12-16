@@ -112,15 +112,15 @@ struct Uniforms {
   numWg: u32,
   zeroPad: u32,
   useInkRatio: u32,
-  pad0: u32,
+  lookMode: u32,
   pad1: u32,
   gg: f32,
   paperR: f32,
   paperG: f32,
   paperB: f32,
   shade: f32,
-  padF0: f32,
-  padF1: f32,
+  lookK: f32,
+  lookGrain: f32,
   padF2: f32,
 }
 
@@ -178,6 +178,109 @@ fn init_under_height(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num
   under[i * 3u] = dsDiv(ds(r), ds(255.0));
   under[i * 3u + 1u] = dsDiv(ds(g), ds(255.0));
   under[i * 3u + 2u] = dsDiv(ds(b), ds(255.0));
+}
+
+// ---- 1c. The look's paper (--relief, --papergrain on --renderres; the CPU's lookBase in src/painter/stages/sheet.mjs) ----
+// The fine height is the cold press's own (lookMode 1: extraRead, f32 bits) or the sheet's paper height enlarged
+// bilinearly (lookMode 2: coarseLayers slot 0, as the CPU's lookUp). Relief (lookK > 0): lit from one side,
+// clamp(0.985 - k (dh right + dh up), 0.9, 1.05), normalised by its mean; else 1 - shade + shade h. Grain (lookGrain): a
+// +-g/2 per-pixel tone.
+fn lookHeight(fx: u32, fy: u32) -> f32 {
+  if (u.lookMode == 1u) { return bitcast<f32>(extraRead[fy * u.fw + fx]); }
+  let sy = (f32(fy) + 0.5) / f32(u.N) - 0.5;
+  let sx = (f32(fx) + 0.5) / f32(u.N) - 0.5;
+  let y0 = u32(max(0.0, floor(sy)));
+  let x0 = u32(max(0.0, floor(sx)));
+  let y1 = min(u.h - 1u, y0 + 1u);
+  let x1 = min(u.w - 1u, x0 + 1u);
+  let ty = clamp(sy - f32(y0), 0.0, 1.0);
+  let tx = clamp(sx - f32(x0), 0.0, 1.0);
+  let a = coarseLayers[y0 * u.w + x0] * (1.0 - tx) + coarseLayers[y0 * u.w + x1] * tx;
+  let b = coarseLayers[y1 * u.w + x0] * (1.0 - tx) + coarseLayers[y1 * u.w + x1] * tx;
+  return a * (1.0 - ty) + b * ty;
+}
+var<workgroup> wgLook: array<f32, 256>;
+@compute @workgroup_size(256)
+fn look_shade(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) ng: vec3<u32>,
+  @builtin(local_invocation_index) l: u32, @builtin(workgroup_id) wid: vec3<u32>) {
+  let i = gid.x + gid.y * ng.x * 256u;
+  var v = 0.0;
+  if (i < u.fnPix) {
+    let fx = i % u.fw;
+    let fy = i / u.fw;
+    let h0 = lookHeight(fx, fy);
+    if (u.lookK > 0.0) {
+      let right = lookHeight(min(u.fw - 1u, fx + 1u), fy);
+      let up = lookHeight(fx, select(fy - 1u, 0u, fy == 0u));
+      v = clamp(0.985 - u.lookK * ((right - h0) + (up - h0)), 0.9, 1.05);
+    } else {
+      v = (1.0 - u.shade) + u.shade * h0;
+    }
+    fineWork[i].w = v;
+  }
+  wgLook[l] = v;
+  workgroupBarrier();
+  for (var s = 128u; s > 0u; s = s >> 1u) { if (l < s) { wgLook[l] = wgLook[l] + wgLook[l + s]; } workgroupBarrier(); }
+  if (l == 0u) { reduceOut[wid.x + wid.y * ng.x] = bitcast<u32>(wgLook[0]); }
+}
+// the mean of look_shade's u.numWg partial sums, into coarseAux[0] (1 without relief)
+@compute @workgroup_size(256)
+fn look_mean(@builtin(local_invocation_index) l: u32) {
+  var s = 0.0;
+  for (var j = l; j < u.numWg; j += 256u) { s += bitcast<f32>(reduceOut[j]); }
+  wgLook[l] = s;
+  workgroupBarrier();
+  for (var k = 128u; k > 0u; k = k >> 1u) { if (l < k) { wgLook[l] = wgLook[l] + wgLook[l + k]; } workgroupBarrier(); }
+  if (l == 0u) { coarseAux[0] = select(1.0, wgLook[0] / f32(u.fnPix), u.lookK > 0.0); }
+}
+fn lookHash(i: u32) -> f32 {
+  var x = i * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  x = (x >> 22u) ^ x;
+  return f32(x >> 8u) / 16777216.0;
+}
+@compute @workgroup_size(256)
+fn init_under_look(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) ng: vec3<u32>) {
+  let i = gid.x + gid.y * ng.x * 256u;
+  if (i >= u.fnPix) { return; }
+  var t = fineWork[i].w / coarseAux[0];
+  if (u.lookGrain > 0.0) { t += u.lookGrain * (lookHash(i) - 0.5); }
+  fineWork[i].w = 0.0;
+  // bytes as the CPU's base holds them: min(255, paper x t), cut to a whole level
+  under[i * 3u] = dsDiv(ds(floor(clamp(u.paperR * t, 0.0, 255.0))), ds(255.0));
+  under[i * 3u + 1u] = dsDiv(ds(floor(clamp(u.paperG * t, 0.0, 255.0))), ds(255.0));
+  under[i * 3u + 2u] = dsDiv(ds(floor(clamp(u.paperB * t, 0.0, 255.0))), ds(255.0));
+}
+// The sheet's pigment slot u.pigSlot enlarged bilinearly over the fine box of [lx0..lx1, ly0..ly1] (the CPU's lookUp of
+// each plane, a paper with no cold press), accumulated as spread_finalize accumulates.
+@compute @workgroup_size(256)
+fn bilinear_accumulate(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) ng: vec3<u32>) {
+  let fx0 = u.lx0 * u.N;
+  let fy0 = u.ly0 * u.N;
+  let bfw = (u.lx1 - u.lx0 + 1u) * u.N;
+  let bfh = (u.ly1 - u.ly0 + 1u) * u.N;
+  let tid = gid.x + gid.y * ng.x * 256u;
+  if (tid >= bfw * bfh) { return; }
+  let fx = fx0 + (tid % bfw);
+  let fy = fy0 + (tid / bfw);
+  let q = fy * u.fw + fx;
+  let sy = (f32(fy) + 0.5) / f32(u.N) - 0.5;
+  let sx = (f32(fx) + 0.5) / f32(u.N) - 0.5;
+  let y0 = u32(max(0.0, floor(sy)));
+  let x0 = u32(max(0.0, floor(sx)));
+  let y1 = min(u.h - 1u, y0 + 1u);
+  let x1 = min(u.w - 1u, x0 + 1u);
+  let ty = clamp(sy - f32(y0), 0.0, 1.0);
+  let tx = clamp(sx - f32(x0), 0.0, 1.0);
+  let o = u.pigSlot * u.n;
+  let a = coarseLayers[o + y0 * u.w + x0] * (1.0 - tx) + coarseLayers[o + y0 * u.w + x1] * tx;
+  let b = coarseLayers[o + y1 * u.w + x0] * (1.0 - tx) + coarseLayers[o + y1 * u.w + x1] * tx;
+  let m = a * (1.0 - ty) + b * ty;
+  if (m > 0.0) {
+    let pOff = u.pigIdx * 6u;
+    accum[q * 2u] += vec4<f32>(m, m * pigTable[pOff].x, m * pigTable[pOff + 1u].x, m * pigTable[pOff + 2u].x);
+    accum[q * 2u + 1u] += vec4<f32>(m * pigTable[pOff + 3u].x, m * pigTable[pOff + 4u].x, m * pigTable[pOff + 5u].x, 0.0);
+  }
 }
 
 // ---- 2. Layer total T and indicator ind over [rx0..rx1, ry0..ry1] ----

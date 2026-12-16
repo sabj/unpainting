@@ -12,6 +12,7 @@ import {mmSpacingDefault} from '../../planner/config/look-scale.mjs';
 // Brush and pen strokes, the value plan, the sheet of paper, looks, marks and scrap calibration.
 // Stage 3 of 7 of src/painter/paint-plate.mjs. The stages run in order and share one object, ctx: see the entry file.
 import {createNativeOperationRecorder} from './native-operation-recorder.mjs';
+import {MessageChannel} from 'node:worker_threads';
 import {compactLowerLayers} from '../../physics/layer-storage.mjs';
 import {certifyZeroPaper} from '../../physics/paper-certificate.mjs';
 import {check} from '../../physics/checks.mjs';
@@ -208,7 +209,11 @@ const PAPER_PHYSICAL_MM = num('paperphysical', 1) > 0 ? (PB ? PB.mmPerCell : num
 const PAPER_OPTS = { ...(PAPER_PHYSICAL_MM > 0 ? { mmPerCell: PAPER_PHYSICAL_MM } : {}), seed: 9, scale: SC, toothScale: num('toothscale', 0.2), fibres: num('paperfibres', 0.5), tooth: num('papertooth', 0.5), proudBlur: 1,
   ...(CP_MM ? { coldPress: { mmPerCell: CP_MM } } : {}) }; ctx.PAPER_OPTS = PAPER_OPTS;
 if (CP_MM) console.log(`paper: cold press relief in micrometres at ${CP_MM.toFixed(3)} mm a cell (src/physics/paper-relief.mjs)`);
-const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:['src/physics/paper.mjs']}),track:optTrack,inputs:{W2,H2,PAPER_OPTS}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS):makePaper(W2,H2,PAPER_OPTS))).value;
+// the density over the paper's own (a loop: Float32Array.from with a map function is many times slower)
+function aboveDensity(D, floor) { const o = new Float32Array(D.length); for (let i = 0; i < D.length; i++) o[i] = Math.max(0, D[i] - floor); return o; }
+// the paper's cache key: the code of both makers, and which one made it (the GPU's f32 paper is not the CPU's)
+const PAPER_CODE = ['src/physics/paper.mjs', 'src/physics/gpu/paper-gpu.mjs'], PAPER_BACKEND = AUX_GPU ? 'gpu' : 'cpu';
+const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS):makePaper(W2,H2,PAPER_OPTS))).value;
 
 {
  const shaped=num('shapedmarks',0)>0;
@@ -244,7 +249,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
  if(thingMasks&&!thingMasks.drawingOnly){valueOptions.thingMasks=thingMasks;console.log(`named forms: ${thingMasks.names.length} forms from a named-sam-v1 receipt (${thingMasks.names.map((n,i)=>`${n}${thingMasks.kinds[i]?` [${thingMasks.kinds[i]}]`:''}`).join(', ')})`);}
  // --seed: the hand of a script's washes (another seed, another hand); --handlanes a (default 1): how much of a hand is
  // in a wash's lanes (script-marks.mjs LANE_HAND: their turning, bowing, swelling and uneven lap; 0 is a ruler)
- if(SCRIPT){valueOptions.script=SCRIPT;valueOptions.seed=Math.round(num('seed',0));valueOptions.hand=Math.max(0,num('handlanes',1));const paper=estimatePaper(valueOptions.rgb,w,h,valueOptions.density);valueOptions.inkValue=targetValueMap(paper?Float32Array.from(valueOptions.density,v=>Math.max(0,v-paper.density)):valueOptions.density);}
+ if(SCRIPT){valueOptions.script=SCRIPT;valueOptions.seed=Math.round(num('seed',0));valueOptions.hand=Math.max(0,num('handlanes',1));const paper=estimatePaper(valueOptions.rgb,w,h,valueOptions.density);valueOptions.inkValue=targetValueMap(paper?aboveDensity(valueOptions.density,paper.density):valueOptions.density);}
  if(WASH_PLAN&&!SCRIPT){Object.assign(valueOptions,ctx.PREPARED.stack);
   // Studies own their colours at every resolution; the substrate is handled by the pigment fit.
   valueOptions.executedInkPaths = ctx.EXECUTED_INK_PATHS;
@@ -252,7 +257,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
   valueOptions.structuralVectorsSha=ctx.STRUCTURAL_VECTORS_SHA??null;
   // a near-monochrome subject is mixed from its own one or two paints, read from it at a coarse scale as the palette is (mono-mix.mjs)
   valueOptions.mono=valueOptions.flat?null:monoPaints(valueOptions.studies.at(-1).rgb,w,h,PIGS,paperRGB);if(valueOptions.mono)console.log(valueOptions.mono.note);
- const paper=estimatePaper(valueOptions.rgb,w,h,valueOptions.density);valueOptions.inkValue=targetValueMap(paper?Float32Array.from(valueOptions.density,v=>Math.max(0,v-paper.density)):valueOptions.density);}
+ const paper=estimatePaper(valueOptions.rgb,w,h,valueOptions.density);valueOptions.inkValue=targetValueMap(paper?aboveDensity(valueOptions.density,paper.density):valueOptions.density);}
  const planValues=SCRIPT?planScriptWashes:planStudyWashes;
  const valueStarted=performance.now();
  // --planfile own|FILE: a look (--finalwidth) is painted from the final painting's own plan, kept by its plan-only run
@@ -334,7 +339,7 @@ const PROBE = opt('probebox', '') ? (() => {
 if (PROBE) setClip(ctx.sheet, PROBE.clip);
 const ABLATE = new Set("".split(',').filter(Boolean));
 // --inkres N: the pens draw on their own sheet at N times the resolution and the output is N times as wide (src/planner/drawing/ink-res.mjs).
-const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...RUN_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:['src/physics/paper.mjs']}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts):makePaper(W2*N,H2*N,opts))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
+const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...RUN_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts,backend:PAPER_BACKEND}},async()=>makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
 const PEN_STATE_GATE = true, PEN_STATE_AUDIT = [];
 
 const TARGET_EDGE_FILL=new Float32Array(N2);
@@ -405,16 +410,17 @@ const O = { ...DEFAULTS, fixedBed: num('fixedbed', 1), edgeEvap: num('edge', DEF
 // --holefill mm: a dry hollow the wash surrounds within mm fills where it is lower than the wet paper beside it.
 // --holerim mm: a dry hole the wash holds on all four sides within mm dries without a dark rim.
 // Each is set only when used.
-// --gpu auto|on|off: sheet backend (Metal on Macs via optional `webgpu`); auto falls back to CPU. Written to backend.json.
+// --gpu: the sheet is on the GPU (Metal on Macs via `webgpu`); with no GPU the run stops (setup.mjs, gpu-mode.mjs). Written to backend.json.
 // --layercache check: every cached layer sum and render is also worked out the plain way and compared (slow; a test)
 if (opt('layercache', '') === 'check') process.env.LAYER_CACHE_CHECK = '1'; else if (opt('layercache', '') === 'off') process.env.LAYER_CACHE = '0';
 if (opt('gpustrokes', '')) throw new Error('--gpustrokes was removed: every stroke on a GPU sheet is a GPU section stroke');
 if (opt('nobox', '') === '1') process.env.NOBOX = '1';
 if (opt('nobox', '') === 'check') process.env.CHECKBOX = '1';
 if (opt('needcells', '') === '0') process.env.NEEDCELLS_OFF = '1'; // A/B: the dry-brush marks and drags read the CPU copy as it stands
-const GPU_MODE = opt('gpu', 'auto');
-if (!['auto', 'on', 'off'].includes(GPU_MODE)) throw new Error(`--gpu takes auto, on or off, not ${GPU_MODE}`);
-const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: GPU_MODE, edgeThreads: ctx.gpuEdgeThreads }), nativePaintMode: NATIVE_PAINT_MODE };
+// a run that paints nothing (--gpu off) stopped at its value preview above; no painting reaches here without the GPU
+if (ctx.GPU_MODE !== 'on') throw new Error(`the sheet is about to be painted with --gpu ${ctx.GPU_MODE}: there is no CPU painter`);
+const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads }), nativePaintMode: NATIVE_PAINT_MODE };
+if (GPU_INFO.backend !== 'gpu' || !ctx.sheet._gpu) throw new Error('the GPU sheet did not attach; nothing is painted on the CPU');
 console.log(backendLine(GPU_INFO));
 const base = Buffer.alloc(N2 * 3);
 const SHADE = num('papershade', 0.04);
@@ -434,10 +440,10 @@ ctx.RENDER_MEMO = null; ctx.RENDER_REUSED = 0;
 const getOpticalUnder=paperUnder();
 // A sheet on the GPU is pictured there (optical-gpu.mjs, frame-post-gpu.mjs) over `under` (the paper's 8-bit base), with
 // the wet paper (--wetrender) and, with `ink`, the fine ink at its own grid: only the 8-bit RGB comes down.
+const gpuPost = ink => { const fine = ink && INKRES ? INKRES.version() : null; return WET_POST || fine != null ? { wet: WET_POST, ink: fine } : null; };
 const gpuFrame = (under, ink = false) => {
   const link = ctx.sheet._gpu; link.initOptical(ctx.sheet, null);
-  const fine = ink && INKRES ? INKRES.version() : null, post = WET_POST || fine != null ? { wet: WET_POST, ink: fine } : null;
-  return Buffer.from(link.opticalFrame(ctx.sheet, getOpticalUnder(under), post).buffer);
+  return Buffer.from(link.opticalFrame(ctx.sheet, getOpticalUnder(under), gpuPost(ink)).buffer);
 };
 const renderRaw = () => {
   const link = ctx.sheet._gpu;
@@ -449,10 +455,21 @@ const renderRaw = () => {
   return rgb;
 };
 const render = () => {const rgb=renderRaw();if(ctx.sheet._layerStoragePolicy)compactLowerLayers(ctx.sheet,ctx.sheet._layerStoragePolicy());return rgb;};
+// The picture a mark reads the painted density from, the same on both paths (the frame worker's capture('mark') and here):
+// the ordinary paper under the pigment, without the wet render (it shows water, not paint) and without the look's relief
+// and grain (pictures only). With --wetrender off this is render(), and shares its memo.
+const markPicture = () => {
+  if (!WETRENDER) return render();
+  const link = ctx.sheet._gpu;
+  const rgb = link ? (link.initOptical(ctx.sheet, null), Buffer.from(link.opticalFrame(ctx.sheet, getOpticalUnder(base), null).buffer)) : Buffer.from(renderSheet(ctx.sheet, SHEET_PIGS, base, N2, 1).buffer);
+  if (ctx.sheet._layerStoragePolicy) compactLowerLayers(ctx.sheet, ctx.sheet._layerStoragePolicy());
+  return rgb;
+};
 // Paper optics for the pictures only (view()); physics, plan feedback and the tape never see them. All off by default.
 // --relief s: bare-sheet relief lit from one side, slope over 0.5 mm, mean-normalised; replaces --papershade.
 // --papergrain g: a +-g/2 per-pixel grain on the paper.
-// --renderres N: also render painting-fine.jpg at N times resolution (on a GPU sheet: its finish at N, finish-engine.mjs).
+// --renderres N: also render painting-fine.jpg at N times resolution, on the GPU (finish-engine.mjs): on cold-press paper
+// its finish at N over the look's paper, on other paper the sheet enlarged bilinearly.
 const LOOK_RELIEF = num('relief', 0), LOOK_GRAIN = num('papergrain', 0);
 const LOOK_RES = Math.max(1, Math.round(num('renderres', 1)));
 const LOOK = LOOK_RELIEF > 0 || LOOK_GRAIN > 0 || LOOK_RES > 1;
@@ -501,9 +518,11 @@ const picture = (look = true) => {
 const renderFine = () => {
   const N = LOOK_RES, FW = W2 * N, FH = H2 * N, FN = FW * FH, mm = LOOK_MM / N;
   if (ctx.sheet._gpu) {
-    if (!CP_MM) throw new Error('--renderres on a GPU sheet renders its finish, which needs the cold-press relief (--paper coldpress)');
-    const { fine } = ctx.sheet._gpu.finish(ctx.sheet, { N, gain: SUBCELL_GAIN, shade: SHADE, paperRGB, relief: { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold', mm: CP_MM } });
-    console.log(`look: painting-fine.jpg ${FW}x${FH} (${N}x, the GPU finish)`);
+    // the look's paper as lookBase makes it: relief lit at 3.5 x relief over 0.5 mm, or shaded by height; grain on top
+    const look = { k: LOOK_RELIEF > 0 ? (3.5 * LOOK_RELIEF * 0.5) / mm : 0, grain: LOOK_GRAIN };
+    const relief = CP_MM ? { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold', mm: CP_MM } : null;
+    const { fine } = ctx.sheet._gpu.finish(ctx.sheet, { N, gain: SUBCELL_GAIN, shade: SHADE, paperRGB, relief, look });
+    console.log(`look: painting-fine.jpg ${FW}x${FH} (${N}x, ${mm.toFixed(3)} mm a pixel, the GPU finish${CP_MM ? '' : ', enlarged'}), relief ${LOOK_RELIEF}, grain ${LOOK_GRAIN}`);
     return { buf: Buffer.from(fine.buffer), FW, FH };
   }
   const hgt = CP_MM ? paperRelief(FW, FH, CP_MM / N, { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold' }).height : lookUp(paper.height, W2, H2, N);
@@ -579,7 +598,7 @@ const framer = () => {
   if(!ctx.FRAMER&&ctx.STAGE?.stage!=='paint')return null;
   if (!ctx.FRAMER) {
     if (FRAMER_HANDED) return null; // started once and stopped (a dried layer was rewritten): the painter's frames from here on
-    const prepare=()=>{ctx.sheet._gpu.initOptical(ctx.sheet,null);return getOpticalUnder(LOOK?lookOf().base:base);};
+    const prepare=(kind='frame')=>{ctx.sheet._gpu.initOptical(ctx.sheet,null);return getOpticalUnder(LOOK&&kind!=='mark'?lookOf().base:base);};
     prepare();ctx.FRAMER=createOpticalFramer({sheet:ctx.sheet,prepare,ink:INKRES,wet:WET_POST,out,outW:OUT_W,outH:OUT_H,n:N2,w,h,W2,SC,paperRGB,onFrame:(rgb,event)=>ctx.NATIVE_FILM_CAPTURE?.(rgb,event)});
     FRAMER_HANDED = true;
   }
@@ -603,7 +622,7 @@ const mark = pass => {
     return;
   }
   for (const v of MARK_PENDING.values()) v.last = false;
-  const planD = planDensity(), paintedD = sheetDensity(render());
+  const planD = planDensity(), paintedD = sheetDensity(markPicture());
   marks.push({ pass, ...execution(planD, paintedD, w, h, gaussian) });
   ctx.lastPainted = paintedD;
 };
@@ -813,7 +832,16 @@ Object.assign(ctx, { dry, dip, dipLoad, productionDip, stroke, pencilDraw, SC, H
   washBridge, CAL, instrumentOf });
 if(opt('marks','0')!=='0'){
  ctx.NATIVE_UNOBSERVED_ROUTES=[];
- ctx.NATIVE_RECORDER=createNativeOperationRecorder({directory:path.join(out,'native-operations'),width:OUT_W,height:OUT_H,provenance:{code:CODE_HASH,backend:GPU_INFO,recording:ctx.RECORDING.level},resumeFrom:opt('resumestate','')?path.join(opt('resumestate',''),'native-operations'):null});
+ // On a GPU sheet each operation's picture is composed there as picture() is, compared there with the last one, and only
+ // the box that changed goes to the recorder (GpuLink.recordSnap): the painter does not wait for it.
+ const recordLink=ctx.sheet._gpu??null,recordChannel=recordLink?new MessageChannel():null;let recordSeq=0;
+ if(recordLink)recordLink.recordPort(recordChannel.port1);
+ ctx.NATIVE_RECORDER=createNativeOperationRecorder({directory:path.join(out,'native-operations'),width:OUT_W,height:OUT_H,provenance:{code:CODE_HASH,backend:GPU_INFO,recording:ctx.RECORDING.level},resumeFrom:opt('resumestate','')?path.join(opt('resumestate',''),'native-operations'):null,gpuPort:recordChannel?.port2??null});
+ const recordPicture=event=>{
+  if(!recordLink||ctx.sheet._gpu!==recordLink){ctx.NATIVE_RECORDER.capture(picture(),event);return;}
+  recordLink.initOptical(ctx.sheet,null);const id=++recordSeq;
+  recordLink.recordSnap(ctx.sheet,id,getOpticalUnder(LOOK?lookOf().base:base),gpuPost(true));ctx.NATIVE_RECORDER.captureGpu(id,event);
+ };
  ctx.NATIVE_MARK_COUNTS={brush:0,ink:0,graphite:0};
  ctx.NATIVE_VECTOR_COUNTS={ink:0,graphite:0};
  const recordingFailed=error=>{ctx.NATIVE_RECORDING_FAILURE=error.message;console.error('NATIVE RECORDING FAILED: '+error.message+'; capture stopped, painting continues to retain its final image, and this run will fail.');};
@@ -821,7 +849,7 @@ if(opt('marks','0')!=='0'){
  // over as it is (composeKept), not a copy of it. Every operation is counted; under --recording full each is also
  // photographed, otherwise only the first (and the film's frames under medium, NATIVE_FILM_CAPTURE). Each event names
  // the marks laid so far, so a sparse record still accounts for every mark.
- ctx.NATIVE_CAPTURE=(operation,details={})=>{if(ctx.NATIVE_RECORDING_FAILURE)return;try{if(Object.hasOwn(ctx.NATIVE_MARK_COUNTS,operation))ctx.NATIVE_MARK_COUNTS[operation]++;const vector=operation.replace(/^vector-/,'');if(operation.startsWith('vector-')&&Object.hasOwn(ctx.NATIVE_VECTOR_COUNTS,vector))ctx.NATIVE_VECTOR_COUNTS[vector]++;if(!ctx.RECORDING.everyOperation&&operation!=='initial')return;ctx.NATIVE_RECORDER.capture(picture(),{operation,stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS},...details});}catch(error){recordingFailed(error);}};
+ ctx.NATIVE_CAPTURE=(operation,details={})=>{if(ctx.NATIVE_RECORDING_FAILURE)return;try{if(Object.hasOwn(ctx.NATIVE_MARK_COUNTS,operation))ctx.NATIVE_MARK_COUNTS[operation]++;const vector=operation.replace(/^vector-/,'');if(operation.startsWith('vector-')&&Object.hasOwn(ctx.NATIVE_VECTOR_COUNTS,vector))ctx.NATIVE_VECTOR_COUNTS[vector]++;if(!ctx.RECORDING.everyOperation&&operation!=='initial')return;recordPicture({operation,stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS},...details});}catch(error){recordingFailed(error);}};
  // a film frame already rendered (rgb), or rendered here when the film's frame worker drew it
  ctx.NATIVE_FILM_CAPTURE=(rgb,event)=>{if(ctx.NATIVE_RECORDING_FAILURE||!ctx.RECORDING.onFilm)return;try{ctx.NATIVE_RECORDER.capture(rgb??picture(),event??{operation:'film',stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS}});}catch(error){recordingFailed(error);}};
  if(INKRES)for(const name of ['wet','carry','settle']){const original=INKRES[name];INKRES[name]=(...args)=>{const value=original(...args);ctx.NATIVE_CAPTURE('ink-'+name);return value;};}

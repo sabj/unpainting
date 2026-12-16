@@ -42,7 +42,7 @@ const { JSONL, argv0, argv, PIPELINE, opt, num, optTrack, SPEED_PROFILE,
 const { rgb: STUDY_RGB } = ctx.PREPARED;
 const studyPalette = ctx.PREPARED.script ? null : ctx.PREPARED.palette;
 const paletteReference=studyPalette?.referenceRGB??WHITE_PAPER_RGB;
-const PALETTE = (await cachedStep({ ...RUN_CACHE, name: 'palette', code: codeHash(root,[],{dependencies:['src/palette/palettepick.mjs','src/palette/palettewide.mjs','src/palette/paint-guard.mjs','src/painter/study-intake.mjs','src/painter/study-intake.mjs','src/planner/washes/sheet-tone.mjs']}), track: optTrack, inputs: { study: studyPalette, w, h, paperRGB, paletteReference,from: PALETTE_FROM_FILE } }, async () => {
+const PALETTE = (await cachedStep({ ...RUN_CACHE, name: 'palette', code: codeHash(root,[],{dependencies:['src/palette/palettepick.mjs','src/palette/palettewide.mjs','src/palette/paint-guard.mjs','src/painter/study-intake.mjs','src/painter/study-intake.mjs','src/planner/washes/sheet-tone.mjs','src/physics/gpu/palette-gpu.mjs','src/physics/gpu/palette-gpu.wgsl']}), track: optTrack, inputs: { backend: AUX_GPU ? 'gpu' : 'cpu', study: studyPalette, w, h, paperRGB, paletteReference,from: PALETTE_FROM_FILE } }, async () => {
   if (!studyPalette) {
     if (num('paintsextend',0) !== 0) throw Error('without a palette study, scripts require declared pans and --paintsextend 0');
     const keys = opt('paints','').split(',').filter(Boolean);
@@ -223,7 +223,8 @@ const FACE_INK = () => FACE_INK_CACHE ??= (0 > 0 ? (() => {
   let kept = 0;
   for (let id = 1; id <= count; id++) { const L = Math.max(bx1[id] - bx0[id], by1[id] - by0[id]) + 1; if (L >= minLen && L * L / areas[id] >= e) { keep[id] = 1; kept++; } }
   console.log(`face lines: ${kept} of ${count} marks of the reference are line-shaped`);
-  return Uint8Array.from(labels, id => (id && keep[id] ? 1 : 0));
+  const lines = new Uint8Array(labels.length); for (let i = 0; i < labels.length; i++) { const id = labels[i]; lines[i] = id && keep[id] ? 1 : 0; }
+  return lines;
 })() : SEP.ink);
 
 // Ink uses a separate material profile. --inkprofile chooses it; --inkk and --inkkscale control absorption.

@@ -52,6 +52,7 @@ import {preparedPaintingInputs, declaredPaper, preparedColourReference} from '..
 import {sourcePenShare} from '../../planner/drawing/pen-share.mjs';
 import {detectSheetTone} from '../../planner/washes/sheet-tone.mjs';
 import {getAuxGpuDevice} from '../../physics/gpu/aux-device.mjs';
+import {painterGpuMode} from '../gpu-mode.mjs';
 
 export async function setup(ctx) {
 const { ENTRY_FILE } = ctx;
@@ -124,8 +125,11 @@ if (![0,1].includes(OUTPUT_VIDEO)) throw Error('--video takes 0 or 1');
 // Both construct the same active tile set and retain the same cell arithmetic.
 process.env.GPU_SPARSE_ALL = String(num('speedfrontier', 1));
 process.env.GPU_SKIP_ZERO_LAYER = String(num('speedemptylayers', 1));
+// --gpu on|auto: the GPU (both); off only for --valuepreviewonly 1, which paints nothing (src/painter/gpu-mode.mjs)
+const GPU_MODE = painterGpuMode(opt('gpu', 'on'), { valuePreviewOnly: num('valuepreviewonly', 0) > 0, phaseExit: process.env.PHASE_EXIT ?? '' });
+ctx.GPU_MODE = GPU_MODE;
 // Parallel optics improved the 540-cell runs; native-size trials showed no gain.
-const SPEED_RENDER_THREADS = Math.max(1, Math.min(16, Math.floor(num('speedrenderthreads', opt('gpu', 'auto') === 'off' || num('width', 700) > 540 ? 1 : Math.min(4, availableParallelism())))));
+const SPEED_RENDER_THREADS = Math.max(1, Math.min(16, Math.floor(num('speedrenderthreads', GPU_MODE === 'off' || num('width', 700) > 540 ? 1 : Math.min(4, availableParallelism())))));
 process.env.KM_PARALLEL_CELLS = SPEED_RENDER_THREADS > 1 ? '1' : '0';
 const FRAME_POLICY = framePolicy({ video: OUTPUT_VIDEO, keepAll: num('keepallframes', 0) > 0 });
 // --recording full|medium|light: native frames after every stroke, at the film's frames (default), or at the ends only
@@ -133,9 +137,7 @@ const FRAME_POLICY = framePolicy({ video: OUTPUT_VIDEO, keepAll: num('keepallfra
 const RECORDING = recordingPolicy(opt('recording', 'medium'));
 const SPEED_PROFILE = startSpeedProfile(num('speedprofile', 0) > 0);
 const CPU_PROFILE = num('speedcpu', 0) > 0 ? await import('../speed/profile.mjs').then(m => m.startCpuProfile()) : null;
-const GPU_MODE = opt('gpu', 'on');
-if (!['auto', 'on', 'off'].includes(GPU_MODE)) throw new Error(`--gpu takes auto, on or off, not ${GPU_MODE}`);
-const AUX_GPU = await getAuxGpuDevice(GPU_MODE === 'auto' ? 'on' : GPU_MODE);
+const AUX_GPU = await getAuxGpuDevice(GPU_MODE);
 void 0; // tracing is selected from argv while GPU modules load
 
 if (RECIPE_NOTE) console.log(RECIPE_NOTE);

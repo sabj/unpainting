@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { fork } from 'node:child_process';
 import sharp from 'sharp';
 import { planStudyWashes, GLAZE_STEP_L } from '../../src/planner/coarse/study-washes.mjs';
 import { loadStructuralVectors } from '../../src/planner/drawing/structural-guide.mjs';
@@ -480,16 +480,20 @@ function evaluateTinDetailStudy() {
   return cachedTin;
 }
 
-if (!isMainThread) {
-  evaluateSubject(workerData.id)
-    .then(res => parentPort.postMessage({ ok: true, res }))
-    .catch(err => parentPort.postMessage({ ok: false, error: err.stack || String(err) }));
+if (process.send && process.argv[2] === '--evaluate-subject') {
+  evaluateSubject(process.argv[3])
+    .then(res => process.send({ ok: true, res }))
+    .catch(err => process.send({ ok: false, error: err.stack || String(err) }));
 } else {
   const noSubjects = !fs.existsSync(path.join(DATA_DIR, 'SUBJECTS.json')) && 'the subject list is not on this machine';
+  // The planner enforces a per-process RSS ceiling, so each subject needs its own process.
+  // Each subject replans ten full-resolution sheets. Run one per available core,
+  // reserving 4 GiB per worker for native-size studies and temporary grids.
+  const concurrency = Math.min(STABILITY_GUARD.subjects.length, os.availableParallelism(), Math.max(1, Math.floor(os.totalmem() / (4 * 1024 ** 3))));
+  const diagnosticTimeout = Math.ceil(STABILITY_GUARD.subjects.length / concurrency) * 40 * 60_000;
   let cachedRun = null;
   function runAllSubjectsParallel() {
     if (cachedRun) return cachedRun;
-    const concurrency = Math.min(STABILITY_GUARD.subjects.length, 2, Math.max(1, os.availableParallelism()));
     const queue = [...STABILITY_GUARD.subjects];
     const results = new Map();
     cachedRun = new Promise((resolve, reject) => {
@@ -498,7 +502,7 @@ if (!isMainThread) {
       const fail = error => {
         if (failed) return;
         failed = true;
-        for (const worker of workers) worker.terminate();
+        for (const worker of workers) worker.kill();
         reject(error);
       };
       const next = () => {
@@ -509,7 +513,7 @@ if (!isMainThread) {
         while (active < concurrency && queue.length) {
           const id = queue.shift();
           active++;
-          const w = new Worker(THIS_FILE, { workerData: { id } });
+          const w = fork(THIS_FILE, ['--evaluate-subject', id], { execArgv: [] });
           workers.add(w);
           w.on('message', msg => {
             workers.delete(w);
@@ -519,7 +523,10 @@ if (!isMainThread) {
             results.set(id, msg.res);
             next();
           });
-          w.on('error', fail);
+          w.once('error', fail);
+          w.once('exit', (code, signal) => {
+            if (workers.has(w)) fail(new Error(`${id} exited before reporting: ${signal ?? code}`));
+          });
         }
       };
       next();
@@ -557,7 +564,7 @@ if (!isMainThread) {
     }
   });
 
-  test('plan stability and 3-wavelength copy diagnostic (strict copy-test admission lives in bench/guard/copy-test.mjs)', { timeout: 420000, skip: noSubjects }, async t => {
+  test('plan stability and 3-wavelength copy diagnostic (strict copy-test admission lives in bench/guard/copy-test.mjs)', { timeout: diagnosticTimeout, skip: noSubjects }, async t => {
     const perSubject = await runAllSubjectsParallel();
     const rows = perSubject.flatMap(s => s.rows);
     const copyFailures = rows.filter(r => !r.copyOk);
@@ -588,7 +595,7 @@ if (!isMainThread) {
     }
   });
 
-  test('plan stability and 3-wavelength copy strict gate (0 copy fails and 0 stability fails across all 54 checks)', { todo: 'strict copy-test mode (bench/guard/copy-test.mjs)', timeout: 420000 }, async () => {
+  test('plan stability and 3-wavelength copy strict gate (0 copy fails and 0 stability fails across all 54 checks)', { todo: 'strict copy-test mode (bench/guard/copy-test.mjs)', timeout: diagnosticTimeout }, async () => {
     const perSubject = await runAllSubjectsParallel();
     const rows = perSubject.flatMap(s => s.rows);
     const copyFailures = rows.filter(r => !r.copyOk);
@@ -633,7 +640,7 @@ if (!isMainThread) {
     assert.ok(tin.paperLum - tin.lightGlintLum <= 4.0, `small 3.6 mm2 s4 tin glint must stay bare paper (lum=${tin.lightGlintLum.toFixed(1)} vs paper=${tin.paperLum.toFixed(1)})`);
   });
 
-  test('T1 s4 funnel regression diagnostic on Bonington, Prout, and Mittens (ink, reserves or grouped washes may lower layer-3 counts)', { timeout: 420000, skip: noSubjects }, async t => {
+  test('T1 s4 funnel regression diagnostic on Bonington, Prout, and Mittens (ink, reserves or grouped washes may lower layer-3 counts)', { timeout: diagnosticTimeout, skip: noSubjects }, async t => {
     const perSubject = await runAllSubjectsParallel();
     for (const s of perSubject) {
       const ref = STABILITY_GUARD.t1PlannedFloors[s.id];

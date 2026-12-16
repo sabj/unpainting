@@ -1,5 +1,5 @@
 // The benchmark's prepared inputs (subject list, studies, drawings, named forms) for the 15 pictures, from the
-// v0.6.0 release: downloads the bundle, checks its sha256, unpacks it into data/ and checks every file against
+// v0.6.1 release: downloads the bundle, checks its sha256, unpacks it into data/ and checks every file against
 // bench/inputs-manifest.json.   npm run fetch-inputs   (UNPAINT_INPUTS_URL picks another copy)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,12 +9,14 @@ import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { verifyShipped } from '../prepare/manifest.mjs';
+import { loadRegistry } from '../harness/subjects.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.0/unpainting-0.6-inputs.tar.zst';
-const SHA = 'c83c0a7b75c75e9c79e91213b9eb558aa3c46ad23af0e220ccd6a5c7be2541d5';
+const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.1/unpainting-0.6.1-inputs.tar.zst';
+const SHA = 'df6bd9253959f601de151f337a2c161d27aa86cf8915d1f642a87dc3d515a164';
 const DATA = path.join(ROOT, 'data');
-const tmp = path.join(ROOT, 'work', 'unpainting-0.6-inputs.tar.zst');
+const tmp = path.join(ROOT, 'work', 'unpainting-0.6.1-inputs.tar.zst');
 
 fs.mkdirSync(path.dirname(tmp), { recursive: true });
 if (!fs.existsSync(tmp) || crypto.createHash('sha256').update(fs.readFileSync(tmp)).digest('hex') !== SHA) {
@@ -31,12 +33,9 @@ const done = new Promise((ok, no) => tar.on('close', c => (c === 0 ? ok() : no(n
 await pipeline(fs.createReadStream(tmp), zlib.createZstdDecompress(), tar.stdin);
 await done;
 
+// what a run reads (prepare/manifest.mjs verify-shipped): every listed file, every picture as a run checks it
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'bench', 'inputs-manifest.json'), 'utf8'));
-let n = 0;
-for (const p of manifest.pictures) for (const f of p.files) {
-  if (f.absent) continue;
-  const file = path.join(DATA, f.path);
-  if (!fs.existsSync(file) || crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== f.sha256) throw new Error(`${f.path} is missing or differs from the manifest`);
-  n++;
-}
-console.log(`${n} input files in ${DATA}, all match bench/inputs-manifest.json`);
+const faults = verifyShipped(manifest, DATA, loadRegistry(path.join(DATA, 'SUBJECTS.json')));
+if (faults.length) throw new Error(`the inputs in ${DATA} cannot run the benchmark:\n  ${faults.join('\n  ')}`);
+const n = manifest.pictures.reduce((k, p) => k + p.files.filter(f => !f.absent).length, 0);
+console.log(`${n} input files in ${DATA}, all match bench/inputs-manifest.json; all ${manifest.pictures.length} pictures pass the run's input check`);

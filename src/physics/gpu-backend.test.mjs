@@ -15,6 +15,7 @@ const DEFAULTS = { ...SHEET_DEFAULTS, edgeEvap: 0, invade: 0 };
 import { createBrush, dip, stroke } from './brush.mjs';
 import { createPen, dipPen, penStroke } from './pen.mjs';
 import { attachGpu, gpuStats } from './gpu/link.mjs';
+import { gpuSlot } from '../../scripts/gpu-test-slot.mjs';
 
 const pigments = [
   { K: [0.35, 0.49, 0.66], S: [0.06, 0.025, 0.014], rho: 0.05, omega: 1.4, gamma: 0.15 },
@@ -63,16 +64,18 @@ test('the GPU sheet paints within the CPU sheet\'s own float noise', { timeout: 
 });
 
 // A GPU sheet takes section strokes alone: a row brush or a pen on it is an error, never a stroke on a CPU copy.
-test('a row brush or a pen on a GPU sheet throws and leaves the sheet untouched', { timeout: 120000 }, t => {
-  const g = fresh(), info = attachGpu(g, DEFAULTS, { mode: 'auto', log: () => {} });
-  if (info.backend !== 'gpu') { t.skip(`no GPU: ${info.reason}`); return; }
+test('a pen on a GPU sheet throws and leaves the sheet untouched; a row brush is laid there by the GPU row brush', { timeout: 120000 }, async t => {
+  if (!await gpuSlot(t)) return;
+  const g = fresh(); attachGpu(g, DEFAULTS, { mode: 'on', log: () => {} });
   try {
-    const row = createBrush({ flat: true, radius: 6, capacity: 80, seed: 3 }); dip(row, { water: 1, conc: [0.8, 0.1] });
-    assert.throws(() => stroke(row, g, [{ x: 20, y: 24, p: 1, r: 6 }, { x: 74, y: 30, p: 1, r: 6 }], { upright: 'sweep' }), /CPU stroke on a GPU sheet \(a row brush\)/);
     const pen = createPen({}); dipPen(pen, [0.5, 0]);
     assert.throws(() => penStroke(pen, g, [{ x: 10, y: 10, p: 1 }, { x: 40, y: 12, p: 1 }]), /pen stroke on a GPU sheet/);
-    const s = gpuStats(g); assert.equal(s.strokes ?? 0, 0); assert.equal(s.up, 0);
-    const T = totals(g); assert.equal(T.water, 0); assert.ok(T.pig.every(v => v === 0));
+    let s = gpuStats(g); assert.equal(s.strokes ?? 0, 0); assert.equal(s.up, 0);
+    let T = totals(g); assert.equal(T.water, 0); assert.ok(T.pig.every(v => v === 0));
+    const row = createBrush({ flat: true, radius: 6, capacity: 80, seed: 3 }); dip(row, { water: 1, conc: [0.8, 0.1] });
+    stroke(row, g, [{ x: 20, y: 24, p: 1, r: 6 }, { x: 74, y: 30, p: 1, r: 6 }], { upright: 'sweep' });
+    s = gpuStats(g); assert.equal(s.rowGpuStrokes, 1); assert.equal(s.up, 0, 'nothing of the sheet went up for it');
+    T = totals(g); assert.ok(T.water > 0 && T.pig[0] > 0, 'the stroke laid water and paint');
   } finally { g._gpu.close(); }
 });
 test('--gpu off leaves the sheet on the untouched CPU path', () => {

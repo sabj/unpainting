@@ -2,7 +2,7 @@
 // node: modules, no environment, no threads. node-host.mjs runs it in the painter's GPU thread; a browser's module worker
 // can import it and await run() itself.
 import { GpuSheet } from './stepfull.mjs';
-import { GpuOpticalComposite } from './optical-gpu.mjs';
+import { GpuOpticalComposite, GpuLayerPicture } from './optical-gpu.mjs';
 import { instrumentDispatches } from './dispatch-profile.mjs';
 import { watchDevice } from './device-health.mjs';
 import { FineSheetGpu } from './fine-sheet-gpu.mjs';
@@ -10,8 +10,9 @@ import { PenGpu } from './pen-gpu.mjs';
 import { KitGpu } from './kit-gpu.mjs';
 import { LiftGpu } from './lift-gpu.mjs';
 import { markTiles } from './mark-tiles.mjs';
+import { RowBrushGpu, rowBrushAnswer } from './row-brush-gpu.mjs';
 import { FinishEngine } from './finish-engine.mjs';
-import { FramePost } from './frame-post-gpu.mjs';
+import { FramePost, FrameDelta } from './frame-post-gpu.mjs';
 
 const negativeZero = a => new Uint32Array(a.buffer, a.byteOffset, a.length).includes(0x80000000);
 const holds = a => a.some(v => v !== 0);
@@ -21,7 +22,7 @@ export class Engine {
   /**
    * Put `sheet` on `device`. `sheet` is plain data as sheet.mjs holds it, `top` its newest dried layer or null, `O` the
    * physics options, `options` engine-options.mjs. `onBrush(slot, seq, state)` receives a stroke's brush when it is asked
-   * for or done; `onError(text)` a device error, or a failure in work nobody awaited. `layer` is room for K planes: a fix
+   * for or done; `onError(text, deviceText, error)` a device error, or a failure in work nobody awaited (with its error). `layer` is room for K planes: a fix
    * that cannot leave the superseded layer on the GPU puts it there.
    */
   static async create(device, { sheet, top = null, O, options = {}, onBrush, onError, layer }) {
@@ -74,7 +75,7 @@ export class Engine {
     } finally { if (timings && m.op !== 'prof') this.time(m.op, start); }
   }
   // work that goes on while later ops run: a failure there ends the engine's run
-  later(promise) { promise.catch(e => this.onError(e.stack ?? e.message)); }
+  later(promise) { promise.catch(e => this.onError(e.stack ?? e.message, undefined, e)); }
 
   opts({ o }) { this.gpu.setOptions(o); }
   act({ mask }) { if (!this.options.asyncDry) this.gpu.setAct(mask); }
@@ -87,11 +88,37 @@ export class Engine {
     else { this.fullBrushPigments ||= data[35] !== 0; if (this.fullBrushPigments) data[35] = 1; }
     if (this.options.asyncDry) { this.wetMask |= (info.mask ?? 0) | (this.brushMasks.get(info.restore ?? info.state) ?? 0); this.setChannels(); this.brushMasks.set(info.state, (this.wetMask | this.topMask) >>> 0); }
     // not awaited: the next op is handled while the GPU lays this stroke; its brush arrives when it is done
-    const laid = gpu.runSectionStroke(data, { ...info, slot, seq }).then(state => { if (state !== null) this.onBrush(slot, seq, state); });
+    const laid = gpu.runSectionStroke(data, { ...info, slot, seq }).then(state => { if (state !== null || info.noBrush) this.onBrush(slot, seq, state); });
     if (this.options.profileSerial) return laid;
     this.later(laid);
     // a stroke laid in parts (its flows wait for the edge feed's geometry, section-brush-gpu.mjs strokeEncoding) holds the next op
     if (gpu.encoding) await gpu.encoding;
+  }
+  /**
+   * A row or tuft stroke planned by brush.mjs planRowStroke, laid by row-brush-gpu.mjs as the live sheet lays it
+   * (live-sheet.mjs rowNow): `brush` the brush's numbers and hairs (rowBrushState), `flows` [step, n] the sheet's flows
+   * after some of its steps, `clip` the clip mask (undefined: the one before), `relief` the paper's relief spread. Answers the brush as it came back
+   * (rowBrushAnswer).
+   */
+  async rowStroke({ brush, plan, flows, clip, mask, relief }) {
+    const { gpu } = this;
+    if (this.options.asyncDry) { this.wetMask |= mask; this.setChannels(); }   // else the link sent it (act)
+    // the paper's relief spread (paper.mjs) is not among the planes the GPU thread was given; the bridge reads it
+    this.rows ??= new RowBrushGpu(gpu.device, { w: gpu.w, h: gpu.h, paper: { ...gpu.paper, relief } });
+    if (clip !== undefined) this.rows.setClip(clip);
+    await gpu.idle(); gpu.edited();
+    markTiles(gpu, plan.rect);
+    // the stroke lays water: the glossy levelling and the film mix run from here on, as after a section stroke
+    // (section-brush-gpu.mjs). Unset, a sheet that started dry never levelled its films (the glossy fallback is exact)
+    gpu.noteWaterWrite(false);
+    const st = this.rows.begin(gpu, brush, plan); let from = 0;
+    for (const [at, n] of flows) {
+      if (at > from) this.rows.run(st, from, at - from, false);
+      from = Math.max(from, at); await this.advance({ n, checkWet: false }); await gpu.idle(); gpu.edited();
+    }
+    this.rows.run(st, from, plan.steps - from, true);
+    await this.rows.end(st);
+    return rowBrushAnswer(brush);
   }
   async brushState({ state, slot, seq }) { this.onBrush(slot, seq, await this.gpu.brushState(state, seq)); }
 
@@ -187,6 +214,17 @@ export class Engine {
     this.opticalChain = this.opticalChain.then(() => ready).then(rgb => this.opticalFrames.postMessage({ id, rgb }, [rgb.buffer])); this.later(this.opticalChain);
   }
 
+  // a recording of every operation (native-operation-recorder.mjs): each picture is composed as opticalSnap's is, compared
+  // on the GPU with the one before (FrameDelta), and only the changed box goes to the recorder's port, in order
+  recordPort({ port }) { this.recordFrames = port; }
+  async recordSnap({ id, base, post }) {
+    const g = this.gpu, layers = this.opticalLayers(), fp = this.framePost(post);
+    const [W, H] = post?.ink != null ? [this.post.WH, this.post.HH] : [g.w, g.h];
+    if (this.recordDelta?.W !== W || this.recordDelta?.H !== H) { await this.recordDelta?.drain(); this.recordDelta?.destroy(); this.recordDelta = new FrameDelta(g.device, W, H); }
+    const { ready } = await g.optical.captureDelta(this.recordDelta, base, layers, true, fp);
+    this.recordChain = (this.recordChain ?? Promise.resolve()).then(() => ready).then(r => this.recordFrames.postMessage({ id, rect: r.rect, rgb: r.rgb }, [r.rgb.buffer]));
+    this.later(this.recordChain);
+  }
   /**
    * What a frame gets on the GPU after its optical composite (frame-post-gpu.mjs): `post` { wet: { cap, dark } or null,
    * ink: the fine sheet's version or null }. Returns { encode, bytes } for GpuOpticalComposite.capture, or null.
@@ -299,6 +337,60 @@ export class Engine {
     enc.copyBufferToBuffer(T, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
     await rb.mapAsync(GPUMapMode.READ); m.out.set(new Float32Array(rb.getMappedRange())); rb.unmap(); rb.destroy(); T.destroy();
   }
+  // --- pictures of what a sheet gained (finish.mjs ink.jpg, wash.jpg, the ink proof) and of the plan (plan.jpg): one layer
+  // over a paper, composed on the GPU; only the 8-bit picture comes down
+  keptOf(key) { const T = this.kept?.get(key); if (!T) throw new Error(`no kept thickness ${key}`); return T; }
+  /** Keep max(0, thickness now - kept `minus`) of every channel as `key`; `drop` lets `minus` go. */
+  keptGain(m) {
+    this.finisher ??= new FinishEngine(this.gpu.device); this.kept ??= new Map();
+    const { K, n } = this.gpu, now = this.finisher.thickness(this, { ...m, channels: this.all() }), minus = this.keptOf(m.minus);
+    const out = this.finisher.gain(now, minus, K, n, 2 ** K - 1);
+    if (m.drop) this.kept.delete(m.minus);
+    this.kept.get(m.key)?.destroy(); this.kept.set(m.key, out);
+    this.gpu.device.queue.onSubmittedWorkDone().then(() => { now.destroy(); if (m.drop) minus.destroy(); });
+  }
+  /**
+   * The 8-bit RGB of one layer over `base` (3 bytes a cell) into `out`. The layer: `planes` (K planes of `n` floats from the
+   * host, `pigments` theirs), or max(0, `from` - `minus`) over the sheet's channels in `mask` (each a kept thickness, or
+   * null: `from` the thickness now, `minus` nothing).
+   */
+  async layerPicture(m) {
+    const g = this.gpu, d = g.device, owned = [];
+    this.finisher ??= new FinishEngine(d);
+    let layer, n = g.n, pigments = g.pigments;
+    try {
+      if (m.planes) {
+        n = m.n; pigments = m.pigments;
+        layer = d.createBuffer({ size: Math.max(16, m.planes.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }); owned.push(layer);
+        d.queue.writeBuffer(layer, 0, m.planes);
+      } else {
+        let from;
+        if (m.from == null) { from = this.finisher.thickness(this, { ...m, channels: this.all() }); owned.push(from); } else from = this.keptOf(m.from);
+        layer = this.finisher.gain(from, m.minus == null ? null : this.keptOf(m.minus), g.K, n, m.mask ?? 2 ** g.K - 1); owned.push(layer);
+      }
+      const key = JSON.stringify(pigments.map(p => [Array.from(p.K), Array.from(p.S)]));
+      if (this.picturer?.key !== key) { this.picturer?.optics.destroy(); this.picturer = { key, optics: await GpuLayerPicture.create(d, pigments) }; }
+      m.out.set(await this.picturer.optics.render(layer, n, m.base));
+    } finally { d.queue.onSubmittedWorkDone().then(() => owned.forEach(b => b.destroy())); }
+  }
+  /** The thickness now of every channel, summed over the sheet, into `out` (K doubles). */
+  async thicknessSums(m) {
+    this.finisher ??= new FinishEngine(this.gpu.device);
+    const T = this.finisher.thickness(this, { ...m, channels: this.all() });
+    try { const r = await this.finisher.held(this, { now: T, before: T, C: this.gpu.K }); m.out.set(r.map(v => v.now)); }
+    finally { T.destroy(); }
+  }
+  /** A kept thickness (K planes) into `out`, for a saved painting; keptWrite puts one back. */
+  async keptRead(m) {
+    const d = this.gpu.device, T = this.keptOf(m.key), rb = d.createBuffer({ size: T.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(T, 0, rb, 0, T.size); d.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); m.out.set(new Float32Array(rb.getMappedRange(), 0, m.out.length)); rb.unmap(); rb.destroy();
+  }
+  keptDrop({ key }) { const T = this.kept?.get(key); if (!T) return; this.kept.delete(key); this.gpu.device.queue.onSubmittedWorkDone().then(() => T.destroy()); }
+  keptWrite(m) {
+    const d = this.gpu.device, T = d.createBuffer({ size: Math.max(16, m.data.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(T, 0, m.data); this.kept ??= new Map(); this.kept.get(m.key)?.destroy(); this.kept.set(m.key, T);
+  }
   /** inkMoved's sums ({ total, now, left } per channel) of the thickness now against the one kept as `before`. */
   async held(m) {
     this.finisher ??= new FinishEngine(this.gpu.device);
@@ -404,13 +496,13 @@ export class Engine {
       levelStats: gpu.levelStats?.() ?? null, dryTelemetry: gpu.dryTelemetry ?? null, gpuDistanceBoxes: gpu.gpuDistanceBoxes ?? 0,
       capabilities: { wetCounterPolicy: 'on-demand; frontier maintained every step', fastDryChunkPolicy: 'adaptive 50/150/200; explicit override supported', maxStorageBuffersPerShaderStage, fusedWetScan: maxStorageBuffersPerShaderStage >= 10 },
       timingScope: this.options.profileSerial ? 'legacy serialized worker wall time' : 'worker handling wall time; data-dependent readbacks include queued GPU work; unawaited stroke execution excluded',
-      dispatchBatches: gpu.device.dispatchProfile?.snapshot(), timestamps: await gpu.timestamps.result(), optical: gpu.optical ? { ...gpu.optical.stats, timestamps: await gpu.optical.timestamps.result() } : null };
+      dispatchBatches: gpu.device.dispatchProfile?.snapshot(), timestamps: await gpu.timestamps.result(), optical: gpu.optical ? { ...gpu.optical.stats, timestamps: await gpu.optical.timestamps.result() } : null, record: this.recordDelta ? { ...this.recordDelta.stats } : null };
   }
   /** Let queued frames and device-loss callbacks finish, then give the device up. A broken device gets no new work. */
   async close() {
     await this.chain;
     const settle = p => Promise.resolve(p).catch(() => {});
-    if (!this.broken) { await settle(this.opticalChain); await settle(this.gpu.optical?.drain?.()); await settle(this.gpu.idle()); }
+    if (!this.broken) { await settle(this.opticalChain); await settle(this.recordChain); await settle(this.gpu.optical?.drain?.()); await settle(this.gpu.idle()); }
     const { device } = this.gpu; device.destroy?.(); await settle(device.lost);
   }
 }

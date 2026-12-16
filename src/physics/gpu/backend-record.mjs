@@ -3,15 +3,12 @@
 // the CPU must say so, and two runs on different backends must not be compared as if the change under test made the
 // difference.
 //
-//   cpuFallbackWarning(reason)      the warning attachGpu (link.mjs) prints when --gpu auto falls back to the CPU sheet
 //   backendLine(info)               one summary line: the backend used, the adapter, the requested mode, any fallback
 //   assertSameBackend(dirs, opts)   for tools that compare runs: reads each run directory's backend.json and throws when
 //                                   the backends differ. opts.allowMixed (a deliberate CPU/GPU parity check) only
 //                                   warns. A run without backend.json is reported as unknown, not refused.
 import fs from 'node:fs';
 import path from 'node:path';
-
-const cpuFallbackWarning = reason => `WARNING: the GPU sheet is unavailable (${reason}). This run paints on the CPU sheet, which paints differently from the GPU sheet: do not compare it with GPU runs. Use --gpu on to stop instead, or --gpu off to choose the CPU.`;
 
 const adapterName = info => {
   const a = info?.adapterEvidence?.adapterInfo ?? {};

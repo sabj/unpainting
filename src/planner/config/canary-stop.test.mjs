@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 // (time limit: a hang is still caught; on a busy machine the same run takes five times its idle time)
-test('a native CPU canary stops after one real paint pass', { timeout: 660_000 }, async () => {
+test('a native canary stops after one real paint pass', { timeout: 660_000 }, async t => {
+  if (!await gpuSlot(t)) return;
   const root = path.resolve(import.meta.dirname, '../../..');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paint-canary-'));
   const out = path.join(tmp, 'plate');
@@ -17,7 +19,7 @@ test('a native CPU canary stops after one real paint pass', { timeout: 660_000 }
     const run = spawnSync(process.execPath, [
       'src/painter/paint-plate.mjs', '--allowdirty', '1', '--image', 'examples/targets/white-ships.jpg', '--washplan', study,
       '--out', out, '--width', '96', '--scale', '1', '--sheetmm', '152.4',
-      '--recipe', 'none', '--mode', 'fast', '--gpu', 'off',
+      '--recipe', 'none', '--mode', 'fast', '--gpu', 'on',
       '--drawing', 'none', '--draw', '0', '--video', '0', '--frames', '1',
       '--targetguard', 'strict', '--canarystop', '1',
       // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)

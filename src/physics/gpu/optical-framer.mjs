@@ -18,10 +18,13 @@ export function createOpticalFramer({sheet,prepare,ink,wet=null,out,outW,outH,n,
   optical:true,
   get active(){return !failed&&sheet._gpu===link&&!link.planning&&(sheet._layerVer??0)===layerVer;},
   async ready(){if(failed)throw failed;while(waiting.size>=6)await Promise.race([...waiting.values()].map(p=>p.promise));if(failed)throw failed;},
-  /** A snapshot of the sheet as the queue stands; `kind` 'mark' takes the painting's cells alone (no wet, no fine ink). */
+  /**
+   * A snapshot of the sheet as the queue stands; `kind` 'mark' takes the painting's cells alone (no wet, no fine ink), over
+   * the paper `prepare('mark')` gives (the ordinary paper: the look's relief and grain are for pictures only).
+   */
   capture(kind='frame'){
    if(failed)throw failed;
-   const base=prepare();if(link.needFullUp)link.fullUp(sheet);
+   const base=prepare(kind);if(link.needFullUp)link.fullUp(sheet);
    const id=++seq,post=kind==='mark'||(!wet&&!ink)?null:{wet,ink:ink?ink.version():null};
    const sameBase=base?._immutable&&link.lastOpticalBase===base;link.lastOpticalBase=base?._immutable?base:null;
    link.post({op:'opticalSnap',id,base:sameBase?null:base,post});

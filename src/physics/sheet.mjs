@@ -314,13 +314,17 @@ const COUPLED_BLOT_FLOOR = 0.30;
  * Returns what it removed, { water, pigment }, and what lay under its wet contact, weighted by the contact: `under` (all
  * pigment, dried layers aside), `suspended` (what was still in the water) and `wetCells`. */
 export function blot(sheet, mask, { strength = 0.85, pigmentShare = 0.9, looseShare = null, rect = null } = {}) {
+  // on a GPU sheet the contact may be made there: `mask` a function encoding it into the press buffer (sheet-edits.mjs)
+  const encoded = typeof mask === 'function';
+  if (encoded && (!sheet._gpu || rect)) throw new RangeError('a blot contact made on the GPU needs a GPU sheet and the whole sheet');
+  if (encoded && TAPE && sheet._tape) throw new Error('a blot contact made on the GPU cannot be taped');
   if (rect && (rect.length !== 4 || !rect.every(Number.isInteger) || rect[0] < 0 || rect[1] < 0 || rect[2] < 0 || rect[3] < 0 || rect[0]+rect[2] > sheet.w || rect[1]+rect[3] > sheet.h)) throw new RangeError('blot rect must lie inside the sheet');
-  if (!mask || mask.length !== (rect ? rect[2] * rect[3] : sheet.n)) throw new RangeError(`blot needs a mask of the sheet's ${sheet.n} cells`);
+  if (!encoded && (!mask || mask.length !== (rect ? rect[2] * rect[3] : sheet.n))) throw new RangeError(`blot needs a mask of the sheet's ${sheet.n} cells`);
   if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('blot strength must be between 0 and 1');
   if (!Number.isFinite(pigmentShare) || pigmentShare < 0 || pigmentShare > 1) throw new RangeError('blot pigmentShare must be between 0 and 1');
   if (looseShare != null && (looseShare.length !== sheet.K || !Array.prototype.every.call(looseShare, v => Number.isFinite(v) && v >= 0 && v <= 1))) throw new RangeError(`blot looseShare is one share between 0 and 1 for each of the sheet's ${sheet.K} pigments`);
   // a blot is a call, like a resist: a replay without it keeps the water and the pigment the tissue took away
-  if (TAPE && sheet._tape) {
+  if (!encoded && TAPE && sheet._tape) {
     let fractional = false;
     for (let j = 0; j < mask.length && !fractional; j++) fractional = mask[j] > 0 && mask[j] < 1;
     const full = rect ? (fractional ? new Float32Array(sheet.n) : new Uint8Array(sheet.n)) : mask;
@@ -335,9 +339,12 @@ export function blot(sheet, mask, { strength = 0.85, pigmentShare = 0.9, looseSh
   const hasTooth = paper.tooth != null && paper.toothSpan > 0 && Number.isFinite(paper.toothLo);
   const relScale = Math.max(1e-4, (paper.relief || 0.25) * 0.4);
   if (sheet._gpu) {
-    const contact = new Float32Array(n);
-    if (rect) for (let y = 0; y < rect[3]; y++) for (let x = 0; x < rect[2]; x++) contact[(rect[1] + y) * sheet.w + rect[0] + x] = mask[y * rect[2] + x];
-    else contact.set(mask);
+    let contact = mask;
+    if (!encoded) {
+      contact = new Float32Array(n);
+      if (rect) for (let y = 0; y < rect[3]; y++) for (let x = 0; x < rect[2]; x++) contact[(rect[1] + y) * sheet.w + rect[0] + x] = mask[y * rect[2] + x];
+      else contact.set(mask);
+    }
     const taken = sheet._gpu.blot(sheet, contact, { strength, share: pigmentShare, loose: looseShare && Array.from(looseShare), film, wick: WICK_STRENGTH, coupled: COUPLED_BLOT_FLOOR, hasTooth, toothLo: paper.toothLo, toothSpan: paper.toothSpan, relScale });
     invalidatePaperCertificate(sheet);
     return taken;

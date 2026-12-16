@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import sharp from 'sharp';
-import {step, thickness, layersChanged} from '../../physics/sheet.mjs';
+import {step, layersChanged} from '../../physics/sheet.mjs';
 import {assertDeviceHealthy} from '../../physics/gpu/device-health.mjs';
 import {renderLayers} from '../../physics/km.mjs';
 import {channelDensity} from '../../palette/pigments.mjs';
@@ -18,7 +18,7 @@ import {roleBrushMm} from '../../planner/washes/brush-footprint.mjs';
 import {dropMask} from '../../planner/coarse/blockin.mjs';
 import {brushedWashPaths, sweepCover, containPaths, gradientSweepAngle, prewetArea} from '../../physics/wash.mjs';
 import {pencilBatches, prepFade} from '../../planner/drawing/pencil-stage.mjs';
-import {renderInkProof} from '../../planner/drawing/ink-res.mjs';
+import {keepThickness, keepGain, dropKept, gainPicture, inkProof} from './kept-thickness.mjs';
 import {inkForDarkness} from '../../planner/drawing/ink-vectors.mjs';
 import {layVectorsOnSheet} from '../../planner/drawing/lay-vectors-sheet.mjs';
 import {drawingBatches, drawingTimeMm, bigFormsFirst} from '../../planner/drawing/drawing-film.mjs';
@@ -208,9 +208,10 @@ TARGET_GUARD.beginPaint(); if (TARGET_GUARD.mode !== 'off') { const sealed = sea
 // Linked stages: each stage's own layer (what it laid) and the sheet as it stands after it, as layer-<stage>.jpg and
 // stage-<stage>.jpg, so the stages can be judged one at a time.
 const stageShot = async (name, before) => {
-  const now = thickness(ctx.sheet), raw = { raw: { width: W2, height: H2, channels: 3 } };
-  const layer = now.map((a, j) => Float32Array.from(a, (v, i) => Math.max(0, v - (before ? before[j][i] : 0))));
-  await sharp(Buffer.from(renderLayers([layer], SHEET_PIGS, base, N2, 1).buffer), raw).jpeg({ quality: 90 }).toFile(path.join(out, `layer-${name}.jpg`));
+  // the stage's own layer composed over the paper on the GPU from the thickness kept there (kept-thickness.mjs)
+  const raw = { raw: { width: W2, height: H2, channels: 3 } }, layer = gainPicture(ctx.sheet, { minus: before, base, pigments: SHEET_PIGS });
+  dropKept(ctx.sheet, before);
+  await sharp(Buffer.from(layer.buffer, layer.byteOffset, layer.byteLength), raw).jpeg({ quality: 90 }).toFile(path.join(out, `layer-${name}.jpg`));
   await sharp(view(), raw).jpeg({ quality: 90 }).toFile(path.join(out, `stage-${name}.jpg`));
 };
 // The prep stage: the pencil placement, laid dry and light before the first pen, in three passes (big shapes light, then
@@ -221,7 +222,7 @@ async function drawPrepStage(PEN) {
   const sx = W2 / doc.image.w, sy = H2 / doc.image.h, P0 = drawingCapsFor('opening', true).pressure;
   const strokes = doc.lines.map(g => ({ rank: g.rank ?? 1, points: g.points.map(([x, y], k) => ({ x: x * sx, y: y * sy, s: P0 * Math.max(0.15, Math.min(1, g.weights?.[k] ?? g.weight ?? 1)) })) }));
   const batches = pencilBatches(strokes, { frames: String(opt('prepframes', '3,2,2')).split(',').map(Number), first: num('prepfirst', 0.45) });
-  const want = new Float32Array(N2).fill(1), before = thickness(ctx.sheet).map(a => Float32Array.from(a));
+  const want = new Float32Array(N2).fill(1), before = keepThickness(ctx.sheet, 'prep-before');
   let drawn = 0;
   for (const [bi, b] of batches.entries()) {
     for (const q of b.parts) { const r = clock('strokes', () => penDraw(ctx.sheet, q.strokes.map(g => ({ ...g, points: g.points.map(p => ({ ...p, s: p.s * q.gain })) })), want, W2, H2, { ink: SHEET_PIGS.map((_, j) => (j === GRAPHITE_AT ? 1 : 0)), pen: PEN, O, peak: 1 })); drawn += r.drawn ?? 0; }
@@ -382,7 +383,7 @@ async function drawPass(_unused, { first = false, fine = false } = {}) {
   ctx.VALUE_ACTIVE=null;
   ctx.DRAW_STAGE=first?'opening':'closing';
   if (first && STAGE_PLAN?.files.prep && GRAPHITE) await drawPrepStage(PEN);
-  const stageBefore = STAGE_PLAN && !fine ? thickness(ctx.sheet).map(a => Float32Array.from(a)) : null;
+  const stageBefore = STAGE_PLAN && !fine ? keepThickness(ctx.sheet, 'stage-before') : null;
   if (first && PREP && GRAPHITE && ANCHORS) {
     const points=Object.fromEntries(ANCHORS.landmarks.map(a=>[a.id,{x:a.painting[0]*W2/ANCHORS.canvas[0],y:a.painting[1]*H2/ANCHORS.canvas[1]}]));
     const skeleton=Object.entries(ANCHORS.curves).filter(([name])=>/eye_axis|face_axis|jaw_planes|ear_near|ear_far/.test(name)).map(([,ids])=>({points:ids.map(id=>points[id])}));
@@ -440,6 +441,7 @@ async function drawPass(_unused, { first = false, fine = false } = {}) {
   }
   clock('dry', () => dry(ctx.sheet, 20000, O, { levelMax: 200 }));
   if (stageBefore && (first ? STAGE_PLAN.files.prepInk && STAGE_PLAN.stages.prepInk : STAGE_PLAN.files.finishInk)) await stageShot(first ? 'prepink' : 'finishink', stageBefore);
+  else dropKept(ctx.sheet, stageBefore);
   if (INKRES) { INKRES.settle(); console.log(`inkres ${INKRES.N}: the pens on a ${INKRES.width} x ${INKRES.height} sheet, ${INKRES.stats.calls} calls, ${(INKRES.stats.ms / 1000).toFixed(1)} s so far`); }
   console.log(`drawing: ${ctx.drawnCount} pen gestures${ctx.prepDrawn ? ` (${ctx.prepDrawn} of them the prep pencil, in pigment ${GRAPHITE_AT})` : ''} in pigment ${inkPig}, long share ${longShare(gestures, w).toFixed(2)}`);
   } finally { SPEED_PROFILE?.add('drawing', performance.now() - speedDrawStart); }
@@ -447,7 +449,7 @@ async function drawPass(_unused, { first = false, fine = false } = {}) {
 ctx.INK_THK = null; ctx.WASH_THK = null;
 if (!ctx.RESUMING && PEN_FIRST && opt('draw', '1') !== '0' && DRAWING !== 'none') {
   console.log(`pen first: source line ${(100 * SOURCE_INK).toFixed(1)}% of cells`);
-  const before = thickness(ctx.sheet).map(a => Float32Array.from(a));
+  const before = keepThickness(ctx.sheet, 'ink-before');
   await drawPass(null, { first: true });
   // the pencil dries into the paper before the first wash, by the sheet's own dry (on the GPU the GPU's own fix): a
   // layer pushed onto the sheet from the CPU here (pencil-set.mjs, 04422c61) was not the GPU's, and the film lost the
@@ -461,7 +463,8 @@ if (!ctx.RESUMING && PEN_FIRST && opt('draw', '1') !== '0' && DRAWING !== 'none'
     console.log('ink set: the opening drawing dried into the paper before the washes');
   }
   if (PREP_ERASE && STAGE_PLAN?.files.prep && GRAPHITE) followErase(INKRES, ctx.sheet, GRAPHITE_AT, () => erasePrep({ sheet: ctx.sheet, k: GRAPHITE_AT, dabs: PREP_ERASE, strength: num('preperase', 0.85), SC, w, W2, layersChanged, log: console.log }));
-  ctx.INK_THK = thickness(ctx.sheet).map((a, j) => Float32Array.from(a, (v, i) => Math.max(0, v - before[j][i])));
+  // what the opening drawing laid, kept on the GPU (kept-thickness.mjs): finish.mjs pictures it as ink.jpg and wash.jpg
+  ctx.INK_THK = keepGain(ctx.sheet, before, 'ink-layer');
   await sharp(picture(!!INKRES), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(path.join(out, 'drawing-opening.png'));
 }
 // The masking fluid goes on after the opening drawing has set, as a painter masks over dry ink: the film keeps the
@@ -484,8 +487,7 @@ if (num('drawingonly', 0) > 0) {
   if (ctx.RESUMING || !PEN_FIRST || opt('draw', '1') === '0' || DRAWING === 'none') throw new Error('--drawingonly requires an opening drawing (--drawingfile)');
   assertDeviceHealthy(ctx.sheet);
   fs.copyFileSync(path.join(out, 'drawing-opening.png'), path.join(out, 'painting.png'));
-  const after = thickness(ctx.sheet);
-  const nativeInk = INKRES ? INKRES.nativeInk() : renderInkProof({ thickness: after, pigments: SHEET_PIGS, inkAt: PIGS.length, width: W2, height: H2 });
+  const nativeInk = INKRES ? INKRES.nativeInk() : inkProof(ctx.sheet, { pigments: SHEET_PIGS, inkAt: PIGS.length });
   await sharp(nativeInk.pixels, { raw: { width: nativeInk.width, height: nativeInk.height, channels: 3 } }).png().toFile(path.join(out, "ink-native.png"));
   fs.writeFileSync(path.join(out, "ink-native.json"), JSON.stringify({ width: nativeInk.width, height: nativeInk.height, sheetWidthMm: PB?.mm ?? num("sheetmm", DEFAULT_SHEET_MM), kind: INKRES ? "deposited ink on native pen sheet, before wash redistribution" : "final deposited coarse ink, including wash redistribution", resized: false }) + "\n");
   fs.writeFileSync(path.join(out, 'pen-state-audit.json'), JSON.stringify(PEN_STATE_AUDIT));

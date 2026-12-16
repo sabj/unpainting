@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { MARKS_PER_PAINTING, passDue, markDue } from '../../painter/runtime.mjs';
 import { expandRecipe } from './recipe.mjs';
+import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -35,7 +36,7 @@ test('the recipes pin the mark cadence to their old --frames, and a later --fram
 
 const ARGS = ['src/painter/paint-plate.mjs', '--recipe', 'none', '--image', 'bench/v2/targets/hills.png', '--width', '64', '--scale', '1', '--sheetmm', '80',
   '--palettewide', '1', '--physical', '1', '--mode', 'full', '--video', '0', '--frames', '1',
-  '--targetguard', 'gentle', '--seed', '0', '--drawing', 'none', '--gpu', 'off', '--allowdirty', '1',
+  '--targetguard', 'gentle', '--seed', '0', '--drawing', 'none', '--gpu', 'on', '--allowdirty', '1',
   // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
   '--segments', 'off', '--thingmasks', 'none'];
 const run = (args, log) => new Promise(resolve => {
@@ -43,17 +44,17 @@ const run = (args, log) => new Promise(resolve => {
   p.on('close', resolve);
 });
 
-test('filming every stage at a different --frames leaves the painting byte-identical', async () => {
+test('filming every stage at a different --frames leaves the painting byte-identical', async t => {
+  if (!await gpuSlot(t)) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'capture-identity-'));
   const off = path.join(work, 'off'), on = path.join(work, 'on');
   const study = path.join(work,'study.png');
   await independentStudy(study,path.join(ROOT,'bench/v2/targets/hills.png'));
   // Full mode supports optional in-passage frames; fast mode deliberately
   // keeps only completed boundaries, which this small fixture always reaches.
-  const [a, b] = await Promise.all([
-    run([...ARGS, '--washplan', study, '--out', off], path.join(work, 'off.log')),
-    run([...ARGS, '--washplan', study, '--keepallframes', '1', '--frames', '2', '--out', on], path.join(work, 'on.log')),
-  ]);
+  // one painting at a time on the GPU
+  const a = await run([...ARGS, '--washplan', study, '--out', off], path.join(work, 'off.log'));
+  const b = await run([...ARGS, '--washplan', study, '--keepallframes', '1', '--frames', '2', '--out', on], path.join(work, 'on.log'));
   assert.equal(a, 0, fs.readFileSync(path.join(work, 'off.log'), 'utf8').slice(-800));
   assert.equal(b, 0, fs.readFileSync(path.join(work, 'on.log'), 'utf8').slice(-800));
   const frames = d => fs.readdirSync(d).filter(f => /^f\d{4}\.(jpg|webp|png)$/.test(f)).length;

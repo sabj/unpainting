@@ -43,3 +43,90 @@ test('the wet paper and the fine ink composed on the GPU match the CPU (the ink 
   assert.ok(worst <= 1 && off <= got.length * 2e-3, `fine ink: worst ${worst}, ${off} bytes differ`);
   post.destroy(); d.destroy();
 });
+
+// A recording's frames by their changes (FrameDelta): the box is every pixel that differs from the frame before, the
+// bytes are that box row by row, and a frame like the one before sends nothing.
+test('the GPU sends the box of pixels that changed since the last frame, and nothing for the same frame', async t => {
+  const d = await gpu(t); if (!d) return;
+  const { FrameDelta } = await import('./frame-post-gpu.mjs');
+  const W = 53, H = 37, n = W * H, delta = new FrameDelta(d, W, H);
+  const frames = [new Uint8Array(3 * n)], cur = new Uint8Array(3 * n).fill(0);
+  frames.push(Uint8Array.from({ length: 3 * n }, () => (rand() * 256) | 0));
+  frames.push(frames[1].slice());
+  const one = frames[1].slice(); one[3 * (17 * W + 29) + 2] ^= 1; frames.push(one);
+  const box = one.slice(); for (let y = 3; y < 30; y++) for (let x = 0; x < W; x += 7) box[3 * (y * W + x)] ^= 0x80; box[3 * n - 1] ^= 4; frames.push(box);
+  const expect = (prev, next) => {
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    for (let p = 0; p < n; p++) if (prev[3 * p] !== next[3 * p] || prev[3 * p + 1] !== next[3 * p + 1] || prev[3 * p + 2] !== next[3 * p + 2]) { const x = p % W, y = (p - x) / W; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+    if (x1 <= x0) return { rect: null, rgb: new Uint8Array(0) };
+    const out = new Uint8Array(3 * (x1 - x0) * (y1 - y0)); for (let y = y0; y < y1; y++) out.set(next.subarray(3 * (y * W + x0), 3 * (y * W + x1)), 3 * (y - y0) * (x1 - x0));
+    return { rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, rgb: out };
+  };
+  const readies = [];
+  for (const f of frames) { const b = buffer(d, f); const e = d.createCommandEncoder(); readies.push((await delta.capture(e, b)).ready.finally(() => b.destroy())); }
+  const got = await Promise.all(readies);
+  let prev = cur;
+  frames.forEach((f, i) => { assert.deepEqual(got[i], expect(prev, f), `frame ${i}`); prev = f; });
+  assert.equal(got[0].rect, null); assert.equal(got[2].rect, null); assert.deepEqual(got[3].rect, { x: 29, y: 17, width: 1, height: 1 });
+  delta.destroy();
+});
+
+// FrameDelta's readback, counted on a stand-in device that runs its two kernels in JS: 16 bytes for each frame's box, and
+// for a changed frame only the box's bytes, from that capture's own copy, however many captures are in flight.
+function deltaDevice() {
+  globalThis.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 };
+  globalThis.GPUShaderStage ??= { COMPUTE: 4 }; globalThis.GPUMapMode ??= { READ: 1 };
+  const log = { copied: 0, mapped: 0, maps: 0 };
+  const createBuffer = ({ size, usage }) => {
+    const b = { size, usage, data: new Uint8Array(size), destroy() {},
+      async mapAsync(mode, offset = 0, length = size - offset) { log.mapped += length; log.maps++; },
+      getMappedRange: (offset = 0, length = size - offset) => b.data.slice(offset, offset + length).buffer, unmap() {} };
+    return b;
+  };
+  const u32 = b => new Uint32Array(b.data.buffer);
+  const run = (label, [U, F, M, BOX, OUT]) => {
+    const [W, H] = u32(U), f = F.data, m = M.data, box = u32(BOX);
+    if (label.endsWith('diff')) {
+      for (let p = 0; p < W * H; p++) if (f[3 * p] !== m[3 * p] || f[3 * p + 1] !== m[3 * p + 1] || f[3 * p + 2] !== m[3 * p + 2]) { const x = p % W, y = (p - x) / W; box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x + 1); box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y + 1); }
+    } else if (box[1] > box[0]) {
+      const rw = 3 * (box[1] - box[0]);
+      for (let b = 0; b < rw * (box[3] - box[2]); b++) { const r = Math.floor(b / rw), c = b - r * rw; OUT.data[b] = f[((box[2] + r) * W + box[0]) * 3 + c]; }
+    }
+  };
+  const device = {
+    limits: { maxComputeWorkgroupsPerDimension: 65535 }, createBuffer,
+    createBindGroupLayout: x => x, createShaderModule: x => x, createPipelineLayout: x => x, createComputePipeline: ({ label }) => ({ label }),
+    createBindGroup: ({ entries }) => entries.map(e => e.resource.buffer),
+    queue: { writeBuffer(b, offset, data) { b.data.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), offset); }, submit(list) { for (const ops of list) for (const op of ops) op(); } },
+    createCommandEncoder() {
+      const ops = [];
+      return {
+        beginComputePass() { let pipe, group; return { setPipeline(p) { pipe = p; }, setBindGroup(_, g) { group = g; }, dispatchWorkgroups() { ops.push(() => run(pipe.label, group)); }, end() {} }; },
+        copyBufferToBuffer(a, ao, b, bo, n) { ops.push(() => { b.data.set(a.data.subarray(ao, ao + n), bo); if (b.usage & GPUBufferUsage.MAP_READ) log.copied += n; }); },
+        finish: () => ops,
+      };
+    },
+  };
+  return { device, log };
+}
+test('a recording reads 16 bytes a frame and then only the changed box, and its counters say so', async () => {
+  const { FrameDelta } = await import('./frame-post-gpu.mjs');
+  const { device: d, log } = deltaDevice(), W = 41, H = 29, n = W * H, delta = new FrameDelta(d, W, H);
+  const frame = d.createBuffer({ size: Math.ceil(3 * n / 4) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+  const pictures = [], cur = new Uint8Array(3 * n).fill(200);
+  pictures.push(cur.slice()); pictures.push(cur.slice());
+  cur[3 * (5 * W + 7)] = 1; pictures.push(cur.slice());
+  for (let y = 10; y < 20; y++) cur[3 * (y * W + 30) + 1] = y; pictures.push(cur.slice());
+  pictures.push(cur.slice());
+  const readies = [];
+  for (const p of pictures) { d.queue.writeBuffer(frame, 0, p); readies.push((await delta.capture(d.createCommandEncoder(), frame)).ready); }
+  const got = await Promise.all(readies);
+  assert.deepEqual(got.map(g => g.rect), [{ x: 0, y: 0, width: W, height: H }, null, { x: 7, y: 5, width: 1, height: 1 }, { x: 30, y: 10, width: 1, height: 10 }, null]);
+  assert.deepEqual(got[2].rgb, Uint8Array.of(1, 200, 200));
+  assert.deepEqual(got[3].rgb, Uint8Array.from({ length: 30 }, (_, i) => (i % 3 === 1 ? 10 + i / 3 | 0 : 200)));
+  assert.deepEqual(got[0].rgb, pictures[0]);
+  const payload = 3 * n + 3 + 30, words4 = Math.ceil(3 * n / 4) * 4 + 4 + 32;
+  assert.deepEqual(delta.stats, { frames: 5, unchanged: 2, copiedBytes: 5 * 16 + words4, mappedBytes: 5 * 16 + words4, payloadBytes: payload });
+  assert.equal(log.copied, delta.stats.copiedBytes); assert.equal(log.mapped, delta.stats.mappedBytes); assert.equal(log.maps, 5 + 3);
+  delta.destroy();
+});

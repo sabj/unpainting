@@ -112,3 +112,120 @@ export class FramePost {
   }
   destroy() { for (const b of [this.uniform, this.shaded, this.RATIO, this.fine]) b?.destroy(); }
 }
+
+// A recording's frames by their changes (native-operation-recorder.mjs): the GPU keeps the last frame it was asked for
+// (`mirror`), finds the box of pixels where the new one differs (each workgroup its own box, then one atomic each), packs
+// the box's pixels row by row, and keeps the new frame. Only the box comes down, with its corners; a frame like the last
+// one sends 16 bytes. The recorder holds the same last frame and patches the box in, so it ends with the whole frame.
+const DELTA = /* wgsl */ `
+struct U { W: u32, H: u32, pad0: u32, pad1: u32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> F: array<u32>;
+@group(0) @binding(2) var<storage, read> M: array<u32>;
+@group(0) @binding(3) var<storage, read_write> BOX: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read_write> OUT: array<u32>;
+fn byteF(i: u32) -> u32 { return (F[i >> 2u] >> ((i & 3u) * 8u)) & 255u; }
+fn byteM(i: u32) -> u32 { return (M[i >> 2u] >> ((i & 3u) * 8u)) & 255u; }
+var<workgroup> wb: array<atomic<u32>, 4>;
+@compute @workgroup_size(256)
+fn diff(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+  if (l == 0u) { atomicStore(&wb[0], u.W); atomicStore(&wb[1], 0u); atomicStore(&wb[2], u.H); atomicStore(&wb[3], 0u); }
+  workgroupBarrier();
+  let p = g.x + g.y * nw.x * 256u;
+  if (p < u.W * u.H) {
+    let i = 3u * p;
+    if (byteF(i) != byteM(i) || byteF(i + 1u) != byteM(i + 1u) || byteF(i + 2u) != byteM(i + 2u)) {
+      let x = p % u.W; let y = p / u.W;
+      atomicMin(&wb[0], x); atomicMax(&wb[1], x + 1u); atomicMin(&wb[2], y); atomicMax(&wb[3], y + 1u);
+    }
+  }
+  workgroupBarrier();
+  if (l == 0u && atomicLoad(&wb[1]) > 0u) {
+    atomicMin(&BOX[0], atomicLoad(&wb[0])); atomicMax(&BOX[1], atomicLoad(&wb[1])); atomicMin(&BOX[2], atomicLoad(&wb[2])); atomicMax(&BOX[3], atomicLoad(&wb[3]));
+  }
+}
+// the box's pixels, row after row, four bytes a thread
+@compute @workgroup_size(256)
+fn pack(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>) {
+  let x0 = atomicLoad(&BOX[0]); let x1 = atomicLoad(&BOX[1]); let y0 = atomicLoad(&BOX[2]); let y1 = atomicLoad(&BOX[3]);
+  if (x1 <= x0) { return; }
+  let rw = 3u * (x1 - x0); let total = rw * (y1 - y0); let j = g.x + g.y * nw.x * 256u;
+  if (4u * j >= total) { return; }
+  var w = 0u;
+  for (var k = 0u; k < 4u; k++) {
+    let b = 4u * j + k; if (b >= total) { break; }
+    let r = b / rw; let c = b - r * rw;
+    w |= byteF(((y0 + r) * u.W + x0) * 3u + c) << (8u * k);
+  }
+  OUT[j] = w;
+}`;
+
+export class FrameDelta {
+  /**
+   * A recording of W x H frames of packed 8-bit RGB. The first frame is compared with black (the mirror starts zero).
+   * Each of `slots` captures in flight has its own box and packed copy, so a box read later is still that frame's.
+   */
+  constructor(device, W, H, slots = 3) {
+    Object.assign(this, { device, W, H, bytes: 3 * W * H, size: words(3 * W * H) });
+    const S = GPUBufferUsage, d = device;
+    this.mirror = d.createBuffer({ size: this.size, usage: S.STORAGE | S.COPY_DST });
+    this.uniform = d.createBuffer({ size: 16, usage: S.UNIFORM | S.COPY_DST });
+    d.queue.writeBuffer(this.uniform, 0, Uint32Array.of(W, H, 0, 0));
+    const layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 3 ? 'read-only-storage' : 'storage' } })) });
+    const module = d.createShaderModule({ code: DELTA }), pipelineLayout = d.createPipelineLayout({ bindGroupLayouts: [layout] });
+    this.layout = layout;
+    this.p = Object.fromEntries(['diff', 'pack'].map(entryPoint => [entryPoint, d.createComputePipeline({ label: 'frame-delta-' + entryPoint, layout: pipelineLayout, compute: { module, entryPoint } })]));
+    this.slots = Array.from({ length: slots }, () => ({
+      box: d.createBuffer({ size: 16, usage: S.STORAGE | S.COPY_SRC | S.COPY_DST }),
+      packed: d.createBuffer({ size: this.size, usage: S.STORAGE | S.COPY_SRC }),
+      header: d.createBuffer({ size: 16, usage: S.MAP_READ | S.COPY_DST }),
+      read: null, busy: false,
+    }));
+    this.waiters = []; this.pending = new Set();
+    // copied: bytes copied into mappable buffers; mapped: bytes mapped and read; payload: the boxes' pixel bytes
+    this.stats = { frames: 0, unchanged: 0, copiedBytes: 0, mappedBytes: 0, payloadBytes: 0 };
+  }
+  async slot() {
+    const free = this.slots.find(s => !s.busy);
+    const slot = free ?? await new Promise(resolve => this.waiters.push(resolve));
+    slot.busy = true; return slot;
+  }
+  release(slot) { const next = this.waiters.shift(); if (next) next(slot); else slot.busy = false; }
+  /**
+   * Encode into `enc` (which holds the frame's making) the compare of `frame` (a buffer of this.bytes packed bytes) with
+   * the last, then submit it. Returns { ready } resolving to { rect: { x, y, width, height } or null, rgb (the box's bytes) }.
+   * Two reads: the box's corners (16 bytes), then, if anything changed, just the box's bytes from this capture's own copy.
+   */
+  async capture(enc, frame) {
+    const d = this.device, slot = await this.slot();
+    d.queue.writeBuffer(slot.box, 0, Uint32Array.of(this.W, 0, this.H, 0));
+    const group = d.createBindGroup({ layout: this.layout, entries: [this.uniform, frame, this.mirror, slot.box, slot.packed].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const run = (name, count) => { const p = enc.beginComputePass(); p.setPipeline(this.p[name]); p.setBindGroup(0, group); dispatch1D(p, count, 256); p.end(); };
+    run('diff', this.W * this.H); run('pack', Math.ceil(this.bytes / 4));
+    enc.copyBufferToBuffer(frame, 0, this.mirror, 0, this.size);
+    enc.copyBufferToBuffer(slot.box, 0, slot.header, 0, 16);
+    d.queue.submit([enc.finish()]);
+    this.stats.copiedBytes += 16;
+    const ready = this.answer(slot).finally(() => this.release(slot));
+    this.pending.add(ready); ready.then(() => this.pending.delete(ready), () => this.pending.delete(ready));
+    return { ready };
+  }
+  async answer(slot) {
+    const d = this.device;
+    await slot.header.mapAsync(GPUMapMode.READ, 0, 16);
+    const [x0, x1, y0, y1] = new Uint32Array(slot.header.getMappedRange(0, 16).slice(0)); slot.header.unmap();
+    this.stats.frames++; this.stats.mappedBytes += 16;
+    if (x1 <= x0) { this.stats.unchanged++; return { rect: null, rgb: new Uint8Array(0) }; }
+    const rect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, n = 3 * rect.width * rect.height, len = Math.ceil(n / 4) * 4;
+    if (!slot.read || slot.read.size < len) { slot.read?.destroy(); slot.read = d.createBuffer({ size: Math.min(this.size, Math.max(len, 2 ** Math.ceil(Math.log2(len)))), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }); }
+    const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(slot.packed, 0, slot.read, 0, len); d.queue.submit([enc.finish()]);
+    await slot.read.mapAsync(GPUMapMode.READ, 0, len);
+    try {
+      const rgb = new Uint8Array(slot.read.getMappedRange(0, len), 0, n).slice();
+      this.stats.copiedBytes += len; this.stats.mappedBytes += len; this.stats.payloadBytes += n;
+      return { rect, rgb };
+    } finally { slot.read.unmap(); }
+  }
+  async drain() { await Promise.all(this.pending); }
+  destroy() { for (const b of [this.mirror, this.uniform, ...this.slots.flatMap(s => [s.box, s.packed, s.header, s.read])]) b?.destroy(); }
+}

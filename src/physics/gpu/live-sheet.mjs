@@ -35,8 +35,8 @@ export class LiveSheet {
     s.engine = await Engine.create(device, {
       sheet, top, O: o,
       options: { resident: true, persistent: true, batch: false, asyncPipelines: true, lazyPipelines: true, deferPipelines: !warm, maxLvSubs: 16, edgeLag: o.edgeLag ?? (o.realtime ? 64 : 0) },
-      onBrush: (slot, seq, state) => { const done = s.waiting.get(seq); s.waiting.delete(seq); done?.(state); },
-      onError: text => { s.failed = text; s.onError?.(text); },
+      onBrush: (slot, seq, state) => s.arrived(seq, state),
+      onError: (text, device, error) => s.fail(error ?? new Error(text)),
     });
     // the pigments the steps work on: those wet or in the top layer, and each stroke's (as the Lab's adapter kept them)
     const holds = a => a?.some(v => v !== 0);
@@ -64,7 +64,28 @@ export class LiveSheet {
   get K() { return this.gpu.K; }
   get o() { return this.gpu.o; }
   // A sheet made with warm false compiles its shaders after the first frame: its first operations wait for them.
-  async run(m) { if (this.gpu.pipelinesReady) await this.gpu.ensureReady(); return this.engine.run(m); }
+  // Once the sheet failed (fail()), every operation rejects with the first error.
+  run(m) { return this.failure ? this.rejected() : this.runNow(m); }
+  async runNow(m) { if (this.gpu.pipelinesReady) await this.gpu.ensureReady(); return this.engine.run(m); }
+  // the first failure as a rejected promise, already handled, so an operation nobody awaits raises no unhandled rejection
+  rejected() { const p = Promise.reject(this.failure); p.catch(() => {}); return p; }
+
+  // A section stroke's brush comes back as a ticket: settled by the engine's onBrush, rejected when the sheet fails.
+  ticket(seq) { return this.failure ? this.rejected() : new Promise((resolve, reject) => this.waiting.set(seq, { resolve, reject })); }
+  arrived(seq, state) { const t = this.waiting.get(seq); this.waiting.delete(seq); t?.resolve(state); }
+  /**
+   * The sheet cannot go on (a device error or loss, a failure in GPU work nobody awaited, a stroke that failed to go
+   * down, or destroy()): every brush still owed rejects with the first error, `pending` rejects with it, and so does
+   * every later operation. `report` false (destroy) does not call onError.
+   */
+  fail(error, { report = true } = {}) {
+    const first = !this.failure;
+    if (first) { this.failure = error instanceof Error ? error : new Error(String(error)); this.failed = this.failure.message; }
+    for (const t of this.waiting.values()) t.reject(this.failure);
+    this.waiting.clear();
+    this.pending = this.rejected();
+    if (first && report) this.onError?.(this.failed);
+  }
 
   setOptions(o) {
     const next = { ...o };
@@ -73,7 +94,7 @@ export class LiveSheet {
   }
 
   /** A stroke of `brush` along `path` (brush.mjs stroke options). Its brush comes back by the time `pending` resolves. */
-  stroke(brush, path, options = {}) { brushStroke(brush, this.sheet, path, options); return this.pending; }
+  stroke(brush, path, options = {}) { if (this.failure) return this.rejected(); brushStroke(brush, this.sheet, path, options); return this.pending; }
 
   /** `n` steps; with `checkWet`, whether anything is still wet. `yieldControl` may throw to stop before a step. */
   async step(n, { checkWet = true, yieldControl = null } = {}) {
@@ -201,6 +222,7 @@ export class LiveSheet {
       await this.run({ op: 'idle' }); this.gpu.edited();
       this.surfaceWet = true; this.wetTiles ||= 1; this.surfaceTiles ||= 1;
       markTiles(this.gpu, plan.rect);
+      this.gpu.noteWaterWrite(false);   // the glossy levelling and film mix run from here on (engine-core rowStroke)
       const st = this.rows.begin(this.gpu, brush, plan); let from = 0;
       for (const [at, n] of [...flows].sort((a, b) => a[0] - b[0])) {
         if (at > from) this.rows.run(st, from, at - from, false);
@@ -301,7 +323,7 @@ export class LiveSheet {
   async picture() { await this.idle(); await this.gpu.ensureReady(); (this.finisher ??= new FinishLive(this.device)); return this.finisher.picture(this); }
   async readPixels() { await this.pending; this.composer.draw(null); return this.composer.readPixels(); }
   async idle() { await this.pending; await this.run({ op: 'idle' }); }
-  destroy({ keepComposer = false } = {}) { this.dead = true; try { this.gpu.destroy(); } catch { /* gone */ } this.pencils?.destroy(); this.pens?.destroy(); this.rows?.destroy(); this.finisher?.destroy(); if (!keepComposer) this.composer.destroy(); }
+  destroy({ keepComposer = false } = {}) { this.dead = true; this.fail(new Error('the live sheet was destroyed'), { report: false }); try { this.gpu.destroy(); } catch { /* gone */ } this.pencils?.destroy(); this.pens?.destroy(); this.rows?.destroy(); this.finisher?.destroy(); if (!keepComposer) this.composer.destroy(); }
 }
 
 async function readBuffer(device, buffer, bytes) {
@@ -328,10 +350,14 @@ class Link {
     if (!plan.n) return;
     const live = this.live, seq = ++live.seq, { data } = packPlan(sheet, plan), floor = -(2 ** -23) * Math.max(1, brush.capacity);
     const read = (v, what) => { if (!(v >= floor)) throw new Error(`GPU section brush ${what} below float32 rounding: ${v}`); return v < 0 ? 0 : v; };
-    const back = new Promise(resolve => live.waiting.set(seq, resolve)).then(R => live.brushBack === false ? null : settleHairs(brush, R, 0, plan, read));
+    // brushBack false: nothing is read back (section-brush-gpu.mjs noBrush); the ticket still settles once the stroke is
+    // submitted, and `pending` waits for the GPU to finish it, as the brush's read did
+    const noBrush = live.brushBack === false;
+    const back = live.ticket(seq).then(R => noBrush ? live.device.queue.onSubmittedWorkDone() : settleHairs(brush, R, 0, plan, read));
     const valid = rect.every(Number.isFinite) && rect[2] >= 1 && rect[3] >= 1 ? rect : [0, 0, this.w, this.h];
     live.wetBits |= plan.mask; live.run({ op: 'act', mask: (live.wetBits | live.topBits) >>> 0 });
-    const sent = live.run({ op: 'sectionStroke', data, slot: 0, seq, info: planInfo(plan, valid, { onChunk: live.onChunk ?? undefined }) });
+    const sent = live.run({ op: 'sectionStroke', data, slot: 0, seq, info: planInfo(plan, valid, { onChunk: live.onChunk ?? undefined, noBrush }) });
+    sent.catch(e => live.fail(e));   // a stroke that did not go down leaves the sheet in no known state
     live.surfaceWet = true; live.wetTiles ||= 1; live.surfaceTiles ||= 1;
     live.pending = Promise.all([sent, back]).then(() => {});
     live.pending.catch(() => {});

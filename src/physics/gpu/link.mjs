@@ -16,6 +16,8 @@ const WATER_MOST = waterStepsMost();
 import { deviceHealth, brokenReason, assertHealthy, markBroken } from './device-health.mjs';
 import { engineOptions } from './engine-options.mjs';
 import { liftArgs, liftSums } from './lift-gpu.mjs';
+import { rowBrushState, settleRowBrush } from './row-brush-gpu.mjs';
+import { planRowStroke } from '../brush.mjs';
 // one float32 step relative to 1 (2^-23): the rounding a GPU value read back as float32 can carry
 const F32_STEP = 2 ** -23;
 /** A paint or water amount read back from the GPU: within one float32 step of zero (relative to what the brush can hold) it is zero; further below zero is a fault. */
@@ -37,7 +39,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory']);
+const READ_OPS = new Set(['fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -425,7 +427,39 @@ export class GpuLink {
     return ok ? rect : this.full();
   }
   /** A flow the brush's `between` asked for, following the step just planned. */
-  markFlow(plan) { markFlow(plan); }
+  markFlow(plan) { if (plan.row) plan.flows.set(plan.at, (plan.flows.get(plan.at) ?? 0) + 1); else markFlow(plan); }
+  /**
+   * brush.mjs stroke with a row or tuft brush: the walk planned here (planRowStroke; its `between` may only flow the sheet,
+   * counted after the step it follows), the cells laid on the GPU by row-brush-gpu.mjs, as the live sheet lays them
+   * (live-sheet.mjs rowNow). The brush comes back before this returns, with the water left on it, as strokeImpl answers.
+   */
+  rowStroke(brush, sheet, path, options = {}) {
+    this.notPlanning('another stroke');
+    this.flushDrys(sheet);
+    if (this.needFullUp) this.fullUp(sheet);
+    const planning = { row: true, flows: new Map(), at: 0 };
+    const between = options.between ? s => { planning.at = s; options.between(s); } : undefined;
+    this.planning = between ? planning : null;
+    let plan; try { plan = planRowStroke(brush, sheet, path, { ...options, between }); } finally { this.planning = null; }
+    let mask = 0;
+    for (let k = 0; k < this.K; k++) if (brush.resP?.[k] > 0 || brush.hairs.some(hr => hr.pig?.[k] > 0)) mask |= 1 << k;
+    this.wetMask |= mask; this.syncAct();
+    const flows = [...planning.flows].sort((a, b) => a[0] - b[0]), flowCount = flows.reduce((t, [, n]) => t + n, 0);
+    const clip = sheet.clip ?? null, sameClip = this.rowClip === clip; this.rowClip = clip;
+    const prevVer = this.version, rect = this.validRect(plan.rect);
+    this.call({ op: 'rowStroke', brush: rowBrushState(brush), plan, flows, clip: sameClip ? undefined : clip, mask, relief: sheet.paper.relief });
+    const left = settleRowBrush(brush, this.rectData);
+    const [x, y, w, h] = rect;
+    recordWetBox(sheet, x, y, x + w - 1, y + h - 1, flowCount);
+    this.staleGpuWrite(rect, flowCount, this.stepMargin(sheet, this.lastO ?? {}));
+    if (flowCount) { this.topStale = true; this.topLifted = true; }
+    this.paper.changed(rect, flowCount, prevVer, this.version);
+    this.stats.strokes = (this.stats.strokes || 0) + 1;
+    this.stats.rowGpuStrokes = (this.stats.rowGpuStrokes || 0) + 1;
+    this.stats.strokeSteps = (this.stats.strokeSteps || 0) + plan.steps;
+    syncWetReachVersion(sheet);
+    return left;
+  }
   /** Plan a section-brush stroke (brush.mjs sectionStrokeGpu): header, hairs+belly, then compact per-step geometry records. */
   beginSectionPlan(sheet, brush, p) {
     this.notPlanning('another stroke');
@@ -730,10 +764,10 @@ export class GpuLink {
    * The finish (finish-engine.mjs) at N cells a cell, rendered on the GPU from its own layers; `relief` { seed, relief, mm }.
    * Returns { fine, coarse } (packed RGB; coarse only with wantCoarse). The picture is the one thing that comes back.
    */
-  finish(sheet, { N, gain, shade, paperRGB, relief, wantCoarse = false, ink = null }) {
+  finish(sheet, { N, gain, shade, paperRGB, relief, wantCoarse = false, ink = null, look = null }) {
     this.flushDrys(sheet); if (this.needFullUp) this.fullUp(sheet);
     const FN = sheet.n * N * N, fine = new Uint8Array(new SharedArrayBuffer(FN * 3)), coarse = wantCoarse ? new Uint8Array(new SharedArrayBuffer(sheet.n * 3)) : null;
-    this.call({ op: 'finish', lower: this.lowerLayers(sheet), N, gain, shade, paperRGB: Array.from(paperRGB), relief, wantCoarse, ink, topMask: this.topMask >>> 0, wetMask: (this.wetMask | this.topMask) >>> 0, outFine: fine, outCoarse: coarse });
+    this.call({ op: 'finish', lower: this.lowerLayers(sheet), N, gain, shade, paperRGB: Array.from(paperRGB), relief, wantCoarse, ink, look, topMask: this.topMask >>> 0, wetMask: (this.wetMask | this.topMask) >>> 0, outFine: fine, outCoarse: coarse });
     this.stats.finishBytes = (this.stats.finishBytes ?? 0) + FN * 3 + (coarse ? sheet.n * 3 : 0);
     return { fine, coarse };
   }
@@ -796,6 +830,38 @@ export class GpuLink {
     this.stats.thickBytes = (this.stats.thickBytes ?? 0) + out.byteLength;
     const planes = new Array(this.K); channels.forEach((k, c) => { planes[k] = out.slice(c * n, (c + 1) * n); });
     return planes;
+  }
+  /** Keep max(0, the thickness now - the one kept as `minus`) of every channel as `key`; `drop` lets `minus` go. */
+  keptGain(sheet, key, minus, drop = false) { this.post({ op: 'keptGain', key, minus, drop, ...this.layerArgs(sheet) }); }
+  /**
+   * The 8-bit RGB (3 bytes a cell) of one layer over `base`, composed on the GPU: max(0, `from` - `minus`) over the
+   * channels in `mask` (kept thicknesses, or null: the thickness now, nothing), or `planes` (K planes of `n` floats in one
+   * Float32Array, of `pigments`, with no sheet behind them: the plan).
+   */
+  layerPicture(sheet, { from = null, minus = null, mask = null, base, planes = null, n = this.n, pigments = null }) {
+    const out = new Uint8Array(new SharedArrayBuffer(Math.max(4, Math.ceil(3 * n / 4) * 4)), 0, 3 * n);
+    const msg = planes ? { op: 'layerPicture', planes, n, pigments: pigments.map(p => ({ K: Array.from(p.K), S: Array.from(p.S) })), base, out } : { op: 'layerPicture', from, minus, mask, base, out, ...this.layerArgs(sheet) };
+    this.call(msg);
+    this.stats.pictureBytes = (this.stats.pictureBytes ?? 0) + 3 * n;
+    return out.slice();
+  }
+  /** Each channel's thickness now (every layer and the wet paint), summed over the sheet on the GPU: K numbers. */
+  thicknessSums(sheet) {
+    const out = new Float64Array(new SharedArrayBuffer(8 * this.K));
+    this.call({ op: 'thicknessSums', out, ...this.layerArgs(sheet) });
+    return Array.from(out);
+  }
+  /** A kept thickness as K planes (for a saved painting); keptWrite keeps saved planes again as `key`. */
+  keptRead(key) {
+    const n = this.n, out = new Float32Array(new SharedArrayBuffer(this.K * n * 4));
+    this.call({ op: 'keptRead', key, out });
+    this.stats.thickBytes = (this.stats.thickBytes ?? 0) + out.byteLength;
+    return Array.from({ length: this.K }, (_, k) => out.slice(k * n, (k + 1) * n));
+  }
+  keptDrop(key) { this.post({ op: 'keptDrop', key }); }
+  keptWrite(key, planes) {
+    const n = this.n, data = new Float32Array(this.K * n); planes.forEach((a, k) => data.set(a, k * n));
+    this.post({ op: 'keptWrite', key, data }, [data.buffer]);
   }
   /** Keep the thickness of `channels` (every layer and the wet paint) on the GPU as `key`; nothing comes down. */
   thicknessKeep(sheet, key, channels) { this.post({ op: 'thicknessKeep', key, channels, ...this.layerArgs(sheet) }); }
@@ -869,6 +935,20 @@ export class GpuLink {
     this.stats.frameBytes=(this.stats.frameBytes??0)+bytes;
     this.stats.opticalReadBytes=(this.stats.opticalReadBytes??0)+Math.ceil(bytes/4)*4;
     return new Uint8ClampedArray(this.rectData.buffer,0,bytes).slice();
+  }
+  /** Where recordSnap's answers go: the native recorder's port (native-operation-recorder.mjs gpuPort). */
+  recordPort(port) { this.post({ op: 'recordPort', port }, [port]); }
+  /**
+   * opticalFrame's picture without waiting for it: the GPU compares it with the last one it recorded and sends only the
+   * changed box, as capture `id`, to the recordPort. The painter goes on at once.
+   */
+  recordSnap(sheet, id, base, post = null) {
+    this.flushDrys(sheet);
+    if(this.needFullUp)this.fullUp(sheet);
+    const sameBase=!!(base?._immutable&&this.lastOpticalBase===base);
+    this.lastOpticalBase=base?._immutable?base:null;
+    this.post({op:'recordSnap',id,base:sameBase?null:base,post});
+    this.stats.recordFrames=(this.stats.recordFrames??0)+1;
   }
   /** The newest dried layer, brought down if the GPU has changed it (a rewet lifts a little of it back). */
   syncTop(sheet, withSums = false, channelMask = null) {
@@ -1040,7 +1120,7 @@ export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m)
     const timedOut = Atomics.load(ctrl, 3) === 2 && !link.errText();
     const reason = brokenReason(health) ? `GPU device error while starting: ${brokenReason(health)}` : workerDied ? String(workerDied.message ?? workerDied) : link.errText() || (timedOut ? 'GPU worker boot timed out after 30s' : 'GPU unavailable');
     worker.terminate();
-    throw new Error(`--gpu ${mode} but the GPU sheet is unavailable: ${reason}; choose --gpu off explicitly for CPU work`);
+    throw new Error(`--gpu ${mode} but the GPU sheet is unavailable: ${reason}; nothing is painted on the CPU instead (Unpainting paints on the GPU only)`);
   }
   Atomics.store(ctrl, 0, 0);
   const planMeta=new Float64Array(strokePlanMetadata);link.strokePlanCapacity=3900000*(planMeta[1]||16)/16;link.strokePlanMiB=planMeta[1]||16;link.stats.strokePlanBudget={requestedMiB:planMeta[0]||16,effectiveMiB:link.strokePlanMiB,effectiveWords:link.strokePlanMiB*1024*1024/4,gpuBufferBytes:link.strokePlanMiB*1024*1024+sheet.n*4,maxStorageBufferBindingSize:planMeta[2],maxBufferSize:planMeta[3],fallback:planMeta[0]!==planMeta[1]};

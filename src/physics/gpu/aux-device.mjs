@@ -1,18 +1,21 @@
 // Shared main-thread WebGPU device for auxiliary GPU stages (palette, paper, finish).
-// Dual-purpose: returns null when GPU is disabled or unavailable in 'auto' mode; throws loudly in 'on' mode.
+// Returns null only for mode 'off' (a run that paints nothing); 'on' and 'auto' throw loudly when no GPU is there.
 // Keeps Dawn handles reachable so GC never frees them under a running device.
 export { dispatch1D } from './dispatch-1d.mjs';
+import { softwareAdapter } from './device-health.mjs';
 
 const KEEP = [];
 let cached = null;
 let pending = null;
 
 /** Open a WebGPU device from a GPU implementation (Node `webgpu` or browser `navigator.gpu`). */
-async function openAuxGpu(gpu) {
+export async function openAuxGpu(gpu) {
   if (!gpu) throw new Error('no WebGPU implementation');
   KEEP.push(gpu);
   const adapter = await gpu.requestAdapter();
   if (!adapter) throw new Error('no WebGPU adapter');
+  // a software adapter (SwiftShader, llvmpipe) is not a GPU: the painter never paints on one
+  if (softwareAdapter(adapter)) throw new Error('software WebGPU adapter');
   KEEP.push(adapter);
   const L = adapter.limits;
   const device = await adapter.requestDevice({
@@ -48,8 +51,7 @@ export async function getAuxGpuDevice(mode = 'auto') {
       cached = await openAuxGpu(gpu);
       return cached;
     } catch (err) {
-      if (mode === 'on') throw new Error(`--gpu on but auxiliary GPU device is unavailable: ${err.message}`);
-      return null;
+      throw new Error(`--gpu ${mode} but the auxiliary GPU device is unavailable: ${err.message}`);
     } finally {
       pending = null;
     }

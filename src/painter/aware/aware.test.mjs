@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { independentReference, independentStudy } from '../../../scripts/test-fixtures/painting-inputs.mjs';
 import { writeState, readState } from './state-io.mjs';
+import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 async function writeSubject(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -48,7 +49,7 @@ test('saved state round-trips typed arrays, shared references, Sets, Maps and sp
 
 const ARGS = ['src/painter/paint-plate.mjs', '--recipe', 'none', '--width', '64', '--scale', '1', '--sheetmm', '48', '--palettewide', '1',
   '--physical', '1', '--shapedmarks', '1', '--drawing', 'both', '--outlinemedium', 'ink', '--inkhue','profile','--thingmasks','none',
-  '--mode', 'fast', '--marks', '1', '--video', '0', '--targetguard', 'gentle', '--seed', '0', '--gpu', 'off', '--allowdirty', '1',
+  '--mode', 'fast', '--marks', '1', '--video', '0', '--targetguard', 'gentle', '--seed', '0', '--gpu', 'on', '--allowdirty', '1',
   // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
   '--segments', 'off'];
 const run = (args, log) => new Promise(resolve => {
@@ -62,7 +63,8 @@ for (const extra of [[], ['--inkres','2','--prepfade','0.5'], ['--inkrecipe','wa
   // painting's pigment (G, D) differs from the first step after the boundary while its water does not; with
   // --physics edgeEvap=0 the test passes. The edge feed's own unmet demand, solve and pending sums match across the
   // boundary (checked step by step on claude/033-physics), so the stray state is elsewhere. Runs and reports until fixed.
-  todo: 'resume identity with the edge flow on (open fault)' }, async () => {
+  todo: 'resume identity with the edge flow on (open fault)' }, async t => {
+  if (!await gpuSlot(t)) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'aware-identity-'));
   const fixture=await writeSubject(path.join(work,'inputs'));
   await independentReference(fixture.target,64,48);

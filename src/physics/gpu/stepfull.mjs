@@ -25,6 +25,7 @@ import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
+import { softwareAdapter } from './device-health.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 const onesCache = new Map(), ONES = n => onesCache.get(n) ?? (onesCache.set(n, new Float32Array(n).fill(1)), onesCache.get(n));
@@ -38,7 +39,7 @@ export async function openGpu(gpu, { timestamps = false, hardware = false } = {}
   KEEP.push(gpu);
   const adapter = await gpu.requestAdapter(); if (!adapter) throw new Error('no WebGPU adapter'); KEEP.push(adapter);
   const info = adapter.info ?? {}, name = [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'webgpu';
-  if (hardware && (adapter.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(name))) throw new Error('software WebGPU adapter');
+  if (hardware && softwareAdapter(adapter)) throw new Error(`software WebGPU adapter (${name})`);
   const L = adapter.limits;
   const device = await adapter.requestDevice({ requiredFeatures: timestamps && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
     maxStorageBuffersPerShaderStage: Math.min(14, L.maxStorageBuffersPerShaderStage),
@@ -68,7 +69,8 @@ export { UF, UBYTES_EXPORT as UBYTES, SRC_EXPORT as SRC, analyse };
 const hollowUnitOf = paper => { if (!(paper?.hollowUnit > 0)) throw new Error('GPU sheet: the paper has no hollowUnit (make it with makePaper or scanPaper)'); return paper.hollowUnit; };
 const UOFF = Object.fromEntries(UF.map(([k], i) => [k, i * 4]));
 const UBYTES = UF.length * 4 + 512 + 64 + 256; const UBYTES_EXPORT = UBYTES;
-const PRELUDE = `struct U {\n${UF.map(([k, t]) => `  ${k}: ${t === 'u' ? 'u32' : 'f32'},`).join('\n')}\n  pa: array<vec4<f32>, 16>,\n  pb: array<vec4<f32>, 16>,\n  kl: array<vec4<u32>, 4>,\n  pc: array<vec4<f32>, 16>,\n}\n@group(0) @binding(0) var<uniform> u: U;\nfn pigA(k: u32) -> vec4<f32> { return u.pa[k]; }\nfn pigB(k: u32) -> vec4<f32> { return u.pb[k]; }\nfn pigC(k: u32) -> vec4<f32> { return u.pc[k]; }\n`;
+/** @public Cloud Studies' worker (demos/clouds/worker.js) imports this from its synced copy. */
+export const PRELUDE = `struct U {\n${UF.map(([k, t]) => `  ${k}: ${t === 'u' ? 'u32' : 'f32'},`).join('\n')}\n  pa: array<vec4<f32>, 16>,\n  pb: array<vec4<f32>, 16>,\n  kl: array<vec4<u32>, 4>,\n  pc: array<vec4<f32>, 16>,\n}\n@group(0) @binding(0) var<uniform> u: U;\nfn pigA(k: u32) -> vec4<f32> { return u.pa[k]; }\nfn pigB(k: u32) -> vec4<f32> { return u.pb[k]; }\nfn pigC(k: u32) -> vec4<f32> { return u.pc[k]; }\n`;
 const SRC = PRELUDE + WGSL + edgeFeedWgsl({ parallel: true }) + filmLevelWgsl() + filmMixWgsl() + 'fn efHalted() -> bool { return false; }\n'; const SRC_EXPORT = SRC;
 
 // which bindings each entry point touches, found from the source: its own body plus the helpers it calls
@@ -204,6 +206,19 @@ function warmExtraPipelines(device, base, afterDone) {
     GpuDryingPressure.precompile(device).catch(() => {});
     GpuContactDistance.precompile(device).catch(() => {});
   }).catch(() => {});
+}
+
+/**
+ * Compile a sheet's pipelines on `device` before there is a sheet (Cloud Studies opens the device, then lays out its
+ * paper while these compile): a GpuSheet made later with asyncPipelines and the same lazyPipelines finds them in the cache.
+ * `fixedBed` compiles the fixed-bed variants too. Resolves once the base pipelines are ready.
+ * @public Cloud Studies' worker (demos/clouds/worker.js) imports this from its synced copy.
+ */
+export function precompilePipelines(device, { fixedBed = false, lazy = true } = {}) {
+  const base = getBaseCache(device, { async: true, lazy });
+  const ready = Promise.all([base.ready, fixedBed ? ensureFixedBedPipelines(device, base, true) : null].filter(Boolean));
+  warmExtraPipelines(device, base, ready);
+  return ready.then(() => base);
 }
 
 /** The largest per-sheet storage buffers for n cells and K pigments, and which pass the device's binding/buffer limits. */

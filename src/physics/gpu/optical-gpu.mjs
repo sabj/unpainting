@@ -54,8 +54,70 @@ export class GpuOpticalComposite {
     (this.pendingFrames??=new Set()).add(ready);ready.then(()=>this.pendingFrames.delete(ready),()=>this.pendingFrames.delete(ready));
     return {ready};
   }
+  /**
+   * The same picture as capture, compared on the GPU with the last one `delta` (frame-post-gpu.mjs FrameDelta) was given:
+   * { ready } resolves to { rect, rgb } with only the changed box's bytes.
+   */
+  async captureDelta(delta,paperRGB,live=[],reflectance=false,post=null){
+    const d=this.device;
+    if(paperRGB!=null)d.queue.writeBuffer(this.base,0,pairs(paperRGB,reflectance?1:255));
+    const e=d.createCommandEncoder(),matrix=live.length?this.scratch:this.matrix,uploads=[];let first=true;
+    for(const layer of live){let buffer=layer;if(Array.isArray(layer)){buffer=d.createBuffer({size:this.layer.size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});for(let k=0;k<layer.length;k++)d.queue.writeBuffer(buffer,k*this.n*4,layer[k]);uploads.push(buffer);}this.encode(e,'compose',matrix,buffer,first?{from:this.matrix}:{});first=false;}
+    this.encode(e,'frame',matrix);const src=post?post.encode(e,this.out):{buffer:this.out,bytes:this.n*3};
+    if(src.bytes!==delta.bytes)throw new Error(`optical-gpu: a ${src.bytes}-byte picture for a ${delta.bytes}-byte recording`);
+    const {ready}=await delta.capture(e,src.buffer);
+    const done=ready.finally(()=>{for(const b of uploads)b.destroy();});
+    (this.pendingFrames??=new Set()).add(done);done.then(()=>this.pendingFrames.delete(done),()=>this.pendingFrames.delete(done));
+    return {ready:done};
+  }
   async drain(){await Promise.all(this.pendingFrames??[]);}
   async frame(...args){const {ready}=await this.capture(...args);return ready;}
 
   destroy(){this.maskCheckpoint?.destroy();this.maskBuffer?.destroy();for(const slot of this.readSlots??[])slot.buffer.destroy();for(const k of ['matrix','scratch','layer','base','out','texture','uniform','sparseUniform','copyUniform','table','wet','unused','flags'])this[k].destroy();this.timestamps.destroy();}
+}
+
+// One layer by itself over a paper (km.mjs renderLayers([layer], pigments, paperRGB, n, 1) with no microtexture), on the
+// GPU with the composite's own arithmetic: a fresh transform, the layer composed into it, the 8-bit picture. `layer` is a
+// GPU buffer of K planes of n floats. The sheet goes in bands of `band` cells, so the transform costs 96 bytes a cell of a
+// band, not of the sheet; only the picture comes down.
+export class GpuLayerPicture {
+  static async create(device,pigments,band=1<<18){
+    const self=new GpuLayerPicture();self.device=device;self.K=pigments.length;self.band=Math.max(4,band-band%4);
+    const d=device,module=d.createShaderModule({code:source,strictMath:true});
+    const mk=(size,usage=0)=>d.createBuffer({size:Math.max(16,size),usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST|usage});
+    const table=pairs(pigments.flatMap(p=>[...p.K,...p.S,0]));
+    Object.assign(self,{table:mk(table.byteLength),matrix:mk(self.band*3*4*8),base:mk(self.band*3*8),out:mk(Math.ceil(self.band*3/4)*4),layer:mk(self.band*self.K*4),unused:mk(16),unusedW:mk(16)});
+    d.queue.writeBuffer(self.table,0,table);
+    self.uniform=d.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    const layout=d.createBindGroupLayout({entries:Array.from({length:11},(_,binding)=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===0?'uniform':[1,2,3,5,7,8,10].includes(binding)?'read-only-storage':'storage'}}))});
+    const pipelineLayout=d.createPipelineLayout({bindGroupLayouts:[layout]});
+    d.pushErrorScope('validation');
+    self.p={};for(const entryPoint of ['reset','compose','frame'])self.p[entryPoint]=d.createComputePipeline({label:'layer-picture-'+entryPoint,layout:pipelineLayout,compute:{module,entryPoint}});
+    const buffers=[self.uniform,self.table,self.unused,self.layer,self.matrix,self.base,self.out,self.unused,self.unused,self.unusedW,self.unused];
+    self.group=d.createBindGroup({layout,entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))});
+    const error=await d.popErrorScope();if(error)throw new Error(error.message);
+    return self;
+  }
+  dispatch(enc,name,threads,size){const p=enc.beginComputePass();p.setPipeline(this.p[name]);p.setBindGroup(0,this.group);const groups=Math.ceil(threads/size),x=Math.min(groups,this.device.limits.maxComputeWorkgroupsPerDimension);p.dispatchWorkgroups(x,Math.ceil(groups/x));p.end();}
+  /** The 8-bit RGB (3n bytes) of `layer` (K planes of n floats, from float `offset`) over `paperRGB` (3n bytes, 0..255). */
+  async render(layer,n,paperRGB,offset=0){
+    const d=this.device,{K,band}=this,bytes=Math.ceil(n*3/4)*4;
+    const rb=d.createBuffer({size:Math.max(16,bytes),usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    try{
+      for(let b0=0;b0<n;b0+=band){
+        const nb=Math.min(band,n-b0);
+        // the queue keeps this order: this band's uniform and paper are written after the band before it ran
+        d.queue.writeBuffer(this.uniform,0,new Uint32Array([nb,K,0,0,nb,0,0,0]));
+        d.queue.writeBuffer(this.base,0,pairs(paperRGB.subarray(b0*3,(b0+nb)*3),255));
+        const e=d.createCommandEncoder();
+        for(let k=0;k<K;k++)e.copyBufferToBuffer(layer,(offset+k*n+b0)*4,this.layer,k*nb*4,nb*4);
+        this.dispatch(e,'reset',nb*3,64);this.dispatch(e,'compose',nb,256);this.dispatch(e,'frame',Math.ceil(nb*3/4),64);
+        e.copyBufferToBuffer(this.out,0,rb,b0*3,Math.min(Math.ceil(nb*3/4)*4,bytes-b0*3));
+        d.queue.submit([e.finish()]);
+      }
+      await rb.mapAsync(GPUMapMode.READ);
+      const rgb=new Uint8Array(rb.getMappedRange(),0,n*3).slice();rb.unmap();return rgb;
+    }finally{rb.destroy();}
+  }
+  destroy(){for(const k of ['table','matrix','base','out','layer','unused','unusedW','uniform'])this[k].destroy();}
 }

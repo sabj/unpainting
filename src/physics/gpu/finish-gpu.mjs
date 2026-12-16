@@ -10,7 +10,7 @@ const PIPELINES = new WeakMap();
 const toBytes = view => (typeof Buffer === 'function' ? Buffer.from(view) : new Uint8Array(view));
 
 const ENTRIES = [
-  'init_under_bytes', 'init_under_height',
+  'init_under_bytes', 'init_under_height', 'look_shade', 'look_mean', 'init_under_look', 'bilinear_accumulate',
   'layer_total', 'layer_pres', 'layer_blur_x', 'layer_blur_y', 'layer_edge_raster',
   'spread_base_sum', 'spread_edge_want', 'spread_edge_reduce',
   'spread_factor', 'spread_factor_fill', 'spread_finalize',
@@ -111,13 +111,19 @@ function scanLayer(layer, w, h, zeroLayer) {
  * @param {boolean} [opts.wantCoarse=true]
  * @param {Float32Array|null} [opts.zeroLayer=null]
  * @param {Float32Array|null} [opts.inkRatio=null] - optional INKRES invInkL to fuse composeFine directly on GPU
+ * @param {{k: number, grain: number}|null} [opts.look=null] - the look's paper under the paint (--relief, --papergrain;
+ *   sheet.mjs lookBase): k the relief's slope gain (0: shade by height instead), grain the per-pixel tone
+ * @param {Float32Array|null} [opts.coarseHeight=null] - a paper with no cold press: its height at the sheet's grid; the
+ *   look's paper and every layer are enlarged bilinearly (sheet.mjs lookUp), with no sub-cell spread
  * @returns {Promise<{coarse: Buffer|null, fine: Buffer}>}
  */
 export async function renderSubgridLayersGpu({
   device, sheetLayers, pigments, paper, fbase = null, heightFine = null, zUmFine = null, deltaZFine = null,
   paperRGB = null, shade = 0.04, W2, H2, N, gain = SUBCELL_GAIN, edges = true, wantCoarse = true,
   zeroLayer = null, inkRatio = null, gpuLayers = null, fbaseGpu = null, inkRatioGpu = null, deltaZBuffer = null, onOutput = null,
+  look = null, coarseHeight = null,
 }) {
+  if (coarseHeight && !look) throw new Error('finish-gpu: a paper with no cold press is rendered with its look');
   if (!device) throw new Error('finish-gpu: WebGPU device is required');
   if (!(N >= 1 && Number.isInteger(N))) throw new Error('finish-gpu: N must be a whole number');
   const FW = W2 * N, FH = H2 * N, FN = FW * FH, N2 = W2 * H2;
@@ -162,6 +168,7 @@ export async function renderSubgridLayersGpu({
 
   // Prepare fine granulation deltaZ = (zref - z) / unit (or use precomputed from paper-gpu)
   let deltaZ = deltaZFine;
+  if (coarseHeight) deltaZ ??= new Float32Array(4);   // no sub-cell spread: the layers are enlarged bilinearly
   if (!deltaZ && !deltaZBuffer) {
     const { seed, relief } = paper.reliefOf;
     const zUm = zUmFine ?? paperRelief(FW, FH, paper.mmPerCell / N, { seed, relief }).zUm;
@@ -235,8 +242,20 @@ export async function renderSubgridLayersGpu({
       device.queue.submit([enc.finish()]);
     };
 
-    // Step 1: initialize under reflectance buffer from fbase or heightFine
-    if (fbaseGpu) {
+    // Step 1: initialize under reflectance buffer from the look, fbase or heightFine
+    if (look) {
+      if (coarseHeight) device.queue.writeBuffer(bufs.coarseLayers, 0, Float32Array.from(coarseHeight));
+      else if (heightFine) device.queue.writeBuffer(bufs.extraRead, 0, heightFine);
+      else throw new Error('finish-gpu: the look needs the paper height');
+      const groups = Math.ceil(FN / 256), gx = Math.min(groups, maxPerDim);
+      u32[30] = coarseHeight ? 2 : 1; f32[37] = look.k; f32[38] = look.grain; u32[27] = gx * Math.ceil(groups / gx);
+      runPass('look_shade', FN);
+      device.queue.writeBuffer(bufs.u, 0, uBuf);
+      const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+      pass.setPipeline(p.look_mean); pass.setBindGroup(0, bg); pass.dispatchWorkgroups(1); pass.end(); device.queue.submit([enc.finish()]);
+      runPass('init_under_look', FN);
+      u32[30] = 0; u32[27] = 0;
+    } else if (fbaseGpu) {
       const enc = device.createCommandEncoder(); fbaseGpu(enc, bufs.extraRead); device.queue.submit([enc.finish()]);
       runPass('init_under_bytes', FN * 3);
     } else if (fbase) {
@@ -300,6 +319,11 @@ export async function renderSubgridLayersGpu({
 
         const rCount = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
         const lCount = (lx1 - lx0 + 1) * (ly1 - ly0 + 1);
+        if (coarseHeight) {
+          // a paper with no cold press: each pigment enlarged bilinearly, no sub-cell spread (sheet.mjs renderFine)
+          for (let s = 0; s < sc.active.length; s++) { u32[25] = s; u32[26] = sc.active[s].k; pushOp('bilinear_accumulate', ((lx1 - lx0 + 1) * N) * ((ly1 - ly0 + 1) * N)); }
+          pushOp('km_compose_layer', (lx1 - lx0 + 1) * N * (ly1 - ly0 + 1) * N);
+        } else {
         pushOp('layer_total', rCount);
         if (edges) {
           pushOp('layer_pres', rCount);
@@ -333,6 +357,7 @@ export async function renderSubgridLayersGpu({
 
         const fineBoxCount = (lx1 - lx0 + 1) * N * (ly1 - ly0 + 1) * N;
         pushOp('km_compose_layer', fineBoxCount);
+        }
 
         device.queue.writeBuffer(uRing, 0, uStaging, 0, slot * stride);
         const enc = device.createCommandEncoder();

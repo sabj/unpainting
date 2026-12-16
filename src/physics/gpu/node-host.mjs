@@ -23,6 +23,7 @@ function setStatus(status) { Atomics.store(ctrl, 3, status); Atomics.notify(ctrl
 // tell the painter, wherever it waits: on an answer, on a brush, on the start
 function fail(message) {
   try { engine?.opticalFrames?.postMessage({ error: String(message) }); } catch { /* the frame worker is gone */ }
+  try { engine?.recordFrames?.postMessage({ error: String(message) }); } catch { /* the recorder is gone */ }
   err.fill(0); err.set(new TextEncoder().encode(String(message).slice(0, err.length - 1))); ctrl[2] = 1;
   setStatus(2);
   for (let i = 0; i < done.length; i++) { Atomics.store(done, i, -1); Atomics.notify(done, i); }
@@ -35,7 +36,7 @@ async function start(m) {
   const flags = process.env.DAWN_FLAGS?.split(' ') ?? [];
   let webgpu, opened;
   try { webgpu = await import('webgpu'); } catch (e) { return fail(`the webgpu package is not installed (${e.code ?? e.message})`); }
-  try { Object.assign(globalThis, webgpu.globals); opened = await openGpu(webgpu.create(flags), options); } catch (e) { return fail(`no WebGPU adapter (${e.message})`); }
+  try { Object.assign(globalThis, webgpu.globals); opened = await openGpu(webgpu.create(flags), { ...options, hardware: true }); } catch (e) { return fail(`no WebGPU adapter (${e.message})`); }
   const { device, adapter } = opened;
   // every buffer the engine makes is counted, live and at its peak (the 'memory' op; gpuStats.gpuMemory)
   const create = device.createBuffer.bind(device);

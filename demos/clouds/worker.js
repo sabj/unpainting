@@ -38,28 +38,36 @@ let latest = 0, queue = Promise.resolve();
 // the device, opened once; null without WebGPU (gpuReason says why)
 function openDevice() {
   gpuPromise ??= (async () => {
-    const { openGpu, precompilePipelines, PRELUDE, SectionBrushGpu, strokePlanBudget, planMiB, cloudPaperRecipe, makePaperGpu, PAPER_SEED } = await engine();
+    const { openGpu, precompilePipelines, makePaperGpu, PAPER_SEED } = await engine();
     const { device, name } = await openGpu(globalThis.navigator?.gpu, { hardware: true });
     mark('w:device');
     // The sheet's and the brush's shaders compile in the GPU process while this thread lays out the paper (Paint Lab's
     // precompile); the sheet and its first stroke find them ready. Async, so a failure shows up where they are used.
     // The paper's own shaders go first (a scrap of plain paper asks for them; the real paper's relief takes this thread a
-    // while before it does).
-    const { w, h } = cloudPaperRecipe(MODES.fast.cell), cells = w * h;
+    // while before it does). The brush's follow for the sheet size asked for (paperFor).
     makePaperGpu(device, 16, 16, { seed: PAPER_SEED }).catch(() => {});
     precompilePipelines(device, { fixedBed: false, lazy: true }).catch(() => {});
-    SectionBrushGpu.precompile(device, PRELUDE, strokePlanBudget(planMiB(undefined, cells), cells, device.limits).words).catch(() => {});
     device.lost.then(info => { gpuReason = `GPU lost: ${info.message || info.reason}`; gpuPromise = null; });
     return { device, name };
   })().catch(err => { gpuReason = err?.message ?? String(err); return null; });
   return gpuPromise;
 }
 
+// The section brush's shaders hold the sheet's stroke plan size (stroke-plan-budget.mjs: 16 MiB up to 400 k cells, more
+// above, as for the live, hires and ultra sheets), so they compile for each size a sheet is asked for, once.
+const brushBudgets = new Set();
+function precompileBrush(device, cell, { cloudPaperRecipe, SectionBrushGpu, PRELUDE, strokePlanBudget, planMiB }) {
+  const { w, h } = cloudPaperRecipe(cell), cells = w * h, words = strokePlanBudget(planMiB(undefined, cells), cells, device.limits).words;
+  if (brushBudgets.has(words)) return;
+  brushBudgets.add(words);
+  SectionBrushGpu.precompile(device, PRELUDE, words).catch(() => {});
+}
+
 // the paper for each cell size, made once on the GPU (Paint Lab's makePaperGpu)
 function paperFor(cell) {
   let p = papers.get(cell);
   if (!p) {
-    p = Promise.all([openDevice(), engine()]).then(([gpu, { cloudPaperRecipe, makePaperGpu }]) => { const { w, h, options } = cloudPaperRecipe(cell); return makePaperGpu(gpu.device, w, h, options); }).then(r => (mark('w:paper', cell), r));
+    p = Promise.all([openDevice(), engine()]).then(([gpu, E]) => { precompileBrush(gpu.device, cell, E); const { w, h, options } = E.cloudPaperRecipe(cell); return E.makePaperGpu(gpu.device, w, h, options); }).then(r => (mark('w:paper', cell), r));
     papers.set(cell, p);
   }
   return p;
