@@ -130,12 +130,28 @@ const awareProvenance = looksConsumed => {
   const planHashes=AWARE_PLAN_HASHES;
   return provenance({simCode:codeHash(root),argv:digest(resolved),planHashes,targetSHA256:PROVENANCE_TARGET_SHA,paper:{w:W2,h:H2,opts:digest(PAPER_OPTS)},pigments:SHEET_PIGS.map(p=>({name:p.name,params:digest(p)})),geometry:{W2,H2,SC,sheetMm:num('sheetmm',DEFAULT_SHEET_MM)},mode:opt('mode','fast'),backend:{backend:GPU_INFO.backend,adapter:GPU_INFO.adapter??null,adapterEvidence:GPU_INFO.adapterEvidence??null},guard:{mode:TARGET_GUARD.mode,looksConsumed}});
 };
+// An unchecked drawing still owes its next dry-sheet reading after resume.
+// GPU readings contain just the channels requested when the drawing was laid.
+let HELD = null, INK_HOLD = null, GRAPHITE_HOLD = null, PHASE_HELD = null;
+const saveReading = hold => hold && ctx.sheet._gpu
+  ? { ...hold, before: ctx.sheet._gpu.keptRead(hold.key, hold.channels.length) } : hold;
+const restoreReading = hold => {
+  if (!hold || !ctx.sheet._gpu) return hold;
+  const { before, ...reading } = hold;
+  ctx.sheet._gpu.keptWrite(hold.key, before);
+  return reading;
+};
 const awareSave = async (dir, at) => {
   JSONL.flush();
   const bad = awareUnsupported(); if (bad.length) throw new Error('aware: cannot save this painting (state not carried: ' + bad.join(', ') + ')');
   ctx.sheet._gpu?.collect(true); coherent(ctx.sheet); ctx.sheet._gpu?.syncLower(ctx.sheet);
   const sheetFields = {}; for (const [k, v] of Object.entries(ctx.sheet)) { if (['paper', 'pigments', '_gpu', '_gpuInfo', '_tape', '_renderCaches'].includes(k) || typeof v === 'function') continue; sheetFields[k] = v; }
   const state = {
+    drawingChecks: {
+      ink: INK_HOLD, graphite: GRAPHITE_HOLD,
+      opening: (INK_HOLD?.checked === false || GRAPHITE_HOLD?.checked === false) ? saveReading(HELD) : null,
+      phase: PHASE_HELD && { k: PHASE_HELD.k, hold: saveReading(PHASE_HELD.hold) },
+    },
     at, provenanceHistory: ctx.PROVENANCE_HISTORY, inkres: INKRES?.exportState()??null, prepf: PREPF, sheet: sheetFields, layersLength: ctx.layers.length, tailFrom: null, tail: null,
     js: { nativeMarkCounts:ctx.NATIVE_MARK_COUNTS, designedExecution: ctx.DESIGNED_EXECUTION, framePolicy: FRAME_POLICY.state(), laid: ctx.laid, dropped: ctx.dropped, droppedMass: ctx.droppedMass, filmLaid: ctx.filmLaid, filmNext: ctx.filmNext, filmPass: ctx.filmPass, drawnCount: ctx.drawnCount, STAGE: ctx.STAGE, LAST_FRAME_STAGE: ctx.LAST_FRAME_STAGE, frame: ctx.frame, FRAMES, marks, lastPainted: ctx.lastPainted, expected, used, TECHS, LAST, ONSHEET, FEEDBACK_BASE, FEEDBACK_FRESH, feedbackStats, VALUE_ACTIVE: ctx.VALUE_ACTIVE, VALUE_OWN_CONTACT: new Set(ctx.VALUE_OWN_CONTACT), VALUE_PIGMENT_CONTACT: new Set(ctx.VALUE_PIGMENT_CONTACT), VALUE_COMMAND: ctx.VALUE_COMMAND, VALUE_COUNTS, BODY_CADENCE_RECORD, INK_THK: exportKept(ctx.sheet, ctx.INK_THK), WASH_THK: exportKept(ctx.sheet, ctx.WASH_THK), colourTrace, WASH_BASE: ctx.WASH_BASE },
     tape: MARKTAPE ? { marks: MARKTAPE, ...tapeState() } : null, guard: TARGET_GUARD.exportState(),
@@ -170,6 +186,13 @@ const awareRestore = () => {
   const relink = v => ArrayBuffer.isView(v) ? (live.get(v) ?? v) : Array.isArray(v) ? v.map(relink) : v && typeof v === 'object' && !(v instanceof Map) && !(v instanceof Set) ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, relink(b)])) : v;
   for (const [k, v] of later) ctx.sheet[k] = relink(v);
   if (ctx.sheet._gpu) { ctx.sheet._gpu.pendingLayers = []; ctx.sheet._gpu.gpuCopies.clear(); ctx.sheet._gpu.invalidateOptical(); ctx.sheet._gpu.cpuWroteAll(); }
+  const checks = st.drawingChecks;
+  if (checks) {
+    INK_HOLD = checks.ink;
+    GRAPHITE_HOLD = checks.graphite;
+    HELD = restoreReading(checks.opening);
+    PHASE_HELD = checks.phase && { k: checks.phase.k, hold: restoreReading(checks.phase.hold) };
+  }
   const j = st.js;
   ctx.DESIGNED_EXECUTION = j.designedExecution;
   if(ctx.NATIVE_RECORDER){if(!j.nativeMarkCounts)throw Error('Missing native recording prefix counts');ctx.NATIVE_MARK_COUNTS={...j.nativeMarkCounts};}
@@ -224,7 +247,6 @@ const inkedCells = () => { const t = thickness(ctx.sheet, { channels: [PIGS.leng
 // the pen is set before any wash: the ink's whole thickness (every dried layer and what is wet, never the top layer
 // alone, which empties at each dry) is held as it was before the first wash, and once the sheet is next dry the first
 // wash must have moved none of it out of its cells (ink-held.mjs); more than INK_MOVED_MOST stops the run
-let INK_HOLD = null, GRAPHITE_HOLD = null;
 const drawHeldChannelList = () => [ctx.GRAPHITE ? ctx.GRAPHITE_AT : null, PIGS.length].filter(j => Number.isInteger(j) && j >= 0 && j < ctx.sheet.K);
 // A reading of the held lines' whole thickness (`channels`), to compare later (linesMoved). A GPU sheet keeps it there as
 // `key` and sends back only inkMoved's sums (GpuLink.heldMoved); `totals` the lines' amount per channel.
@@ -241,7 +263,6 @@ const linesMoved = hold => {
   const th = thickness(ctx.sheet, { channels: hold.channels });
   return hold.channels.map((j, c) => (hold.totals[c] > 0 ? inkMoved(hold.before[c], th[j]) : null));
 };
-let HELD = null;
 if (ctx.VALUE_PLAN && L_START === 0) {
   HELD = holdLines('held', drawHeldChannelList());
   const total = j => HELD.totals[HELD.channels.indexOf(j)] ?? 0;
@@ -269,7 +290,6 @@ const checkInkHeld = when => {
 // A drawing phase's lines (graphite and ink, drawing-phases-run.mjs) held as they were when laid; once the next wash
 // over them has dried, how much of them it moved out of their cells is recorded (drawing-phases-held.jsonl) for the
 // drawing harness, as the first wash's is (graphite-held.json, ink-held.json)
-let PHASE_HELD = null;
 const mediumOf = j => (ctx.GRAPHITE && j === ctx.GRAPHITE_AT ? 'graphite' : 'ink');
 ctx.onDrawingPhase = k => { PHASE_HELD = { k, hold: holdLines('phase', drawHeldChannelList()) }; };
 const readPhaseHeld = () => {
@@ -348,7 +368,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     if (passageNeedsDry({ technique: T, move: sh._valuePlan.move, inSession, keepWet: layer._keepWet, scriptSitting })) {
       clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 }));
       const base = measurePaperDry(ctx.sheet);
-      if (L > L_START && base.dry) checkInkHeld('the next dry sheet');
+      if (L > 0 && base.dry) checkInkHeld('the next dry sheet');
       if (SCRIPT_CHECK?.pending && base.dry) SCRIPT_CHECK.measure(render(), 'next dry sheet', inkedCells());
       JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: 'dry-base', intent: ctx.VALUE_ACTIVE.id, paper: base }) + '\n');
       check('target-value pass needs fully dry base', base.dry, { intent: ctx.VALUE_ACTIVE.id, waterMax: base.waterMax, saturationMax: base.saturationMax });

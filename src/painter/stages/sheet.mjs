@@ -593,8 +593,12 @@ ctx.lastPainted = null;
 // (src/physics/gpu/optical-framer.mjs). Default 1.
 ctx.FRAMER = null; let FRAMER_HANDED = false; let MARK_PENDING = new Map();
 const PENDING_IO = [];
+// Checkpoints cannot carry a frame worker. Keep the normal save path on the
+// painter's thread. An explicit async request still gets the save-time error.
+const checkpointing = opt('pausedir', '') || opt('resumestate', '');
+const asyncFrames = opt('asyncframes', checkpointing ? '0' : '1') !== '0';
 const framer = () => {
-  if(ctx.FRAMER===false||!ctx.sheet._gpu||opt('asyncframes','1')==='0')return null;
+  if (ctx.FRAMER === false || !ctx.sheet._gpu || !asyncFrames) return null;
   if(!ctx.FRAMER&&ctx.STAGE?.stage!=='paint')return null;
   if (!ctx.FRAMER) {
     if (FRAMER_HANDED) return null; // started once and stopped (a dried layer was rewritten): the painter's frames from here on

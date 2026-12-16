@@ -21,7 +21,14 @@ async function writeSubject(dir) {
   await sharp(Buffer.from(`<svg width="${W}" height="${H}"><rect width="100%" height="100%" fill="white"/><path d="M10 12H54M10 24H54M10 36H54" stroke="black" stroke-width=".3"/></svg>`)).png().toFile(guide);
   const stem = path.join(dir, 'drawing-ink');
   const strokes = [12, 24, 36].map((y, i) => ({ seq: i + 1, medium: 'ink', role: 'pen stroke', path: [[10, y], [54, y]] }));
-  fs.writeFileSync(`${stem}-vectors.json`, JSON.stringify({ image: { w: W, h: H }, strokes }));
+  // The line file uses pixels. The fitted ink outlines use millimetres on the 48 mm sheet.
+  const mm = 48 / W;
+  const vectors = strokes.map(s => {
+    const [[x0,y],[x1]] = s.path, half = 0.3 / 2;
+    return { ...s, dark: 1, path: [[x0*mm,y*mm],[x1*mm,y*mm]],
+      outline: [[[x0,y-half],[x1,y-half],[x1,y+half],[x0,y+half]].map(([x,v]) => [x*mm,v*mm])] };
+  });
+  fs.writeFileSync(`${stem}-vectors.json`, JSON.stringify({ image: { w: W, h: H }, strokes: vectors }));
   fs.writeFileSync(`${stem}-lines.json`, JSON.stringify({ image: { w: W, h: H }, inputKind: 'drawing', medium: 'ink', lines: strokes.map(s => ({ seq: s.seq, points: s.path, width: 0.3, weight: 1, role: 'pen stroke', length: 44 })) }));
   return { target, study, guide, stems: { ink: stem } };
 }
@@ -58,12 +65,7 @@ const run = (args, log) => new Promise(resolve => {
 });
 const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v));
 
-for (const extra of [[], ['--inkres','2','--prepfade','0.5'], ['--inkrecipe','wash','--inkres','2']]) test(`a painting saved at a passage boundary and taken over by a fresh process ends identical (${extra.join(' ')})`, {
-  // Open fault since the pressure-fed drying flow (claude/033-brush f5f96086): with the edge flow on the taken-over
-  // painting's pigment (G, D) differs from the first step after the boundary while its water does not; with
-  // --physics edgeEvap=0 the test passes. The edge feed's own unmet demand, solve and pending sums match across the
-  // boundary (checked step by step on claude/033-physics), so the stray state is elsewhere. Runs and reports until fixed.
-  todo: 'resume identity with the edge flow on (open fault)' }, async t => {
+for (const extra of [[], ['--inkres','2','--prepfade','0.5'], ['--inkrecipe','wash','--inkres','2']]) test(`a painting saved at a passage boundary and taken over by a fresh process ends identical (${extra.join(' ')})`, async t => {
   if (!await gpuSlot(t)) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'aware-identity-'));
   const fixture=await writeSubject(path.join(work,'inputs'));
@@ -87,7 +89,7 @@ for (const extra of [[], ['--inkres','2','--prepfade','0.5'], ['--inkrecipe','wa
   assert.equal(await run([...args, '--out', B, '--pausedir', pb, '--resumestate', saved.dir], path.join(work, 'b2.log')), 0, fs.readFileSync(path.join(work, 'b2.log'), 'utf8').slice(-800));
   const [a, b] = await Promise.all([A, B].map(d => sharp(path.join(d, 'painting.png')).raw().toBuffer()));
   assert.ok(a.equals(b), 'the paintings differ');
-  for (const f of ['marks.json', 'frames.json']) assert.equal(fs.readFileSync(path.join(A, f), 'utf8'), fs.readFileSync(path.join(B, f), 'utf8'), f);
+  for (const f of ['marks.json', 'frames.json', 'ink-held.json']) assert.equal(fs.readFileSync(path.join(A, f), 'utf8'), fs.readFileSync(path.join(B, f), 'utf8'), f);
   fs.rmSync(work, { recursive: true, force: true });
 });
 

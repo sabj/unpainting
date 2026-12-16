@@ -868,16 +868,16 @@ export class GpuLink {
     this.call({ op: 'thicknessSums', out, ...this.layerArgs(sheet) });
     return Array.from(out);
   }
-  /** A kept thickness as K planes (for a saved painting); keptWrite keeps saved planes again as `key`. */
-  keptRead(key) {
-    const n = this.n, out = new Float32Array(new SharedArrayBuffer(this.K * n * 4));
+  /** Read the same channel count used by thicknessKeep, in the original order. */
+  keptRead(key, count = this.K) {
+    const n = this.n, out = new Float32Array(new SharedArrayBuffer(count * n * 4));
     this.call({ op: 'keptRead', key, out });
     this.stats.thickBytes = (this.stats.thickBytes ?? 0) + out.byteLength;
-    return Array.from({ length: this.K }, (_, k) => out.slice(k * n, (k + 1) * n));
+    return Array.from({ length: count }, (_, k) => out.slice(k * n, (k + 1) * n));
   }
   keptDrop(key) { this.post({ op: 'keptDrop', key }); }
   keptWrite(key, planes) {
-    const n = this.n, data = new Float32Array(this.K * n); planes.forEach((a, k) => data.set(a, k * n));
+    const n = this.n, data = new Float32Array(planes.length * n); planes.forEach((a, k) => data.set(a, k * n));
     this.post({ op: 'keptWrite', key, data }, [data.buffer]);
   }
   /** Keep the thickness of `channels` (every layer and the wet paint) on the GPU as `key`; nothing comes down. */
