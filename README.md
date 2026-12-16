@@ -85,6 +85,8 @@ npm run unpaint -- status work/bench-06
 
 **L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare the target pixels with trial paintings. The simulator paints every stroke. The session's effort budget and Auto's planned stroke limit still apply. L4B stays off the [leaderboard](bench/README.md).
 
+In a local 15-picture trial, an L4B planner revised Auto's wash mixes and kept its brush paths. With Auto at 1000, L4B scored **863 quality Elo** and **978 process Elo**. Treat this as a preview. L4B used a coarser grid than Auto, and the two local judges used quantized weights and read each pair once in each order.
+
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
 <p align="center"><a href="bench/README.md"><img src="docs/img/bench-elo-06.svg" width="900" alt="Unpainting 0.6 L4 leaderboard: a dot for each painting's Elo and a larger dot for each model's Combined Elo with its 95% range, against Auto 0.6 at 1000, with Quality Elo, Process Elo and cost per painting"></a></p>
