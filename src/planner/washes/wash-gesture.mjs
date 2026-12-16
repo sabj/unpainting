@@ -788,9 +788,12 @@ export function planWashGesture(loops, {
   }
 
   const paintable = new Uint8Array(ln);
-  let paintableCount = 0;
+  let paintableCount = 0, reserveInside = false;
   for (let i = 0; i < ln; i++) {
-    if (field.inside[i] && !barredLocal?.[i]) { paintable[i] = 1; paintableCount++; }
+    if (!field.inside[i]) continue;
+    if (barredLocal?.[i]) { reserveInside = true; continue; }
+    paintable[i] = 1;
+    paintableCount++;
   }
   if (!paintableCount) return { strokes: [], brushMm: 0, angle: 0, depthMm: 0, areaMm2: 0, uncovered: 0 };
 
@@ -827,13 +830,14 @@ export function planWashGesture(loops, {
   const dOut = chamferDistMm(paintable, lw, lh, mm, { left: x0 > 0, right: x1 < w, top: y0 > 0, bottom: y1 < h });
   const dHeld = anyHeldSeed ? chamferDistMm(freeFromHeld, lw, lh, mm, false) : null;
 
-  // Spine path for clean, narrow, unbarred single-pull shapes
-  if (!barredLocal && !graded) {
+  // Padding for the largest brush can include a distant paper light.
+  // Only an interior reserve rules out the pull. Check its actual contact below.
+  if (!reserveInside && !graded) {
     const spine = spineFill(loopsLocal, [...kit].reverse());
     if (spine?.strokes?.length) {
       const refined = [];
       for (const st of spine.strokes) refined.push(...refineStrokeLocal(st, collision, sheet, lw, mm, water, spacing, workspace));
-      if (refined.length) {
+      if (refined.length && (!barredLocal || refined.length === 1)) {
         const cov = new Uint8Array(ln);
         for (const { cells } of refined) for (let k = 0; k < cells.length; k++) cov[cells[k]] = 1;
         let hit = 0;
@@ -841,7 +845,7 @@ export function planWashGesture(loops, {
         if (hit / paintableCount >= 0.90) {
           const rawWorld = refined.map(({ st }) => ({ ...st, points: st.points.map(p => [p[0] + ox, p[1] + oy, ...p.slice(2)]) }));
           const verified = verifyWorldStrokes(rawWorld, field, barred, w, h, mm, water, finalWidth, paper, workspace);
-          if (verified.length) {
+          if (verified.length && (!barredLocal || verified.length === 1)) {
             return { strokes: verified, brushMm: spine.brushMm, angle: spine.angle, depthMm: spine.depthMm, areaMm2, uncovered: 1 - hit / paintableCount, spine: true };
           }
         }

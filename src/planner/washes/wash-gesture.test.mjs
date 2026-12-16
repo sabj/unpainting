@@ -91,3 +91,22 @@ test('planWashGesture does not pinch lanes into saw-teeth at actual sheet border
   assert.ok(Math.min(...rightPressures) >= 0.35, `right border must not pinch to tip, got min ${Math.min(...rightPressures)}`);
 });
 
+
+test('a reserve in the workspace margin leaves a narrow pull alone', () => {
+  const w = 240, h = 160, mm = 0.5, kitMm = [1.2, 3, 5, 7, 10, 13, 17, 25.4, 38];
+  for (const width of [1, 3, 5]) {
+    const loops = [{points:[[28,25], [90,25], [90,25+width], [28,25+width]]}];
+    const plain = planWashGesture(loops, {w,h,mm,kitMm});
+    assert.equal(plain.strokes.length, 1);
+    const barred = new Uint8Array(w*h);
+    barred[10*w+80] = 1;
+    const beside = planWashGesture(loops, {w,h,mm,kitMm,barred});
+    assert.equal(beside.strokes.length, 1);
+    assert.deepEqual(beside.strokes, plain.strokes);
+    for (let y = 50; y < 50+width/mm; y++) barred.fill(1,y*w+116,y*w+120);
+    const across = planWashGesture(loops, {w,h,mm,kitMm,barred});
+    const cells = strokeContactCells(across.strokes,w,h,mm);
+    assert.ok(cells.some(i=>i%w<116) && cells.some(i=>i%w>=120));
+    assert.ok(cells.every(i=>!barred[i]));
+  }
+});
