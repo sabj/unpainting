@@ -74,7 +74,7 @@ npm run unpaint -- status work/bench-06
 
 ## Benchmark
 
-[unpaint-bench](bench/README.md) gives AI models the simulator's brush and pen on the 5 Core pictures ([credits](bench/PICTURES.md)). Models can look at the target but never read its pixels. The two judges from step 4 compare paintings two at a time, and the matches give an Elo rating with Auto 0.6 = 1000.
+[unpaint-bench](bench/README.md) gives AI models the simulator's brush and pen on the 5 Core pictures ([credits](bench/PICTURES.md)). At L1 through L4, models can look at the target. Their code cannot read its pixels. The two judges from step 4 compare paintings two at a time, and the matches give an Elo rating with Auto 0.6 = 1000.
 
 | Level | Inputs given to the model | Mode |
 |---|---|---|
@@ -82,6 +82,8 @@ npm run unpaint -- status work/bench-06
 | L2 | L1 + three colour block-in studies | Fixed rounds |
 | L3 | L2 + opt-in drawing, named forms, traced shapes, Auto plan | Fixed rounds |
 | L4 | Same inputs as L3 | Isolated shell (`python3` + `./unpaint`) |
+
+**L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare target pixels with trial paintings. The simulator paints every stroke within the session's effort budget and Auto's stroke limit. L4B stays off the leaderboard. [Earlier trials](docs/judging.md) got closer in colour but lost marks for muddy washes.
 
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
