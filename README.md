@@ -83,7 +83,7 @@ npm run unpaint -- status work/bench-06
 | L3 | L2 + opt-in drawing, named forms, traced shapes, Auto plan | Fixed rounds |
 | L4 | Same inputs as L3 | Isolated shell (`python3` + `./unpaint`) |
 
-**L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare target pixels with trial paintings. The simulator paints every stroke within the session's effort budget and Auto's stroke limit. L4B stays off the leaderboard. [Earlier trials](docs/judging.md) got closer in colour but lost marks for muddy washes.
+**L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare the target pixels with trial paintings. The simulator paints every stroke. The session's effort budget and Auto's planned stroke limit still apply. L4B stays off the [leaderboard](bench/README.md).
 
 <p align="center"><a href="docs/what-the-model-gets.md"><img src="docs/img/auto-vs-model-inputs.webp" width="900" alt="The four pictures a model sees at L2 (Mittens and three colour studies), followed by its finished painting"></a></p>
 
