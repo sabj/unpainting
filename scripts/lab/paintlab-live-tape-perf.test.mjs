@@ -49,10 +49,34 @@ test('recorded Section contacts declare synchronous flow callbacks',async()=>{
 });
 const instrument=`
 import {pencilDraw as pencilPerf} from './media/graphite.js';
-let perfTape;
+let perfTape, drawingRead;
 const sendPerf=postMessage.bind(globalThis);const handlePerf=onmessage;
-postMessage=(m,...rest)=>{if(m.type==='progress'&&m.done===100&&perfTape.marks.slice(0,100).every(m=>m.k==='g')){const reference=createSheet(paper,PIGS);for(const g of perfTape.marks.slice(0,100))pencilPerf(reference,[{points:g.points}],g.pigment,g.options);live.read().then(({fields})=>sendPerf({type:'perf-graphite',exact:fields.D.every((plane,k)=>plane.every((v,i)=>v===reference.D[k][i]))}));}return sendPerf(m,...rest);};
-onmessage=e=>{if(e.data.type==='live')perfTape=e.data.tape;if(e.data.type==='perf-inspect')locked(async()=>{paused=true;await live.idle();const pixels=await live.readPixels(),{fields}=await live.read();sendPerf({type:'perf-result',stats:{...stats},pixels,deposit:fields.D.map(a=>a.reduce((s,v)=>s+v,0)),layers:sheet.layers.length});}).catch(onFailure);else handlePerf(e);};
+postMessage=(m,...rest)=>{
+ if(m.type==='progress'&&m.done===100&&perfTape?.marks.slice(0,100).every(m=>m.k==='g'))drawingRead=live.read();
+ return sendPerf(m,...rest);
+};
+// Check serial replay after timing. Metal and the JS oracle round at different
+// points, so require exact Metal replay and independently check CPU contacts.
+async function checkDrawing(){
+ const {fields}=await drawingRead, reference=createSheet(paper,PIGS), serial=createSheet(paper,PIGS);
+ const {LiveSheet}=await loadLive();
+ const gpu=await LiveSheet.create(device,{sheet:serial,O:{...DEFAULTS,...perfTape.opts,realtime:true}});
+ try {
+  for(const g of perfTape.marks.slice(0,100)){
+   for(const target of [reference,serial])pencilPerf(target,[{points:g.points}],g.pigment,g.options);
+  }
+  const replay=(await gpu.read()).fields.D;
+  let exact=true,contacts=true,worst=0;
+  fields.D.forEach((plane,k)=>plane.forEach((v,i)=>{
+   const cpu=reference.D[k][i];
+   exact &&= v===replay[k][i];
+   contacts &&= (v>0)===(cpu>0);
+   worst=Math.max(worst,Math.abs(v-cpu)/Math.max(1e-6,Math.abs(cpu)));
+  }));
+  sendPerf({type:'perf-graphite',exact,contacts,worst});
+ } finally {gpu.destroy();}
+}
+onmessage=e=>{if(e.data.type==='live')perfTape=e.data.tape;if(e.data.type==='perf-inspect')locked(async()=>{paused=true;await live.idle();if(drawingRead)await checkDrawing();const pixels=await live.readPixels(),{fields}=await live.read();sendPerf({type:'perf-result',stats:{...stats},pixels,deposit:fields.D.map(a=>a.reduce((s,v)=>s+v,0)),layers:sheet.layers.length});}).catch(onFailure);else handlePerf(e);};
 const configurePerf=configure;configure=async o=>{await configurePerf(o);device.addEventListener('uncapturederror',e=>sendPerf({type:'perf-error',error:e.error.message}));};
 `;
 // Chrome is started on Metal: elsewhere (a Linux CI runner) this skips, unless GPU_REQUIRED=1
@@ -73,7 +97,7 @@ test('Chrome WebGPU saved painting and graphite/wash Live playback', {timeout:18
  if(m.type==='renderer'&&name==='scripted'){w.postMessage({type:'reset',paperW:2,paperH:1.5,dpi:60});}
  if(m.type==='sheet'&&name==='scripted'&&!scriptStarted){scriptStarted=true;readyAt=performance.now();w.postMessage({type:'play',name:'wash'});}
  if(m.type==='renderer'&&name!=='scripted'){w.postMessage({type:'quality',value:'fast'});w.postMessage({type:'live-speed',value:name==='saved'?8:1});w.postMessage({type:'live',tape,liveRun:1});}
- if(m.type==='perf-graphite')graphite=m.exact;
+ if(m.type==='perf-graphite')graphite=m;
  if(m.type==='live-ready')readyAt=performance.now();
  if(m.type==='frame'&&readyAt)frames.push(performance.now());
  if(m.type==='progress'&&m.done>=100&&drawingMs===null)drawingMs=performance.now()-readyAt;
@@ -81,7 +105,11 @@ test('Chrome WebGPU saved painting and graphite/wash Live playback', {timeout:18
  if(m.type==='perf-result'){clearTimeout(timeout);const gaps=frames.slice(1).map((v,i)=>v-frames[i]).sort((a,b)=>a-b);let dark=0,color=0;for(let i=0;i<m.pixels.length;i+=4){if(Math.min(...m.pixels.slice(i,i+3))<200)dark++;if(Math.max(...m.pixels.slice(i,i+3))-Math.min(...m.pixels.slice(i,i+3))>20)color++;}w.terminate();resolve({name,speed:name==='saved'?8:1,wallMs:playedAt-start,playbackMs:playedAt-readyAt,drawingMs,frames:frames.length,p95GapMs:gaps[Math.floor(gaps.length*.95)]||0,maxGapMs:gaps.at(-1)||0,stats:m.stats,dark,color,layers:m.layers,graphite});}
  };w.postMessage({type:'config'});});
  },{tape,name});
- if(name==='drawing')assert.equal(result.graphite,true,'bit-identical graphite deposits against serial replay on the same paper');
+ if(name==='drawing'){
+  assert.equal(result.graphite?.exact,true,'bit-identical graphite deposits against serial GPU replay');
+  assert.equal(result.graphite.contacts,true,'same contacts as the CPU pencil');
+  assert.ok(result.graphite.worst<=2.4e-7,JSON.stringify(result.graphite));
+ }
  delete result.graphite;console.log(JSON.stringify({baseline,...result}));assert.ok(result.dark>100,'visible drawing/paint');assert.ok(result.color>100,'visible watercolor');
  if(!baseline){if(name==='scripted')assert.ok(result.stats.sectionGpuStrokes>0);assert.ok(result.p95GapMs<1000,JSON.stringify(result));assert.ok(result.stats.fullDown<10,JSON.stringify(result));if(name==='drawing'){assert.equal(result.stats.up,0,'Section contacts stay GPU resident');assert.ok(result.stats.sectionGpuStrokes>=3);assert.ok(result.stats.fullUp<=5,JSON.stringify(result));assert.ok(result.drawingMs<500,JSON.stringify(result));assert.ok(result.p95GapMs<500,JSON.stringify(result));assert.ok(result.stats.dryMs<500,JSON.stringify(result));}}
  }

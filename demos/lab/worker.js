@@ -597,8 +597,20 @@ function onCanvas(data) {
 }
 
 let playbackRequest = 0, livePaused = false, liveCarry = false, liveSpeed = 1, replayPoint = null, liveOptions = null;
+// Start the first wash's kernels while the paper and drawing are being prepared.
+// The section brush reuses the promise for this device and plan size.
+async function prepareTapeBrush(d, cells) {
+  const [{ SectionBrushGpu }, { PRELUDE }, { strokePlanBudget, planMiB }] = await Promise.all([
+    import('./media/gpu/section-brush-gpu.js'), import('./media/gpu/stepfull.js'),
+    import('./media/gpu/stroke-plan-budget.js'),
+  ]);
+  const { words } = strokePlanBudget(planMiB(undefined, cells), cells, d.limits);
+  await SectionBrushGpu.precompile(d, PRELUDE, words);
+}
+
 async function liveTape(data, current) {
   const tape = data.tape; livePaused = false; liveCarry = false; demoPlaying = 'live';
+  if (tape.marks.some(mark => mark.k === 's')) prepareTapeBrush(device, tape.w * tape.h).catch(() => {});
   const saved = data.checkpoint ? await decodeState(data.checkpoint) : null; if (!current()) return;
   await locked(async () => {
     if (!current()) return;
