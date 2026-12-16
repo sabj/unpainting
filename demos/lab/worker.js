@@ -577,6 +577,11 @@ async function configure({ noWebgpu = false, sheetHint = null }) {
     device.lost.then(info => { if (info.reason !== 'destroyed') onFailure(new Error(`WebGPU device lost: ${info.message || info.reason}`)); });
     if (sheetHint) prebuildPaper(sheetHint);
     loadLive().catch(() => {});
+    // Start the shared sheet shaders while the worker receives the tape.
+    // LiveSheet still checks readiness and propagates a failed compilation.
+    import('./media/gpu/stepfull.js').then(({ precompilePipelines }) => {
+      if (device === opened.device) return precompilePipelines(device, { lazy: true });
+    }).catch(() => {});
   } catch (e) { device = null; physReason = String(e?.message ?? e).slice(0, 200); }
   postMessage({ type: 'caps', webgpu: Boolean(device), physics: device ? 'webgpu' : 'none', physicsName: physName, physicsReason: physReason });
 }
