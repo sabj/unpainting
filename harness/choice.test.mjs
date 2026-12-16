@@ -9,6 +9,9 @@ test('the settings are listed with their present values and a meaning in plain w
   const l = settingsList(spec), by = Object.fromEntries(l.map(x => [x.set, x]));
   assert.equal(by.floors.now, '6,4,2'); assert.equal(by['study1.shapes'].now, 160); assert.equal(by['study2.clusters'].now, 20); assert.equal(by['study3.join'].now, 10);
   assert.equal(by['study2.shapes'], undefined, 'a setting of the first study is listed once'); assert.equal(by['study1.formbase'].now, 1);
+  assert.equal(by['study1.formbrush'].now, 'no limit');
+  const explicit = settingsList({ studies: [{ ...spec.studies[0], read: { formbrush: 10 } }] });
+  assert.equal(explicit.find(s => s.set === 'study1.formbrush').now, 10);
   for (const x of l) assert.ok(x.meaning.length > 30, x.set);
   assert.ok(SETTINGS.every(s => s.meaning));
 });

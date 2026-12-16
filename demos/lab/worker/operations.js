@@ -20,26 +20,21 @@ export function footprint(w, h, a, b, radius, rect = [0,0,w,h]) {
  }
  return mask;
 }
-// Resist is a whole-sheet state transition; mobile paint edits transfer only their footprint.
-export async function handToolOperation(sheet, kind, a, b, radius, phys = null, baseR = null) {
+// Masking fluid, the tissue and the lifting tool on the GPU sheet (live-sheet.js) over the footprint from a to b. The
+// masking fluid is a 0/1 mask kept here too (brush planning reads it); paint changes only on the GPU.
+export async function handToolOperation(sheet, live, kind, a, b, radius) {
  const rect=footprintRect(sheet.w,sheet.h,a,b,radius), mask=footprint(sheet.w,sheet.h,a,b,radius,rect);
  if(!mask.some(Boolean))return {mask,rect};
  if(kind==='mask') {
-  let changed=false;
-  for(let j=0;j<mask.length;j++)if(mask[j]){const i=(rect[1]+Math.floor(j/rect[2]))*sheet.w+rect[0]+j%rect[2];if(!sheet.resist?.[i]||(sheet.resistStrength&&sheet.resistStrength[i]!==1)){changed=true;break;}}
-  if(changed){
-   if(phys)await phys.syncAll(sheet,baseR);
-   applyHandOperation(sheet,kind,mask,rect);
-   if(phys)phys.upload(sheet);
-  }
- } else {
-  if(phys)await phys.ensureFresh(sheet,rect);
-  applyHandOperation(sheet,kind,mask,rect);
-  if(phys)phys.up(sheet,rect);
- }
- phys?.finish?.invalidate(false);
+  const full=Uint8Array.from(sheet.resist??new Uint8Array(sheet.n));let changed=false;
+  for(let j=0;j<mask.length;j++)if(mask[j]){const i=(rect[1]+Math.floor(j/rect[2]))*sheet.w+rect[0]+j%rect[2];if(!full[i]){full[i]=1;changed=true;}}
+  // Extend the film without changing when it first went on.
+  if(changed){if(!sheet.resist)applyResist(sheet,full);else{sheet.resist=full;sheet.resistStrength=null;live.setResist(full);}}
+ } else if(kind==='blot')blot(sheet,mask,{rect});
+ else {blot(sheet,mask,{strength:.7,pigmentShare:.9,rect});await live.liftPores(mask,rect);}
  return {mask,rect};
 }
+// The same on a CPU sheet: the reference the GPU tools are tested against.
 export function applyHandOperation(sheet, kind, mask, rect = null) {
  const index=j=>rect?(rect[1]+Math.floor(j/rect[2]))*sheet.w+rect[0]+j%rect[2]:j;
  if(kind==='mask') {
@@ -56,25 +51,4 @@ export function applyHandOperation(sheet, kind, mask, rect = null) {
   blot(sheet,mask,{strength:.7,pigmentShare:.9,rect});
   for(let j=0;j<mask.length;j++){const i=index(j);if(mask[j]&&!sheet.resist?.[i])for(let k=0;k<sheet.K;k++)sheet.P[k][i]*=.6;}
  }
-}
-// Capture *changed cells*, not an idealized circular brush. This also catches dry
-// contact, pen spreads, tuft lag, depleted tools, and clips without guessing.
-export function watchContact(sheet, rect) {
- const [x,y,w,h]=rect, planes=[sheet.W,sheet.s,...sheet.G,...sheet.P,...sheet.D];
- const before=planes.map(a=>{
-  const copy=new Float32Array(w*h);
-  for(let row=0;row<h;row++){const start=(y+row)*sheet.w+x;copy.set(a.subarray(start,start+w),row*w);}
-  return copy;
- });
- return ()=>{
-  const mask=new Uint8Array(w*h);
-  // Plane by plane, row by row: the same changed-cell mask, read in memory order.
-  for(let k=0;k<planes.length;k++){const a=planes[k],b=before[k];
-   for(let row=0;row<h;row++){
-    const start=(y+row)*sheet.w+x,offset=row*w;
-    for(let col=0;col<w;col++)if(a[start+col]!==b[offset+col])mask[offset+col]=1;
-   }
-  }
-  return {x,y,w,h,mask};
- };
 }

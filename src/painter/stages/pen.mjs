@@ -31,7 +31,7 @@ const { opt, num, optTrack, NATIVE_PAINT_MODE, FRAME_POLICY, root, out, RUN_CACH
   phaseMark, srcMeta, PX_RAW, TARGET_GUARD, w, h, n, paperRGB, PIGS, COLOUR_BUDGET, 
   EDGE, FINISH, SEP, STAGE_PLAN, FACE_INK, REQUESTED_DRAW_MEDIUM, STYLE_ON, STYLE_INK_DEFAULT, 
   GRAPHITE_PROFILE, OUTLINE_MEDIUM, INK, PENCIL, GRAPHITE, GRAPHITE_AT, LAYIN_ONLY, SC, W2, H2, N2, PB, paper, INKRES, 
-  TARGET_DRAW_EDGE, sourceInkDrawing, drawingCapsFor, OUT_W, OUT_H, base, SHADE, TONE_STAGE, view, framer, 
+  TARGET_DRAW_EDGE, sourceInkDrawing, drawingCapsFor, OUT_W, OUT_H, base, SHADE, TONE_STAGE, view, picture, framer,
   drainFrames, PENDING_IO } = ctx;
 Object.assign(ctx, { planPen });
 ctx.frame = 0;
@@ -51,7 +51,7 @@ ctx.STAGE = { stage: 'paper', pass: 0, value: 0 };
 // Frames taken inside the sheet's synchronous physics (while a passage is laid or dries) are rendered at once and
 // written at the next shoot, in order.
 const SNAPS = [];
-const snap = extra => { if(!FRAME_POLICY.all || NATIVE_PAINT_MODE.mode==='fast')return; const F = framer(); SNAPS.push(F ? { id: F.capture(), stage: { ...ctx.STAGE, ...extra } } : { buf: INKRES ? INKRES.compose(view()) : view(), stage: { ...ctx.STAGE, ...extra } }); };
+const snap = extra => { if(!FRAME_POLICY.all || NATIVE_PAINT_MODE.mode==='fast')return; const F = framer(); SNAPS.push(F ? { id: F.capture(), stage: { ...ctx.STAGE, ...extra } } : { buf: picture(), stage: { ...ctx.STAGE, ...extra } }); };
 
 // --marks 1: record the mark tape: every stroke as a brush index and a path, with the water schedule between them.
 // Without it the stroke ledger still records what the stroke gate measures (src/planner/config/stroke-ledger.mjs).
@@ -90,7 +90,7 @@ const shoot = async () => {
   const name = frameName(ctx.frame, FRAME_FORMAT);
   const F = framer();
   if (F) { await F.ready?.();F.name(F.capture(),name,F.optical&&ctx.RECORDING.onFilm&&ctx.NATIVE_FILM_CAPTURE?{operation:'film',stage:{...ctx.STAGE},marks:{...ctx.NATIVE_MARK_COUNTS}}:undefined);if(!F.optical)ctx.NATIVE_FILM_CAPTURE?.(); }
-  else { const rgb = INKRES ? INKRES.compose(view()) : view(); await writeFrame(rgb, name); ctx.NATIVE_FILM_CAPTURE?.(rgb); }
+  else { const rgb = picture(); await writeFrame(rgb, name); ctx.NATIVE_FILM_CAPTURE?.(rgb); }
   FRAMES.push({ src: name, ...ctx.STAGE });
   ctx.frame++;
 };

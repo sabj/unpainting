@@ -31,7 +31,7 @@ export const SETTINGS = Object.freeze([
   { key: 'shapes', per: 'first', default: 160, meaning: 'the most shapes the block-in (study 1) may have; the smallest join the neighbour nearest in colour. 0: no limit. Fewer: broader, simpler masses.' },
   { key: 'clusters', per: 'each', default: 16, meaning: 'how many colours the study is read into. Fewer: flatter, calmer colour. More: closer colours stay apart (and a face can turn into a mosaic).' },
   { key: 'join', per: 'each', default: 10, meaning: 'colours nearer than this (Lab units) are read as one colour. Larger: fewer colour families. Smaller: more.' },
-  { key: 'formbrush', per: 'first', default: 17, meaning: 'the widest wash brush (mm) inside a face, an eye, an animal, fur, a figure, hair or clothing. The kit\'s rounds are 17, 13, 10 mm and smaller.' },
+  { key: 'formbrush', per: 'first', default: 'no limit', meaning: 'the widest wash brush (mm) allowed in the block-in.' },
   { key: 'formbase', per: 'first', default: 1, meaning: '1: every soft named form (face, fur, animal, hair, figure, clothing, sky, water) begins with one pale wash over the whole form, laid into clean water. 0: no such base wash.' },
   { key: 'round', per: 'first', default: null, meaning: 'the radius (mm) the block-in shapes\' corners are rounded to. Larger: softer, rounder shapes.' },
   { key: 'lay', per: 'later', default: 1, meaning: '1: what this study adds over the block-in is laid. 0: nothing of this study is laid (then turn it on for single forms with "perForm").' },

@@ -36,10 +36,10 @@ export function markCalibration(reading, radiusMm) {
 }
 
 export function createSwatchCalibration(config) {
- const {PIGS,O,PAPER_OPTS,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,SPEED_PAPER,NATIVE_PAINT_MODE,PB,w,valuePlan,brush,channels,options,spacing,CAL={},STOCK_TECHNIQUES}=config;
+ const {PIGS,O,PAPER_OPTS,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE,PB,w,valuePlan,brush,channels,options,spacing,CAL={},STOCK_TECHNIQUES}=config;
  const opt=(key,fallback)=>options[key]??fallback, num=(key,fallback)=>Number(opt(key,fallback));
  setSweepIntervals(config.coverage);setWashSplat(config.WASH_SPLAT_SETTINGS?.enabled,{water:config.WASH_SPLAT_SETTINGS?.water??2});
- const measurePaper=(target,cells,paperOnly=false,options={})=>rawMeasurePaper(target,cells,paperOnly,{uniform:config.uniform,...options});
+ const measurePaper=(target,cells,options={})=>rawMeasurePaper(target,cells,{uniform:config.uniform,...options});
  const swatchBrush=()=>brush;
  const WET=T=>T.water>=0.3?Math.min(1,T.water*num('waterscale',1)):T.water;
  const MIX=T=>T.intoWet?T.wetMix:T.wetMix*num('drymix',1);
@@ -93,8 +93,8 @@ const scrapSwatches = (techniques, drySwatch = (scrap,max,o,options)=>physicalDr
   const paintOpts = (r, T, sq = squareOf(T)) => ({ flat: sq.flat, radius: r, bristles: Math.max(12, Math.ceil(r * 2)), capacity: 100, belly: 12, feed: 0.4, give: 0.9, free: num('washfree', 0.4), film: 0.25, splay: WASH_FLAT_SPLAY, stiffness: 8, wetMix: MIX(T), bridge: washBridge(T, T.bridge), bridgeSoft: T.bridgeSoft, seed: 11 });
   const contactOf = (scrap, pts, r, T, sq) => { const b = createBrush(paintOpts(r, T, sq)); rawDip(b, { water: WET(T), conc: [0] }); const c = candidateContact(b, scrap, pts, { upright: UPRIGHT, clip: null, neighborRadius: 0, includeTouched: false }); return c.cells.filter(i => c.primaryMask[i]); };
   const prepareBedFor = sq => valuePlan ? (scrap, pts, r, T, _lane, cells = contactOf(scrap, pts, r, T, sq)) => prepareWetBed({ settings: paintOpts(r, T, sq), bristles: Math.max(12, Math.ceil(r * 2)), seed: 911, pigments: scrap.K, target: scrap, points: pts, prepOpts: { upright: UPRIGHT, lift: false },
-    observe: () => measurePaper(scrap, cells, SPEED_PAPER, { uniform: false }), gate: () => measurePaper(scrap, cells, SPEED_PAPER, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }) : null;
-  const settle = valuePlan ? (scrap, cells) => { const observe = () => measurePaper(scrap, cells, SPEED_PAPER, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet swatch', cells: cells.length } }); } : null;
+    observe: () => measurePaper(scrap, cells, { uniform: false }), gate: () => measurePaper(scrap, cells, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }) : null;
+  const settle = valuePlan ? (scrap, cells) => { const observe = () => measurePaper(scrap, cells, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet swatch', cells: cells.length } }); } : null;
   const envOf = (sq = plainSquare) => { const { under, flat: _flat, paperOptions, ...lanes } = sq; return { ...lanes, pigment: PIGS[0], physics: O, paperOptions: paperOptions ?? { ...PAPER_OPTS, seed: 5 }, charge: want * num('strength', 2.2) * under, upright: UPRIGHT, water: WET, dip, stroke, step, dry: drySwatch, settle,
     waterBrush: r => createBrush({ flat: sq.flat, radius: r, bristles: Math.max(12, Math.ceil(r * 2)), capacity: 100, belly: 12, feed: 0.4, give: 0.9, free: 0.4, film: 0.25, seed: 5 }),
     paintBrush: (r, T) => createBrush(paintOpts(r, T, sq)), prepareBed: prepareBedFor(sq) }; };
@@ -118,7 +118,7 @@ const scrapSwatches = (techniques, drySwatch = (scrap,max,o,options)=>physicalDr
   });
 };
 const DAMP_WASH = () => STOCK_TECHNIQUES.find(T => T.name === 'wet on wet');
-const dampWait = (scrap, cells) => waitBesideDamp({ observe: () => measurePaper(scrap, cells, SPEED_PAPER, { uniform: false }), step: o => step(scrap, o), O });
+const dampWait = (scrap, cells) => waitBesideDamp({ observe: () => measurePaper(scrap, cells, { uniform: false }), step: o => step(scrap, o), O });
 const scrapMark = (T, mark) => {
   const sheetMm = PAPER_OPTS.mmPerCell ?? config.cellMm ?? 0, L = markLayout(mark, sheetMm * w / FINAL_W,mark.washSample?{scale:PAPER_OPTS.scale??1}:undefined), cfg = config.brushConfig;
   const loadCells = PB && cfg ? r => strokeLoadCellsFor(cfg, mark.kit, r, L.mm, T.name) : null;
@@ -126,8 +126,8 @@ const scrapMark = (T, mark) => {
   const contactOf = (scrap, pts, r, T) => { const b = createBrush(opts(r, T)); rawDip(b, { water: WET(T), conc: [0] }); const c = candidateContact(b, scrap, pts, { upright: UPRIGHT, clip: null, neighborRadius: 0, includeTouched: false }); return c.cells.filter(i => c.primaryMask[i]); };
   const prepareBed = (scrap, pts0, r0, T) => { const r = Math.max(2 * r0, 6), pts = pts0.map(q => ({ ...q, r, p: 1 })), cells = contactOf(scrap, pts, r, T);
     return prepareWetBed({ settings: opts(r, T), bristles: Math.max(12, Math.ceil(r * 2)), seed: 911, pigments: scrap.K, target: scrap, points: pts, prepOpts: { upright: UPRIGHT, lift: false },
-    observe: () => measurePaper(scrap, cells, SPEED_PAPER, { uniform: false }), gate: () => measurePaper(scrap, cells, SPEED_PAPER, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }); };
-  const settle = (scrap, cells) => { const observe = () => measurePaper(scrap, cells, SPEED_PAPER, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet mark swatch', cells: cells.length } }); };
+    observe: () => measurePaper(scrap, cells, { uniform: false }), gate: () => measurePaper(scrap, cells, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }); };
+  const settle = (scrap, cells) => { const observe = () => measurePaper(scrap, cells, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet mark swatch', cells: cells.length } }); };
   const env = { width: L.width, height: L.height, native: L.native, loadCells: L.native ? loadCells : null, pigment: PIGS[0], physics: O, paperOptions: { ...PAPER_OPTS, seed: 5, mmPerCell: L.mm, ...(PAPER_OPTS.coldPress ? { coldPress: { ...PAPER_OPTS.coldPress, mmPerCell: L.mm } } : {}) },
     upright: mark.held === 'fixed' ? true : UPRIGHT, water: T => scriptWaterLoad(WET(T), mark, PB), dip, stroke, step, settle, prepareBed,
     dry: mark.washSample ? ()=>{} : (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(NATIVE_PAINT_MODE.mode, options)), paintBrush: (r, T) => createBrush(opts(r, T)) };

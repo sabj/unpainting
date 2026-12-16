@@ -1,5 +1,4 @@
 import {DRY_TAIL_CHUNK_DT} from '../physics/time-chunks.mjs';
-import {renderCells} from '../physics/km.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -36,18 +35,6 @@ export function nativeEdgeLagPolicy(mode) {
   return { environmentVariable: 'GPU_EDGE_LAG', value: mode === 'fast' ? String(FAST_EDGE_LAG) : '0' };
 }
 
-// CLI policy only: generic GpuLink callers keep their own environment.
-export function nativeUploadPolicy(mode, explicit) {
-  nativePaintMode(mode);
-  const value = explicit ?? (mode === 'fast' ? '1' : '0');
-  return {
-    environmentVariable: 'GPU_DIRTY_UPLOAD', value,
-    enabled: value === '1',
-    selection: explicit == null ? 'native-mode-default' : 'explicit-environment',
-    scope: 'tracked CPU fallback dirty-bbox uploads; full readbacks, logical stroke bounds and conservative fallback unchanged; other upload optimizations unchanged',
-  };
-}
-
 // CLI Fast approximation for opted-in broad numerical pigment washes only. Spatial sampling changes
 // transfer, so it is not pixel-equivalent. Keeps the nominal distance between flow calls.
 export function nativeBodyCadence({mode,enabled=false,detail=false,instructionBound=false,technique='',radiusCells,mmPerCell,every,spacing=1.4}) {
@@ -60,18 +47,14 @@ export function nativeBodyCadence({mode,enabled=false,detail=false,instructionBo
 // The GPU settings the main painter (src/painter/paint-plate.mjs, native mode 'fast', its default) runs with, for a caller that
 // paints on the same engine without the painter's command line: the level 1 kit (bench/v2/kit/kit.mjs). Each is the value
 // src/painter/stages/setup.mjs gives when no option or environment variable overrides it; a variable already set is kept.
-// They change how the sheet travels between the CPU and the GPU (resident sheet, demand-window reads, tracked uploads,
-// sparse wet frontier, background drying), not what a stroke lays; the drying's fast tail is nativeDryOptions
+// They change how the sheet travels between the CPU and the GPU (resident sheet, sparse wet frontier, background
+// drying), not what a stroke lays; the drying's fast tail is nativeDryOptions
 // (nativeDryOptions in runtime.mjs) and the broad-wash splat spacing nativeBodyCadence.
 export const NATIVE_FAST_GPU_ENV = Object.freeze({
   GPU_RESIDENT: '1',          // the sheet lives on the GPU between strokes (setup.mjs)
-  GPU_COMPOSITE: '1',         // the lower layers are composited on the GPU
   GPU_ASYNC_DRY: '1',         // a drying runs on the GPU while the CPU goes on
-  GPU_DEMAND_READBACK: 'fast', // a CPU brush reads only the 8-cell tiles it touches (demand-policy.mjs)
-  GPU_DIRTY_UPLOAD: '1',      // and sends back only the cells it changed (nativeUploadPolicy)
   GPU_SIGNED_ZERO: 'ignore',
-  GPU_PAPER_OBSERVE: '1',     // fresh regional paper reads
-  GPU_FUSE_WETSCAN: '1', GPU_EDGE_PINGPONG: '1', GPU_SPARSE_ALL: '1', GPU_SKIP_ZERO_LAYER: '1',
+  GPU_SPARSE_ALL: '1', GPU_SKIP_ZERO_LAYER: '1',
 });
 
 /** Set the painter's fast GPU settings in `env` where they are unset. Returns what was set and what was kept. */
@@ -96,18 +79,12 @@ export function recordGraphiteBatch({sheet,strokes,pigment,options,material,sour
 }
 
 
-export function createOpticalUnder(readSheet,pigments,n) {
+// The optical composite holds every dried layer, the first too: under it is only the paper, as reflectance.
+export function paperUnder() {
  let memo=null;
- return (base,micro=null)=>{
-  const sheet=readSheet(),link=sheet._gpu;
-  if(!memo?.hasLower0||memo.layer0!==sheet.layers[0])link.flushDrys(sheet);
-  const hasLower0=sheet.layers.length>1,layer0=hasLower0?sheet.layers[0]:null,layer0Ver=layer0?._cacheVersion??0;
-  if(memo?.base===base&&memo.micro===micro&&memo.hasLower0===hasLower0&&memo.layer0===layer0&&memo.layer0Ver===layer0Ver)return memo.under;
-  if(hasLower0)link.syncLower(sheet,1);
-  const under=new Float64Array(n*3);
-  if(hasLower0)renderCells([layer0],pigments.map(p=>p.K),pigments.map(p=>p.S),base,0,n,1,null,null,null,under,micro);
-  else for(let i=0;i<under.length;i++)under[i]=base[i]/255;
-  under._immutable=true;memo={base,micro,hasLower0,layer0,layer0Ver:layer0?._cacheVersion??0,under};return under;
+ return base=>{
+  if(memo?.base===base)return memo.under;
+  const under=Float64Array.from(base,v=>v/255);under._immutable=true;memo={base,under};return under;
  };
 }
 

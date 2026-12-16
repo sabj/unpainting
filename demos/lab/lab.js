@@ -22,12 +22,12 @@ if (query.get('intro') === '0') document.getElementById('welcome').hidden = true
 // The resolution follows the paper's size on screen: about one cell to a device pixel, up to what each physics keeps
 // interactive (AUTO_MAX); ?dpi= or the Resolution menu picks another. Menu sizes are cells of 0.42 mm down to 0.1 mm.
 // Measured on an M-series Mac at device scale 2 (median / 90th percentile ms from a move to its frame): WebGPU 0.25 mm 16/24,
-// 0.21 mm 16/35, 0.125 mm 20/45, 0.1 mm 30/328; CPU 0.42 mm 17/140, 0.25 mm 169/509.
+// 0.21 mm 16/35, 0.125 mm 20/45, 0.1 mm 30/328.
 const PAPERS = { '6x4.5': [6, 4.5], '8x6': [8, 6], '12x9': [12, 9] }, DPIS = [60, 90, 101.6, 120, 150, 160, 200, 203.2, 240, 254, 300], MM = 25.4;
-const AUTO_STEPS = [60, 101.6, 120, 160, 203.2, 254], AUTO_MAX = { webgpu: 120, cpu: 60 };
-function autoDpi(webgpu) {
+const AUTO_STEPS = [60, 101.6, 120, 160, 203.2, 254], AUTO_MAX = 120;
+function autoDpi() {
   const r = canvas.parentElement.getBoundingClientRect(), devicePx = (r.width || 745) * (window.devicePixelRatio || 1);
-  const want = devicePx / PAPERS[paperKey][0], cap = webgpu ? AUTO_MAX.webgpu : AUTO_MAX.cpu;
+  const want = devicePx / PAPERS[paperKey][0], cap = AUTO_MAX;
   return AUTO_STEPS.filter(d => d <= cap).find(d => d >= want * 0.95) ?? Math.min(cap, AUTO_STEPS.at(-1));
 }
 let quality = query.get('quality') === 'full' ? 'full' : 'fast';
@@ -40,25 +40,24 @@ let W = canvas.width, H = canvas.height, PIXELS_PER_INCH = dpi;
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 const operations=createOperationsUI(sheetEl,m=>{cancelStroke();worker.postMessage(m);});
 addToolIcons();
-// The physics runs on WebGPU in the worker when the browser has it, and the worker then draws straight into this canvas
-// from the GPU buffers. Without WebGPU (or with ?physics=cpu) the physics is the CPU's and the colour render runs on WebGL2
-// in the worker, straight into this canvas. ?render=cpu keeps the CPU render, which is also the fallback when WebGL2 is
-// missing or fails. ?nowebgpu=1 hides WebGPU from the worker, to test that fallback.
-let ctx = null, image = null, started = false, gpuCanvas = false;
-const wantCpu = query.get('render') === 'cpu';
+// The physics runs on WebGPU in the worker, which draws straight into this canvas from the GPU buffers. A browser without
+// WebGPU gets a note instead of a sheet. ?nowebgpu=1 hides WebGPU from the worker, to test that note.
+let started = false, gpuCanvas = false;
 const now = () => performance.timeOrigin + performance.now(); // one clock with the worker's
-const lab = window.__lab = { lags: [], playing: false, render: 'pending', physics: 'pending', physicsReason: '', dpi, paper: paperKey, dpiCheck: (name, opts = {}) => new Promise(resolve => { dpiResolve = resolve; worker.postMessage({ type: 'dpicheck', name, ...opts }); }), equiv: (name, opts = {}) => new Promise(resolve => { equivResolve = resolve; worker.postMessage({ type: 'equiv', name, ...opts }); }), gpuEpoch: 0, gpuReady: false, gpuDrawnEpoch: 0, frames: 0, mainMs: 0, workerRenderMs: 0, workerRenders: 0, probe: (runs = 5) => new Promise(resolve => { probeResolve = resolve; worker.postMessage({ type: 'probe', runs }); }), send: m => worker.postMessage(m) };
-let kernelsResolve = null;
-lab.kernels = () => new Promise(resolve => { kernelsResolve = resolve; worker.postMessage({type:'kernels'}); });
-let probeResolve = null, equivResolve = null, dpiResolve = null, captureResolve = null;
+const lab = window.__lab = { lags: [], playing: false, render: 'pending', physics: 'pending', physicsReason: '', dpi, paper: paperKey, gpuEpoch: 0, gpuReady: false, gpuDrawnEpoch: 0, frames: 0, mainMs: 0, workerRenderMs: 0, workerRenders: 0, send: m => worker.postMessage(m) };
+let captureResolve = null;
 // the whole sheet, packed (sheet-state.js): A painting script saves the paintings in progress with it
 lab.capture = () => new Promise(resolve => { captureResolve = resolve; worker.postMessage({ type: 'capture' }); });
-function start(mode) {
-  if (mode) {
-    // the worker builds the GPU renderer and says so ('renderer') or fails ('gpu-failed') before anything else runs
-    const offscreen = canvas.transferControlToOffscreen(); gpuCanvas = true;
-    worker.postMessage({ type: 'canvas', mode, canvas: offscreen, forceFail: query.get('gpufail') === '1' }, [offscreen]);
-  } else useCpuCanvas();
+function start() {
+  // the worker builds the GPU renderer and says so ('renderer') or fails ('gpu-failed') before anything else runs
+  const offscreen = canvas.transferControlToOffscreen(); gpuCanvas = true;
+  worker.postMessage({ type: 'canvas', mode: 'webgpu', canvas: offscreen, forceFail: query.get('gpufail') === '1' }, [offscreen]);
+}
+// No WebGPU, or it broke: the controls stop and the page says why.
+function stopped(text) {
+  cancelStroke(); setPlaying(true);
+  document.querySelectorAll('aside button, aside input').forEach(el => { el.disabled = true; });
+  state.textContent = text; announce(text);
 }
 const newPaper = () => { const [w, h] = PAPERS[paperKey]; worker.postMessage({ type: 'reset', paperW: w, paperH: h, dpi, surface, seed: PAPER_SEED }); };
 function begin() {
@@ -86,7 +85,6 @@ function onSheet(data) {
   operations.reset(data.width,data.height);
   W = data.width; H = data.height; PIXELS_PER_INCH = data.dpi; dpi = data.dpi; lab.dpi = dpi; lab.sheet = { width: W, height: H, dpi, paperIn: data.paperIn, surface: data.surface };
   showResolution();
-  if (!gpuCanvas && ctx) { canvas.width = W; canvas.height = H; image = ctx.createImageData(W, H); }
   // a painting in progress loads on its own paper: the controls follow the sheet
   if (data.surface && data.surface !== surface) { surface = data.surface; press('[data-surface]', 'surface', surface); }
   const size = `${data.paperIn[0]}x${data.paperIn[1]}`; if (PAPERS[size] && size !== paperKey) { paperKey = size; paperSelect.value = size; lab.paper = size; }
@@ -95,11 +93,6 @@ function onSheet(data) {
   updateActiveTool(); renderMixer(); fitFocus(); queueCursor(); targets.setDisabled(false);
   // the first sheet opens the first target picture, so the page starts painting instead of blank
   if (!introConsidered) { introConsidered = true; if (query.has('example')) targets.openFirst(); }
-}
-// A 2D canvas for the CPU render. After a lost GPU render the old canvas belongs to the worker, so it is swapped for a new one.
-function useCpuCanvas() {
-  if (gpuCanvas) { const fresh = canvas.cloneNode(false); canvas.replaceWith(fresh); canvas = fresh; gpuCanvas = false; }
-  ctx = canvas.getContext('2d'); image = ctx.createImageData(W, H); lab.render = 'cpu';
 }
 
 const announce = text => { announcer.textContent = text; };
@@ -120,6 +113,7 @@ qualitySelect.value=quality;lab.quality=quality;
 qualitySelect.addEventListener('change',()=>{quality=qualitySelect.value==='full'?'full':'fast';lab.quality=quality;worker.postMessage({type:'quality',value:quality});});
 function updateActiveTool() {
   const paintTool = ['round', 'flat', 'water'].includes(settings.tool);
+  document.getElementById('model-label').parentElement.hidden = !paintTool;
   const diameter = settings.sizeMm / MM;
   const eligible = settings.tool === 'flat' && Math.abs(settings.water - 1) < 0.001 && diameter >= 0.25 && diameter <= 0.5;
   const toolText = paintTool ? `${settings.tool} · ${settings.sizeMm.toFixed(1)} mm` : `${settings.tool} · ${settings.sizeMm.toFixed(1)} mm`;
@@ -132,7 +126,6 @@ function updateActiveTool() {
     const useful = id === 'water' ? paintTool : id === 'amount' ? PIGMENT_TOOLS.includes(settings.tool) || settings.tool === 'pen' : settings.tool !== 'dryer';
     document.getElementById(id).closest('label').hidden = !useful;
   }
-  document.getElementById('model-label').parentElement.hidden = !paintTool;
   document.getElementById('focus-water').value = settings.water;
   document.getElementById('focus-water').disabled = !paintTool;
   const swatch = document.getElementById('focus-pigment');
@@ -224,7 +217,7 @@ for (const el of [paperSelect, dpiSelect]) el.addEventListener('change', () => c
 surfaceButtons.forEach(b => b.addEventListener('click', () => { if (b.dataset.surface !== surface) changeSheet(b.dataset.surface); }));
 pauseButton.addEventListener('click', () => worker.postMessage({type:'pause',on:pauseButton.getAttribute('aria-pressed')!=='true'}));
 const download = blob => { if (!blob) return; const url=URL.createObjectURL(blob), a=document.createElement('a');a.href=url;a.download='paint-lab.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); };
-document.getElementById('save').addEventListener('click', () => { if (gpuCanvas) worker.postMessage({ type: 'snapshot' }); else canvas.toBlob(download); });
+document.getElementById('save').addEventListener('click', () => worker.postMessage({ type: 'snapshot' }));
 for (const action of ['undo', 'redo']) document.getElementById(action).addEventListener('click', () => { cancelStroke(); worker.postMessage({ type: action }); });
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.closest('input,select,textarea,[contenteditable]')) { e.preventDefault(); if (!playing) document.getElementById(e.shiftKey ? 'redo' : 'undo').click(); }
@@ -586,7 +579,7 @@ document.querySelector('aside').addEventListener('input', queueCursor); document
 // strokes laid, how wide the marks are in millimetres, and the share of paint laid by marks under a sixteenth of an inch
 function showMarks({ strokes, marks, physics, stepMs, stepCount }) {
   lab.stepMs = stepMs; lab.stepCount = stepCount; lab.marks = marks; lab.physics = physics;
-  document.getElementById('backend').textContent = `${physics === 'webgpu' ? 'WebGPU' : 'CPU'} physics · ${lab.sheet ? `${lab.sheet.paperIn.join(' × ')} in at ${lab.sheet.dpi} dpi` : ''}`;
+  document.getElementById('backend').textContent = `WebGPU physics · ${lab.sheet ? `${lab.sheet.paperIn.join(' × ')} in at ${lab.sheet.dpi} dpi` : ''}`;
   document.getElementById('stroke-count').textContent = `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}`;
   document.getElementById('marks').textContent = strokes ? `median mark ${marks.medianMm.toFixed(1)} mm · ${(100 * marks.tinyShare).toFixed(0)}% of paint in marks under ${marks.tinyMm.toFixed(1)} mm` : '';
 }
@@ -596,19 +589,15 @@ worker.addEventListener('message', ({ data }) => {
     lab.physics = data.physics; lab.physicsReason = data.physicsReason; lab.physicsName = data.physicsName;
     showEngine();
     lab.dpiChoice=dpiAsked!==null?'URL':quality==='full'?'Full physics':'Fitted to screen';
-    const autoChoice=autoDpi(Boolean(data.webgpu));lab.viewportResolution={width:innerWidth,height:innerHeight,defaultDpi:quality==='full'?200:autoChoice};
+    if (!data.webgpu) { stopped(`Paint Lab needs WebGPU, and this browser doesn't have it (${data.physicsReason}).`); return; }
+    const autoChoice=autoDpi();lab.viewportResolution={width:innerWidth,height:innerHeight,defaultDpi:quality==='full'?200:autoChoice};
     if (dpiAsked === null) { dpi = quality==='full'?200:autoChoice; lab.dpi = dpi; dpiSelect.value = String(dpi); }
-    const canOffscreen = typeof canvas.transferControlToOffscreen === 'function';
-    // WebGPU physics draws into a WebGPU canvas; otherwise WebGL2 draws the CPU physics
-    start(!wantCpu && canOffscreen ? (data.webgpu ? 'webgpu' : data.gpu ? 'gl' : null) : null); if (!gpuCanvas) begin();
+    start();
   }
   else if (data.type === 'renderer') { lab.render = data.kind === 'webgpu' ? 'webgpu' : 'gpu'; begin(); }
   else if (data.type === 'sheet') onSheet(data);
-  else if (data.type === 'physics-failed') { lab.physicsFailure = data.reason; const q = new URLSearchParams(location.search); q.set('physics', 'cpu'); location.replace(`${location.pathname}?${q}`); }
-  else if (data.type === 'gpu-failed') { const q = new URLSearchParams(location.search); q.set(data.kind === 'webgpu' ? 'physics' : 'render', 'cpu'); location.replace(`${location.pathname}?${q}`); } // replace, so Back does not return to the failing page
+  else if (data.type === 'physics-failed' || data.type === 'gpu-failed') { lab.physicsFailure = data.reason; stopped(`The simulation stopped: ${data.reason}. Reload the page to start again.`); }
   else if (data.type === 'gpu-state') { lab.gpuEpoch = data.epoch; lab.gpuReady = data.ready; }
-  else if (data.type === 'gpu-diag') lab.gpuDiag = `${data.reason} (try ${data.tries})`;
-  else if (data.type === 'gpu-lost') useCpuCanvas();
   else if (data.type === 'snapshot') {
     if (data.rgba) { const c = document.createElement('canvas'); c.width = data.width; c.height = data.height; c.getContext('2d').putImageData(new ImageData(data.rgba, data.width, data.height), 0, 0); c.toBlob(download); }
     else download(data.blob);
@@ -629,13 +618,8 @@ worker.addEventListener('message', ({ data }) => {
   else if (data.type === 'autosave') { const el = document.getElementById('autosave-status'); el.textContent = data.error || 'Saved on this device'; el.title = data.savedAt ? new Date(data.savedAt).toLocaleString() : ''; }
   else if (data.type === 'history') { for (const action of ['undo', 'redo']) document.getElementById(action).disabled = !data[action]; }
   else if (data.type === 'capture') { captureResolve?.(data.bytes); captureResolve = null; }
-  else if (data.type === 'kernels') { kernelsResolve?.(data); kernelsResolve = null; }
-  else if (data.type === 'probe') { probeResolve?.(data); probeResolve = null; }
-  else if (data.type === 'equiv') { equivResolve?.(data); equivResolve = null; }
-  else if (data.type === 'dpicheck') { dpiResolve?.(data); dpiResolve = null; }
   else if (data.type === 'frame') {
     const t0 = performance.now();
-    if (data.rgba && image) { image.data.set(data.rgba); ctx.putImageData(image, 0, 0); }
     operations.frame(data);if(data.operation!==undefined)lab.operation=data.operation; if(data.masks)lab.masks={resistCells:data.masks.resist?.reduce((n,v)=>n+v,0)||0,clipCells:data.masks.clip?.reduce((n,v)=>n+v,0)??null};
     const held = live; live = data.cursor ?? null; if (hover && (live || held)) queueCursor(); // the brush in hand, for the preview
     // how long the last stroke point took from the page to a drawn frame: the lag a painter sees
@@ -670,6 +654,7 @@ worker.addEventListener('message', ({ data }) => {
     dryer.setAttribute('aria-pressed', String(data.dryer));
     lab.mainMs += performance.now() - t0;
   } else if (data.type === 'played') {
+    lab.played = (lab.played ?? 0) + 1;   // for scripts: a demo finished
     filmCanvas.hidden=true;
     if (data.name === 'film') { worker.postMessage({type:'pause',on:false}); requestAnimationFrame(() => requestAnimationFrame(() => { filmCanvas.hidden = true; })); }
     else if (data.cancelled) filmCanvas.hidden = true;
@@ -681,8 +666,8 @@ worker.addEventListener('message', ({ data }) => {
   }
 });
 worker.postMessage({type:'quality',value:quality});
-{ const [paperW, paperH] = PAPERS[paperKey], sheetHint = { paperW, paperH, dpi: dpiAsked ?? (quality === 'full' ? 200 : autoDpi(true)), surface, seed: PAPER_SEED };
-  worker.postMessage({ type: 'config', physics: query.get('physics') === 'cpu' ? 'cpu' : 'auto', noWebgpu: query.get('nowebgpu') === '1', sheetHint }); }
+{ const [paperW, paperH] = PAPERS[paperKey], sheetHint = { paperW, paperH, dpi: dpiAsked ?? (quality === 'full' ? 200 : autoDpi()), surface, seed: PAPER_SEED };
+  worker.postMessage({ type: 'config', noWebgpu: query.get('nowebgpu') === '1', sheetHint }); }
 worker.addEventListener('error', e => {
   e.preventDefault(); cancelStroke(); setPlaying(true);
   document.querySelectorAll('aside button, aside input').forEach(el => { el.disabled = true; });

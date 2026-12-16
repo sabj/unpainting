@@ -1,4 +1,4 @@
-// Pack disjoint rectangles in one dispatch/map. Each rectangle retains the
+// Read disjoint rectangles in one dispatch/map. Each rectangle retains the
 // original W/S/M/ever/G/P/D plane layout (optionally restricted to active
 // pigment channels in `mask`); no simulator arithmetic is performed.
 const SOURCE = `
@@ -32,22 +32,6 @@ fn pack(@builtin(global_invocation_id) id: vec3<u32>) {
     packed[at+(4u+s)*a]=G[q];packed[at+(4u+nAct+s)*a]=P[q];packed[at+(4u+2u*nAct+s)*a]=D[q];
     s=s+1u;
   }
-}
-@compute @workgroup_size(256)
-fn unpack(@builtin(global_invocation_id) id: vec3<u32>) {
-  let last=rects[arrayLength(&rects)-1u];
-  if(id.x>=last.info.x+last.box.z*last.box.w){return;}
-  let r=rects[rectangle(id.x)];let a=r.box.z*r.box.w;let j=id.x-r.info.x;
-  let i=(r.box.y+j/r.box.z)*r.info.y+r.box.x+j%r.box.z;
-  let K=r.info.w&0xffu;let mask=r.info.w>>8u;let nAct=countOneBits(mask);let at=r.info.x*(4u+3u*nAct)+j;
-  W[i]=packed[at];S[i]=packed[at+a];M[i]=u32(packed[at+2u*a]);E[i]=u32(packed[at+3u*a]);
-  var s=0u;
-  for(var k=0u;k<K;k++){
-    if(((mask>>k)&1u)==0u){continue;}
-    let q=k*r.info.z+i;
-    G[q]=packed[at+(4u+s)*a];P[q]=packed[at+(4u+nAct+s)*a];D[q]=packed[at+(4u+2u*nAct+s)*a];
-    s=s+1u;
-  }
 }`;
 
 function popcount(mask, K) {
@@ -60,7 +44,7 @@ export class RectTransfer {
   constructor(device) {
     this.device=device;
     const module=device.createShaderModule({code:SOURCE});
-    this.pipelines=Object.fromEntries(['pack','unpack'].map(entryPoint=>[entryPoint,device.createComputePipeline({label:`rect-${entryPoint}`,layout:'auto',compute:{module,entryPoint}})]));
+    this.pipelines=Object.fromEntries(['pack'].map(entryPoint=>[entryPoint,device.createComputePipeline({label:`rect-${entryPoint}`,layout:'auto',compute:{module,entryPoint}})]));
   }
   buffer(key,bytes,usage) {
     if(!this[key]||this[key].size<bytes){this[key]?.destroy();this[key]=this.device.createBuffer({size:Math.max(32,Math.ceil(bytes*1.5/4)*4),usage});}
@@ -87,12 +71,6 @@ export class RectTransfer {
     encoder.copyBufferToBuffer(packed,0,rb,0,bytes);d.queue.submit([encoder.finish()]);
     await rb.mapAsync(GPUMapMode.READ,0,bytes);
     try{return new Float32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
-  }
-  write(sheet,rects,data,mask = ((1<<sheet.K)-1)>>>0) {
-    const {encoder,packed,bytes}=this.encode(sheet,rects,'unpack',mask);
-    if(data.byteLength!==bytes)throw new RangeError('Rectangle upload payload has the wrong size');
-    this.device.queue.writeBuffer(packed,0,data);
-    return encoder;
   }
   destroy(){for(const key of ['descriptors','packed','readback'])this[key]?.destroy();}
 }

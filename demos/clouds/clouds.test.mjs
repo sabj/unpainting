@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { makeSpec, planSky, planStats, planDigest, skyField, contours, chaikin, seedOf, sunAngles, REGIMES, LANDS, W_MM, H_MM } from './sky.mjs';
 import { PIGMENTS, PIG_KEYS, NK } from './palette.js';
-import { Painter, paintPlan, paintSky, upsampleLayers, makeCloudPaper } from './paint.mjs';
+import { paintSky, cloudPaperRecipe } from './paint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -21,13 +21,6 @@ test('palette is the proof\'s physicalPigment(BOX) paints, number for number', a
     for (const f of ['K', 'S']) for (let c = 0; c < 3; c++) assert.ok(Math.abs(got[f][c] - want[f][c]) < 1e-8, `${key}.${f}[${c}]`);
     for (const f of ['rho', 'omega', 'gamma']) assert.ok(Math.abs(got[f] - want[f]) < 1e-8, `${key}.${f}`);
   });
-});
-
-test('lift.js is src/physics/lift.mjs with browser import paths', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src/physics/lift.mjs'), 'utf8');
-  const copy = fs.readFileSync(path.join(HERE, 'lift.js'), 'utf8').split('\n').slice(1).join('\n')
-    .replace("'../lab/media/sheet.js'", "'./sheet.mjs'").replace("'../lab/media/paper-certificate.js'", "'./paper-certificate.mjs'").replace("'../lab/media/tuft-section.js'", "'./tuft-section.mjs'");
-  assert.equal(copy, src);
 });
 
 test('seeds: digits are used as typed, words hash to a stable positive seed', () => {
@@ -118,69 +111,41 @@ test('the cloud field has lit crowns and shaded bases inside its clouds', () => 
   assert.ok(lit / inside > 0.15 && shaded / inside > 0.08, `lit ${lit} shaded ${shaded} of ${inside}`);
 });
 
-test('a clean CPU render pass paints a sky, deterministically, with no lost or invalid paint', async () => {
-  const cell = 1.5;
-  const spec = makeSpec(5, { regime: 'cumulus', land: 'sea' });
-  const ops = planSky(spec);
-  const paper = makeCloudPaper(cell);
+// The sky painted on WebGPU in Node, as the worker paints it (the paper made on the GPU too).
+async function gpu(t) {
+  const { create, globals } = await import('webgpu'); Object.assign(globalThis, globals);
+  const { openGpu } = await import('../lab/media/gpu/stepfull.js');
+  try { return (await openGpu(create([]))).device; } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; t.skip(e.message); return null; }
+}
+
+test('a sky painted on the GPU: every planned stroke, lift, blot and dry, a dry sheet, a dark storm and painted ground, the same twice', async t => {
+  const device = await gpu(t); if (!device) return;
+  const { makePaperGpu } = await import('../lab/media/gpu/paper-gpu.js');
+  const cell = 1;
+  const ops = planSky(makeSpec(9, { regime: 'storm', land: 'mountains' }));
+  const paperFor = c => { const { w, h, options } = cloudPaperRecipe(c); return makePaperGpu(device, w, h, options); };
   const run = async () => {
-    const painter = await Painter.create({ cell, paper });
     let frames = 0, last = null;
-    await paintPlan(painter, ops, { frameMs: 0, onFrame: f => { frames++; last = f; } });
-    return { painter, frames, last };
+    const painter = await paintSky(ops, { device, cell, paperFor, frameMs: 0, fineFinal: false, onFrame: f => { frames++; last = f; } });
+    const { fields } = await painter.live.read(), stats = painter.stats, layers = painter.sheet.layers.length;
+    painter.close();
+    return { frames, last, fields, stats, layers };
   };
   const a = await run();
-  const { sheet } = a.painter;
   assert.equal(a.last.progress, 1);
   assert.ok(a.frames > 10);
-  assert.equal(a.last.w, sheet.w); assert.equal(a.last.h, sheet.h);
-  assert.equal(a.last.rgba.length, sheet.w * sheet.h * 4);
-  // every pigment field finite and non-negative; something laid; the sheet dry
-  for (const layer of sheet.layers) for (const plane of layer) for (const v of plane) assert.ok(Number.isFinite(v) && v >= 0);
-  let water = 0; for (let i = 0; i < sheet.n; i++) water += sheet.W[i];
-  assert.equal(water, 0, 'the sheet ends dry');
-  assert.ok(sheet.layers.length >= 3);
-  // the sky reads blue at the top, the sea darker than the paper at the bottom
-  const { rgba } = a.last, w = sheet.w, h = sheet.h;
-  const mean = (y0, y1) => { const m = [0, 0, 0]; let n = 0; for (let y = Math.floor(y0 * h); y < Math.floor(y1 * h); y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; m[0] += rgba[q]; m[1] += rgba[q + 1]; m[2] += rgba[q + 2]; n++; } return m.map(v => v / n); };
-  const top = mean(0.02, 0.12), bottom = mean(0.9, 0.99);
-  assert.ok(top[2] > top[0] + 15, `top is blue: ${top.map(Math.round)}`);
-  assert.ok(bottom[0] + bottom[1] + bottom[2] < 3 * 200, `sea is painted: ${bottom.map(Math.round)}`);
-  assert.equal(a.painter.stats.sweeps + a.painter.stats.lifts, planStats(ops).strokes);
-  // the same seed paints the same picture
-  const b = await run();
-  assert.deepEqual(Array.from(b.last.rgba), Array.from(a.last.rgba));
-});
-
-test('dried washes carry over to the finer detail sheet unchanged in tone', () => {
-  const w = 4, h = 3, a = new Float32Array(w * h).fill(0.25), b = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) b[i] = i % w;           // a ramp across x
-  const zero = new Float32Array(w * h);
-  const [[A, B, Z]] = upsampleLayers([[a, b, zero]], w, h, 8, 6);
-  assert.equal(A.length, 48);
-  assert.ok(A.every(v => Math.abs(v - 0.25) < 1e-7), 'a flat wash stays flat');
-  assert.ok(Z.every(v => v === 0));
-  const mean = arr => arr.reduce((s, v) => s + v, 0) / arr.length;
-  assert.ok(Math.abs(mean(B) - mean(b)) < 0.1, 'the ramp keeps its mean');
-  for (let X = 1; X < 8; X++) assert.ok(B[X] >= B[X - 1], 'and its order');
-});
-
-test('a two-sheet render: washes on a coarse sheet, fine brushwork on a finer one over them', async () => {
-  const spec = makeSpec(9, { regime: 'storm', land: 'mountains' });
-  const ops = planSky(spec);
-  const passes = [];
-  const papers = new Map(), paperFor = c => { if (!papers.has(c)) papers.set(c, makeCloudPaper(c)); return papers.get(c); };
-  let last = null;
-  const painter = await paintSky(ops, { baseCell: 2, detailCell: 1, paperFor, frameMs: 0, onPass: (name, p) => passes.push([name, p.sheet.w, p.sheet.h]), onFrame: f => { last = f; } });
-  assert.deepEqual(passes, [['base', 90, 60], ['detail', 180, 120]]);
-  assert.equal(last.progress, 1);
-  assert.equal(last.w, 180);
-  const { sheet } = painter;
-  assert.ok(sheet.layers.length > 3);
-  for (const layer of sheet.layers) for (const plane of layer) for (const v of plane) assert.ok(Number.isFinite(v) && v >= 0);
-  assert.equal(painter.stats.sweeps + painter.stats.lifts, planStats(ops).strokes, 'every planned stroke painted once');
+  assert.equal(a.last.w, 180); assert.equal(a.last.h, 120); assert.equal(a.last.rgba.length, 180 * 120 * 4);
+  assert.equal(a.stats.sweeps + a.stats.lifts, planStats(ops).strokes, 'every planned stroke painted once');
+  assert.ok(a.stats.lifts > 0 && a.stats.dries > 2, `lifts ${a.stats.lifts}, dries ${a.stats.dries}`);
+  assert.ok(a.layers > 3);
+  assert.ok(a.fields.W.every(v => v === 0), 'the sheet ends dry');
+  for (const planes of [a.fields.G, a.fields.D]) for (const plane of planes) assert.ok(plane.every(v => Number.isFinite(v) && v >= 0));
   // the storm reads dark at the top, the near ground is painted
-  const { rgba } = last, w = 180, h = 120, lum = (y0, y1) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; s += rgba[q] + rgba[q + 1] + rgba[q + 2]; n += 3; } return s / n; };
+  const { rgba } = a.last, w = 180, lum = (y0, y1) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; s += rgba[q] + rgba[q + 1] + rgba[q + 2]; n += 3; } return s / n; };
   assert.ok(lum(2, 20) < 200, `storm top ${lum(2, 20).toFixed(0)}`);
   assert.ok(lum(110, 119) < 215, `ground ${lum(110, 119).toFixed(0)}`);
+  const b = await run();
+  let differ = 0; for (let i = 0; i < rgba.length; i++) if (rgba[i] !== b.last.rgba[i]) differ++;
+  t.diagnostic(`second run: ${differ} of ${rgba.length} channels differ`);
+  assert.equal(differ, 0, 'the same seed paints the same picture');
 });

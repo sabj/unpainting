@@ -197,3 +197,23 @@ test('form sweeps handle polygons with 140k+ vertices without stack overflow', (
   const s = sweeps([big], { widthMm: 10, deg: 'form', rng: handOf('big') });
   assert.ok(s.length > 0);
 });
+
+test('top-level lights mask a crossing stroke; local reserves do not mask later marks', () => {
+  const crossing = { id: 'across', kind: 'strokes', stage: 2, paint: wall.paint, brush: 'r8',
+    strokes: [{ points: [[5, 30, .8], [69, 30, .8]] }] };
+  const a = [[29, 26], [41, 26], [41, 33], [36, 30], [29, 33]];
+  const b = [[33, 28], [38, 28], [38, 36], [33, 36]];
+  const c = [[-10, -4], [2, -4], [2, 3], [-10, 3]];
+  const lights = [a, { what: 'glint', region: b }, c];
+  const result = plan(script([crossing], { lights }));
+  assert.deepEqual(result.protectedCells, Uint8Array.from({ length: 160 * 120 }, (_, i) =>
+    +[a, b, c].some(poly => inside([poly], (i % 160 + .5) / 2, ((i / 160 | 0) + .5) / 2))));
+  assert.equal(plan(script([{ ...wall, reserveRegions: [a] }, crossing])).protectedCells, null);
+  assert.equal(plan(script([crossing], { lights: [[[85, 10], [90, 5], [88, 40]]] })).protectedCells, null);
+});
+
+test('a bare light polygon survives a region look at the new origin and cell size', () => {
+  const cut = cropScript(script([wall], { lights: [[[31, 22], [39, 22], [39, 25], [31, 25]]] }), 35, 10, 40, 40);
+  const result = quiet(() => planScriptWashes({ script: cut, k: pigments.length, w: 40, h: 40, pigments, sheetWidthMm: 40 }));
+  assert.deepEqual(result.protectedCells, Uint8Array.from({ length: 1600 }, (_, i) => +(i % 40 < 4 && i >= 12 * 40 && i < 15 * 40)));
+});

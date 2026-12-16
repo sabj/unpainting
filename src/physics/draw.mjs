@@ -1,3 +1,4 @@
+import { rectCells } from './gpu/paper-cells.mjs';
 import { hasZeroPaperCertificate, isFootprintDryCertified } from './paper-certificate.mjs';
 // Pipeline: inking, stage 6 (gestures drawn with the pen).
 // Planned gestures drawn with the pen on the wash sheet. Pressure follows how much ink the plan wants under the
@@ -90,8 +91,8 @@ export function dryPenGate({ O, audit = [], drySheet = dry } = {}) {
   return ({ sheet, pen, footprint, index }) => {
     const measure = () => {
       if (hasZeroPaperCertificate(sheet) || isFootprintDryCertified(sheet, footprint)) return {water:0,pore:0};
-      if(sheet._gpu)(sheet._gpu.ensurePaperFresh??sheet._gpu.ensureFresh).call(sheet._gpu,sheet,footprint);
       const [x0,y0,width,height] = footprint;
+      sheet._gpu?.readPaper(sheet,rectCells(footprint,sheet.w));
       let water = 0, pore = 0;
       for(let y=y0;y<y0+height;y++) for(let x=x0;x<x0+width;x++){
         const i=y*sheet.w+x;

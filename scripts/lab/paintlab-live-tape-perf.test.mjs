@@ -13,7 +13,7 @@ import {createSheet} from '../../demos/lab/media/sheet.js';
 import {runTape} from '../../demos/lab/worker/live-tape.js';
 import {BY_KEY} from '../../demos/lab/media/pigments.js';
 const root=path.resolve(import.meta.dirname,'../..'), baselineRef=process.env.LAB_LIVE_BASELINE_REF, baseline=Boolean(baselineRef);
-const engineFiles=['demos/lab/worker.js','demos/lab/worker/live-tape.js','demos/lab/gpu/gpu-physics.js'];
+const engineFiles=['demos/lab/worker.js','demos/lab/worker/live-tape.js'];
 // Freeze each version before Chrome starts, including during development edits.
 const originals=new Map(await Promise.all(engineFiles.map(async file=>['/'+file,baseline
  ?execFileSync('git',['show',baselineRef+':'+file],{cwd:root}):await readFile(path.join(root,file))])));
@@ -51,9 +51,9 @@ const instrument=`
 import {pencilDraw as pencilPerf} from './media/graphite.js';
 let perfTape;
 const sendPerf=postMessage.bind(globalThis);const handlePerf=onmessage;
-postMessage=(m,...rest)=>{if(m.type==='progress'&&m.done===100&&perfTape.marks.slice(0,100).every(m=>m.k==='g')){const reference=createSheet(paper,PIGS);for(const g of perfTape.marks.slice(0,100))pencilPerf(reference,[{points:g.points}],g.pigment,g.options);sendPerf({type:'perf-graphite',exact:sheet.D.every((plane,k)=>plane.every((v,i)=>v===reference.D[k][i]))});}return sendPerf(m,...rest);};
-onmessage=e=>{if(e.data.type==='live')perfTape=e.data.tape;if(e.data.type==='perf-inspect')locked(async()=>{paused=true;await phys.idle();const stats={...phys.stats,sectionGpuStrokes:phys.sectionLink?.stats.sectionGpuStrokes??0};await phys.syncAll(sheet,baseR);baseDirty=true;drawPhys();const pixels=await phys.readPixels();sendPerf({type:'perf-result',stats,pixels,deposit:sheet.D.map(a=>a.reduce((s,v)=>s+v,0)),layers:sheet.layers.length});}).catch(onFailure);else handlePerf(e);};
-const configurePerf=configure;configure=async o=>{await configurePerf(o);const loadPerf=phys.load.bind(phys);phys.load=async(...args)=>{const r=await loadPerf(...args);const dryPerf=phys.sheet.dry.bind(phys.sheet);phys.sheet.dry=async(...dArgs)=>{const t=performance.now();try{return await dryPerf(...dArgs);}finally{phys.stats.dryMs=(phys.stats.dryMs??0)+performance.now()-t;}};return r;};if(phys.stats.fullUp===undefined){phys.stats.fullUp=0;const uploadPerf=phys.upload.bind(phys);phys.upload=s=>{phys.stats.fullUp++;return uploadPerf(s);};}phys.device.addEventListener('uncapturederror',e=>sendPerf({type:'perf-error',error:e.error.message}));};
+postMessage=(m,...rest)=>{if(m.type==='progress'&&m.done===100&&perfTape.marks.slice(0,100).every(m=>m.k==='g')){const reference=createSheet(paper,PIGS);for(const g of perfTape.marks.slice(0,100))pencilPerf(reference,[{points:g.points}],g.pigment,g.options);live.read().then(({fields})=>sendPerf({type:'perf-graphite',exact:fields.D.every((plane,k)=>plane.every((v,i)=>v===reference.D[k][i]))}));}return sendPerf(m,...rest);};
+onmessage=e=>{if(e.data.type==='live')perfTape=e.data.tape;if(e.data.type==='perf-inspect')locked(async()=>{paused=true;await live.idle();const pixels=await live.readPixels(),{fields}=await live.read();sendPerf({type:'perf-result',stats:{...stats},pixels,deposit:fields.D.map(a=>a.reduce((s,v)=>s+v,0)),layers:sheet.layers.length});}).catch(onFailure);else handlePerf(e);};
+const configurePerf=configure;configure=async o=>{await configurePerf(o);device.addEventListener('uncapturederror',e=>sendPerf({type:'perf-error',error:e.error.message}));};
 `;
 // Chrome is started on Metal: elsewhere (a Linux CI runner) this skips, unless GPU_REQUIRED=1
 const metal=process.platform==='darwin'||process.env.GPU_REQUIRED==='1';

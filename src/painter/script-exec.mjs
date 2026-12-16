@@ -178,7 +178,7 @@ export function cropScript(script, x, y, w, h) {
   // a passage `into` one that was cut away goes on its own
   const ids = new Set(passages.map(p => p.id));
   for (const p of passages) if (p.into && !ids.has(p.into)) delete p.into;
-  const lights = (script.lights ?? []).map(l => ({ ...l, region: clipPolygon(l.region ?? l, x, y, x1, y1) })).filter(l => l.region.length >= 3).map(l => ({ ...l, region: mv(l.region) }));
+  const lights = (script.lights ?? []).map(l => ({ ...(Array.isArray(l) ? {} : l), region: clipPolygon(l.region ?? l, x, y, x1, y1) })).filter(l => l.region.length >= 3).map(l => ({ ...l, region: mv(l.region) }));
   return { ...script, sheet: { widthMm: w, heightMm: h }, cropOf: { x, y, w, h, sheet: script.sheet }, lights, passages };
 }
 

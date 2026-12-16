@@ -16,7 +16,7 @@ const glossyWash = () => {
   return { sheet, wash, wide };
 };
 const quiet = fn => { const log = console.log, lines = []; console.log = (...a) => lines.push(a.join(' ')); try { return [fn(), lines]; } finally { console.log = log; } };
-const lay = (sheet, cells) => layIntoWetBed({ paper: measurePaper(sheet, cells, false, { uniform: false }), observe: () => measurePaper(sheet, cells, false, { uniform: false }), step: o => step(sheet, o), O: DEFAULTS, info: { id: 'test' } });
+const lay = (sheet, cells) => layIntoWetBed({ paper: measurePaper(sheet, cells, { uniform: false }), observe: () => measurePaper(sheet, cells, { uniform: false }), step: o => step(sheet, o), O: DEFAULTS, info: { id: 'test' } });
 
 test('a wet-on-wet stroke into a fresh glossy wash waits for the shine to go off, then is laid', () => {
   resetChecks();

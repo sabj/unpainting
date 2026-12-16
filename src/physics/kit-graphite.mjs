@@ -39,6 +39,7 @@ export function checkPath(pts, what) {
 const isWet = (sheet, i) => sheet.M[i] || sheet.W[i] > 0 || sheet.s[i] > 0.02 * sheet.paper.capacity[i];
 /** Cells of the sheet holding water (on the surface or in the pores), as the sheet's own drying check counts them. */
 export function wetCells(sheet, cells = null) {
+  if (sheet._gpu) return sheet._gpu.wetCount(sheet, cells);
   coherent(sheet); let n = 0;
   if (cells) { for (const i of cells) if (isWet(sheet, i)) n++; } else for (let i = 0; i < sheet.n; i++) if (isWet(sheet, i)) n++;
   return n;
@@ -58,9 +59,17 @@ function paintAt(sheet, i, graphite) {
  *  it touched and how many of them were wet (graphite on wet paper is laid exactly as on dry: see the kit's notes). */
 export function layPencil(sheet, pencil, k, pts, { graphite, seed = 1 }) {
   checkPath(pts, 'a pencil line');
+  const points = pts.map(q => ({ x: q.x, y: q.y, s: q.p, nw: widthAt(pencil, q.p) }));
+  // a GPU sheet keeps the record there: the graphite laid goes up, the paint under it is read where it is
+  const link = sheet._gpu;
+  if (link) {
+    const dg = new Float32Array(sheet.n); let touched = [];
+    pencilDraw(sheet, [{ points }], k, { amount: pencil.amount, width: pencil.width, pressureReference: 1, usePointWidths: true, seed, beforeStroke: ({ cells }) => { touched = cells; }, onDeposit: (cells, values) => cells.forEach((i, j) => { dg[i] += values[j]; }) });
+    link.trackPencil(sheet, dg, graphite.reduce((m, j) => m | (1 << j), 0));
+    return { cells: touched.length, wet: touched.length ? link.wetCount(sheet, touched) : 0 };
+  }
   coherent(sheet);
   const D = sheet.D[k], before = new Map();
-  const points = pts.map(q => ({ x: q.x, y: q.y, s: q.p, nw: widthAt(pencil, q.p) }));
   pencilDraw(sheet, [{ points }], k, { amount: pencil.amount, width: pencil.width, pressureReference: 1, usePointWidths: true, seed, beforeStroke: ({ cells }) => { for (const i of cells) before.set(i, D[i]); } });
   const t = trackOf(sheet); let wet = 0;
   for (const [i, d0] of before) { const dg = D[i] - d0; if (dg > 0) { t.g[i] += dg; t.under[i] += dg * paintAt(sheet, i, graphite); } if (isWet(sheet, i)) wet++; }
@@ -113,10 +122,15 @@ export function rubOut(sheet, pts, { width, graphite, where = 'sheet' }) {
   if (where !== 'sheet' && where !== 'path') throw new Error(`rubOut: where is 'sheet' or 'path', not ${where}`);
   const best = where === 'path' ? rubbed(sheet, pts, width) : null;
   checkEraser(sheet, width, best ? [...best.keys()] : null);
-  sheet._gpu?.syncLower?.(sheet, Infinity);
   const cells = best ?? rubbed(sheet, pts, width);
-  const t = trackOf(sheet), planes = k => [sheet.G[k], sheet.D[k], sheet.P[k], ...sheet.layers.map(L => L[k])];
   const soft = []; for (let k = 0; k < sheet.K; k++) if (!graphite.includes(k) && sheet.pigments[k].omega < 60) soft.push(k);
+  if (sheet._gpu) { // every plane edited where it is; the sums come back
+    const v = new Float32Array(sheet.n); for (const [i, x] of cells) v[i] = x;
+    const mask = ks => ks.reduce((m, j) => m | (1 << j), 0), r = sheet._gpu.rubOut(sheet, v, mask(graphite), mask(soft)), [gBefore, gLifted, paintLifted] = r.sums;
+    layersChanged(sheet, r.layers, { onGpu: true });
+    return { cells: cells.size, graphiteBefore: gBefore, graphiteLifted: gLifted, graphiteShare: gBefore > 0 ? gLifted / gBefore : 0, paintLifted };
+  }
+  const t = trackOf(sheet), planes = k => [sheet.G[k], sheet.D[k], sheet.P[k], ...sheet.layers.map(L => L[k])];
   let gBefore = 0, gLifted = 0, paintLifted = 0;
   for (const [i, v] of cells) {
     const paint = paintAt(sheet, i, graphite), over = t.g[i] > 0 ? Math.max(0, paint - t.under[i] / t.g[i]) : paint;
@@ -127,6 +141,5 @@ export function rubOut(sheet, pts, { width, graphite, where = 'sheet' }) {
     for (const k of soft) for (const a of planes(k)) if (a[i] > 0) { paintLifted += a[i] * (1 - tr); a[i] *= tr; }
   }
   layersChanged(sheet);
-  sheet._gpu?.cpuWroteAll?.();
   return { cells: cells.size, graphiteBefore: gBefore, graphiteLifted: gLifted, graphiteShare: gBefore > 0 ? gLifted / gBefore : 0, paintLifted };
 }

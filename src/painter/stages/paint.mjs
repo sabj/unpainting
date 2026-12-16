@@ -1,5 +1,5 @@
 import { sittingBoundary } from '../../planner/coarse/study-sittings.mjs';
-import { deliveryRecord, washDelivery } from '../../planner/config/execution-delivery.mjs';
+import { deliveryRecord, washDelivery, washDeliveryOf } from '../../planner/config/execution-delivery.mjs';
 import { studyCheckpoint, passageNeedsDry } from '../study-intake.mjs';
 import { markCalibration } from '../calibration.mjs';
 import { washCalibration } from '../calibration.mjs';
@@ -19,7 +19,7 @@ import {eraseStep} from '../wet-steps.mjs';
 import {liftStep} from '../wet-steps.mjs';
 import {blotStep} from '../wet-steps.mjs';
 import {isMarkPassage} from '../../planner/washes/mark-swatch.mjs';
-import {inkMoved, INK_MOVED_MOST} from '../../planner/drawing/ink-held.mjs';
+import {inkMoved, movedShare, INK_MOVED_MOST} from '../../planner/drawing/ink-held.mjs';
 import {splitLoadsFeathered} from '../../planner/config/brushes.mjs';
 import {passageBrushPaths, attachPlaneRamp as attachRampToPaths, planeRampApplies} from '../../planner/washes/passage-brush.mjs';
 import {shapeMix} from '../../planner/washes/wash-session.mjs';
@@ -45,8 +45,6 @@ import {step, layersOf, thickness, thicknessInto, thicknessTotals, blot, coheren
 import {paperRelief} from '../../physics/paper-relief.mjs';
 import {subcellSpread, SUBCELL_GAIN} from '../../physics/subcell-grain.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
-import {finishReliefAndGrainGpu} from '../../physics/gpu/paper-gpu.mjs';
-import {renderSubgridLayersGpu} from '../../physics/gpu/finish-gpu.mjs';
 import {rampedWaitSteps} from '../../physics/time-chunks.mjs';
 import {thirsty, edgeHalfWidth} from '../../physics/brush.mjs';
 import {unmix} from '../../palette/pigments.mjs';
@@ -72,14 +70,14 @@ import {tapeState, restoreTapeState} from '../../physics/brush.mjs';
 import {passDue, markDue} from '../runtime.mjs';
 
 export async function paint(ctx) {
-const { WASH_FLAT_SPLAY, JSONL, argv, OPTS_READ, opt, num, optTrack, NATIVE_PAINT_MODE, SPEED_PAPER, 
+const { WASH_FLAT_SPLAY, JSONL, argv, OPTS_READ, opt, num, optTrack, NATIVE_PAINT_MODE,
   SPEED_COVERAGE, measurePaper, liftResist, FRAME_POLICY, SPEED_PROFILE, root, out, RUN_CACHE, FAST_BODY_ENABLED, 
   FAST_BODY_SPACING, BODY_CADENCE_RECORD, VALUE_COUNTS, SOFT_WET_MM, WASH_SESSION, TARGET_GUARD, paintingLook, STEP_BACKS, w, h, n, createBrush, candidateContact, paperRGB, 
   planContentHashes, CODE_HASH, PIGS, COLOUR_BUDGET, GOUACHE_LIGHTS, setClip, 
   COLOUR_TRACE, maskBox, FULLBOX, 
   FINISH, SHEET_PIGS, EARLY_DRY_VALUE, 
-  dry, dip, dipLoad, productionDip, stroke, SC, W2, H2, N2, PB, CP_MM, SHADE, AUX_GPU, GFLOOR, GCHUNK, PAPER_OPTS, PROBE, INKRES, OUT_W, OUT_H, O,
-  GPU_INFO, render, view, colourTrace, traceCells, colourMass, BRUSH, UPRIGHT, highlights, 
+  dry, dip, dipLoad, productionDip, stroke, SC, W2, H2, N2, PB, CP_MM, SHADE, GFLOOR, GCHUNK, PAPER_OPTS, PROBE, INKRES, OUT_W, OUT_H, O,
+  GPU_INFO, render, view, picture, colourTrace, traceCells, colourMass, BRUSH, UPRIGHT, highlights,
   expected, DCAL, TCAL, marks, PENDING_IO, drainFrames, mark,   WET, MIX, washBridge, CAL, instrumentOf, FRAMES, snap, MARKTAPE, 
   AWARE_DIR, RESUME_DIR, RESUME_AT, shoot, WETFRAMES, PASSFRAMES, WET_STEPS, FILM_BY_PAINT, up, SEED, clock, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, brushMask, FILM_MASS, 
   FILM_FRAMES, used, TECHS, LAST, DRAWING, DRAW_LAST, SKY_WARM_RB, 
@@ -121,7 +119,7 @@ const awareRemaining = from => ctx.layers.slice(from).map((l, k) => ({
   passages: l.shapes.length, areaShare: +(l.shapes.reduce((a, sh) => a + (sh.area ?? 0), 0) / n).toFixed(4),
   techniques: l.shapes.reduce((a, sh) => { const t = sh._valuePlan ? valueTechnique(sh._valuePlan).name : '?'; a[t] = (a[t] ?? 0) + 1; return a; }, {}) }));
 const awareCounts = () => { let s = 0, p = 0; if (MARKTAPE) for (const m of MARKTAPE) { if (m.k === 's') s++; else if (m.k === 'P') p++; } return { strokes: s, penLines: p }; };
-const awareSheetPng = async file => { await sharp(INKRES ? INKRES.compose(view()) : view(), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(file); };
+const awareSheetPng = async file => { await sharp(picture(), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(file); };
 const awareWhere = at => (at.kind === 'closing' ? 'the closing boundary' : at.kind === 'start' ? 'boundary 0' : 'boundary ' + (at.L + 1));
 // The whole painting state at a boundary. Sheet arrays come down from the GPU first; the dried layers too.
 const awareProvenance = looksConsumed => {
@@ -134,7 +132,7 @@ const awareProvenance = looksConsumed => {
 const awareSave = async (dir, at) => {
   JSONL.flush();
   const bad = awareUnsupported(); if (bad.length) throw new Error('aware: cannot save this painting (state not carried: ' + bad.join(', ') + ')');
-  coherent(ctx.sheet); ctx.sheet._gpu?.syncLower(ctx.sheet);
+  ctx.sheet._gpu?.collect(true); coherent(ctx.sheet); ctx.sheet._gpu?.syncLower(ctx.sheet);
   const sheetFields = {}; for (const [k, v] of Object.entries(ctx.sheet)) { if (['paper', 'pigments', '_gpu', '_gpuInfo', '_tape', '_renderCaches'].includes(k) || typeof v === 'function') continue; sheetFields[k] = v; }
   const state = {
     at, provenanceHistory: ctx.PROVENANCE_HISTORY, inkres: INKRES?.exportState()??null, prepf: PREPF, sheet: sheetFields, layersLength: ctx.layers.length, tailFrom: null, tail: null,
@@ -170,7 +168,7 @@ const awareRestore = () => {
   }
   const relink = v => ArrayBuffer.isView(v) ? (live.get(v) ?? v) : Array.isArray(v) ? v.map(relink) : v && typeof v === 'object' && !(v instanceof Map) && !(v instanceof Set) ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, relink(b)])) : v;
   for (const [k, v] of later) ctx.sheet[k] = relink(v);
-  if (ctx.sheet._gpu) { ctx.sheet._gpu.pendingLayers = []; ctx.sheet._gpu.invalidateOptical(); ctx.sheet._gpu.cpuWroteAll(); }
+  if (ctx.sheet._gpu) { ctx.sheet._gpu.pendingLayers = []; ctx.sheet._gpu.gpuCopies.clear(); ctx.sheet._gpu.invalidateOptical(); ctx.sheet._gpu.cpuWroteAll(); }
   const j = st.js;
   ctx.DESIGNED_EXECUTION = j.designedExecution;
   if(ctx.NATIVE_RECORDER){if(!j.nativeMarkCounts)throw Error('Missing native recording prefix counts');ctx.NATIVE_MARK_COUNTS={...j.nativeMarkCounts};}
@@ -225,29 +223,42 @@ const inkedCells = () => { const t = thickness(ctx.sheet, { channels: [PIGS.leng
 // wash must have moved none of it out of its cells (ink-held.mjs); more than INK_MOVED_MOST stops the run
 let INK_HOLD = null, GRAPHITE_HOLD = null;
 const drawHeldChannelList = () => [ctx.GRAPHITE ? ctx.GRAPHITE_AT : null, PIGS.length].filter(j => Number.isInteger(j) && j >= 0 && j < ctx.sheet.K);
+// A reading of the held lines' whole thickness (`channels`), to compare later (linesMoved). A GPU sheet keeps it there as
+// `key` and sends back only inkMoved's sums (GpuLink.heldMoved); `totals` the lines' amount per channel.
+const holdLines = (key, channels) => {
+  const link = ctx.sheet._gpu;
+  if (link) { link.thicknessKeep(ctx.sheet, key, channels); return { key, channels, totals: link.heldMoved(ctx.sheet, key, channels).map(v => v.total) }; }
+  const th = thickness(ctx.sheet, { channels }), before = channels.map(j => Float32Array.from(th[j]));
+  return { key, channels, before, totals: before.map(a => a.reduce((t, v) => t + v, 0)) };
+};
+// what the washes since the reading did to each of its channels: inkMoved's { moved, lost, total } (null for an empty one)
+const linesMoved = hold => {
+  const link = ctx.sheet._gpu;
+  if (link) return link.heldMoved(ctx.sheet, hold.key, hold.channels, true).map(v => (v.total > 0 ? movedShare(v) : null));
+  const th = thickness(ctx.sheet, { channels: hold.channels });
+  return hold.channels.map((j, c) => (hold.totals[c] > 0 ? inkMoved(hold.before[c], th[j]) : null));
+};
+let HELD = null;
 if (ctx.VALUE_PLAN && L_START === 0) {
-  const th0 = thickness(ctx.sheet, { channels: drawHeldChannelList() });
-  const before = Float32Array.from(th0[PIGS.length] ?? []); let t = 0; for (let i = 0; i < before.length; i++) t += before[i];
+  HELD = holdLines('held', drawHeldChannelList());
+  const total = j => HELD.totals[HELD.channels.indexOf(j)] ?? 0;
   // (the pen's fine sheet, --inkres, carries its ink down onto this sheet, so it is held here too)
-  if (t > 0) INK_HOLD = { before, checked: false };
+  if (total(PIGS.length) > 0) INK_HOLD = { checked: false };
   else console.log('ink held: no pen on the sheet before the first wash; nothing to check');
   // the pencil likewise: graphite is fixed under the washes; how much of it the first wash moved is recorded
   // (graphite-held.json) for the drawing harness, which holds it to its stated amount
-  if (ctx.GRAPHITE) { const g = Float32Array.from(th0[ctx.GRAPHITE_AT] ?? []); if (g.some(v => v > 0)) GRAPHITE_HOLD = { before: g, checked: false }; }
+  if (ctx.GRAPHITE && total(ctx.GRAPHITE_AT) > 0) GRAPHITE_HOLD = { checked: false };
 }
 const checkInkHeld = when => {
-  const need = [];
-  if (GRAPHITE_HOLD && !GRAPHITE_HOLD.checked) need.push(ctx.GRAPHITE_AT);
-  if (INK_HOLD && !INK_HOLD.checked) need.push(PIGS.length);
-  if (!need.length) return;
-  const th = thickness(ctx.sheet, { channels: need });
+  if (!(GRAPHITE_HOLD && !GRAPHITE_HOLD.checked) && !(INK_HOLD && !INK_HOLD.checked)) return;
+  const moved = linesMoved(HELD), of = j => moved[HELD.channels.indexOf(j)];
   if (GRAPHITE_HOLD && !GRAPHITE_HOLD.checked) {
-    const g = inkMoved(GRAPHITE_HOLD.before, th[ctx.GRAPHITE_AT]); GRAPHITE_HOLD.checked = true;
+    const g = of(ctx.GRAPHITE_AT); GRAPHITE_HOLD.checked = true;
     console.log(`pencil held: the first wash moved ${(100 * g.moved).toFixed(3)}% of the pencil's graphite out of its cells, ${(100 * g.lost).toFixed(3)}% off the sheet (${when})`);
     fs.writeFileSync(path.join(out, 'graphite-held.json'), JSON.stringify({ moved: g.moved, lost: g.lost, when }));
   }
   if (!INK_HOLD || INK_HOLD.checked) return;
-  const r = inkMoved(INK_HOLD.before, th[PIGS.length]); INK_HOLD.checked = true;
+  const r = of(PIGS.length); INK_HOLD.checked = true;
   console.log(`ink held: the first wash moved ${(100 * r.moved).toFixed(2)}% of the pen's ink out of its cells, ${(100 * r.lost).toFixed(2)}% off the sheet (${when})`);
   fs.writeFileSync(path.join(out, 'ink-held.json'), JSON.stringify({ moved: r.moved, lost: r.lost, most: INK_MOVED_MOST, when }));
   if (r.moved > INK_MOVED_MOST) throw Error(`the first wash moved ${(100 * r.moved).toFixed(1)}% of the pen's ink (most ${100 * INK_MOVED_MOST}%): the pen was not set before the washes (--inkfast) or was still wet`);
@@ -256,21 +267,21 @@ const checkInkHeld = when => {
 // over them has dried, how much of them it moved out of their cells is recorded (drawing-phases-held.jsonl) for the
 // drawing harness, as the first wash's is (graphite-held.json, ink-held.json)
 let PHASE_HELD = null;
-const heldChannels = th => [ctx.GRAPHITE ? ['graphite', ctx.GRAPHITE_AT] : null, ['ink', PIGS.length]].filter(c => c && th[c[1]]);
-ctx.onDrawingPhase = k => { const th = thickness(ctx.sheet, { channels: drawHeldChannelList() }); PHASE_HELD = { k, before: heldChannels(th).map(([name, j]) => [name, j, Float32Array.from(th[j])]) }; };
+const mediumOf = j => (ctx.GRAPHITE && j === ctx.GRAPHITE_AT ? 'graphite' : 'ink');
+ctx.onDrawingPhase = k => { PHASE_HELD = { k, hold: holdLines('phase', drawHeldChannelList()) }; };
 const readPhaseHeld = () => {
-  const channels = PHASE_HELD.before.filter(([, , before]) => before.some(v => v > 0)).map(([, j]) => j);
-  const th = channels.length ? thickness(ctx.sheet, { channels }) : [];
-  for (const [name, j, before] of PHASE_HELD.before) {
-    if (!before.some(v => v > 0)) continue;
-    const r = inkMoved(before, th[j]);
-    JSONL.append(path.join(out, 'drawing-phases-held.jsonl'), JSON.stringify({ phaseBeforeWash: PHASE_HELD.k, medium: name, moved: r.moved, lost: r.lost }) + '\n');
-    console.log(`drawing phase held: the washes after the phase before wash ${PHASE_HELD.k + 1} moved ${(100 * r.moved).toFixed(3)}% of the ${name} out of its cells`);
-  }
+  const { k, hold } = PHASE_HELD;
+  linesMoved(hold).forEach((r, c) => {
+    if (!r) return;
+    const name = mediumOf(hold.channels[c]);
+    JSONL.append(path.join(out, 'drawing-phases-held.jsonl'), JSON.stringify({ phaseBeforeWash: k, medium: name, moved: r.moved, lost: r.lost }) + '\n');
+    console.log(`drawing phase held: the washes after the phase before wash ${k + 1} moved ${(100 * r.moved).toFixed(3)}% of the ${name} out of its cells`);
+  });
   PHASE_HELD = null;
 };
 if (ctx.RESUMING && ctx.DRAWING_PHASE_RUN) ctx.DRAWING_PHASE_RUN.resumeFrom(ctx.DRAWING_PHASES.layerStart[L_START]);
-let PASS_DELIVERY_BEFORE = ctx.VALUE_PLAN ? thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length).map(a => a.slice()) : null;
+// a GPU sheet keeps the thickness on the GPU and sends back only the cells that changed (GpuLink.deliveryCells)
+let PASS_DELIVERY_BEFORE = !ctx.VALUE_PLAN ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'pass', PIGS.map((_, j) => j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length).map(a => a.slice());
 for (let L = L_START; L < ctx.layers.length; L++) {
   const layer = ctx.layers[L];
   if (layer._sitting && (L === L_START || ctx.layers[L - 1]._sitting !== layer._sitting)) {
@@ -314,7 +325,8 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // The passage as a field over the whole sheet, unpacked once. It is held as a label in its pass's own field, and
   // asking for it inside a loop would unpack it on every read.
   let MASK = sh.mask;
-  const WASH_BEFORE = sh._valuePlan ? thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length).map(a=>a.slice()) : null;
+  // a GPU sheet keeps the thickness at the passage's start on the GPU (GpuLink.thicknessKeep) and sums the delivery there
+  const WASH_BEFORE = !sh._valuePlan ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'wash', PIGS.map((_,j)=>j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length).map(a=>a.slice());
   ctx.WASH_RECEIPT = WASH_BEFORE ? { brushReleasedPigment: PIGS.map(()=>0), waterBrushPigmentChange:PIGS.map(()=>0), pigmentStrokes: 0, waterStrokes:0 } : null;
   const MB = sh._mbox = sh.box ?? sh._mbox ?? maskBox(MASK); // the loops below (and the ledger update that follows the pass) stay inside the passage's rows and columns
   if (process.env.FW_DUMP && L < 3) { const g = Buffer.alloc(n), bm = brushMask(sh); for (let i = 0; i < n; i++) g[i] = MASK[i] ? 255 : bm[i] ? 128 : 0; fs.mkdirSync(process.env.FW_DUMP, { recursive: true }); await sharp(g, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(process.env.FW_DUMP, `L${L + 1}-v${layer.value}-p${layer.pigment}-s${layer.shapes.indexOf(sh)}.png`)); }
@@ -555,7 +567,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     // as a named passage material always had: wetted at 0.55 over the shape if it is not moist, never lane by lane at a full load
     const ownBed = Boolean(sh._valuePlan?.passageMaterial) || (Boolean(sh._valuePlan) && sh._valuePlan.move === 'wet on wet');
     const shapeCells = sh._valuePlan?.passageMaterial?.move === 'wet on wet' || (ownBed && sh._valuePlan.move === 'wet on wet') ? up(MASK).reduce((a, v, i) => (v && !ctx.sheet.resist?.[i] && a.push(i), a), []) : null;
-    const shapePaper = shapeCells?.length ? measurePaper(ctx.sheet, shapeCells, SPEED_PAPER) : null;
+    const shapePaper = shapeCells?.length ? measurePaper(ctx.sheet, shapeCells) : null;
     const chargeOnWetHost = sh._valuePlan?.kind === 'charge' && Boolean(sh._valuePlan?.dampParent) && Boolean(shapePaper) && shapePaper.moistShare >= 0.5;
     const needPrewet = !chargeOnWetHost && (!shapePaper || shapePaper.moistShare < 0.7);
     // the water goes down with the brush that lays the paint (a wash plan's lanes are rounds): a flat, square across its
@@ -819,27 +831,29 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   }
   if (false) throw new Error('--bookfollow was removed with the per-cell follow pressure (anti-cheat rules)');
   if (WASH_BEFORE) {
-    const after = thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length);
-    const receipt = { intent: sh._valuePlan.id, pass: L+1, thing: sh._valuePlan.thing, move: sh._valuePlan.move,
-      ...washDelivery(WASH_BEFORE,after,MASK,sh.mix,{width:W2,scale:SC,share:sh.laidShare??1}),
-      ...ctx.WASH_RECEIPT, units:'sheet pigment cell-depth; brush reservoir deltas converted to the same units',overlapDivisor:sh._cover, calibration:sh._gcal, paper:measurePaperDry(ctx.sheet) };
-    JSONL.append(path.join(out,'wash-delivery.jsonl'),JSON.stringify(receipt)+'\n');
+    const head = { intent: sh._valuePlan.id, pass: L+1, thing: sh._valuePlan.thing, move: sh._valuePlan.move }, mask = MASK.slice(), mix = sh.mix, share = sh.laidShare ?? 1;
+    const tail = { ...ctx.WASH_RECEIPT, units:'sheet pigment cell-depth; brush reservoir deltas converted to the same units',overlapDivisor:sh._cover, calibration:sh._gcal, paper:measurePaperDry(ctx.sheet) };
     // At each natural dry, measure the region again. Shared pigments from later
     // washes are explicitly a regional balance, not invented provenance.
-    (ctx.WASH_DRY_PENDING??=[]).push({intent:receipt.intent,mask:MASK.slice(),mix:sh.mix,share:sh.laidShare??1,
-      before:receipt.priorFootprintPigment,cells:receipt.cells});
+    const pending = {intent:head.intent,mask,mix,share,before:null,cells:null}; (ctx.WASH_DRY_PENDING??=[]).push(pending);
+    const receive = delivered => {
+      const receipt = { ...head, ...delivered, ...tail };
+      JSONL.append(path.join(out,'wash-delivery.jsonl'),JSON.stringify(receipt)+'\n');
+      pending.before = receipt.priorFootprintPigment; pending.cells = receipt.cells;
+    };
+    // a GPU sheet sums it there and the receipt is written when the sums are back (GpuLink.later)
+    if (WASH_BEFORE === 'gpu') ctx.sheet._gpu.deliveries(ctx.sheet, { before: 'wash', masks: [mask], SC, w: W2 / SC, channels: PIGS.map((_,j)=>j), drop: true }, ([d]) => receive(washDeliveryOf(d, mix, share)));
+    else receive(washDelivery(WASH_BEFORE, thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length), mask, mix, {width:W2,scale:SC,share}));
     ctx.WASH_RECEIPT=null;
   }
   if(geometry){geometry.brushDone=true;geometry.capture('after brush');}
   }
   if (PASS_DELIVERY_BEFORE && layer.shapes.length) {
-    const passAfter = thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length);
     const passId = layer.shapes[0]?._valuePlan?.id ?? `pass-${L + 1}`;
-    const delivery = deliveryRecord(passId, PASS_DELIVERY_BEFORE, passAfter);
-    if (delivery.cells.length) {
-      JSONL.append(path.join(out, 'passage-delivery.jsonl'), JSON.stringify({ ...delivery, cells: [...delivery.cells], deposits: delivery.deposits.map(a => Array.from(a)) }) + '\n');
-    }
-    PASS_DELIVERY_BEFORE = passAfter.map(a => a.slice());
+    const record = delivery => { if (delivery.cells.length) JSONL.append(path.join(out, 'passage-delivery.jsonl'), JSON.stringify({ ...delivery, cells: [...delivery.cells], deposits: delivery.deposits.map(a => Array.from(a)) }) + '\n'); };
+    if (PASS_DELIVERY_BEFORE === 'gpu') ctx.sheet._gpu.deliveryCells(ctx.sheet, 'pass', PIGS.map((_, j) => j), d => record({ id: passId, ...d }));
+    else { const passAfter = thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length); record(deliveryRecord(passId, PASS_DELIVERY_BEFORE, passAfter)); PASS_DELIVERY_BEFORE = passAfter.map(a => a.slice()); }
+    ctx.sheet._gpu?.collect();
   }
   colourMass('after-brush', {pass:L+1});
   ctx.WET_TRACE?.boundary('end', { pass: L + 1, value: layer.value });
@@ -886,11 +900,16 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   else if (!layer._sitting && layer.shapes.some(sh => sh.dryAfter)) clock('dry', () => dry(ctx.sheet, 3000, O, { levelMax: 90, dt: 6, ...watch }));
   const checkpointPaper = measurePaperDry(ctx.sheet);
   if(checkpointPaper.dry&&ctx.WASH_DRY_PENDING?.length){
-    const held=thickness(ctx.sheet,{channels:PIGS.map((_,j)=>j)}),pending=ctx.WASH_DRY_PENDING;
-    for(const r of pending){const pigment=PIGS.map(()=>0);let coveredCells=0;
-      for(let q=0;q<N2;q++){const i=Math.floor(Math.floor(q/W2)/SC)*w+Math.floor(q%W2/SC);if(!r.mask[i])continue;let total=0;for(let j=0;j<PIGS.length;j++){const v=held[j][q];pigment[j]+=v;total+=v;}if(total>0)coveredCells++;}
-      JSONL.append(path.join(out,'wash-dry-delivery.jsonl'),JSON.stringify({intent:r.intent,pass:L+1,cells:r.cells,coveredCells,commandedPigment:r.mix.map(v=>v*r.cells*r.share),dryFootprintPigment:pigment,netSincePassageStart:pigment.map((v,j)=>v-r.before[j]),meaning:'regional pigment on the next naturally dry sheet; includes overlapping passages, not per-command provenance'})+'\n');
-    }ctx.WASH_DRY_PENDING=[];
+    const pending=ctx.WASH_DRY_PENDING,channels=PIGS.map((_,j)=>j),pass=L+1;
+    const write=totals=>{for(const [ri,r] of pending.entries()){const {pigment,coveredCells}=totals[ri];
+      JSONL.append(path.join(out,'wash-dry-delivery.jsonl'),JSON.stringify({intent:r.intent,pass,cells:r.cells,coveredCells,commandedPigment:r.mix.map(v=>v*r.cells*r.share),dryFootprintPigment:pigment,netSincePassageStart:pigment.map((v,j)=>v-r.before[j]),meaning:'regional pigment on the next naturally dry sheet; includes overlapping passages, not per-command provenance'})+'\n');
+    }};
+    // a GPU sheet sums the regions where its layers are, behind the painting (the receipts they need come back first);
+    // the CPU sheet adds up its own copy
+    if(ctx.sheet._gpu)ctx.sheet._gpu.deliveries(ctx.sheet,{masks:pending.map(r=>r.mask),SC,w,channels},ds=>write(ds.map(d=>({pigment:d.inside,coveredCells:d.covered}))));
+    else{const held=thickness(ctx.sheet,{channels});write(pending.map(r=>{const pigment=PIGS.map(()=>0);let coveredCells=0;
+      for(let q=0;q<N2;q++){const i=Math.floor(Math.floor(q/W2)/SC)*w+Math.floor(q%W2/SC);if(!r.mask[i])continue;let total=0;for(let j=0;j<PIGS.length;j++){const v=held[j][q];pigment[j]+=v;total+=v;}if(total>0)coveredCells++;}return {pigment,coveredCells};}));}
+    ctx.WASH_DRY_PENDING=[];
   }
   const checkpoint = studyCheckpoint(layer, nextLayer, checkpointPaper, { pass: L + 1, expectedDry: !sessionNext && !nextLiftWet && !wetInto && (endOfValue || nextOther) });
   if (layer._sitting && checkpoint.boundary) JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: checkpoint.event, sitting: layer._sitting, pass: L + 1, paper: checkpointPaper }) + '\n');
@@ -908,7 +927,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
       for (let j = 0; j < P; j++) expected[i * P + j] += mix[j] * share * dose;
     }
   }
-  if(ctx.VALUE_PLAN&&checkpoint.image){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:checkpoint.image,imageMeaning:checkpoint.imageMeaning,paper:checkpointPaper,preview:checkpoint.preview,previewMeaning:'reconstructed preview: generated relief, grain and subcell spread; not native brush delivery evidence'})+'\n');fs.writeFileSync(path.join(out,'value-executed-counts.json'),JSON.stringify({scope:'all actual value-pass stroke calls and summed observed footprint contact cells; includes clean water and finite reloads',bands:VALUE_COUNTS,total:VALUE_COUNTS.reduce((a,b)=>({strokes:a.strokes+b.strokes,contacts:a.contacts+b.contacts}),{strokes:0,contacts:0})},null,2));const bandRgb=Buffer.from(render());PENDING_IO.push(sharp(bandRgb,{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,checkpoint.image)));const bandSub=Math.round(num('subgrid',0))>=2&&INKRES?INKRES.N:Math.round(num('subgrid',0));if(bandSub>=2&&CP_MM){const FW=W2*bandSub,FH=H2*bandSub,FN=FW*FH,sheetLayers=layersOf(ctx.sheet),gain=SUBCELL_GAIN*num('subgridgain',1);const subRes=AUX_GPU?await (async()=>{const fg=await finishReliefAndGrainGpu(AUX_GPU.device,FW,FH,CP_MM/bandSub,bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'});return renderSubgridLayersGpu({device:AUX_GPU.device,sheetLayers,pigments:SHEET_PIGS,paper:ctx.sheet.paper,heightFine:fg.height,deltaZFine:fg.deltaZ,paperRGB,shade:SHADE,W2,H2,N:bandSub,gain,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})():(()=>{const hF=paperRelief(FW,FH,CP_MM/bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'}).height,spread=subcellSpread(SHEET_PIGS,ctx.sheet.paper,bandSub,{gain}),fbase=new Uint8Array(FN*3),p0=paperRGB[0],p1=paperRGB[1],p2=paperRGB[2],s0=1-SHADE;for(let i=0;i<FN;i++){const sh=s0+SHADE*hF[i],o=i*3,r=p0*sh,g=p1*sh,b=p2*sh;fbase[o]=Math.round(r>255?255:r);fbase[o+1]=Math.round(g>255?255:g);fbase[o+2]=Math.round(b>255?255:b);}return renderSubgridLayers({sheetLayers,spread,pigments:SHEET_PIGS,fbase,W2,H2,N:bandSub,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})();if(subRes?.fine){const fineOut=INKRES?INKRES.composeFine(subRes.fine):subRes.fine;PENDING_IO.push(sharp(Buffer.from(fineOut),{raw:{width:FW,height:FH,channels:3}}).jpeg({quality:92}).toFile(path.join(out,checkpoint.preview)));}}}
+  if(ctx.VALUE_PLAN&&checkpoint.image){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:checkpoint.image,imageMeaning:checkpoint.imageMeaning,paper:checkpointPaper,preview:checkpoint.preview,previewMeaning:'reconstructed preview: generated relief, grain and subcell spread; not native brush delivery evidence'})+'\n');fs.writeFileSync(path.join(out,'value-executed-counts.json'),JSON.stringify({scope:'all actual value-pass stroke calls and summed observed footprint contact cells; includes clean water and finite reloads',bands:VALUE_COUNTS,total:VALUE_COUNTS.reduce((a,b)=>({strokes:a.strokes+b.strokes,contacts:a.contacts+b.contacts}),{strokes:0,contacts:0})},null,2));const bandRgb=Buffer.from(render());PENDING_IO.push(sharp(bandRgb,{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,checkpoint.image)));const bandSub=Math.round(num('subgrid',0))>=2&&INKRES?INKRES.N:Math.round(num('subgrid',0));if(bandSub>=2&&CP_MM){const FW=W2*bandSub,FH=H2*bandSub,FN=FW*FH,gain=SUBCELL_GAIN*num('subgridgain',1);const subRes=ctx.sheet._gpu?ctx.sheet._gpu.finish(ctx.sheet,{N:bandSub,gain,shade:SHADE,paperRGB,relief:{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold',mm:CP_MM},wantCoarse:false,ink:INKRES&&bandSub===INKRES.N?INKRES.version():null}):(()=>{const sheetLayers=layersOf(ctx.sheet);const hF=paperRelief(FW,FH,CP_MM/bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'}).height,spread=subcellSpread(SHEET_PIGS,ctx.sheet.paper,bandSub,{gain}),fbase=new Uint8Array(FN*3),p0=paperRGB[0],p1=paperRGB[1],p2=paperRGB[2],s0=1-SHADE;for(let i=0;i<FN;i++){const sh=s0+SHADE*hF[i],o=i*3,r=p0*sh,g=p1*sh,b=p2*sh;fbase[o]=Math.round(r>255?255:r);fbase[o+1]=Math.round(g>255?255:g);fbase[o+2]=Math.round(b>255?255:b);}return renderSubgridLayers({sheetLayers,spread,pigments:SHEET_PIGS,fbase,W2,H2,N:bandSub,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})();if(subRes?.fine){const fineOut=INKRES&&!ctx.sheet._gpu?INKRES.composeFine(subRes.fine):subRes.fine;PENDING_IO.push(sharp(Buffer.from(fineOut),{raw:{width:FW,height:FH,channels:3}}).jpeg({quality:92}).toFile(path.join(out,checkpoint.preview)));}}}
   // Nothing after a pass reads its passages again (the ledger holds what it laid), so its sheet-sized fields are freed.
   SCRIPT_CHECK?.queue(layer);
   for (const sh of layer.shapes) { sh.mask = null; sh.graded = null; sh._prewet = null; sh._brushMask = null; sh.ids = null; }
@@ -942,6 +961,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
 }
 // the drawing's phases due after the last wash (detail no wash claims, a stage the plan does not have), then the record
 if (ctx.DRAWING_PHASE_RUN) { await ctx.DRAWING_PHASE_RUN.finish(); ctx.DRAWING_PHASE_RUN.write(); }
+ctx.sheet._gpu?.collect(true); // the passages' delivery logs still on their way
 if (PHASE_HELD) { clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 })); if (PHASE_HELD.k < Infinity) readPhaseHeld(); else PHASE_HELD = null; }
 // a painting of one pass never reached a second dry sheet: the drawing's hold is read on the finished sheet, dried
 if ((INK_HOLD && !INK_HOLD.checked) || (GRAPHITE_HOLD && !GRAPHITE_HOLD.checked)) { clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 })); checkInkHeld('the finished sheet, dried'); }

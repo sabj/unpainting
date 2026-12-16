@@ -76,16 +76,10 @@ test('plane aliases to retained layers or live reservoirs are never detached',()
  sheet.layers[0][0][100]=.5;assert.equal(sheet.layers[1][0][100],.5);
 });
 
-import { fixedBedLower } from './fixed-bed.mjs';
 import { attachGpu } from './gpu/link.mjs';
 import { step, dry, DEFAULTS as SHEET_DEFAULTS } from './sheet.mjs';
 // the GPU sheet has no pinned-edge feed (src/physics/edge-feed.mjs) and refuses one; these tests run both sheets without it
 const DEFAULTS = { ...SHEET_DEFAULTS, edgeEvap: 0 };
-test('fixed-bed rebuild reads cropped planes without losing support',()=>{
- const sheet=setup(),before=fixedBedLower(sheet);
- compactLowerLayers(sheet);
- assert.deepEqual(fixedBedLower(sheet),before);
-});
 test('GPU uploads, fixation and reads match with cropped lower planes', {timeout:120000},t=>{
  const run=compact=>{
   const sheet=setup(),O={...DEFAULTS,fixedBed:1};

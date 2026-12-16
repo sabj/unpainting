@@ -14,7 +14,7 @@ import {availableParallelism} from 'node:os';
 import {DEFAULT_SHEET_MM} from '../../physics/sheet-size.mjs';
 import {finalWidthOf, mmSpacingDefault, dabSpacingFactor} from '../../planner/config/look-scale.mjs';
 import {nativeBodyCadence} from '../runtime.mjs';
-import {nativePaintMode, nativeUploadPolicy, nativeEdgeLagPolicy} from '../runtime.mjs';
+import {nativePaintMode, nativeEdgeLagPolicy} from '../runtime.mjs';
 import {measurePaper as physicalMeasurePaper} from '../../planner/washes/wetdry.mjs';
 import {codeHash, digest} from '../../planner/config/run-cache.mjs';
 import {setPaperStore} from '../../physics/paper.mjs';
@@ -60,7 +60,6 @@ const { ENTRY_FILE } = ctx;
 // GPU paths default on for painter runs; set 0 to turn one off.
 // The defaults live here because generic dry() callers may depend on synchronous counts.
 process.env.GPU_RESIDENT ??= '1';
-process.env.GPU_COMPOSITE ??= '1';
 process.env.GPU_ASYNC_DRY ??= '1';
 
 const argv0 = process.argv.slice(2);
@@ -101,9 +100,7 @@ const optTrack = {
 };
 const NATIVE_PAINT_MODE = nativePaintMode(opt('mode', 'fast'));
 // Reuse the tracked, exact CPU fallback transfer path independently of Fast physics.
-const SPEED_TRANSFERS = num('speedtransfers', 1) > 0;
 // Exact CPU and GPU speed switches (SPEED2, SPEED3): byte-identical paintings, on by default; pass 0 to disable each.
-const SPEED_PAPER = num('speedpaper', 1) > 0;
 const SPEED_CONTACT = num('speedcontact', 1) > 0;
 const SPEED_VALUE_CACHE = num('speedvaluecache', 1) > 0;
 const SPEED_COVERAGE = num('speedcoverage', 1) > 0;
@@ -112,28 +109,17 @@ const SPEED_FLOW_RECT = num('speedflowrect', 1) > 0;
 setFlowRectangle(SPEED_FLOW_RECT, num('speedprofile', 0) > 0 ? ({ milliseconds }) => SPEED_PROFILE?.add('painting:flow-field', milliseconds) : null);
 const SPEED_FILM = num('speedfilm', 1) > 0;
 const SPEED_UNIFORM_PAPER = num('speeduniformpaper', 1) > 0;
-const measurePaper = (target, cells, paperOnly = false, options = {}) => physicalMeasurePaper(target, cells, paperOnly, { uniform: SPEED_UNIFORM_PAPER, ...options });
+const measurePaper = (target, cells, options = {}) => physicalMeasurePaper(target, cells, { uniform: SPEED_UNIFORM_PAPER, ...options });
 const liftResist = target => {
   const started = performance.now();
   try { return physicalLiftResist(target, { byPlane: SPEED_FILM }); }
   finally { SPEED_PROFILE?.add('painting:film-removal', performance.now() - started); }
 };
 const VALUE_CONTACT_WORK = new ContactWorkspace();
-const SPEED_GPU_OPTICS = num('speedopticalgpu', 0) > 0;
-if (SPEED_TRANSFERS) process.env.GPU_DEMAND_READBACK ??= 'fast';
-const NATIVE_UPLOAD_POLICY = nativeUploadPolicy(NATIVE_PAINT_MODE.mode, process.env.GPU_DIRTY_UPLOAD);
-if (SPEED_TRANSFERS && process.env.GPU_DIRTY_UPLOAD == null) {
-  Object.assign(NATIVE_UPLOAD_POLICY, { value: '1', enabled: true, selection: 'speed-transfer-default' });
-}
-process.env.GPU_DIRTY_UPLOAD ??= NATIVE_UPLOAD_POLICY.value;
 process.env.GPU_EDGE_LAG = nativeEdgeLagPolicy(NATIVE_PAINT_MODE.mode).value;
-NATIVE_PAINT_MODE.uploadPolicy = NATIVE_UPLOAD_POLICY;
 // --video 0|1: 0 keeps stage images and passage checkpoints; 1 retains and encodes the film. Default 1.
 const OUTPUT_VIDEO = num('video', 1);
 if (![0,1].includes(OUTPUT_VIDEO)) throw Error('--video takes 0 or 1');
-// Diagnostic counters preserve dispatch ordering; GPU times are sampled, not serialized.
-process.env.GPU_FUSE_WETSCAN = String(num('speedscan', 1));
-process.env.GPU_EDGE_PINGPONG = String(num('speededge', 1));
 // 1: fused single-workgroup wet frontier; 0: parallel three-dispatch build.
 // Both construct the same active tile set and retain the same cell arithmetic.
 process.env.GPU_SPARSE_ALL = String(num('speedfrontier', 1));
@@ -224,14 +210,8 @@ if (RUN_CACHE.enabled) setPaperStore(diskPaperStore(RUN_CACHE.dir, codeHash(root
 const holdInk = () => opt('drawing','first') !== 'none' && ['inkdarkcap','inkwidthfloor','inkdarkmatch'].some(k => num(k,0)>0)
   ? holdInkLines({ opt, num, image: ("" || opt('drawingguide','')) ? path.resolve(root, "" || opt('drawingguide','')) : null, targetW: srcMeta.width, root, out, sheetMm: num('sheetmm', DEFAULT_SHEET_MM), log: console.log }) : null;
 
-process.env.GPU_DEMAND_READBACK ??= NATIVE_PAINT_MODE.mode==='fast'?'fast':'0';
 process.env.GPU_SIGNED_ZERO ??= NATIVE_PAINT_MODE.mode==='fast'?'ignore':'exact';
-const FAST_PAPER_OBSERVE=NATIVE_PAINT_MODE.mode==='fast'?1:0;
-if(![0,1].includes(FAST_PAPER_OBSERVE))throw Error('--fastpaperobserve takes 0 or 1');
-const PAPER_OBSERVE_POLICY={requested:FAST_PAPER_OBSERVE,enabled:NATIVE_PAINT_MODE.mode==='fast'&&FAST_PAPER_OBSERVE===1&&process.env.GPU_PAPER_OBSERVE!=='0',scope:'fresh regional W/s plus wet-recipient M observation only; pigment/layer freshness independent; CPU stroke/demand windows use original full observation'};
-process.env.GPU_PAPER_OBSERVE=PAPER_OBSERVE_POLICY.enabled?'1':'0';NATIVE_PAINT_MODE.paperObservation=PAPER_OBSERVE_POLICY;
-NATIVE_PAINT_MODE.syncPolicy={demand:process.env.GPU_DEMAND_READBACK,paperObservation:PAPER_OBSERVE_POLICY.enabled,frames:!FRAME_POLICY.all?'completed passage checkpoints at 10/25/50/75/100 percent and every completed value band; first wash and other stages retained':NATIVE_PAINT_MODE.mode==='fast'?'completed paint boundary every fourth pass and every completed value band; other stages retained; no within-stroke snapshots':'full existing cadence',optical:NATIVE_PAINT_MODE.mode==='fast'||SPEED_GPU_OPTICS?'GPU optical RGB for frame and density feedback':'CPU composite',mask:NATIVE_PAINT_MODE.mode==='fast'?'tracked section CPU uploads retain brush/wet/top pigment lanes; other demand uploads retain all lanes; signed zero conservative':'original'};
-fs.writeFileSync(path.join(out,'native-paper-observation.json'),JSON.stringify(PAPER_OBSERVE_POLICY,null,2));
+NATIVE_PAINT_MODE.syncPolicy={frames:!FRAME_POLICY.all?'completed passage checkpoints at 10/25/50/75/100 percent and every completed value band; first wash and other stages retained':NATIVE_PAINT_MODE.mode==='fast'?'completed paint boundary every fourth pass and every completed value band; other stages retained; no within-stroke snapshots':'full existing cadence',optical:'GPU optical RGB for frame and density feedback'};
 fs.writeFileSync(path.join(out,'native-mode.json'),JSON.stringify(NATIVE_PAINT_MODE,null,2));
 const FAST_BODY_ENABLED=NATIVE_PAINT_MODE.mode==='fast'?1:0;
 if(![0,1].includes(FAST_BODY_ENABLED))throw Error('--fastbodycadence takes 0 or 1');
@@ -243,7 +223,6 @@ process.on('exit',()=>fs.writeFileSync(path.join(out,'native-body-cadence.json')
 
 console.log(`native paint mode: ${NATIVE_PAINT_MODE.mode}; ${NATIVE_PAINT_MODE.approximation}`);
 console.log(`drying pressure: ${PRESSURE_SOLVER === 'mg' ? 'multigrid-preconditioned CG' : 'IC(0) CG (UNPAINT_PRESSURE_SOLVER=ic)'}, relative residual 1e-11 (src/physics/drying-pressure.mjs)`);
-console.log(`native tracked CPU upload: ${NATIVE_UPLOAD_POLICY.value}; ${NATIVE_UPLOAD_POLICY.selection}`);
 if (PIPELINE) fs.writeFileSync(path.join(out, 'pipeline-plan.json'), JSON.stringify({plan:PIPELINE, overrides:argv0},null,2));
 const VALUE_CONFIG = opt('valueplan','') ? JSON.parse(fs.readFileSync(path.resolve(root,opt('valueplan','')))) : null;
 // value plan keys nothing reads are logged and exit 3 like unused options (src/planner/config/plan-keys.mjs); --allowunusedplan 1 allows them
@@ -358,9 +337,9 @@ const PALETTE_FROM_FILE = opt('palettefrom', '') && fs.existsSync(path.resolve(r
 SPEED_PROFILE?.add('setup:paper-and-cache-key', performance.now() - paperSetupStarted);
 const paletteFitStarted = performance.now();
 Object.assign(ctx, { LINE_SOURCE, RUN_METHODS, MEDIUM_DECISION, SUBJECT_MEDIUM, argv0, argv, PIPELINE, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num,
-  optTrack, NATIVE_PAINT_MODE, SPEED_TRANSFERS, SPEED_PAPER,
+  optTrack, NATIVE_PAINT_MODE,
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_COVERAGE, SPEED_UNIFORM_PAPER, measurePaper, liftResist,
-  VALUE_CONTACT_WORK, SPEED_GPU_OPTICS, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out,
+  VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out,
   CODE_STATE, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, holdInk, FAST_BODY_ENABLED,
   FAST_BODY_SPACING, BODY_CADENCE_RECORD, VALUE_CONFIG, VALUE_COUNTS,
   SOFT_WET_MM, WASH_SESSION, WALL_PHASES,

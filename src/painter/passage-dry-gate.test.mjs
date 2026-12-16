@@ -27,7 +27,7 @@ function layPassage(sheet, ys, { texture = false, own = new Set(), mode = 'fast'
     const before = passageSeam(sheet, own, cells, neighbors);
     const g = wetOnDryGate({ mode, cells, neighbors, own: { has: i => own.has(i) }, texture, observeCells: [...cells, ...neighbors],
       passage: passage.start ? { start: true, reach: passageReach(sheet.clip, W, H) } : { start: false, reach: passageReach(sheet.clip, W, H) },
-      measure: cs => measurePaper(sheet, cs, false, { stats: 'gate' }), dry: () => { dry(sheet, 30000, O, { levelMax: 140, dt: 14 }); own.clear(); } });
+      measure: cs => measurePaper(sheet, cs, { stats: 'gate' }), dry: () => { dry(sheet, 30000, O, { levelMax: 140, dt: 14 }); own.clear(); } });
     passage.start = false;
     events.push({ lane: k, dried: g.dried, seamFilmBefore: before, seamFilmAt: passageSeam(sheet, own, cells, neighbors) });
     stroke(b, sheet, pts, { upright: 'sweep' });
@@ -61,7 +61,7 @@ test('Full checks a later hard edge against actual water even after the passage 
   const g = wetOnDryGate({ cells: contact.cells, neighbors: contact.neighborIndices,
     own: { has: () => false }, texture: false, observeCells: contact.cells,
     passage: { start: false, reach: pathsReach([lane(10), lane(40)], W, H) }, mode: 'full',
-    measure: cs => measurePaper(sheet, cs, false, { stats: 'gate' }),
+    measure: cs => measurePaper(sheet, cs, { stats: 'gate' }),
     dry: () => { dries++; dry(sheet, 30000, O, { levelMax: 140, dt: 14 }); } });
   assert.equal(g.dried, true); assert.equal(dries, 1); assert.equal(g.paper.dry, true);
 });
@@ -140,7 +140,7 @@ test('Fast: unclipped vectorPaths passage uses pathsReach: dries once before lan
     const g = wetOnDryGate({ mode: 'fast',
       cells: c.cells, neighbors: c.neighborIndices, own: { has: i => own.has(i) }, texture: false,
       observeCells: [...c.cells, ...c.neighborIndices], passage: { start: k === 0, reach },
-      measure: cs => measurePaper(sheet, cs, false, { stats: 'gate' }),
+      measure: cs => measurePaper(sheet, cs, { stats: 'gate' }),
       dry: () => { dry(sheet, 30000, O, { levelMax: 140, dt: 14 }); own.clear(); },
     });
     dried.push(g.dried);

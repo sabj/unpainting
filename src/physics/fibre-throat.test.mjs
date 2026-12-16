@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePaper } from './paper.mjs';
 import { fibreThroat, throatCorrelation } from './fibre-throat.mjs';
-import { paperPlanes } from './gpu/link.mjs';
+import { paperPlanes } from './gpu/stepfull.mjs';
 
 test('a flat fibre-free paper has no preferred entry pressure', () => {
   const w = 8, h = 8, z = new Float32Array(w * h);

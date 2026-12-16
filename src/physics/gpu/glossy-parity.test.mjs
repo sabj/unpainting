@@ -167,8 +167,8 @@ test('uploadTop and worker topUp never pass a SharedArrayBuffer-backed view to q
   GpuSheet.prototype.uploadTop.call(gpu, view);
   assert.deepEqual(calls, ['flush', 'write', 'opts']);
 
-  const workerSrc = readFileSync(new URL('./worker.mjs', import.meta.url), 'utf8');
-  assert.match(workerSrc, /case 'topUp':[\s\S]*gpu\.uploadTop\(layerData\.slice\(0, K \* n\)\)[\s\S]*gpu\.topMask\s*=\s*mask/);
+  // what the host leaves in shared memory is copied before the engine writes it to the GPU
+  assert.match(readFileSync(new URL('./node-host.mjs', import.meta.url), 'utf8'), /m\.op === 'topUp'\) m\.planes = layer\.slice\(\)/);
 
   const sectionWgsl = readFileSync(new URL('./section-brush-wgsl.mjs', import.meta.url), 'utf8');
   const markWetBody = sectionWgsl.match(/fn markWet\(t: u32\) \{[\s\S]*?\n\}/)?.[0] ?? '';

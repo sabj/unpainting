@@ -13,8 +13,7 @@ test('a section plan past 16 MiB drains the bounded queue using its captured pre
     const brush=createBrush({bristles:1,radius:1});dip(brush,{water:0,conc:[.1]});
     const words=16*1024**2/4,H0=64,HS=5,lanes=1,S0=H0+(lanes+1)*HS,F=new Float32Array(words);
     const plan={F,U:new Uint32Array(F.buffer),S0,SP:words-S0,H0,HS,lanes,K:1,n:1,x0:8,y0:8,x1:-1,y1:-1,wetRecorded:false};
-    const previous=process.env.GPU_SYNCSTROKES;process.env.GPU_SYNCSTROKES='0';
-    try{link.endSectionPlan(sheet,brush,plan,[0,0,8,8]);}finally{if(previous===undefined)delete process.env.GPU_SYNCSTROKES;else process.env.GPU_SYNCSTROKES=previous;}
+    link.endSectionPlan(sheet,brush,plan,[0,0,8,8]);
     assert.equal(detachedBytes,0);
     // only a plan budget past 16 MiB can queue more plan memory than the GPU holds at once
     assert.deepEqual(calls,budget>16?['idle']:[]);assert.equal(link.pendingPlanBytes,0);assert.equal(link.stats.planQueueFlushes,budget>16?1:undefined);

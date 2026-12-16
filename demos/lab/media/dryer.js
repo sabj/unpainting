@@ -1,8 +1,8 @@
 // The hair dryer as an instrument: warm air blown at the paper from a nozzle the pointer holds. Under the nozzle the water
 // on the paper and in its pores evaporates fast, falling off with distance from the middle of the airflow; and the airflow
 // pushes standing water, with the pigment suspended in it, away from the nozzle, so a wet bead can be chased across the
-// sheet as a real dryer chases it. Like the brush and the pen it works on the CPU copy of the sheet (worker.js touching()),
-// so the WebGPU sheet takes the same change as the CPU sheet. DOM free.
+// sheet as a real dryer chases it. The Lab blows on the GPU (src/physics/gpu/sheet-edits.mjs blow, with AIR); blow() here is
+// its reference, for the test that holds the two together. DOM free.
 //
 // Rates are per second of blowing; a stroke's points each count for TICK of it, and a held nozzle for HOLD each time the
 // page reports it still there, so the same path blows the same air whatever the frame rate.
@@ -12,6 +12,7 @@ const PORES = 1;    // and from the pores of damp paper
 const PUSH = 20;    // the share of standing water moved one cell outward per second, per pass, at the middle
 const PASSES = 4;   // passes per blow at 60 dpi: how many cells a bead can travel in one blow, so it runs ahead of the nozzle
 const FILM = 0.01;  // water thinner than this clings to the paper and is not pushed
+export const AIR = { EVAP, PORES, PUSH, FILM };
 
 /** A dryer whose airflow reaches `radius` sheet pixels; `res` is the sheet's resolution against the reference 60 dpi. */
 export function createDryer({ radius, res = 1 }) {

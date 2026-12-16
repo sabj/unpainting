@@ -11,7 +11,7 @@
 // once the device broke, the first error's text (UTF-8) from byte 4.
 //
 //   deviceHealth()                   a new shared state; link.mjs passes it to the GPU thread in workerData
-//   watchDevice(device, onBroken)    GPU thread (worker.mjs, batch-server.mjs): calls onBroken(text) once, on the first
+//   watchDevice(device, onBroken)    GPU thread (engine-core.mjs): calls onBroken(text) once, on the first
 //                                    uncaptured error or a loss that was not asked for. Returns { tick() }.
 //   markBroken(health, text)         GPU thread: records the first error; later ones keep the first text
 //   brokenReason(health)             the recorded text, or ''
@@ -54,10 +54,10 @@ const errorText = e => {
   return `${KINDS[type] ?? type}: ${String(err?.message ?? err).trim().split('\n')[0]}`;
 };
 
-export function watchDevice(device, onBroken, { fakeAfterOps = Number(process.env.GPU_FAKE_DEVICE_ERROR) || 0 } = {}) {
+export function watchDevice(device, onBroken, { fakeDeviceError = 0 } = {}) {
   let broken = false, ops = 0;
   const once = text => { if (broken) return; broken = true; onBroken(text); };
   device.addEventListener('uncapturederror', e => { e.preventDefault?.(); once(errorText(e)); });
   device.lost?.then(info => { if (info?.reason !== 'destroyed') once(`device lost (${info?.reason ?? 'unknown'}) ${info?.message ?? ''}`.trim()); });
-  return { tick() { if (fakeAfterOps > 0 && ++ops === fakeAfterOps) once(`synthetic device error on GPU message ${fakeAfterOps} (GPU_FAKE_DEVICE_ERROR)`); } };
+  return { tick() { if (fakeDeviceError > 0 && ++ops === fakeDeviceError) once(`synthetic device error on GPU message ${fakeDeviceError} (GPU_FAKE_DEVICE_ERROR)`); } };
 }

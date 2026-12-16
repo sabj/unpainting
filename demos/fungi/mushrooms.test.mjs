@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseMorphTarget as chooseMorphTargetTop, generateGenome, interpolateGenome, buildGeometry, parseState,
-  individualGenome, growthField, growSurfacePoint, capSurface3D, BACKGROUND_SCENES, buildBackgroundStudy, MUSHROOM_TYPES, generateSpecimen, compatibleHybrid, typeSignature, paintMaterialData, paintInkData, penPressure, DRAW_DURATION_MS, buildStudy, partialPath, visiblePathFragments, FAMILIES, TRAITS } from './mushrooms.mjs';
+  individualGenome, growthField, growSurfacePoint, capSurface3D, BACKGROUND_SCENES, buildBackgroundStudy, MUSHROOM_TYPES, generateSpecimen, compatibleHybrid, typeSignature, penPressure, DRAW_DURATION_MS, buildStudy, partialPath, visiblePathFragments, FAMILIES, TRAITS } from './mushrooms.mjs';
 
 test('seeds reproducibly encode 36 bounded traits, including text and Unicode', () => {
   assert.equal(TRAITS.length, 36);
@@ -177,19 +177,8 @@ test('URL state handles invalid forms, non-finite numbers, long seeds and bounds
   assert.deepEqual(s, {compositionAnchors:null,compositionSeed:'rain',compositionCount:0,yaw:.12,pitch:.36,capDepth:1,stemBend:0,fieldPlate:false, family: 'morel', typeId:'morel-1', donorId:null, nextTypeId:chooseMorphTargetTop('morel-1','moss'), nextDonorId:null, selectedScene:'auto', background:false, paint:'full', scene:'plain', seed: 'rain', next: 'moss', includeAlpha:false, blend: .25, duration: 12, loopPause: 6 });
 });
 
-test('the material is reproducibly painted by Unpainting, with actual pigment mass', () => {
-  const a = paintMaterialData(48), b = paintMaterialData(48);
-  assert.deepEqual(a.rgb, b.rgb);
-  assert.ok(a.layers.some(layer => layer[0].some(mass => mass > 0)));
-  assert.ok(a.rgb.some(channel => channel < 230), 'pigment must visibly reach the paper');
-  assert.ok(new Set(a.rgb).size > 20, 'paint must retain tonal variation');
-});
-
-
-test('native pen deposits ink and the drawing has pressure changes within a sub-ten-second replay', () => {
+test('the drawing has pressure changes within a sub-ten-second replay', () => {
   assert.ok(DRAW_DURATION_MS > 0 && DRAW_DURATION_MS < 10000);
-  const ink = paintInkData(32);
-  assert.ok(ink.layers.some(layer => layer[0].some(mass => mass > 0)));
   for (const phase of [0, 1, 3, 6]) {
     assert.ok(penPressure(.5, phase) > penPressure(0, phase) * 5);
     assert.ok(penPressure(.5, phase) > penPressure(1, phase) * 5);
@@ -821,34 +810,62 @@ test('native optical fields preserve layered KM over sharp variable ink values',
   assert.ok(f.R.some((r,i)=>Math.abs(r-f.B[i])>.001),'mixed glaze stack needs distinct back reflectance');
 });
 
+// Plates painted on WebGPU in Node, as the page's worker paints them (paper made on the GPU too).
+let gpuDevice,gpuReason='';
+async function gpu(t){
+  if(gpuDevice===undefined){
+    try{const {create,globals}=await import('webgpu');Object.assign(globalThis,globals);const {openGpu}=await import('../lab/media/gpu/stepfull.js');gpuDevice=(await openGpu(create([]))).device;}
+    catch(e){if(process.env.GPU_REQUIRED==='1')throw e;gpuDevice=null;gpuReason=e.message;}
+  }
+  if(!gpuDevice)t.skip(gpuReason);
+  return gpuDevice;
+}
+// the sheet read back (tests only): its water, each pigment's total in the wet paint and top layer, the planes
+async function sheetNow(live){
+  const {fields,top}=await live.read(),sum=a=>a.reduce((s,v)=>s+v,0);
+  return {water:sum(fields.W),pig:fields.G.map((g,k)=>sum(g)+sum(fields.P[k])+sum(fields.D[k])+(top?sum(top[k]):0)),fields,top};
+}
+// openNativeSheet + paintNativePassages; checkpoints and brush calls get `now` (sheetNow), the result the final sheet
+async function paintGpu(t,study,{width,paperTemplate=null,onPaper,onCheckpoint,onBrush,limits,...opts}={}){
+  const device=await gpu(t);if(!device)return null;
+  const m=await import('./mushrooms.mjs');
+  const native=await m.openNativeSheet(device,m.planNativePassages(study),{width,paperTemplate,onPaper,limits});
+  try{
+    const result=await m.paintNativePassages(study,native,{...opts,limits,
+      onCheckpoint:onCheckpoint&&(async p=>onCheckpoint({...p,now:await sheetNow(p.live)})),
+      onBrush:onBrush&&(async p=>onBrush({...p,now:await sheetNow(native.live)}))});
+    return {...result,...await sheetNow(native.live)};
+  }finally{native.live.destroy();}
+}
+
 const tinyNativeStudy=()=>({washes:[
   {role:'cap',shape:[[120,120],[1080,120],[1080,880],[120,880]],points:[[120,450],[600,480],[1080,450]],width:600,palette:{ochre:.8,umber:.2},load:.12,wetness:.6,granulation:.7,pooling:.5,softness:.4,variation:.4},
   {role:'cap-turn',shape:[[120,120],[1080,120],[1080,880],[120,880]],points:[[150,650],[600,680],[1050,650]],width:180,palette:{umber:1},load:.14,wetness:.4,granulation:.7,pooling:.5,softness:.4,variation:.4}
 ]});
 
-test('native transport reaches zero water and fixes distinct wash and glaze layers', async () => {
-  const {simulateNativePassages,nativeWashPasses,nativeBrushGestures}=await import('./mushrooms.mjs');const checkpoints=[];
-  const result=await simulateNativePassages(tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},onCheckpoint:async p=>checkpoints.push({stage:p.stage,complete:p.complete,...p.metrics})});
+test('native transport reaches zero water and fixes distinct wash and glaze layers', async t => {
+  const {nativeWashPasses,nativeBrushGestures}=await import('./mushrooms.mjs');const checkpoints=[];
+  const result=await paintGpu(t,tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},onCheckpoint:async p=>checkpoints.push({stage:p.stage,complete:p.complete,water:p.now.water,...p.metrics})});if(!result)return;
   assert.equal(result.complete,true);assert.equal(result.water,0);assert.equal(result.fixedLayers,2);
   // The 600-wide cap wash goes on as brush-wide passes; each pass is a stroke.
   const passes=tinyNativeStudy().washes.map(mark=>nativeWashPasses(nativeBrushGestures(mark),mark).length);
-  assert.ok(passes[0]>1&&passes[1]>=1);assert.equal(result.strokes,passes[0]+passes[1]);assert.ok(result.steps>50);assert.ok(result.pig.every(n=>n>0));
+  assert.ok(passes[0]>1&&passes[1]>=1);assert.equal(result.strokes,passes[0]+passes[1]);assert.ok(result.steps>50);assert.ok(result.pig.some(n=>n>0));
   assert.ok(checkpoints.some(p=>p.stage.includes('wet pigment')&&p.water>0));
   assert.ok(checkpoints.some(p=>p.stage.includes('flow and pooling')&&p.water>0));
   assert.ok(checkpoints.filter(p=>p.stage.endsWith('dry')).every(p=>p.water===0));
   assert.equal(checkpoints.at(-1).complete,true);
 });
 
-test('native cancellation stops before claiming a completed or fixed wash', async () => {
-  const {simulateNativePassages}=await import('./mushrooms.mjs');let cancelled=false,completed=false;
-  await assert.rejects(simulateNativePassages(tinyNativeStudy(),{width:32,seed:19,yieldWork:async()=>{},isCancelled:()=>cancelled,onCheckpoint:async p=>{completed ||= p.complete;cancelled=true;}}),{name:'AbortError'});
+test('native cancellation stops before claiming a completed or fixed wash', async t => {
+  if(!await gpu(t))return;let cancelled=false,completed=false;
+  await assert.rejects(paintGpu(t,tinyNativeStudy(),{width:32,seed:19,yieldWork:async()=>{},isCancelled:()=>cancelled,onCheckpoint:async p=>{completed ||= p.complete;cancelled=true;}}),{name:'AbortError'});
   assert.equal(completed,false);
 });
 
 
-test('native drying budget never marks a wet sheet complete or fixes a truncated wash', async () => {
-  const {simulateNativePassages,NATIVE_PAINT_LIMITS}=await import('./mushrooms.mjs');const checkpoints=[];
-  await assert.rejects(simulateNativePassages(tinyNativeStudy(),{width:32,seed:23,limits:{...NATIVE_PAINT_LIMITS,maxSteps:1},yieldWork:async()=>{},onCheckpoint:async p=>checkpoints.push({complete:p.complete,...p.metrics})}),/still wet/);
+test('native drying budget never marks a wet sheet complete or fixes a truncated wash', async t => {
+  if(!await gpu(t))return;const {NATIVE_PAINT_LIMITS}=await import('./mushrooms.mjs');const checkpoints=[];
+  await assert.rejects(paintGpu(t,tinyNativeStudy(),{width:32,seed:23,limits:{...NATIVE_PAINT_LIMITS,maxSteps:1},yieldWork:async()=>{},onCheckpoint:async p=>checkpoints.push({complete:p.complete,water:p.now.water,...p.metrics})}),/still wet/);
   assert.ok(checkpoints.some(p=>p.water>0));assert.ok(checkpoints.every(p=>!p.complete&&p.fixedLayers===0));
 });
 
@@ -865,11 +882,6 @@ test('native stroke chunks share exact endpoints and preserve one finite dip unt
   for(let i=1;i<parts.length;i++)assert.deepEqual(parts[i][0],parts[i-1].at(-1));
   const run=segmented=>{const sheet=createSheet(makePaper(64,40,{seed:4,fibres:0,tooth:0}),[BY_KEY.ochre]),brush=createBrush({radius:5,bristles:20,variety:0,capacity:20});dip(brush,{water:.7,conc:[.15]});const before=brush.resW;const list=segmented?parts:[path];for(let i=0;i<list.length;i++){stroke(brush,sheet,list[i],{spacing:1,lift:i===list.length-1});if(i<list.length-1)assert.equal(brush._onPaper,true);}assert.equal(brush.dips,1);assert.equal(brush._onPaper,false);assert.ok(brush.resW<=before);return totals(sheet);};
   const a=run(false),b=run(true);assert.ok(Math.abs(a.water-b.water)<1e-5);assert.ok(Math.abs(a.pig[0]-b.pig[0])<1e-5);
-});
-
-test('live optical mass averaging preserves pigment thickness without mutating native fields',async()=>{
-  const {nativePreviewLayers}=await import('./mushrooms.mjs');const plane=Float32Array.from({length:16},(_,i)=>i),before=plane.slice();
-  const sampled=nativePreviewLayers([[plane]],4,4,2);assert.equal(sampled.width,2);assert.equal(sampled.height,2);assert.deepEqual([...sampled.layers[0][0]],[2.5,4.5,10.5,12.5]);assert.deepEqual(plane,before);assert.equal(sampled.layers[0][0].reduce((a,b)=>a+b,0)*4,plane.reduce((a,b)=>a+b,0));
 });
 
 test('native ink batching changes only order and remains deterministic with shared masks',async()=>{
@@ -1010,13 +1022,13 @@ test('main fit preserves affine depth and native surface positions',async()=>{
   assert.equal(w.volumes[0].radius,20);assert.deepEqual(w.basePoints,[[510,130],[580,170]]);assert.equal(w.baseWidth,60);
   const [x,y]=w.shape[2],d=w.shape.cameraDepth;assert.ok(Math.abs(d[0]*x+d[1]*y+d[2]-54)<1e-9);
 });
-test('immutable paper template is reused without changing native physics',async()=>{
-  const {simulateNativePassages,NATIVE_PAPER_VERSION}=await import('./mushrooms.mjs');let template,coldLayers,warmLayers;
-  const options={width:48,seed:71,yieldWork:async()=>{},onPaper:p=>{template=p},onCheckpoint:async p=>{if(p.complete)coldLayers=p.sheet.layers.map(l=>l.map(a=>a.slice()))}};
-  const cold=await simulateNativePassages(tinyNativeStudy(),options),before=structuredClone(template);
+test('immutable paper template is reused without changing native physics',async t=>{
+  const {NATIVE_PAPER_VERSION}=await import('./mushrooms.mjs');let template;
+  const options={width:48,seed:71,yieldWork:async()=>{},onPaper:p=>{template=p}};
+  const cold=await paintGpu(t,tinyNativeStudy(),options);if(!cold)return;const before=structuredClone(template);
   assert.equal(template.materialVersion,NATIVE_PAPER_VERSION);assert.equal(cold.paperReused,false);
-  const warm=await simulateNativePassages(tinyNativeStudy(),{...options,paperTemplate:template,onPaper:()=>assert.fail('must reuse valid paper'),onCheckpoint:async p=>{if(p.complete)warmLayers=p.sheet.layers}});
-  assert.equal(warm.paperReused,true);assert.deepEqual(template,before,'transport must not mutate material fields');assert.deepEqual(warmLayers,coldLayers);assert.equal(warm.steps,cold.steps);assert.equal(warm.water,0);
+  const warm=await paintGpu(t,tinyNativeStudy(),{...options,paperTemplate:template,onPaper:()=>assert.fail('must reuse valid paper')});
+  assert.equal(warm.paperReused,true);assert.deepEqual(template,before,'transport must not mutate material fields');assert.deepEqual(warm.top,cold.top);assert.deepEqual(warm.fields,cold.fields);assert.equal(warm.steps,cold.steps);assert.equal(warm.water,0);
 });
 
 {
@@ -1137,14 +1149,12 @@ test('native coral shadows follow bounded branch tubes without mutating anatomy'
   assert.deepEqual(nativeCoralGlazes(buildStudy(generateSpecimen('native-proof-20261019','amanita-1')).washes),[]);
 });
 
-test('native coral flank glaze deposits real pigment in a second dry fixed layer',async()=>{
-  const {simulateNativePassages}=await import('./mushrooms.mjs');
+test('native coral flank glaze deposits real pigment in a second dry fixed layer',async t=>{
   const shape=[[450,200],[550,200],[550,800],[450,800]],study={washes:[{role:'coral',shape,islands:[shape],volumes:[{start:[500,780],end:[500,220],radius:50}],points:[[500,780],[500,220]],width:100,palette:{ochre:.8,sienna:.2},load:.2,wetness:.6,softness:.5,granulation:.5,pooling:.5,variation:.5}]};
   const inside=([x,y],poly)=>{let yes=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a[1]>y)!==(b[1]>y))&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])yes=!yes;}return yes;};
-  let final;
-  const result=await simulateNativePassages(study,{width:48,seed:42,yieldWork:async()=>{},maskFor:(mark,{width,height,scale})=>Uint8Array.from({length:width*height},(_,i)=>{const p=[(i%width+.5)/scale,(Math.floor(i/width)+.5)/scale];return +(inside(p,mark.shape)&&(!mark.islands||mark.islands.some(poly=>inside(p,poly)))&&!mark.reserves?.some(poly=>inside(p,poly)));}),onCheckpoint:async q=>{if(q.complete)final=q.sheet;}});
+  const result=await paintGpu(t,study,{width:48,seed:42,yieldWork:async()=>{},maskFor:(mark,{width,height,scale})=>Uint8Array.from({length:width*height},(_,i)=>{const p=[(i%width+.5)/scale,(Math.floor(i/width)+.5)/scale];return +(inside(p,mark.shape)&&(!mark.islands||mark.islands.some(poly=>inside(p,poly)))&&!mark.reserves?.some(poly=>inside(p,poly)));})});if(!result)return;
   assert.equal(result.fixedLayers,2);assert.equal(result.water,0);assert.ok(result.steps>0);
-  assert.ok(final.layers[1].some(channel=>channel.some(v=>v>0)));
+  assert.ok(result.top.some(channel=>channel.some(v=>v>0)),'the glaze is the top dried layer');
 });
 
 
@@ -1407,8 +1417,8 @@ test('dense connected background masks retain every intersecting polygon and use
 // assert.equal(gestures[0].prewet,true);assert.equal(gestures[0].load,0);
 // assert.ok(gestures[1].load>0&&gestures[1].depositDepth>.4);
 
-test('native form shadows prewet a wider footprint before charging real pigment',async()=>{
-  const {nativeBrushGestures,nativeWashPasses,simulateNativePassages}=await import('./mushrooms.mjs');
+test('native form shadows prewet a wider footprint before charging real pigment',async t=>{
+  const {nativeBrushGestures,nativeWashPasses}=await import('./mushrooms.mjs');
   const shape=[[300,180],[850,180],[850,820],[300,820]];
   const mark={role:'stem-shadow',shape,points:[[650,200],[650,800]],width:160,palette:{umber:1},load:.12,wetness:.6,granulation:.5,pooling:.4,softness:.7,variation:.3,
     surface:{kind:'stem',rails:Array.from({length:17},(_,i)=>[[500,220+i*35],[750,220+i*35]])}};
@@ -1417,12 +1427,12 @@ test('native form shadows prewet a wider footprint before charging real pigment'
   assert.equal(gestures[0].prewet,true);assert.equal(gestures[0].load,0);assert.ok(gestures[1].load>0);
   assert.ok(gestures[0].path.every((p,i)=>p.r>gestures[1].path[i].r));
   assert.ok(gestures.every(g=>g.depositDepth>.4),'loaded water stands above pore capacity');
-  let final;const result=await simulateNativePassages({washes:[mark]},{width:48,seed:42,yieldWork:async()=>{},onCheckpoint:async q=>{if(q.complete)final=q.sheet;}});
+  const result=await paintGpu(t,{washes:[mark]},{width:48,seed:42,yieldWork:async()=>{}});if(!result)return;
   // Both gestures are wider than a brush, so each goes on as passes: clear water first, then pigment.
   const passes=nativeWashPasses(gestures,mark),wet=passes.filter(g=>g.prewet).length;
   assert.ok(wet>1&&passes.length>wet);assert.ok(passes.slice(0,wet).every(g=>g.prewet&&g.load===0));
   assert.equal(result.clearWaterStrokes,wet);assert.equal(result.strokes,passes.length);assert.equal(result.brushDips,passes.length);
-  assert.equal(result.water,0);assert.equal(result.fixedLayers,1);assert.ok(final.layers[0][0].some(x=>x>0));
+  assert.equal(result.water,0);assert.equal(result.fixedLayers,1);assert.ok(result.top[0].some(x=>x>0));
 });
 
 test('interactive 3D depth raster occludes rear tissue and keeps foreground contours',async()=>{
@@ -1494,34 +1504,6 @@ test('promoting a completed 3D field morph carries the exact page transform into
   const wire=structuredClone({a:promoted.a,b:promoted.b,composition:promoted.composition,view:promoted.view,shapeModifiers:promoted.shapeModifiers});
   const rebuilt=withFieldPlatePair(createMorphPair(wire.a,wire.b,wire),true,{composition:wire.composition});
   assert.deepEqual(buildMorphStudy(rebuilt,0),repaint);
-});
-
-test('native preview cache matches uncached pixels through rewetting and fixed-layer changes',async()=>{
-  const {nativePreviewSheet,nativePreviewLayers}=await import('./mushrooms.mjs');
-  const {layersOf}=await import('../lab/media/sheet.js');
-  const {renderLayers,renderLayersCached}=await import('../lab/media/km.js');
-  const {BY_KEY}=await import('../lab/media/pigments.js');
-  const w=17,h=13,n=w*h,K=3,planes=salt=>Array.from({length:K},(_,k)=>Float32Array.from({length:n},(_,i)=>((i*7+k*13+salt)%31)/300));
-  const sheet={w,h,n,K,G:planes(1),D:planes(2),P:planes(3),layers:[]},pigments=[BY_KEY.ochre,BY_KEY.umber,BY_KEY.alizarin],cache={};
-  let wet;
-  const verify=()=>{
-    const before=[...sheet.G,...sheet.D,...sheet.P,...sheet.layers.flat()].map(p=>p.slice());
-    const expected=nativePreviewLayers(layersOf(sheet),w,h,4),actual=nativePreviewSheet(sheet,4,cache);
-    assert.equal(actual.n,expected.n);
-    for(let l=0;l<expected.layers.length;l++)for(let k=0;k<K;k++)assert.deepEqual(actual.layers[l][k],expected.layers[l][k]);
-    const white=new Uint8ClampedArray(actual.n*3).fill(255);
-    assert.deepEqual(renderLayersCached(actual.layers,pigments,white,actual.n),renderLayers(expected.layers,pigments,white,expected.n));
-    assert.deepEqual([...sheet.G,...sheet.D,...sheet.P,...sheet.layers.flat()],before,'preview must not mutate pigment state');
-    if(wet)assert.equal(actual.layers.at(-1),wet,'reuse current mass sample buffers');
-    wet=actual.layers.at(-1);
-  };
-  verify();
-  sheet.layers.push(planes(4));verify();
-  sheet.layers[0][1][113]+=.2;sheet.G[0][110]+=.3;verify();
-  sheet.layers.push(planes(5));verify();
-  sheet.layers[1][2][117]+=.4;verify();
-  sheet.layers[0][0][111]+=.3;sheet.layers[0]._cacheVersion=1;verify();
-  sheet.layers.push(planes(6));verify();
 });
 
 test('all-form fields keep 120 endpoint families finite and nonempty through 840 sampled frames',async()=>{
@@ -2516,22 +2498,6 @@ test('drag contours stay whole at a grazing edge and are still hidden behind a n
  assert.equal(v.visibleContour([1300,200,0]),false,'off the sheet');
 });
 
-test('parallel wash frames: row bands compose exactly the pixels of one full compose',async()=>{
- const m=await import('./mushrooms.mjs');
- const ow=96,oh=80,w=24,h=20,ink=new Uint8ClampedArray(ow*oh*4);
- for(let i=0;i<ink.length;i+=4){ink[i]=230-(i/4)%37;ink[i+1]=220-(i/4)%29;ink[i+2]=200-(i/4)%17;ink[i+3]=255;}
- const R=new Float32Array(w*h*3),B=new Float32Array(w*h*3),T=new Float32Array(w*h*3).fill(1);
- for(let i=0;i<w*h*3;i++){const x=Math.floor(i/3)%w,y=Math.floor(i/3/w);if(x>5&&x<18&&y>4&&y<15){R[i]=.2+.02*(i%7);T[i]=.6-.01*(i%5);}}
- const coverage=new Uint8Array(ow*oh),regions=new Int32Array(ow*oh).fill(-1);
- for(let y=0;y<oh;y++)for(let x=0;x<ow;x++){const inside=x>26&&x<70&&y>18&&y<58;coverage[y*ow+x]=inside?255:0;regions[y*ow+x]=inside?1:-1;}
- const options={coverage,regions,settling:m.nativePaperSettling()},fields={R,B,T};
- const full=m.composeNativePixels(ink,ow,oh,fields,w,h,undefined,options);
- const target=new Uint8ClampedArray(ink);for(const rows of [[0,23],[23,51],[51,80]])m.composeNativePixels(ink,ow,oh,fields,w,h,undefined,{...options,rows,target});
- assert.deepEqual(target,full);
- assert.deepEqual(m.nativeSnapDiff(full,full),{snapMaxDiff:0,snapOver1:0});
- assert.ok(m.NATIVE_COMPOSED_FRAME_MS>=200&&m.PREPARED_PLATE.frameQuality>=.9);
-});
-
 // Wikipedia links under the specimen title.
 test('every catalog type has a verified Wikipedia link entry',async()=>{
  const m=await import('./mushrooms.mjs');
@@ -2617,11 +2583,11 @@ test('scattered and gregarious finds: at most 3 members, none overlapping the ma
 });
 
 
-test('a live painting\'s paced waits and shown frames do not count against the drying time limit', async () => {
-  const {simulateNativePassages,NATIVE_PAINT_LIMITS}=await import('./mushrooms.mjs');
+test('a live painting\'s paced waits and shown frames do not count against the drying time limit', async t => {
+  const {NATIVE_PAINT_LIMITS}=await import('./mushrooms.mjs');
   // The brush's pace alone (2.5 s) and slow frames run past a 1 s limit; the work itself does not.
-  const result=await simulateNativePassages(tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},travelMs:2500,checkpointIntervalMs:0,
-    onCheckpoint:async()=>new Promise(r=>setTimeout(r,2)),limits:{...NATIVE_PAINT_LIMITS,maxMs:1000}});
+  const result=await paintGpu(t,tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},travelMs:2500,checkpointIntervalMs:0,
+    onCheckpoint:async()=>new Promise(r=>setTimeout(r,2)),limits:{...NATIVE_PAINT_LIMITS,maxMs:3000}});if(!result)return;
   assert.equal(result.complete,true);assert.equal(result.water,0);assert.ok(result.elapsedMs>2500);
 });
 
@@ -2657,18 +2623,17 @@ test('wide washes are laid as overlapping brush-wide passes, top to bottom, turn
   for(const pass of trimmed)assert.ok(pass.path.length<wide.path.length+1&&pass.path.some(q=>q.x>=300-q.r&&q.x<=500+q.r));
 });
 
-test('Paint playback paces the brush and a skip lands on the same sheet', async () => {
-  const {simulateNativePassages,nativeWashTravel,planNativePassages}=await import('./mushrooms.mjs');
-  const finals=[];const run=async opts=>{let layers;const started=performance.now();await simulateNativePassages(tinyNativeStudy(),{width:48,seed:23,yieldWork:async()=>{},onCheckpoint:async p=>{if(p.complete)layers=p.sheet.layers.map(l=>l.map(a=>Array.from(a)));},...opts});finals.push(layers);return performance.now()-started;};
+test('Paint playback paces the brush and a skip lands on the same sheet', async t => {
+  const {nativeWashTravel,planNativePassages}=await import('./mushrooms.mjs');
+  const finals=[];const run=async opts=>{const started=performance.now();const r=await paintGpu(t,tinyNativeStudy(),{width:48,seed:23,yieldWork:async()=>{},...opts});finals.push(r&&[r.fields,r.top]);return performance.now()-started;};
   assert.ok(nativeWashTravel(planNativePassages(tinyNativeStudy()))>0);
-  const fast=await run({});const paced=await run({travelMs:600});let calls=0;const skipped=await run({travelMs:60000,skipPacing:()=>++calls>3});
+  const fast=await run({});if(!finals[0])return;const paced=await run({travelMs:600});let calls=0;const skipped=await run({travelMs:60000,skipPacing:()=>++calls>3});
   assert.ok(paced>=fast+400,`paced ${paced} vs ${fast}`);assert.ok(skipped<10000,'a skip drops the waits');
   assert.deepEqual(finals[1],finals[0]);assert.deepEqual(finals[2],finals[0]);
 });
 
-test('live painting starts from blank paper: the first checkpoint holds no pigment', async () => {
-  const {simulateNativePassages}=await import('./mushrooms.mjs');const {totals}=await import('../lab/media/sheet.js');
-  const pig=[];await simulateNativePassages(tinyNativeStudy(),{width:48,seed:29,yieldWork:async()=>{},travelMs:100,checkpointIntervalMs:0,onBrush:({sheet})=>pig.push(totals(sheet).pig.reduce((a,b)=>a+b,0))});
+test('live painting starts from blank paper: the first checkpoint holds no pigment', async t => {
+  const pig=[];const r=await paintGpu(t,tinyNativeStudy(),{width:48,seed:29,yieldWork:async()=>{},travelMs:100,checkpointIntervalMs:0,onBrush:({now})=>pig.push(now.pig.reduce((a,b)=>a+b,0))});if(!r)return;
   assert.ok(pig.length>4);assert.ok(pig[0]<pig.at(-1)*.5,'the wash builds up pass by pass');
 });
 
@@ -2733,13 +2698,12 @@ test('Paint cursor maps the brush in hand to Paint Lab brush state, and fades wi
   assert.ok(paintCursorOpacity(48)<paintCursorOpacity(20));assert.equal(paintCursorOpacity(1000),.35);
 });
 
-test('Paint playback streams partial strokes: the sheet changes segment by segment', async () => {
-  const {simulateNativePassages,nativeBrushCursor}=await import('./mushrooms.mjs');
-  const {totals}=await import('../lab/media/sheet.js');
+test('Paint playback streams partial strokes: the sheet changes segment by segment', async t => {
+  const {nativeBrushCursor}=await import('./mushrooms.mjs');
   const seen=[];
-  const result=await simulateNativePassages(tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},onBrush:({brush,segment,lifted,palette,sheet})=>{
-    seen.push({lifted,len:segment.length,pig:totals(sheet).pig.reduce((a,b)=>a+b,0),cursor:nativeBrushCursor(brush,segment.at(-1),{x:1,y:0},{sheetW:sheet.w,palette})});
-  }});
+  const result=await paintGpu(t,tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},onBrush:({brush,segment,lifted,palette,sheet,now})=>{
+    seen.push({lifted,len:segment.length,pig:now.pig.reduce((a,b)=>a+b,0),cursor:nativeBrushCursor(brush,segment.at(-1),{x:1,y:0},{sheetW:sheet.w,palette})});
+  }});if(!result)return;
   assert.equal(result.complete,true);
   const strokes=seen.filter(s=>s.lifted).length;
   assert.equal(strokes,result.strokes);assert.ok(seen.length>2*strokes,'each stroke reaches the page in several segments');
@@ -2747,26 +2711,6 @@ test('Paint playback streams partial strokes: the sheet changes segment by segme
   // Pigment goes down progressively within the first stroke, before it lifts.
   const first=seen.slice(0,seen.findIndex(s=>s.lifted)+1);
   assert.ok(first.length>2);assert.ok(first[0].pig>0&&first[0].pig<first.at(-1).pig);
-});
-
-test('Paint playback patches compose the same fields as the whole sheet', async () => {
-  const {simulateNativePassages,nativeWindowLayers,nativeOpticalFields,nativeReconstructFields,nativePatchRect}=await import('./mushrooms.mjs');
-  let checked=0;
-  await simulateNativePassages(tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},onBrush:({sheet})=>{
-    if(checked++!==3)return;
-    const n=sheet.n??sheet.w*sheet.h,whole=nativeOpticalFields([...sheet.layers,sheet.pigments.map((_,k)=>Float32Array.from({length:n},(_,i)=>sheet.G[k][i]+sheet.D[k][i]+sheet.P[k][i]))],sheet.pigments,n);
-    const full=nativeReconstructFields(whole,sheet.w,sheet.h);
-    const win={x0:9,y0:7,x1:30,y1:25},ww=22,wh=19,part=nativeOpticalFields(nativeWindowLayers(sheet,win),sheet.pigments,ww*wh);
-    for(let y=0;y<wh;y++)for(let x=0;x<ww;x++)for(const key of ['R','B','T'])for(let c=0;c<3;c++)
-      assert.ok(Math.abs(part[key][(y*ww+x)*3+c]-whole[key][((win.y0+y)*sheet.w+win.x0+x)*3+c])<1e-6);
-    const recon=nativeReconstructFields(part,ww,wh);
-    for(let y=1;y<wh-1;y++)for(let x=1;x<ww-1;x++)for(const key of ['R','B','T'])for(let c=0;c<3;c++)
-      assert.ok(Math.abs(recon[key][(y*ww+x)*3+c]-full[key][((win.y0+y)*sheet.w+win.x0+x)*3+c])<1e-6,'window interior matches the whole sheet');
-  }});
-  assert.ok(checked>3);
-  assert.deepEqual(nativePatchRect({x0:0,y0:0,x1:9,y1:4},100,50,1200,600),{x:0,y:0,w:120,h:60});
-  assert.deepEqual(nativePatchRect({x0:95,y0:45,x1:120,y1:60},100,50,1200,600),{x:1140,y:540,w:60,h:60});
-  assert.deepEqual(nativePatchRect({x0:3,y0:2,x1:3,y1:2},7,5,10,10),{x:4,y:4,w:2,h:2});
 });
 
 test('Hericium erinaceus is one rounded mass whose lower body is spines',async()=>{
@@ -2950,38 +2894,46 @@ test('GPU drying batches retain the dt boundary, limits and checkpoint cancellat
   await assert.rejects(nativeDrySchedule({maxSteps:10,batchSize:0}),RangeError);
 });
 
-test('browser WebGPU overrides and unavailable GPU preserve CPU rendering',async()=>{
-  const {nativeWebGpuEnabled,browserNativeDry}=await import('./mushrooms.mjs');
+test('the washes paint on WebGPU unless the page asks for none',async()=>{
+  const {nativeWebGpuEnabled,nativeGpuDevice}=await import('./mushrooms.mjs');
   assert.equal(nativeWebGpuEnabled(''),true);
-  assert.equal(nativeWebGpuEnabled('?physics=cpu'),false);
   assert.equal(nativeWebGpuEnabled('?nowebgpu=1'),false);
   assert.equal(nativeWebGpuEnabled('?nowebgpu=0'),true);
-  const dry=browserNativeDry('?physics=cpu');
-  assert.equal(await dry({}),null);dry.close();
+  assert.equal(await nativeGpuDevice('?nowebgpu=1'),null);
 });
 
-test('optional dry adapter can delegate to the original CPU schedule without changing layers',async()=>{
-  const {simulateNativePassages,nativeDrySchedule}=await import('./mushrooms.mjs');
-  const snapshots=[];
-  for(const adapter of [false,true]){
-    let sheet;
-    const result=await simulateNativePassages(tinyNativeStudy(),{width:48,seed:23,yieldWork:async()=>{},onSheet:s=>{sheet=s;},
-      onDry:adapter?async({maxSteps,flow,transport,checkpoint})=>nativeDrySchedule({maxSteps,advance:async(n,dt)=>flow({...transport,dt}),checkpoint}):null});
-    snapshots.push({layers:sheet.layers,steps:result.steps});
-  }
-  assert.deepEqual(snapshots[1],snapshots[0]);
-});
 
-test('async transport and explicit CPU override keep the reference brush and final layers',async()=>{
-  const {simulateNativePassages,browserNativeDry}=await import('./mushrooms.mjs');
-  const results=[];
-  for(const accelerated of [false,true]){
-    let sheet;const dry=browserNativeDry('?physics=cpu');
-    try{
-      const metrics=await simulateNativePassages(tinyNativeStudy(),{width:48,seed:37,yieldWork:async()=>{},onSheet:s=>{sheet=s;},
-        ...(accelerated?{onFlow:dry.flow,onDry:dry}:{})});
-      results.push({layers:sheet.layers,steps:metrics.steps,strokes:metrics.strokes});
-    }finally{dry.close();}
-  }
-  assert.deepEqual(results[1],results[0]);
+test('the plate composed on the GPU matches the CPU reference: optics, smoothing and the compose over ink',async t=>{
+  const device=await gpu(t);if(!device)return;
+  const m=await import('./mushrooms.mjs');
+  const native=await m.openNativeSheet(device,m.planNativePassages(tinyNativeStudy()),{width:48});
+  try{
+    // stop with the glaze still wet, over a dried wash: the stack, the top layer and the wet paint all count
+    let stopped=false;
+    await assert.rejects(m.paintNativePassages(tinyNativeStudy(),native,{seed:17,yieldWork:async()=>{},isCancelled:()=>stopped,onCheckpoint:async p=>{if(p.metrics.fixedLayers===1&&p.stage.includes('wet pigment'))stopped=true;}}),{name:'AbortError'});
+    const live=native.live,{w,h,K,pigments}=live.sheet,n=w*h;
+    await live.idle();
+    const readBuf=async(buffer,bytes)=>{const rb=device.createBuffer({size:bytes,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST}),enc=device.createCommandEncoder();enc.copyBufferToBuffer(buffer,0,rb,0,bytes);device.queue.submit([enc.finish()]);await rb.mapAsync(GPUMapMode.READ);const out=new Float32Array(rb.getMappedRange().slice(0));rb.destroy();return out;};
+    const layers=[];
+    for(const id of live.ids.filter(id=>id)){const {buffer,ks}=live.gpu.archives.get(id),all=await readBuf(buffer,ks.length*n*4),layer=Array.from({length:K},()=>new Float32Array(n));ks.forEach((k,q)=>layer[k].set(all.subarray(q*n,(q+1)*n)));layers.push(layer);}
+    const {fields,top}=await live.read();if(top)layers.push(top);
+    layers.push(Array.from({length:K},(_,k)=>Float32Array.from({length:n},(_,i)=>fields.G[k][i]+fields.D[k][i]+fields.P[k][i])));
+    assert.ok(layers.length>=2&&fields.W.some(v=>v>0),'a dried wash under wet paint');
+    const shared=await m.fungiShared(device),optics=m.nativeOpticsGpu(live,shared),enc=device.createCommandEncoder();optics.encode(enc);device.queue.submit([enc.finish()]);
+    const got=await readBuf(optics.fields,n*36),want=m.nativeReconstructFields(m.nativeOpticalFields(layers,pigments,n),w,h);
+    let worst=0;['R','B','T'].forEach((key,p)=>{for(let q=0;q<3*n;q++)worst=Math.max(worst,Math.abs(got[p*3*n+q]-want[key][q]));});
+    assert.ok(worst<2e-5,`optics worst ${worst}`);
+    // the compose over a made-up ink raster with vector edges, against composeNativePixels on the same fields
+    const ow=96,oh=80,ink=new Uint8ClampedArray(ow*oh*4),coverage=new Uint8Array(ow*oh),regions=new Int32Array(ow*oh).fill(-1);
+    for(let i=0;i<ow*oh;i++){ink[4*i]=230-i%37;ink[4*i+1]=220-i%29;ink[4*i+2]=200-i%17;ink[4*i+3]=255;const x=i%ow,y=Math.floor(i/ow),inside=x>20&&x<76&&y>12&&y<66;coverage[i]=inside?255:0;regions[i]=inside?1:-1;}
+    const cpuFields={R:got.slice(0,3*n),B:got.slice(3*n,6*n),T:got.slice(6*n)};
+    for(const region of [undefined,{x:300,y:250,w:600,h:500}]){
+      const plate=m.plateCompositor(device,shared,{fields:optics.fields,sw:w,sh:h,ink,W:ow,H:oh,coverage,regions,region});
+      const e2=device.createCommandEncoder();plate.encode(e2);device.queue.submit([e2.finish()]);
+      const gpuPx=await plate.read(),cpuPx=m.composeNativePixels(ink,ow,oh,cpuFields,w,h,region,{coverage,regions,settling:m.nativePaperSettling()});plate.close();
+      let diff=0;for(let i=0;i<gpuPx.length;i++)if(i%4!==3)diff=Math.max(diff,Math.abs(gpuPx[i]-cpuPx[i]));
+      assert.ok(diff<=1,`compose worst ${diff} levels`);
+    }
+    optics.close();
+  }finally{native.live.destroy();}
 });

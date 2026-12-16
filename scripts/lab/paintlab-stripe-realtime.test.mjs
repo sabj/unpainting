@@ -49,25 +49,30 @@ test('Chrome Metal: stale scratch, progressive conservation, native stripe plate
     await page.waitForFunction(() => window.__lab?.frames > 0 && window.__lab.sheet);
     assert.equal(await page.evaluate(() => window.__lab.physics), 'webgpu');
     assert.ok(await page.evaluate(() => window.__lab.dpi <= 120));
-    assert.equal(await page.locator('[data-model=section]').getAttribute('aria-pressed'), 'true');
 
     // Deliberately poison the shared OUT4 buffer as lv_s1 does, then run a step
     // and check conservation + water movement on the 0.5 stepfull engine.
     const scratch = await page.evaluate(async () => {
-      const [{ StepfullAdapter, openDevice }, { makePaper }, { createSheet, DEFAULTS }, { BY_KEY }] = await Promise.all([
-        import(new URL('/lab/gpu/gpu-physics.js', location.href).href), import(new URL('/lab/media/paper.js', location.href).href), import(new URL('/lab/media/sheet.js', location.href).href), import(new URL('/lab/media/pigments.js', location.href).href)]);
-      const { device, name } = await openDevice();
+      const at = f => import(new URL(f, location.href).href);
+      const [{ LiveSheet }, { openGpu }, { makePaper }, { createSheet, DEFAULTS }, { BY_KEY }] = await Promise.all([
+        at('/lab/media/gpu/live-sheet.js'), at('/lab/media/gpu/stepfull.js'), at('/lab/media/paper.js'), at('/lab/media/sheet.js'), at('/lab/media/pigments.js')]);
+      const { device, name } = await openGpu(navigator.gpu, { hardware: true });
       const validation = []; device.addEventListener('uncapturederror', e => validation.push(e.error.message));
-      const sheet = createSheet(makePaper(128, 96, { mmPerCell: .3 }), [BY_KEY.hansa, BY_KEY.rose]);
-      sheet.M.fill(1); sheet.W.fill(.4); sheet.ever.fill(1);
-      sheet.D[0].fill(.1);
-      for (let y = 0; y < 96; y++) for (let x = 0; x < 16; x++) sheet.D[1][y * 128 + x] = .01;
-      const gs = await StepfullAdapter.create(device, sheet, { ...DEFAULTS, mmPerCell: .3 }, { deferPipelines: false });
+      const make = () => {
+        const sheet = createSheet(makePaper(128, 96, { mmPerCell: .3 }), [BY_KEY.hansa, BY_KEY.rose]);
+        sheet.M.fill(1); sheet.W.fill(.4); sheet.ever.fill(1);
+        sheet.D[0].fill(.1);
+        for (let y = 0; y < 96; y++) for (let x = 0; x < 16; x++) sheet.D[1][y * 128 + x] = .01;
+        return sheet;
+      };
+      // the live sheet takes over the planes it is made from; `sheet` keeps a CPU copy to compare and upload
+      const sheet = make(), live = await LiveSheet.create(device, { sheet: make(), O: { ...DEFAULTS, mmPerCell: .3 } }), gs = live.gpu;
       try {
+        await gs.ensureReady();
         const stale = new Float32Array(sheet.n * 2 * 4); for (let i = 0; i < sheet.n * 2; i++) stale[i * 4 + 1] = 1;
         device.queue.writeBuffer(gs.b.OUT4, 0, stale);
         let enc = device.createCommandEncoder(), pass = enc.beginComputePass();
-        for (const [kernel, x, y] of [['sparse_all', 1, 1], ['slide_out_all', gs.gs.workers, 1], ['slide_apply_all', gs.gs.workers, 1]]) {
+        for (const [kernel, x, y] of [['sparse_all', 1, 1], ['slide_out_all', gs.workers, 1], ['slide_apply_all', gs.workers, 1]]) {
           pass.setPipeline(gs.p[kernel]); pass.setBindGroup(0, gs.bg[kernel]); pass.dispatchWorkgroups(x, y);
         }
         pass.end(); device.queue.submit([enc.finish()]);
@@ -78,8 +83,9 @@ test('Chrome Metal: stale scratch, progressive conservation, native stripe plate
         // Nonuniform film with no evaporation/absorption must move water while conserving water and pigment.
         for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) { const i = y * 128 + x; sheet.W[i] = .2 + .4 * Math.exp(-((x - 64) ** 2 + (y - 48) ** 2) / 400); sheet.G[0][i] = sheet.W[i] * .1; }
         gs.upload(sheet);
-        gs.setOptions({ realtime: true, evap: 0, edgeEvap: 0, paperDry: 0, absorb: 0, dt: .1 });
-        await gs.advance(1);
+        gs.knownDry = false;
+        live.setOptions({ realtime: true, evap: 0, edgeEvap: 0, paperDry: 0, absorb: 0, dt: .1 });
+        await live.step(1);
         await device.queue.onSubmittedWorkDone();
         const water = new Float32Array(await gs.readWords('W', sheet.n * 4));
         const change = water.reduce((a, v, i) => a + Math.abs(v - sheet.W[i]), 0);
@@ -90,10 +96,10 @@ test('Chrome Metal: stale scratch, progressive conservation, native stripe plate
           pigmentAfter += new Float32Array(await gs.readWords(key, sheet.n * 2 * 4)).reduce((a, b) => a + b, 0);
         }
         const pigmentError = Math.abs(pigmentBefore - pigmentAfter);
-        gs.setOptions({ realtime: false });
+        live.setOptions({ realtime: false });
         await device.queue.onSubmittedWorkDone();
         return { adapter: name, before, after, change, waterError, pigmentError, validation };
-      } finally { gs.destroy(); device.destroy(); }
+      } finally { live.destroy(); device.destroy(); }
     });
     assert.ok(Math.abs(scratch.after - scratch.before) < 1e-5, JSON.stringify(scratch));
     assert.ok(scratch.change > .001, 'levelling must move water');

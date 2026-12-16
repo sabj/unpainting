@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePaper } from '../paper.mjs';
-import { createSheet, step, dry, DEFAULTS } from '../sheet.mjs';
+import { createSheet, DEFAULTS } from '../sheet.mjs';
 import { attachGpu } from './link.mjs';
 import { layVectorsOnSheet } from '../../planner/drawing/lay-vectors-sheet.mjs';
 
 const fields = s => [s.W, s.s, s.M, s.ever, ...s.G, ...s.P, ...s.D, ...s.layers.flat()];
 
-test('Metal sparse vector drawing matches full-sheet layVectors bit-for-bit across phases and drying', t => {
+test('vector drawing on a GPU sheet lays what layVectors lays on the CPU, with nothing read back', t => {
   const keys = ['GPU_RESIDENT', 'GPU_ASYNC_DRY'], saved = keys.map(k => process.env[k]);
   process.env.GPU_RESIDENT = '1'; process.env.GPU_ASYNC_DRY = '1';
   const sheets = [], O = { ...DEFAULTS, edgeEvap: 0, evap: 0.02, paperDry: 0.02, flowIters: 3 };
@@ -33,13 +33,10 @@ test('Metal sparse vector drawing matches full-sheet layVectors bit-for-bit acro
       const backend = attachGpu(sh, O, { mode: process.env.GPU_REQUIRED === '1' ? 'on' : 'auto', log() {} });
       if (backend.backend !== 'gpu') { t.skip(backend.reason); return null; }
       const g = sh._gpu;
-      if (!sparse) g.editPigmentCells = undefined;
-      step(sh, O);
+      if (!sparse) { g.close(); delete sh._gpu; }
       const q1 = layVectorsOnSheet(sh, 7, doc, sh.w, sh.h, 0.25, d => d * 0.4);
-      step(sh, O);
       const q2 = layVectorsOnSheet(sh, 7, doc2, sh.w, sh.h, 0.25, d => d * 0.4);
-      dry(sh, 1000, O, { dt: 14, levelMax: 12, analyticTail: true });
-      g.syncAll(sh);
+      if (sparse) g.syncAll(sh);
       return { q1, q2, fields: fields(sh).map(a => a.slice()), stats: { ...g.stats } };
     };
     const whole = run(false); if (!whole) return;
@@ -50,8 +47,7 @@ test('Metal sparse vector drawing matches full-sheet layVectors bit-for-bit acro
       const a = sparse.fields[p], b = whole.fields[p];
       for (let i = 0; i < a.length; i++) assert.ok(Object.is(a[i], b[i]), `plane ${p} cell ${i}: ${a[i]} vs ${b[i]}`);
     }
-    assert.equal(sparse.stats.pigmentEdits, 2);
-    assert.ok(sparse.stats.upBytes < whole.stats.upBytes / 10, `expected >10x upload reduction: ${sparse.stats.upBytes} vs ${whole.stats.upBytes}`);
+    assert.equal(sparse.stats.depositAdds, 2);
   } finally {
     sheets.forEach(s => s._gpu?.close());
     keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });

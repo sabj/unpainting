@@ -116,7 +116,7 @@ function scanLayer(layer, w, h, zeroLayer) {
 export async function renderSubgridLayersGpu({
   device, sheetLayers, pigments, paper, fbase = null, heightFine = null, zUmFine = null, deltaZFine = null,
   paperRGB = null, shade = 0.04, W2, H2, N, gain = SUBCELL_GAIN, edges = true, wantCoarse = true,
-  zeroLayer = null, inkRatio = null,
+  zeroLayer = null, inkRatio = null, gpuLayers = null, fbaseGpu = null, inkRatioGpu = null, deltaZBuffer = null, onOutput = null,
 }) {
   if (!device) throw new Error('finish-gpu: WebGPU device is required');
   if (!(N >= 1 && Number.isInteger(N))) throw new Error('finish-gpu: N must be a whole number');
@@ -127,7 +127,15 @@ export async function renderSubgridLayersGpu({
   // Scan all layers up front to know max active pigments in any single layer
   const scanned = [];
   let maxActive = 1;
-  for (let q = 0; q < sheetLayers.length; q++) {
+  // layers already on the GPU: { ks, fill(enc, coarseLayers) } puts pigment ks[s] at slot s, over the whole sheet
+  // (with `boxes`, each pigment's box of cells above zero, as scanLayer finds them; else the whole sheet)
+  for (const g of gpuLayers ?? []) {
+    if (!g.ks.length) continue;
+    const active = g.ks.map((k, s) => ({ k, ...(g.boxes?.[s] ?? { x0: 0, x1: W2 - 1, y0: 0, y1: H2 - 1 }) }));
+    scanned.push({ active, cx0: Math.min(...active.map(a => a.x0)), cx1: Math.max(...active.map(a => a.x1)), cy0: Math.min(...active.map(a => a.y0)), cy1: Math.max(...active.map(a => a.y1)), fill: g.fill });
+    maxActive = Math.max(maxActive, g.ks.length);
+  }
+  for (let q = 0; q < (gpuLayers ? 0 : sheetLayers.length); q++) {
     const sc = scanLayer(sheetLayers[q], W2, H2, zeroLayer);
     if (sc.active.length) {
       scanned.push(sc);
@@ -139,7 +147,7 @@ export async function renderSubgridLayersGpu({
   const coarsePackedBytes = Math.ceil((N2 * 3) / 4) * 4;
   const maxWg = Math.ceil(N2 / 256);
   const reduceBytes = Math.max(finePackedBytes, maxWg * 8);
-  const extraBytes = inkRatio ? FN * 3 * 4 : Math.max(finePackedBytes, heightFine ? FN * 4 : 16);
+  const extraBytes = inkRatio || inkRatioGpu ? FN * 3 * 4 : Math.max(finePackedBytes, heightFine ? FN * 4 : 16);
 
   // Check GPU buffer limits cleanly before allocating
   const maxBind = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
@@ -154,7 +162,7 @@ export async function renderSubgridLayersGpu({
 
   // Prepare fine granulation deltaZ = (zref - z) / unit (or use precomputed from paper-gpu)
   let deltaZ = deltaZFine;
-  if (!deltaZ) {
+  if (!deltaZ && !deltaZBuffer) {
     const { seed, relief } = paper.reliefOf;
     const zUm = zUmFine ?? paperRelief(FW, FH, paper.mmPerCell / N, { seed, relief }).zUm;
     const z = grainField(zUm, FW, FH, paper.mmPerCell / N);
@@ -178,7 +186,7 @@ export async function renderSubgridLayersGpu({
   const bufs = {
     u: device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
     pigTable: mk(pigData.byteLength),
-    deltaZ: mk(deltaZ.byteLength),
+    deltaZ: deltaZBuffer ?? mk(deltaZ.byteLength),
     coarseLayers: mk(maxActive * N2 * 4),
     coarseAux: mk(auxBytes),
     fineWork: mk(fineWorkBytes),
@@ -193,7 +201,7 @@ export async function renderSubgridLayersGpu({
   try {
     device.pushErrorScope('validation');
     device.queue.writeBuffer(bufs.pigTable, 0, pigData);
-    device.queue.writeBuffer(bufs.deltaZ, 0, deltaZ);
+    if (!deltaZBuffer) device.queue.writeBuffer(bufs.deltaZ, 0, deltaZ);
 
     const uBuf = new ArrayBuffer(160);
     const u32 = new Uint32Array(uBuf);
@@ -228,7 +236,10 @@ export async function renderSubgridLayersGpu({
     };
 
     // Step 1: initialize under reflectance buffer from fbase or heightFine
-    if (fbase) {
+    if (fbaseGpu) {
+      const enc = device.createCommandEncoder(); fbaseGpu(enc, bufs.extraRead); device.queue.submit([enc.finish()]);
+      runPass('init_under_bytes', FN * 3);
+    } else if (fbase) {
       const padded = new Uint8Array(finePackedBytes);
       padded.set(fbase);
       device.queue.writeBuffer(bufs.extraRead, 0, padded);
@@ -269,7 +280,8 @@ export async function renderSubgridLayersGpu({
         // Upload only the active rows [ry0..ry1] of each active pigment plane!
         const rowOff = ry0 * W2;
         const rowLen = (ry1 - ry0 + 1) * W2;
-        for (let s = 0; s < sc.active.length; s++) {
+        if (sc.fill) { const e = device.createCommandEncoder(); sc.fill(e, bufs.coarseLayers); device.queue.submit([e.finish()]); }
+        for (let s = 0; s < (sc.fill ? 0 : sc.active.length); s++) {
           const cells = sc.active[s].cells;
           device.queue.writeBuffer(bufs.coarseLayers, (s * N2 + rowOff) * 4, cells, rowOff, rowLen);
         }
@@ -341,18 +353,20 @@ export async function renderSubgridLayersGpu({
     // Step 3: pack fine RGB (optionally fused with INKRES inkRatio) and optional coarse downsample
     if (inkRatio) {
       device.queue.writeBuffer(bufs.extraRead, 0, inkRatio);
+    } else if (inkRatioGpu) {
+      const e = device.createCommandEncoder(); inkRatioGpu(e, bufs.extraRead); device.queue.submit([e.finish()]);
     }
-    u32[29] = inkRatio ? 1 : 0;
+    u32[29] = inkRatio || inkRatioGpu ? 1 : 0;
     device.queue.writeBuffer(bufs.u, 0, uBuf);
 
-    readBuf = device.createBuffer({ size: finePackedBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    readBuf = onOutput ? null : device.createBuffer({ size: finePackedBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const enc = device.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(p.pack_fine);
     pass.setBindGroup(0, bg);
     dispatch1D(pass, Math.ceil((FN * 3) / 4), 256, maxPerDim);
     pass.end();
-    enc.copyBufferToBuffer(bufs.reduceOut, 0, readBuf, 0, finePackedBytes);
+    if (readBuf) enc.copyBufferToBuffer(bufs.reduceOut, 0, readBuf, 0, finePackedBytes);
 
     if (wantCoarse) {
       enc.copyBufferToBuffer(bufs.reduceOut, 0, bufs.extraRead, 0, finePackedBytes);
@@ -361,10 +375,19 @@ export async function renderSubgridLayersGpu({
       cpass.setBindGroup(0, bg);
       dispatch1D(cpass, Math.ceil((N2 * 3) / 4), 256, maxPerDim);
       cpass.end();
-      readCoarseBuf = device.createBuffer({ size: coarsePackedBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-      enc.copyBufferToBuffer(bufs.reduceOut, 0, readCoarseBuf, 0, coarsePackedBytes);
+      if (!onOutput) {
+        readCoarseBuf = device.createBuffer({ size: coarsePackedBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        enc.copyBufferToBuffer(bufs.reduceOut, 0, readCoarseBuf, 0, coarsePackedBytes);
+      }
     }
+    // the picture stays on the GPU: packed RGB (coarse with wantCoarse, else fine) in reduceOut, for `onOutput` to take
+    if (onOutput) onOutput(enc, bufs.reduceOut);
     device.queue.submit([enc.finish()]);
+    if (onOutput) {
+      const err = await device.popErrorScope();
+      if (err) throw new Error(`finish-gpu validation error: ${err.message}`);
+      return { coarse: null, fine: null };
+    }
 
     const err = await device.popErrorScope();
     if (err) throw new Error(`finish-gpu validation error: ${err.message}`);
@@ -384,6 +407,8 @@ export async function renderSubgridLayersGpu({
   } finally {
     readBuf?.destroy();
     readCoarseBuf?.destroy();
-    for (const b of Object.values(bufs)) b.destroy();
+    const owned = Object.values(bufs).filter(b => b !== deltaZBuffer);
+    if (onOutput) device.queue.onSubmittedWorkDone().then(() => { for (const b of owned) b.destroy(); });
+    else for (const b of owned) b.destroy();
   }
 }

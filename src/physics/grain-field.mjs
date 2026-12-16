@@ -20,7 +20,7 @@ export { gaussianField } from './gaussian-field.mjs';
 export const GRAIN_MM = 0.2;
 
 // the grid the unit is measured on: fine enough to hold the relief's finest octave, wide enough for many millimetres
-const UNIT_MM = 0.04, UNIT_SIDE_MM = 20, HOLLOW_MM = 1;
+export const UNIT_MM = 0.04, UNIT_SIDE_MM = 20, HOLLOW_MM = 1;
 const UNITS = new Map();
 /**
  * The unit a hollow of the low-passed relief is measured in, in the height's own units: the RMS of the relief

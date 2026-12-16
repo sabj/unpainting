@@ -1,79 +1,63 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FreshMap} from './fresh.mjs';
-import {GpuLink,attachGpu} from './link.mjs';
+import {PaperCells,rectCells} from './paper-cells.mjs';
+import {attachGpu} from './link.mjs';
+import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {createSheet,step,dry,DEFAULTS as SHEET_DEFAULTS} from '../sheet.mjs';
 // the GPU sheet has no pinned-edge feed (src/physics/edge-feed.mjs) and refuses one; these tests run both sheets without it
 const DEFAULTS = { ...SHEET_DEFAULTS, edgeEvap: 0 };
 import {makePaper} from '../paper.mjs';
 import {createBrush,dip,stroke} from '../brush.mjs';
 
-test('dirty runs exclude fresh gaps, clip edge tiles and become fresh independently',()=>{
-  const map=new FreshMap(97,81);
-  map.staleRect([2,2,2,2]);map.staleRect([89,73,8,8]);
-  const rects=map.staleRects([0,0,97,81]);
-  assert.deepEqual(rects,[[0,0,8,8],[88,72,9,9]]);
-  map.mark(rects[0]);assert.deepEqual(map.staleRects([0,0,8,8]),[]);
-  assert.deepEqual(map.staleRects([0,0,97,81]),[rects[1]]);
-  map.mark(rects[1]);assert.deepEqual(map.staleRects([0,0,97,81]),[]);
+test('known cells survive local changes, flow reaches every wet region, an undescribed change forgets all',()=>{
+  const paper=new PaperCells(128,96),at=(x,y)=>Uint32Array.of(y*128+x);
+  paper.known(1,[]);assert.ok(paper.has(at(5,5)));
+  paper.changed([8,8,2,2],0,1,2);
+  assert.ok(paper.has(at(7,8)));assert.ok(!paper.has(at(8,8)));
+  assert.deepEqual([...paper.take([8*128+8,8*128+8,0])],[8*128+8],'each missing cell once');assert.ok(paper.has(at(8,8)));
+  paper.changed([88,72,2,2],0,2,3);assert.ok(paper.has(at(8,8)));
+  paper.changed(null,1,3,4);
+  assert.ok(!paper.has(at(5,5)));assert.ok(paper.has(at(4,4)));assert.ok(paper.has(at(120,90)));
+  paper.follow(4,5);assert.equal(paper.version,5);
+  paper.changed([8,8,1,1],0,6,7);assert.equal(paper.version,5,'a change from another version is left for the next question');
+  paper.forget(7);assert.ok(!paper.has(at(120,90)));
+  paper.changed(null,1,7,8);assert.ok(!paper.has(at(120,90)),'water of unknown reach');
 });
 
-test('dry knowledge survives local changes; flow expands all wet regions, unknown writes invalidate',()=>{
-  const w=128,h=96,n=w*h,sh={W:new Float32Array(n).fill(1),s:new Float32Array(n).fill(2),M:new Uint8Array(n).fill(1)};
-  const g=Object.assign(Object.create(GpuLink.prototype),{w,h,version:1,paperFresh:new FreshMap(w,h)});
-  g.paperZero(sh);assert.ok(sh.W.every(v=>v===0));assert.ok(sh.M.every(v=>v===0));
-  g.version++;g.paperChanged([8,8,2,2],0,1);
-  const first=g.paperFresh.staleRects([0,0,w,h]);assert.deepEqual(first,[[8,8,8,8]]);g.paperFresh.mark(first[0]);
-  g.version++;g.paperChanged([88,72,2,2],0,2);
-  assert.equal(g.paperFresh.staleBounds([8,8,2,2]),null);
-  g.version++;g.paperChanged(null,1,3);
-  assert.ok(g.paperFresh.staleBounds([5,5,1,1]));
-  assert.equal(g.paperFresh.staleBounds([120,90,1,1]),null);
-  g.version+=2;g.paperChanged([8,8,1,1],0,g.version-1);
-  assert.equal(g.paperWetRect,null);assert.notEqual(g.paperVersion,g.version);
+test('flow keeps distant answers and drops those any wet passage can reach',()=>{
+  const paper=new PaperCells(128,96);paper.known(1,[8,8,2,2]);
+  const far={bounds:[90,80,95,85]};
+  for(const gate of [{bounds:[5,5,5,5]},{bounds:[35,35,35,35]},far])paper.remember(gate);
+  paper.changed([32,32,2,2],1,1,2);
+  assert.deepEqual(paper.gates,[far],'both the older wet passage and the new stroke spread');
 });
 
-test('flow retains distant paper gates and invalidates every expanded wet passage',()=>{
-  const g=Object.assign(Object.create(GpuLink.prototype),{
-    w:128,h:96,version:2,paperVersion:1,paperGateVersion:1,
-    paperWetRect:[8,8,2,2],paperFresh:new FreshMap(128,96),
-    paperGateCache:[{bounds:[5,5,5,5]},{bounds:[35,35,35,35]},{bounds:[90,80,95,85]}],
-  });
-  g.paperChanged([32,32,2,2],1,1);
-  assert.equal(g.paperGateVersion,2);
-  assert.deepEqual(g.paperGateCache,[{bounds:[90,80,95,85]}],
-    'both the older wet passage and the new stroke expand before invalidation');
-  g.version=4;g.paperChanged(null,1,3);
-  assert.equal(g.paperWetRect,null);
-  assert.notEqual(g.paperGateVersion,g.version,'unknown intervening write cannot preserve a gate');
-});
-
-test('GPU incremental observations equal full W/S/M after strokes, flow, dry, upload and queued dry',t=>{
-  const keys=['GPU_PAPER_OBSERVE','GPU_ASYNC_DRY','GPU_RESIDENT'];const saved=keys.map(k=>process.env[k]);
-  process.env.GPU_PAPER_OBSERVE='1';process.env.GPU_ASYNC_DRY='1';process.env.GPU_RESIDENT='1';
+test('GPU incremental observations equal full W/S after strokes, flow, dry, upload and queued dry',t=>{
+  const keys=['GPU_ASYNC_DRY','GPU_RESIDENT'];const saved=keys.map(k=>process.env[k]);
+  process.env.GPU_ASYNC_DRY='1';process.env.GPU_RESIDENT='1';
   const sh=createSheet(makePaper(97,81,{seed:7}),[{K:[.35,.49,.66],S:[.06,.025,.014],rho:.05,omega:1.4,gamma:.15}]);
   try {
     const info=attachGpu(sh,DEFAULTS,{mode:'auto',log(){}});if(info.backend!=='gpu'){t.skip(info.reason);return;}
-    const g=sh._gpu;
+    const g=sh._gpu,all=rectCells([0,0,sh.w,sh.h],sh.w);
     const compare=()=>{
-      g.ensurePaperFresh(sh,[0,0,sh.w,sh.h],true);
-      const expected=[sh.W.slice(),sh.s.slice(),sh.M.slice()];
+      g.readPaper(sh,all);
+      const expected=[sh.W.slice(),sh.s.slice()];
       // Direct down intentionally does not mark freshness: exercise the incremental cache next time.
       g.down(sh,[0,0,sh.w,sh.h]);
-      [sh.W,sh.s,sh.M].forEach((v,i)=>assert.deepEqual(v,expected[i]));
-      const reads=g.stats.paperDown??0;g.ensurePaperFresh(sh,[0,0,sh.w,sh.h],true);assert.equal(g.stats.paperDown??0,reads);
+      [sh.W,sh.s].forEach((v,i)=>assert.deepEqual(v,expected[i]));
+      const reads=g.stats.paperCells??0;g.readPaper(sh,all);assert.equal(g.stats.paperCells??0,reads);
     };
     dry(sh,100,DEFAULTS,{analyticTail:true,dt:14});
     // a section brush: its strokes are laid on the GPU, so the CPU copy's paper goes stale where they land
     const brush=createBrush({model:'section',radius:3,bristles:8,seed:11});
     const mark=(x,y)=>{dip(brush,{water:.5,conc:[.1]});stroke(brush,sh,[{x,y},{x:x+4,y:y+5}],{lift:true});};
     mark(12,12);compare();mark(80,70);compare();
-    assert.ok(g.stats.paperDownBytes<sh.n*12*2,'local marks transfer only modified tiles');
+    assert.ok(g.stats.paperCellBytes<sh.n*8,'local marks transfer only the cells they reach');
     for(let i=0;i<3;i++)step(sh,DEFAULTS);compare();
     dry(sh,2000,DEFAULTS,{analyticTail:true,dt:14});
     mark(40,30); // Enqueue a stroke after dry, before draining dry metadata.
     compare();
-    sh.W[0]=.08;sh.s[0]=.1;sh.M[0]=1;g.cpuWroteAll();g.ensurePaperFresh(sh,[0,0,1,1],true);
+    sh.W[0]=.08;sh.s[0]=.1;sh.M[0]=1;g.cpuWroteAll();g.readPaper(sh,[0]);
     step(sh,DEFAULTS);compare();
     // A threshold-only queued dry is not an exact zero certificate.
     sh.W.fill(0);sh.M.fill(0);sh.s.fill(.0001);g.cpuWroteAll();
@@ -82,6 +66,10 @@ test('GPU incremental observations equal full W/S/M after strokes, flow, dry, up
     for(let i=0;i<128;i++)g.dry(sh,100,DEFAULTS,{analyticTail:false,dt:14});
     assert.equal(g.pendingPaperZero,false,'automatic metadata drain resolves its pending observation');
     compare();
+    // a small area comes down whole: the cells beside a stroke are answered without another round trip
+    mark(50,40);const asked=g.stats.paperCells,spot=rectCells([48,38,8,8],sh.w);
+    assert.equal(g.measurePaper(sh,spot,null,true),null);assert.equal(g.measurePaper(sh,rectCells([45,35,14,14],sh.w),null,true),null);
+    assert.equal(g.stats.paperCells,asked+1);compare();
   } finally {sh._gpu?.close();keys.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});}
 });
 
@@ -90,28 +78,33 @@ test('GPU gates reduce arbitrary cell sets, reuse identical requests, and fall b
   for(let i=0;i<sh.n;i++){sh.W[i]=(i%23)/1000;sh.s[i]=sh.paper.capacity[i]*(i%11)/10;}
   try{
     const info=attachGpu(sh,DEFAULTS,{mode:'auto',log(){}});if(info.backend!=='gpu'){t.skip(info.reason);return;}
-    const g=sh._gpu,cells=Uint32Array.from({length:1700},(_,i)=>(i*37)%sh.n),rect=[0,0,sh.w,sh.h];
-    const forceStale=()=>{g.stale=true;g.fresh.stale();g.paperFresh.stale();};forceStale();
+    const g=sh._gpu;g.paper.box=0; // every set is reduced on the GPU
+    const cells=Uint32Array.from({length:1700},(_,i)=>(i*37)%sh.n);
+    const forceStale=()=>{g.stale=true;g.fresh.stale();g.paper.forget(g.version);};forceStale();
     // Avoid the intentionally borderline 0.6 cells for this ordinary reduction.
     const ordinary=cells.filter(i=>i%11!==6);
     const expected=indices=>{let waterMax=0,saturationMax=0,moist=0;for(const i of indices){const water=sh.W[i],sat=sh.s[i]/Math.max(1e-8,sh.paper.capacity[i]);waterMax=Math.max(waterMax,water);saturationMax=Math.max(saturationMax,sat);if(water>=.015||sat>=.6)moist++;}return {waterMax,saturationMax,moistShare:moist/indices.length,dry:waterMax<=.004&&saturationMax<=.02};};
-    const a=g.measurePaperGate(sh,ordinary,null,rect,true),b=expected(ordinary);
+    const a=g.measurePaper(sh,ordinary,null,false),b=expected(ordinary);
     assert.equal(a.waterMax,b.waterMax);assert.ok(Math.abs(a.saturationMax-b.saturationMax)<1e-7);assert.equal(a.moistShare,b.moistShare);assert.equal(a.dry,b.dry);
-    const reads=g.stats.paperGate;assert.deepEqual(g.measurePaperGate(sh,ordinary,null,rect,true),a);assert.equal(g.stats.paperGate,reads);
-    const changed=ordinary.slice();changed[0]=changed[1];g.measurePaperGate(sh,changed,null,rect,true);assert.equal(g.stats.paperGate,reads+1,'same-sized mutable requests do not alias');
-    assert.equal(g.measurePaperGate(sh,cells,null,rect,true),null,'borderline saturation requires exact CPU observation');
+    const reads=g.stats.paperGate;assert.deepEqual(g.measurePaper(sh,ordinary,null,false),a);assert.equal(g.stats.paperGate,reads);
+    const changed=ordinary.slice();changed[0]=changed[1];g.measurePaper(sh,changed,null,false);assert.equal(g.stats.paperGate,reads+1,'same-sized mutable requests do not alias');
+    assert.equal(g.measurePaper(sh,cells,null,false),null,'borderline saturation requires exact CPU observation');
     assert.ok(g.stats.paperGateFallback>0);
-    assert.ok(g.stats.paperGateBytes<g.stats.paperGateIndexBytes/8);
+    assert.ok(g.stats.paperGateBytes<ordinary.length*8*g.stats.paperGate/8);
     // Reach filtering preserves the original denominator and excludes dry cells.
     const wetCells=new Uint32Array(sh.n);for(const i of ordinary)if(i%2)wetCells[i]=3;
-    const reachable=ordinary.filter(i=>i%2),want=expected(reachable);
-    const actual=g.measurePaperGate(sh,ordinary,{wetCells,exactEpoch:3},rect,true);
+    const reachable=ordinary.filter(i=>i%2),want=expected(reachable);forceStale(); // the fallback above left these cells current here
+    const actual=g.measurePaper(sh,ordinary,{wetCells,exactEpoch:3},false);
     assert.equal(actual.waterMax,want.waterMax);assert.equal(actual.moistShare,want.moistShare*reachable.length/ordinary.length);
     sh.W.fill(0);for(let i=0;i<sh.n;i++)sh.s[i]=sh.paper.capacity[i]*.5;
     g.cpuWroteAll();g.fullUp(sh);forceStale();
-    assert.equal(g.measurePaperGate(sh,ordinary,null,rect,true),null,'prewet depth boundary uses exact observation');
+    assert.equal(g.measurePaper(sh,ordinary,null,false),null,'prewet depth boundary uses exact observation');
     sh.s.fill(0);sh.W[ordinary[0]]=2**-149;
     g.cpuWroteAll();g.fullUp(sh);forceStale();
-    assert.equal(g.measurePaperGate(sh,ordinary,null,rect,true),null,'subnormal water cannot become a false zero certificate');
+    assert.equal(g.measurePaper(sh,ordinary,null,false),null,'subnormal water cannot become a false zero certificate');
+    assert.equal(sh.W[ordinary[0]],2**-149,'the cells come back as they are');
+    // a whole-sheet check walks every cell: one wet cell in the middle is found
+    sh.W.fill(0);sh.W[sh.n>>1]=.5;g.cpuWroteAll();g.fullUp(sh);forceStale();
+    const whole=measurePaperDry(sh);assert.equal(whole.waterMax,.5);assert.equal(whole.dry,false);
   }finally{sh._gpu?.close();}
 });

@@ -30,8 +30,8 @@ test("the lab's WebGPU sheet uses the 0.5 stepfull WGSL and pinned-edge feed", a
 });
 
 test("the lab hands the sheet's real cell size to its WebGPU sheet and keeps the default edge depth", () => {
-  const adapter = read('demos/lab/gpu/gpu-physics.js');
-  assert.match(adapter, /mmPerCell: sheet\.paper\?\.mmPerCell/);
+  const live = read('demos/lab/media/gpu/live-sheet.js');
+  assert.match(live, /mmPerCell: sheet\.paper\?\.mmPerCell > 0 \? sheet\.paper\.mmPerCell/);
   const code = read('demos/lab/media/gpu/stepfull.js');
   assert.match(code, /edgeFlowDepth: o\.edgeFlowDepth \?\? 0\.06/);
 });

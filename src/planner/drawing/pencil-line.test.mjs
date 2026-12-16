@@ -45,11 +45,12 @@ test('fixed reference rejects invalid calibration without depositing', () => {
  }
 });
 
-test('dry graphite preserves resident prior deposits and publishes its new material',()=>{
- const dest=sheet(),events=[];
- dest._gpu={syncAll(sh){events.push('read');sh.D[0].fill(.2);},cpuWroteAll(){events.push('published');}};
- pencilDraw(dest,[{points:[{x:5,y:10,s:.2},{x:35,y:10,s:.2}]}],0,{amount:.3,vary:0,pressureReference:1});
- assert.deepEqual(events,['read','published']);
- assert.ok(dest.D[0][10*40+20]>.2);
- assert.ok(dest.D[0][0]>=.2);
+test('dry graphite on a GPU sheet goes there as an added deposit; nothing is read or written whole',()=>{
+ const dest=sheet(),cpu=sheet(),added=[];
+ dest._gpu={syncAll(){assert.fail('read');},cpuWroteAll(){assert.fail('whole write');},addDeposit(sh,k,cells,values){added.push({k,cells,values});}};
+ const strokes=[{points:[{x:5,y:10,s:.2},{x:35,y:10,s:.2}]}],o={amount:.3,vary:0,pressureReference:1};
+ pencilDraw(dest,strokes,0,o);pencilDraw(cpu,strokes,0,o);
+ assert.equal(added.length,1);assert.ok(dest.D[0].every(v=>v===0),'the CPU copy is not written');
+ const {cells,values}=added[0];assert.deepEqual([...cells],[...cells].sort((a,b)=>a-b));
+ cells.forEach((i,j)=>assert.equal(values[j],cpu.D[0][i]));assert.equal(cells.length,cpu.D[0].filter(v=>v>0).length);
 });

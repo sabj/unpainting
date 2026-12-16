@@ -133,11 +133,8 @@ test('thin-film warmup and thick-film ramped dry keep native CPU/GPU cellwise pi
 
 
 test('ordinary fast drying probes absorption before its evaporation horizon; explicit and watched chunks stay requested', async () => {
- const saved = process.env.GPU_FAST_DRY_CHUNK;
- try {
   for (const [override, watched, expected] of [[null, false, 4], ['50', false, 20], [null, true, 20]]) {
-   if (override === null) delete process.env.GPU_FAST_DRY_CHUNK; else process.env.GPU_FAST_DRY_CHUNK = override;
-   const chunks = [], h = { o: { ...DEFAULTS }, resident: false, epoch: 0,
+   const chunks = [], h = { o: { ...DEFAULTS }, cfg: { fastDryChunk: override }, resident: false, epoch: 0,
     setOptions(o) { Object.assign(this.o, o); }, step(n) { chunks.push(n); }, noteCount() {},
     async counters() { const c = new Uint32Array(8); c[1] = 1; c[6] = 1; return c; } };
    GpuSheet.prototype.dryBegin.call(h, 20, DEFAULTS, { level: 0, levelMax: 0, dt: 14, analyticTail: true });
@@ -145,5 +142,4 @@ test('ordinary fast drying probes absorption before its evaporation horizon; exp
    assert.equal(chunks[0], expected);
    assert.equal(chunks.reduce((a, b) => a + b, 0), 20, 'a failed probe never truncates the dry limit');
   }
- } finally { if (saved === undefined) delete process.env.GPU_FAST_DRY_CHUNK; else process.env.GPU_FAST_DRY_CHUNK = saved; }
 });

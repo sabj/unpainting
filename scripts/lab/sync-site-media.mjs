@@ -11,9 +11,9 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SRC = path.join(ROOT, 'src', 'physics');
-export const ROOTS = ['paper', 'sheet', 'brush', 'pen', 'pencil', 'graphite', 'km', 'pigment-physical', 'stroke-bench', 'gpu/edge-geometry', 'gpu/contact-distance-wgsl', 'gpu/contact-distance', 'gpu/drying-pressure-wgsl', 'gpu/drying-pressure-gpu', 'gpu/edge-feed-wgsl', 'gpu/film-level-wgsl', 'gpu/film-level-host', 'gpu/paper-gpu', 'gpu/finish-gpu', 'gpu/section-brush-gpu', 'gpu/stepfull'];
-// Files a module reads at run time rather than imports (stepfull fetches its shader beside itself), copied as they are.
-const ASSETS = ['gpu/stepfull.wgsl'];
+export const ROOTS = ['paper', 'sheet', 'brush', 'pen', 'pencil', 'graphite', 'km', 'pigment-physical', 'stroke-bench', 'gpu/edge-geometry', 'gpu/contact-distance-wgsl', 'gpu/contact-distance', 'gpu/drying-pressure-wgsl', 'gpu/drying-pressure-gpu', 'gpu/edge-feed-wgsl', 'gpu/film-level-wgsl', 'gpu/film-level-host', 'gpu/paper-gpu', 'gpu/finish-gpu', 'gpu/section-brush-gpu', 'gpu/engine-core', 'gpu/live-sheet'];
+// Files a module reads at run time rather than imports (shader-text.mjs fetches a shader beside its module), copied as they are.
+const ASSETS = ['gpu/stepfull.wgsl', 'gpu/optical-gpu.wgsl'];
 const HEADER = from => `// Generated from src/physics/${from} by scripts/lab/sync-site-media.mjs. Edit the source.\n`;
 
 const relImports = code => [...code.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+'([^']+)'|^\s*import\s+'([^']+)'/gm)].map(m => m[1] ?? m[2]);

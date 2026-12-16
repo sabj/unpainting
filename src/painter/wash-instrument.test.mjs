@@ -42,7 +42,7 @@ test('a native wash sample retains the live point landing and heading on scrap',
   assert.ok(Math.abs((p[1]/.26-q.y)-Math.round(p[1]/.26-q.y))<1e-10);
  }
  const pigment={K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0};
- const c=createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,SPEED_PAPER:true,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,spacing:true,options:{},CAL:{},STOCK_TECHNIQUES:[]});
+ const c=createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,spacing:true,options:{},CAL:{},STOCK_TECHNIQUES:[]});
  const [reading]=c.scrapSwatches([own]);
  assert.ok(reading.plain.delivered>0&&Number.isFinite(reading.plain.delivered));
 });

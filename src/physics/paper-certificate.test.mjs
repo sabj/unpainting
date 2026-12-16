@@ -16,7 +16,7 @@ test('full dry certificates skip pen reads and expire on instrument and flow wri
     change(s);assert.equal(hasZeroPaperCertificate(s),false);
   }
   const s=make();dry(s);let reads=0;
-  s._gpu={version:1,ensurePaperFresh(){reads++;}};certifyZeroPaper(s);
+  s._gpu={version:1,readPaper(){reads++;},measurePaper(){reads++;return null;}};certifyZeroPaper(s);
   const p=createPen();dipPen(p,[.1]);const audit=[],gate=dryPenGate({audit});
   gate({sheet:s,pen:p,footprint:[0,0,4,4],index:0});assert.equal(reads,0);
   assert.deepEqual(audit[0].before,{water:0,pore:0});assert.equal(audit[0].dried,false);
@@ -53,11 +53,11 @@ test('dry-fixed proof skips GPU dispatch but zero water alone and watched dry do
 
 test('certified zero measurements need neither CPU planes nor GPU reads and preserve bounds and stats',()=>{
   const s=make();let reads=0;
-  s._gpu={version:0,ensurePaperFresh(){reads++;}};certifyZeroPaper(s);
+  s._gpu={version:0,readPaper(){reads++;},measurePaper(){reads++;return null;}};certifyZeroPaper(s);
   s.W[1]=NaN;s.s[1]=NaN; // poisoned stale CPU planes: a valid GPU proof must avoid them
   assert.deepEqual(measurePaperDry(s),{cells:s.n,bounds:[0,0,15,11],waterMax:0,saturationMax:0,moistShare:0,dry:true});
   assert.deepEqual(measurePaper(s,[1,17]),{cells:2,bounds:[1,0,1,1],waterMax:0,saturationMax:0,waterP95:0,waterP50:0,moistShare:0,dry:true});
-  const groups=measurePaperBatch(s,[{cells:[1,17],stats:'gate'},{cells:[]}],true);
+  const groups=measurePaperBatch(s,[{cells:[1,17],stats:'gate'},{cells:[]}]);
   assert.equal(groups[0].waterMax,0);assert.equal('waterP95' in groups[0],false);assert.equal(groups[1].cells,0);assert.equal(reads,0);
   invalidatePaperCertificate(s);assert.throws(()=>measurePaper(s,[1]),/Non-finite/);assert.equal(reads,1);
 });

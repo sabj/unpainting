@@ -12,7 +12,7 @@
 //      requiring 2-3 blotted passes for clean white clouds; MacEvoy handprint.com lifting tests).
 // Uses the section brush's physical tuft geometry (tuft-section.mjs) with a soft, tooth-modulated
 // contact feather so lifted clouds read as brushed watercolor, never hard cutouts. DOM free.
-import { coherent, layersChanged } from './sheet.mjs';
+import { layersChanged } from './sheet.mjs';
 import { invalidatePaperCertificate } from './paper-certificate.mjs';
 import { TUFT, tuftShape, contactShare, roundProfile, moveChain, footprint } from './tuft-section.mjs';
 
@@ -56,7 +56,15 @@ export function driedLiftShare(omega) {
  * `{ cells, budgetWater, budgetMl, waterLifted, waterRedeposited, saturation, pigmentLifted,
  *    pigmentRedeposited, carriedPigment, before, lifted, share }`.
  */
-export function liftStroke(sheet, brush, path, {
+export function liftStroke(sheet, brush, path, options = {}) {
+  const { plan, cells } = planLift(sheet, brush, path, options);
+  const r = sheet._gpu ? sheet._gpu.liftStroke(sheet, plan) : liftCpu(sheet, plan);
+  if (cells > 0) { layersChanged(sheet, r.layers, { onGpu: !!sheet._gpu }); invalidatePaperCertificate(sheet); }
+  return liftResult(plan, cells, r);
+}
+
+/** The stroke's plan (the contact each cell is swept to, in order, and the brush's numbers) and the cells it reaches. */
+export function planLift(sheet, brush, path, {
   strength = 0.9,
   spacing = 0.7,
   upright = false,
@@ -73,10 +81,7 @@ export function liftStroke(sheet, brush, path, {
     if (!Number.isFinite(q?.x) || !Number.isFinite(q?.y)) throw new RangeError('liftStroke: every point needs finite x and y');
     if (q.p != null && !(q.p >= 0 && q.p <= 1.2)) throw new RangeError('liftStroke: pressure p must be between 0 and 1.2');
   }
-  coherent(sheet);
-  sheet._gpu?.syncLower?.(sheet, Infinity);
-
-  const { w, h, W, s, M, G, D, P, K, layers, pigments, paper, resist } = sheet;
+  const { w, h, K, pigments, paper, resist } = sheet;
   const clip = sheet.clip ?? null;
   const mmPerCell = paper.mmPerCell > 0 ? paper.mmPerCell : 0.25;
   const cellAreaMm2 = mmPerCell * mmPerCell;
@@ -84,12 +89,11 @@ export function liftStroke(sheet, brush, path, {
   const capWater = brush.loadWater > 0
     ? brush.loadWater
     : ((waterMl > 0 ? waterMl : brush.waterMl > 0 ? brush.waterMl : brushWaterMl(widthMm, !!brush.flat)) * 1000) / cellAreaMm2;
-  let brushWater = capWater * initialLoad;
-  const budgetWater = Math.max(1e-6, capWater - brushWater);
+  const water0 = capWater * initialLoad;
+  const budgetWater = Math.max(1e-6, capWater - water0);
   const budgetMl = (budgetWater * cellAreaMm2) / 1000;
   // Pigment-loading capacity on dry/damp paper (equivalent to filling the tuft's deficit at ~0.18 mm wash)
   const dryScrubBudget = Math.max(1e-6, budgetWater);
-  let scrubUsed = 0;
 
   const shape = tuftShape(!!brush.flat);
   const S = TUFT.sections;
@@ -105,15 +109,10 @@ export function liftStroke(sheet, brush, path, {
 
   const looseOf = pigments.map(q => looseLiftShare(q.omega));
   const driedOf = pigments.map(q => driedLiftShare(q.omega));
-  const carriedPigment = new Array(K).fill(0);
-  const pigmentLifted = new Array(K).fill(0);
-  const pigmentRedeposited = new Array(K).fill(0);
-  let waterLifted = 0, waterRedeposited = 0, before = 0, lifted = 0;
-  const wetEps = 0.004;
 
-  // Track peak contact per cell (for coherent non-compounding lift) and initial cell pigment mass
-  const peakContact = new Map();
-  const seenBefore = new Set();
+  // The contact each cell is swept to, in the order the brush reaches it (prev, the peak it had, to v): the plan of the
+  // stroke, from the path, the brush and the paper alone. The sheet is then lifted along it, on the GPU or the CPU.
+  const peakContact = new Map(), seenBefore = new Set(), events = [];
   const pHeight = paper.height;
 
   let chain = null, segPrev = 0, blade = null;
@@ -168,8 +167,32 @@ export function liftStroke(sheet, brush, path, {
         const dc = v - prev;
         peakContact.set(i, v);
 
-        if (!seenBefore.has(i)) {
-          seenBefore.add(i);
+        const first = !seenBefore.has(i); seenBefore.add(i);
+        events.push(i, prev, v, dc, first ? 1 : 0);
+      }, pad);
+    }
+    t += spacing;
+  }
+  const plan = { events: Float64Array.from(events), strength, capWater, water0, budgetWater, budgetMl, dryScrubBudget, looseOf, driedOf };
+  return { plan, cells: peakContact.size };
+}
+
+/** What liftStroke returns, from the plan and the walk's sums (liftCpu or the GPU's). */
+export function liftResult({ budgetWater, budgetMl, dryScrubBudget }, cells, r) {
+  const { waterLifted, waterRedeposited, scrubUsed, pigmentLifted, pigmentRedeposited, carriedPigment, before, lifted } = r;
+  const saturation = Math.max(0, Math.min(1, Math.max(waterLifted / budgetWater, scrubUsed / dryScrubBudget)));
+  return { cells, budgetWater, budgetMl, waterLifted, waterRedeposited, saturation, pigmentLifted, pigmentRedeposited, carriedPigment, before, lifted, share: before > 0 ? lifted / before : 0 };
+}
+
+// The CPU sheet lifted along a stroke's plan (liftStroke): brush water and thirst change event by event.
+function liftCpu(sheet, { events, strength, capWater, water0, budgetWater, dryScrubBudget, looseOf, driedOf }) {
+  const { W, s, M, G, D, P, K, layers, pigments, paper } = sheet;
+  const carriedPigment = new Array(K).fill(0), pigmentLifted = new Array(K).fill(0), pigmentRedeposited = new Array(K).fill(0);
+  let brushWater = water0, scrubUsed = 0, waterLifted = 0, waterRedeposited = 0, before = 0, lifted = 0;
+  const wetEps = 0.004;
+  for (let e = 0; e < events.length; e += 5) {
+        const i = events[e], prev = events[e + 1], v = events[e + 2], dc = events[e + 3];
+        if (events[e + 4]) {
           for (let k = 0; k < K; k++) {
             let l0 = 0;
             for (let L = 0; L < layers.length; L++) l0 += layers[L][k][i];
@@ -302,29 +325,6 @@ export function liftStroke(sheet, brush, path, {
             }
           }
         }
-      }, pad);
-    }
-    t += spacing;
   }
-
-  if (peakContact.size > 0) {
-    layersChanged(sheet);
-    invalidatePaperCertificate(sheet);
-    sheet._gpu?.cpuWroteAll?.();
-  }
-  const saturation = Math.max(0, Math.min(1, Math.max(waterLifted / budgetWater, scrubUsed / dryScrubBudget)));
-  return {
-    cells: peakContact.size,
-    budgetWater,
-    budgetMl,
-    waterLifted,
-    waterRedeposited,
-    saturation,
-    pigmentLifted,
-    pigmentRedeposited,
-    carriedPigment,
-    before,
-    lifted,
-    share: before > 0 ? lifted / before : 0,
-  };
+  return { waterLifted, waterRedeposited, scrubUsed, pigmentLifted, pigmentRedeposited, carriedPigment, before, lifted, layers };
 }

@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { makePaper } from '../paper.mjs';
 import { createSheet, coherent, dry, step, thickness, DEFAULTS } from '../sheet.mjs';
 import { createBrush, dip, stroke } from '../brush.mjs';
 import { attachGpu } from './link.mjs';
+import { Engine } from './engine-core.mjs';
 import { assertDeviceHealthy } from './device-health.mjs';
 
 const pigments = Array.from({ length: 5 }, () => ({
@@ -14,8 +13,8 @@ const pigments = Array.from({ length: 5 }, () => ({
 const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: .25, rewetLift: .08 };
 const dryOptions = { levelMax: 12, dt: 14, analyticTail: true };
 
-function environment(asyncDry, demandReadback = '1') {
-  const values = { GPU_RESIDENT: '1', GPU_BATCH: '1', GPU_STROKES: '1', GPU_DEMAND_READBACK: demandReadback,
+function environment(asyncDry) {
+  const values = { GPU_RESIDENT: '1', GPU_BATCH: '1',
     GPU_ASYNC_DRY: asyncDry ? '1' : '0', GPU_SIGNED_ZERO: 'ignore',
     LAYER_CACHE: '1', LAYER_CACHE_CHECK: undefined };
   const saved = Object.keys(values).map(key => [key, process.env[key]]);
@@ -46,8 +45,8 @@ function allPlaneReference(sheet) {
   link.call({ op: 'down', rect: [0, 0, sheet.w, sheet.h] });
   const packed = link.rectData.slice(0, (4 + 3 * K) * n);
   link.syncLower(sheet);
-  link.call({ op: 'topDown', mask: (1 << K) - 1 });
-  const top = link.layerData.slice(0, K * n), layers = sheet.layers;
+  link.call({ op: 'delta', topMask: (1 << K) - 1 });
+  const top = link.topData.slice(0, K * n), layers = sheet.layers;
   const sums = Array.from({ length: K }, (_, k) => Float64Array.from({ length: n }, (_, i) => {
     let value = packed[(4 + k) * n + i] + packed[(4 + K + k) * n + i] + packed[(4 + 2 * K + k) * n + i];
     for (let l = 0; l < layers.length - 1; l++) value += layers[l][k][i];
@@ -86,19 +85,17 @@ function readAndCompare(sheet, label) {
   return reference;
 }
 
-test('worker dry masks retire successive clean pigments and retain residual pigment bits', () => {
-  const source = readFileSync(new URL('./worker.mjs', import.meta.url), 'utf8').match(/^function driedMask\(.*$/m)[0];
+test('dry masks retire successive clean pigments and keep residual pigment bits', async () => {
   for (const residualG of [false, true]) {
-    let activeMask;
-    const worker = { asyncDry: true, workerWetMask: 0b01 | (residualG ? 1 << 4 : 0), workerTopMask: 0,
-      gpu: { setAct(mask) { activeMask = mask; } } };
-    runInNewContext(source, worker);
-    worker.driedMask({ pushed: true, topMask: 0b01 }, !residualG);
-    worker.workerWetMask |= 0b10;
-    worker.driedMask({ pushed: true, topMask: 0b10 }, !residualG);
-    assert.equal(worker.workerTopMask, 0b10);
+    let activeMask, pushed;
+    const engine = Object.assign(new Engine(), { options: { asyncDry: true, ignoreSignedZero: true }, wetMask: 0b01 | (residualG ? 1 << 4 : 0), topMask: 0,
+      gpu: { setAct(mask) { activeMask = mask; }, fix: async () => ({ pushed: true, hadTop: false, topMask: pushed }), uploadMetadata: async () => ({ mask: residualG ? 1 << 4 : 0, signedZero: false }) } });
+    pushed = 0b01; await engine.layFixed(0, true, true);
+    engine.wetMask |= 0b10;
+    pushed = 0b10; await engine.layFixed(0, true, true);
+    assert.equal(engine.topMask, 0b10);
     assert.equal(activeMask, residualG ? 0b10011 : 0b10);
-    assert.equal(worker.workerWetMask, residualG ? 0b10011 : 0);
+    assert.equal(engine.wetMask, residualG ? 0b10011 : 0);
   }
 });
 
@@ -138,7 +135,6 @@ test('section embedded flow keeps selective and coherent pigment reads current a
       assert.ok(embedded > before, 'the section plan contains embedded flow');
       assert.equal(standalone, 0, 'no standalone step may repair the read masks');
       assert.equal(link.stats.sectionGpuStrokes, pass + 1);
-      assert.equal(link.stats.cpuStrokes ?? 0, 0);
       assert.equal(link.topLifted, true, 'embedded flow must latch possible TOP lift');
       link.flushDrys(sheet);
       assert.equal(link.topLifted, true, 'installing queued TOP metadata must preserve later lift');
@@ -192,7 +188,6 @@ test('section embedded flow latches TOP lift before the first queued dry install
     assert.ok(embedded > 0, 'the section plan contains embedded flow');
     assert.equal(standalone, 0, 'no standalone step may repair the latch');
     assert.equal(link.stats.sectionGpuStrokes, 1);
-    assert.equal(link.stats.cpuStrokes ?? 0, 0);
     assert.equal(link.queuedDrys, 1);
     assert.equal(link.topLifted, true, 'embedded flow must latch even with topMask === 0');
     link.flushDrys(sheet);
@@ -209,8 +204,8 @@ test('section embedded flow latches TOP lift before the first queued dry install
   }
 });
 
-for (const demandReadback of ['1', '0']) for (const asyncDry of [true, false]) test(`clean dry skips wet-field readback after a layer push (${asyncDry ? 'queued' : 'synchronous'}, GPU_DEMAND_READBACK=${demandReadback})`, t => {
-  const restore = environment(asyncDry, demandReadback), sheet = createSheet(makePaper(64, 64, { seed: 7, mmPerCell: .25 }), pigments);
+for (const asyncDry of [true, false]) test(`clean dry skips wet-field readback after a layer push (${asyncDry ? 'queued' : 'synchronous'})`, t => {
+  const restore = environment(asyncDry), sheet = createSheet(makePaper(64, 64, { seed: 7, mmPerCell: .25 }), pigments);
   const deposit = 24 * sheet.w + 32;
   sheet.D[1][deposit] = .75; sheet.s[deposit] = .03; sheet.ever[deposit] = 1;
   try {
@@ -230,14 +225,14 @@ for (const demandReadback of ['1', '0']) for (const asyncDry of [true, false]) t
     const reference = allPlaneReference(sheet);
     assert.ok(reference.packed.every(value => value === 0), 'all wet device planes are exactly zero');
     readAndCompare(sheet, 'clean dry');
-    t.diagnostic(`clean dry (${asyncDry ? 'queued' : 'synchronous'}, GPU_DEMAND_READBACK=${demandReadback}): wet-field readback=${wetBytes} bytes`);
+    t.diagnostic(`clean dry (${asyncDry ? 'queued' : 'synchronous'}: wet-field readback=${wetBytes} bytes`);
   } finally {
     try { sheet._gpu?.close(); } finally { restore(); }
   }
 });
 
-for (const demandReadback of ['1', '0']) for (const asyncDry of [true, false]) test(`dry preserves residual G outside M after a layer push (${asyncDry ? 'queued' : 'synchronous'}, GPU_DEMAND_READBACK=${demandReadback})`, t => {
-  const restore = environment(asyncDry, demandReadback), sheet = createSheet(makePaper(48, 40, { seed: 7, mmPerCell: .25 }), pigments);
+for (const asyncDry of [true, false]) test(`dry preserves residual G outside M after a layer push (${asyncDry ? 'queued' : 'synchronous'})`, t => {
+  const restore = environment(asyncDry), sheet = createSheet(makePaper(48, 40, { seed: 7, mmPerCell: .25 }), pigments);
   const residual = 14 * sheet.w + 18, deposit = 24 * sheet.w + 32;
   sheet.G[4][residual] = .625;
   sheet.D[1][deposit] = .75; sheet.s[deposit] = .03; sheet.ever[deposit] = 1;

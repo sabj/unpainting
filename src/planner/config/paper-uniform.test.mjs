@@ -10,7 +10,7 @@ test('uniform paper observation preserves all metrics, ties and material decisio
       sheet.s[i] = trial % 3 === 0 ? .01 : (i % 17) / 20;
     }
     const cells = Array.from({ length: trial % n }, (_, j) => j * 19 % n);
-    const before = measurePaper(sheet, cells), after = measurePaper(sheet, cells, false, { uniform: true });
+    const before = measurePaper(sheet, cells), after = measurePaper(sheet, cells, { uniform: true });
     assert.deepEqual(after, before);
     assert.equal(paperReady(after, 'dry layer'), paperReady(before, 'dry layer'));
     assert.equal(paperReady(after, 'wet blend'), paperReady(before, 'wet blend'));
@@ -19,13 +19,13 @@ test('uniform paper observation preserves all metrics, ties and material decisio
 
 test('uniform observation still reads fresh GPU state before deciding and rejects non-finite values', () => {
   const calls = [], sheet = { w: 3, h: 2, W: new Float32Array(6), s: new Float32Array(6), paper: { capacity: new Float32Array(6).fill(1) },
-    _gpu: { ensurePaperFresh(target, rect, force) { calls.push({ rect, force }); target.W.fill(.02); } } };
+    _gpu: { measurePaper(target, asked) { calls.push(asked); target.W.fill(.02); return null; } } };
   const cells = [1, 4, 5];
-  assert.deepEqual(measurePaper(sheet, cells, true, { uniform: true }), measurePaper(sheet, cells, true));
-  assert.deepEqual(calls, [{ rect: [1, 0, 2, 2], force: true }, { rect: [1, 0, 2, 2], force: true }]);
+  assert.deepEqual(measurePaper(sheet, cells, { uniform: true }), measurePaper(sheet, cells));
+  assert.deepEqual(calls, [cells, cells]);
   sheet._gpu = null;
   for (const value of [NaN, Infinity, -Infinity]) {
     sheet.W[4] = value;
-    assert.throws(() => measurePaper(sheet, cells, false, { uniform: true }), /Non-finite paper state/);
+    assert.throws(() => measurePaper(sheet, cells, { uniform: true }), /Non-finite paper state/);
   }
 });

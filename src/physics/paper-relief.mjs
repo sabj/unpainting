@@ -39,11 +39,12 @@ export const RELIEF_PRESETS = Object.freeze({
 // own relief in millimetres.
 export const HEIGHT_SPAN_UM = 100;
 // The neighbourhood a hollow is measured against: the mean height over about a millimetre.
-const HOLLOW_MM = 1;
+export const HOLLOW_MM = 1;
 
 const TILES = [{ n: 1024, dx: 0.025 }, { n: 1024, dx: 0.02 }];
-// the strength field: one 128 mm periodic tile at 1 mm, wavelengths STRENGTH_MM, factor 1 + STRENGTH_SWING tanh(g)
-const STRENGTH = { n: 128, dx: 1 }, STRENGTH_MM = [10, 40], STRENGTH_SWING = 0.35;
+// the strength field: one 128 mm periodic tile at 1 mm, wavelengths 10 to 40 mm, factor 1 + STRENGTH_SWING tanh(g)
+export const RELIEF_TILES = TILES, STRENGTH = { n: 128, dx: 1 }, STRENGTH_SWING = 0.35;
+export const STRENGTH_SPECTRUM = { aniso: 1, lambdaMin: 10, lambdaMax: 40, swell: 0 };
 
 function fft1(re, im, inv) {
   const n = re.length;
@@ -65,12 +66,24 @@ function fft2(re, im, n, inv) {
   for (let y = 0; y < n; y++) { for (let x = 0; x < n; x++) { r[x] = re[y * n + x]; c[x] = im[y * n + x]; } fft1(r, c, inv); for (let x = 0; x < n; x++) { re[y * n + x] = r[x]; im[y * n + x] = c[x]; } }
   for (let x = 0; x < n; x++) { for (let y = 0; y < n; y++) { r[y] = re[y * n + x]; c[y] = im[y * n + x]; } fft1(r, c, inv); for (let y = 0; y < n; y++) { re[y * n + x] = r[y]; im[y * n + x] = c[y]; } }
 }
+// The noise: a xorshift32 stream per seed. It is linear over GF(2), so k steps are one 32 x 32 bit matrix M^k;
+// gpu/relief-gpu.mjs jumps each thread to its part of the stream with XORSHIFT_JUMPS and draws the same words.
+export const rngStart = seed => (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0 || 1;
+export const xorshift = s => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; return s >>> 0; };
 function rng(seed) {
-  let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0 || 1;
-  const u = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s + 0.5) / 4294967296; };
+  let s = rngStart(seed);
+  const u = () => { s = xorshift(s); return (s + 0.5) / 4294967296; };
   // nearly Gaussian, unit variance: the sum of four uniforms (Irwin-Hall), fast enough for a million coefficients
   return () => (u() + u() + u() + u() - 2) * 1.7320508075688772;
 }
+/** M^(2^b) for b = 0..31 as columns: word 32 b + k is 2^b steps from the state with only bit k set. */
+export const XORSHIFT_JUMPS = (() => {
+  const J = new Uint32Array(32 * 32);
+  for (let k = 0; k < 32; k++) J[k] = xorshift((1 << k) >>> 0);
+  const apply = (b, s) => { let r = 0; for (let k = 0; k < 32; k++) if ((s >>> k) & 1) r ^= J[32 * b + k]; return r >>> 0; };
+  for (let b = 1; b < 32; b++) for (let k = 0; k < 32; k++) J[32 * b + k] = apply(b - 1, apply(b - 1, (1 << k) >>> 0));
+  return J;
+})();
 /** Power of the relief at spatial frequency (fx, fy) cycles a millimetre. */
 function reliefPower(fx, fy, p) {
   const f = Math.hypot(fx * p.aniso, fy / p.aniso);
@@ -78,16 +91,20 @@ function reliefPower(fx, fy, p) {
   const band = (lo, hi) => f ** -2 * Math.exp(-((f * lo) ** 2)) * (1 - Math.exp(-((f * hi) ** 2)));
   return band(p.lambdaMin, p.lambdaMax) + (p.swell > 0 ? p.swell * band(p.lambdaMax, p.swellMm) : 0);
 }
-// one periodic tile, zero mean, its RMS 1/sqrt(2) (the two tiles sum to RMS 1)
-function makeTile({ n, dx }, p, seed) {
+// Gaussian noise with the spectrum reliefPower(p) on an n x n periodic grid of dx mm (the real part of the inverse FFT)
+function noiseField(n, dx, p, seed) {
   const g = rng(seed), re = new Float64Array(n * n), im = new Float64Array(n * n), L = n * dx;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const fx = (x <= n / 2 ? x : x - n) / L, fy = (y <= n / 2 ? y : y - n) / L, a = Math.sqrt(reliefPower(fx, fy, p));
-    re[y * n + x] = a * g(); im[y * n + x] = a * g();
+    const i = y * n + x, fx = (x <= n / 2 ? x : x - n) / L, fy = (y <= n / 2 ? y : y - n) / L, a = Math.sqrt(reliefPower(fx, fy, p));
+    re[i] = a * g(); im[i] = a * g();
   }
   fft2(re, im, n, true);
-  const t = new Float64Array(n * n);
-  let m = 0, v = 0; for (let i = 0; i < n * n; i++) { t[i] = re[i]; m += t[i]; } m /= n * n;
+  return re;
+}
+// one periodic tile, zero mean, its RMS 1/sqrt(2) (the two tiles sum to RMS 1)
+function makeTile({ n, dx }, p, seed) {
+  const t = noiseField(n, dx, p, seed);
+  let m = 0, v = 0; for (let i = 0; i < n * n; i++) m += t[i]; m /= n * n;
   for (let i = 0; i < n * n; i++) { t[i] -= m; v += t[i] * t[i]; } const sd = Math.sqrt(v / (n * n)) || 1;
   // skew towards pits: z = g - s (g^2 - 1), then back to zero mean and the tile's share of the variance
   m = 0; v = 0; for (let i = 0; i < n * n; i++) { const q = t[i] / sd; t[i] = q - p.pits * (q * q - 1); m += t[i]; } m /= n * n;
@@ -101,13 +118,7 @@ function makeTile({ n, dx }, p, seed) {
 const STRENGTH_CACHE = new Map();
 function strengthOf(seed) {
   if (STRENGTH_CACHE.has(seed)) return STRENGTH_CACHE.get(seed);
-  const { n, dx } = STRENGTH, [lo, hi] = STRENGTH_MM, g = rng(seed * 977 + 13), re = new Float64Array(n * n), im = new Float64Array(n * n), L = n * dx;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const fx = (x <= n / 2 ? x : x - n) / L, fy = (y <= n / 2 ? y : y - n) / L, f = Math.hypot(fx, fy);
-    const a = f === 0 ? 0 : Math.sqrt(f ** -2 * Math.exp(-((f * lo) ** 2)) * (1 - Math.exp(-((f * hi) ** 2))));
-    re[y * n + x] = a * g(); im[y * n + x] = a * g();
-  }
-  fft2(re, im, n, true);
+  const { n, dx } = STRENGTH, re = noiseField(n, dx, STRENGTH_SPECTRUM, seed * 977 + 13);
   let m = 0, v = 0; for (let i = 0; i < n * n; i++) m += re[i]; m /= n * n;
   for (let i = 0; i < n * n; i++) v += (re[i] - m) ** 2; const sd = Math.sqrt(v / (n * n)) || 1;
   const z = new Float32Array(n * n); let ms = 0;
@@ -142,7 +153,7 @@ function scanTile(p) {
 }
 
 const CACHE = new Map();
-function presetOf(relief) {
+export function presetOf(relief) {
   const p = typeof relief === 'string' ? RELIEF_PRESETS[relief] : relief;
   if (!p) throw new Error(`paper-relief: no relief preset ${relief} (cold, rough or hot)`);
   return p;
@@ -151,10 +162,11 @@ function presetOf(relief) {
 function fieldOf(relief, seed) {
   const p = presetOf(relief), key = p.scanId ? `scan:${p.scanId}:${p.mmPerPx}:${p.rmsUm}` : JSON.stringify(p);
   if (!CACHE.has(key)) CACHE.set(key, preset(p));
-  const F = CACHE.get(key), g = rng(seed * 31 + 7);
-  // the seed places the two tiles on the sheet: a different piece of the same paper
-  return { ...F, off: F.tiles.map(t => [Math.abs(g()) * t.n * t.dx, Math.abs(g()) * t.n * t.dx]) };
+  const F = CACHE.get(key);
+  return { ...F, off: tileOffsets(F.tiles, seed) };
 }
+/** Where the seed places each tile on the sheet (mm): a different piece of the same paper. */
+export const tileOffsets = (tiles, seed) => { const g = rng(seed * 31 + 7); return tiles.map(t => [Math.abs(g()) * t.n * t.dx, Math.abs(g()) * t.n * t.dx]); };
 // the tiles of one preset (the same for every seed) and the RMS of height about its millimetre mean
 function preset(p) {
   const tiles = p.scanId ? [scanTile(p)] : TILES.map((t, j) => ({ ...t, z: makeTile(t, p, 101 * j + 1) }));

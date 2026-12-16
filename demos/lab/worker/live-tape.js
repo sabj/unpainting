@@ -36,7 +36,7 @@ export async function runTape(tape,api,resume=null){
    done+=count;await api.progress(done,total);continue;
   }
   if(m.k==='g'){
-   await operation('paint',()=>api.mutate(()=>pencilDraw(api.sheet(),[{points:m.points}],m.pigment,m.options)));
+   await operation('paint',()=>api.mutate(()=>pencilDraw(api.sheet(),[{points:m.points}],m.pigment,m.options),{kind:'paint'}));
    done++;await api.progress(done,total);
    if(api.checkpoint)await api.checkpoint(done,()=>({index:index+1,done,contactBrush:[...brushes].find(([,tool])=>tool===api.sheet()._contactBrush)?.[0],brushes:[...brushes].map(([id,t])=>[id,saveTool(t)]),pens:[...pens].map(([id,t])=>[id,saveTool(t)])}));
    continue;

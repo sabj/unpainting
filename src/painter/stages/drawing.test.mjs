@@ -80,6 +80,7 @@ function makeFixture(dir, vectorsDoc, extraOpts = {}) {
     base,
     render: () => Buffer.from(renderLayers([sheet.D], sheetPigs, base, n, 1)),
     view: () => Buffer.from(renderLayers([sheet.D], sheetPigs, base, n, 1)),
+    picture: () => Buffer.from(renderLayers([sheet.D], sheetPigs, base, n, 1)),
     BRUSH: null,
     UPRIGHT: false,
     highlights: new Uint8Array(n),

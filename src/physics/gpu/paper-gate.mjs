@@ -1,8 +1,8 @@
 // Regional gate reductions. Return original S/capacity for the winning cell so
 // the client performs the reported normalization in JS. Borderline decisions
-// fall back to the exact W/S/M path rather than rounding a material threshold.
+// fall back to the cells themselves (gather) and the host's own loop.
 // reduce_full additionally packs W[cells[id.x]] right after the group headers
-// so median/P95 bed measurements avoid full-rect W/S/M readbacks.
+// for the median and P95 of a bed.
 const SOURCE = `
 @group(0) @binding(0) var<storage, read> W: array<f32>;
 @group(0) @binding(1) var<storage, read> S: array<f32>;
@@ -51,31 +51,49 @@ fn reduce_full(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invo
   reduceBody(id, lane, group, ng.x, true);
 }`;
 
+// W and S of the cells asked for, as the words they are: subnormals and signed zeros arrive untouched
+const GATHER = `
+@group(0) @binding(0) var<storage, read> W: array<u32>;
+@group(0) @binding(1) var<storage, read> S: array<u32>;
+@group(0) @binding(3) var<storage, read> cells: array<u32>;
+@group(0) @binding(4) var<storage, read_write> result: array<u32>;
+@group(0) @binding(5) var<uniform> count: vec4<u32>;
+@compute @workgroup_size(256)
+fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x >= count.x) { return; }
+  let i = cells[id.x]; result[2u * id.x] = W[i]; result[2u * id.x + 1u] = S[i];
+}`;
+
 export class PaperGate {
   constructor(device) {
     this.device=device;
     this.count=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-    this.binds=[];
+    this.binds=new Map();
     const module=device.createShaderModule({code:SOURCE});
     this.pipeline=device.createComputePipeline({label:'paper-gate',layout:'auto',compute:{module,entryPoint:'reduce'}});
     this.fullPipeline=device.createComputePipeline({label:'paper-gate-full',layout:'auto',compute:{module,entryPoint:'reduce_full'}});
+    this.gatherPipeline=device.createComputePipeline({label:'paper-gather',layout:'auto',compute:{module:device.createShaderModule({code:GATHER}),entryPoint:'gather'}});
   }
   buffer(key,bytes,usage){
     if(!this[key]||this[key].size<bytes){this[key]?.destroy();this[key]=this.device.createBuffer({size:Math.max(32,Math.ceil(bytes*1.5/4)*4),usage});}
     return this[key];
   }
-  async read(sheet,indices,full=false){
-    const d=this.device,groups=Math.ceil(indices.length/256),bytes=(groups*8+(full?indices.length:0))*4;
+  read(sheet,indices,full=false){
+    return this.run(sheet,indices,full?this.fullPipeline:this.pipeline,(Math.ceil(indices.length/256)*8+(full?indices.length:0))*4);
+  }
+  /** [W, S] of each cell, in order. */
+  gather(sheet,indices){return this.run(sheet,indices,this.gatherPipeline,indices.length*8);}
+  async run(sheet,indices,pipeline,bytes){
+    const d=this.device,groups=Math.ceil(indices.length/256);
     const cells=this.buffer('cells',indices.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
     const output=this.buffer('output',bytes,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC);
     const rb=this.buffer('rb',bytes,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST);
     d.queue.writeBuffer(cells,0,indices);
     d.queue.writeBuffer(this.count,0,new Uint32Array([indices.length,0,0,0]));
-    const pipeline=full?this.fullPipeline:this.pipeline;
-    const buffers=[sheet.b.W,sheet.b.S,sheet.b.PAPER,cells,output,this.count],key=full?1:0;
-    let cached=this.binds[key];
+    const buffers=[sheet.b.W,sheet.b.S,pipeline===this.gatherPipeline?null:sheet.b.PAPER,cells,output,this.count];
+    let cached=this.binds.get(pipeline);
     if(!cached||buffers.some((buffer,i)=>buffer!==cached.buffers[i])){
-      cached={buffers,bind:d.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))})};this.binds[key]=cached;
+      cached={buffers,bind:d.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}})).filter(e=>e.resource.buffer)})};this.binds.set(pipeline,cached);
     }
     const bind=cached.bind;
     const encoder=d.createCommandEncoder(),pass=encoder.beginComputePass();

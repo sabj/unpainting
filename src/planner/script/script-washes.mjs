@@ -149,6 +149,36 @@ export function checkScript(script, { keys, sheetWidthMm }) {
 const regionsOf = p => (p.regions?.length ? p.regions : p.region?.length ? [p.region] : []).filter(P => P?.length >= 3);
 const lightsOf = script => (script.lights ?? []).map(l => l.region ?? l).filter(P => P?.length >= 3);
 
+// Wash lanes steer around lights, but an explicit stroke or moving water can cross one.
+// Give the painter the union as masking fluid. Work in spans of cell centres, with
+// the same even/odd rule as inside(). Passage-local reserves are only steering guides.
+function lightMask(lights, w, h, cellMm) {
+  let mask = null;
+  const boundary = mm => Math.ceil(mm / cellMm - 0.5);
+  for (const poly of lights) {
+    const rows = new Map();
+    for (let j = poly.length - 1, i = 0; i < poly.length; j = i++) {
+      const [x0, y0] = poly[j], [x1, y1] = poly[i];
+      const first = Math.max(0, boundary(Math.min(y0, y1))), end = Math.min(h, boundary(Math.max(y0, y1)));
+      for (let y = first; y < end; y++) {
+        const x = x0 + ((y + 0.5) * cellMm - y0) * (x1 - x0) / (y1 - y0);
+        if (!rows.has(y)) rows.set(y, []);
+        rows.get(y).push(boundary(x));
+      }
+    }
+    for (const [y, xs] of rows) {
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const from = Math.max(0, xs[i]), to = Math.min(w, xs[i + 1]);
+        if (to <= from) continue;
+        mask ??= new Uint8Array(w * h);
+        mask.fill(1, y * w + from, y * w + to);
+      }
+    }
+  }
+  return mask;
+}
+
 /** The way a wash's lanes run: degrees when the script gives a number; 'form' (along the shape's own flow, wash-form.mjs)
  *  when it says so or gives none. */
 function washDirection(p) {
@@ -476,6 +506,6 @@ export function planScriptWashes({ script: given, k, w, h, pigments, paperRGB = 
     colourCheckMedianDE: checks.length ? [...checks].sort((a, b) => a.dE - b.dE)[checks.length >> 1].dE : null };
   console.log(`script washes: ${passages.length} passages by ${script.author ?? 'an unnamed author'} in ${layers.length} wet sessions; ${strokeCount} strokes, ${charges} charges; kinds ${JSON.stringify(summary.kinds)}; paper ${JSON.stringify(summary.papers)}; ${lights.length} lights kept; painted ${(100 * summary.paintedShare).toFixed(0)}% of the sheet; colour against the subject's mean over each passage, median dE ${summary.colourCheckMedianDE}`);
   const regions = { source: 'painting script', labels, regions: Array.from({ length: label }, (_, i) => ({ id: i + 1, colour: null, paper: false, parent: null, share: 0 })) };
-  return { opticsReport: null, paper: null, style: null, layers, instructions, protectedCells: null, value: inkValue ?? { values: density ?? new Float32Array(n) }, regions, omittedDemand: 0, lightShapes: [], summary, mixes, polygons,
+  return { opticsReport: null, paper: null, style: null, layers, instructions, protectedCells: lightMask(lights, w, h, cellMm), value: inkValue ?? { values: density ?? new Float32Array(n) }, regions, omittedDemand: 0, lightShapes: [], summary, mixes, polygons,
     geometry: 'Washes from a painting script: passages written by an author in painting order, each one mix laid in whole strokes of a named brush and mark, placed by a loose region and never clipped to it; charges dropped in while wet; a passage laid into the one before it while wet, every other on a dry sheet.' };
 }

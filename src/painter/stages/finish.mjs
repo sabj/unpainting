@@ -36,21 +36,19 @@ import {writeGuardReport} from '../../../bench/guard/no-target.mjs';
 import {cheatRisk} from '../../../bench/guard/cheat-risk.mjs';
 import {createImageWriteQueue} from './image-write-queue.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
-import {finishReliefAndGrainGpu} from '../../physics/gpu/paper-gpu.mjs';
-import {renderSubgridLayersGpu} from '../../physics/gpu/finish-gpu.mjs';
 
 export async function finish(ctx) {
 const { JSONL, argv0, argv, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num, 
-  NATIVE_PAINT_MODE, SPEED_TRANSFERS, measurePaper, liftResist, OUTPUT_VIDEO, FRAME_POLICY, SPEED_PROFILE, 
+  NATIVE_PAINT_MODE, measurePaper, liftResist, OUTPUT_VIDEO, FRAME_POLICY, SPEED_PROFILE,
   CPU_PROFILE, PAINTER, root, out, CODE_STATE, VALUE_CONFIG, WALL_PHASES, phaseMark, srcMeta,
   TARGET_GUARD, w, h, n, SEGMENTS_RECORD, createBrush, paperRGB, PALETTE, PIGS, GOUACHE_LIGHTS,
   LIGHT_SHARE, COLOUR_TRACE, SEP, FACE_INK, INK, PENCIL, 
   PENCIL_STAGE, GRAPHITE, SHEET_PIGS, GRAPHITE_AT, dry, dip, stroke, SC, W2, H2, N2, PB, 
   CP_MM, PAPER_OPTS, paper, ABLATE, INKRES, PEN_STATE_GATE, PEN_STATE_AUDIT, penDraw, OUT_W, OUT_H, O, GPU_INFO, 
-  base, SHADE, render, LOOK_RES, view, renderFine, colourTrace, traceBox, colourMass, UPRIGHT, 
+  base, SHADE, render, LOOK_RES, view, picture, renderFine, colourTrace, traceBox, colourMass, UPRIGHT,
   expected, sheetDensity, marks, drainFrames, mark, CAL, FRAMES, FULL_TAPE, MARKTAPE, RESUME_AT, shoot, 
   FILM_BY_PAINT, up, SEED, t0, spent, clock, PROF, used, TECHS, LAST, DRAWING, 
-  PEN_FIRST, DRAW_LAST, drawPass, PREPF, fadePrep, awareProvenance, awareBoundary, AUX_GPU } = ctx;
+  PEN_FIRST, DRAW_LAST, drawPass, PREPF, fadePrep, awareProvenance, awareBoundary } = ctx;
 // a painting taken over at the closing boundary has had everything up to the closing drawing (AWARE_SKIP_POST)
 const removeFilm=()=>{const value=liftResist(ctx.sheet);ctx.NATIVE_CAPTURE?.('film-remove');return value;};
 const AWARE_SKIP_POST = RESUME_AT?.kind === 'closing';
@@ -139,7 +137,7 @@ console.log(`time: ${Object.entries(spent).map(([k, v]) => `${k} ${(v / 1000).to
 console.log(`profile: ${Object.entries(PROF).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(', ')}`);
 console.log(`${ctx.laid} brush sweeps, ${ctx.frame} frames, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
-if(COLOUR_TRACE) imageQueue.enqueue(() => sharp(INKRES ? INKRES.compose(render()) : render(), {raw:{width:OUT_W,height:OUT_H,channels:3}}).png().toFile(path.join(out,'colour-final.png')));
+if(COLOUR_TRACE) { const rgb = picture(false); imageQueue.enqueue(() => sharp(rgb, {raw:{width:OUT_W,height:OUT_H,channels:3}}).png().toFile(path.join(out,'colour-final.png'))); }
 // --subgrid N: spread settled pigment over N x N sub-cells by the cold-press relief, each cell keeping its pigment. Default 0.
 // Water stays at the sheet's grid. Written as painting-fine.jpg and averaged back as reflectance. Cold-press paper only.
 // With the pens on a sheet N times finer (--inkres N) the painting is already N times the sheet: the sub-cell render is
@@ -152,18 +150,12 @@ const renderSub = async () => {
   // the sheet's settled pigment spread over the same paper evaluated N times finer (src/physics/subcell-grain.mjs): each
   // cell keeps its pigment, granulating paint gathers in the fine pits, staining paint only interpolates
   const N = SUBGRID, FW = W2 * N, FH = H2 * N, FN = FW * FH;
-  const sheetLayers = layersOf(ctx.sheet);
   const gain = SUBCELL_GAIN * num('subgridgain', 1);
-  const res = AUX_GPU
-    ? await (async () => {
-      const fg = await finishReliefAndGrainGpu(AUX_GPU.device, FW, FH, CP_MM / N, N, { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold' });
-      return renderSubgridLayersGpu({
-        device: AUX_GPU.device, sheetLayers, pigments: SHEET_PIGS, paper: ctx.sheet.paper,
-        heightFine: fg.height, deltaZFine: fg.deltaZ, paperRGB, shade: SHADE,
-        W2, H2, N, gain, wantCoarse: !INKRES, zeroLayer: ctx.sheet._zeroLayer,
-      });
-    })()
+  // a GPU sheet renders its finish from its own layers, on its own device (finish-engine.mjs); only the picture comes back
+  const res = ctx.sheet._gpu
+    ? ctx.sheet._gpu.finish(ctx.sheet, { N, gain, shade: SHADE, paperRGB, relief: { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold', mm: CP_MM }, wantCoarse: !INKRES, ink: INKRES ? INKRES.version() : null })
     : (() => {
+      const sheetLayers = layersOf(ctx.sheet);
       const hF = paperRelief(FW, FH, CP_MM / N, { seed: PAPER_OPTS.seed, relief: PAPER_OPTS.relief ?? 'cold' }).height;
       const spread = subcellSpread(SHEET_PIGS, ctx.sheet.paper, N, { gain });
       const fbase = new Uint8Array(FN * 3);
@@ -177,13 +169,14 @@ const renderSub = async () => {
       }
       return renderSubgridLayers({ sheetLayers, spread, pigments: SHEET_PIGS, fbase, W2, H2, N, wantCoarse: !INKRES, zeroLayer: ctx.sheet._zeroLayer });
     })();
-  console.log(`subgrid: settled pigment over ${N}x${N} sub-cells of the paper's relief at ${(CP_MM / N).toFixed(3)} mm, ${INKRES ? 'the painting with the pen over it' : 'painting-fine.jpg'} ${FW}x${FH}${AUX_GPU ? ' (GPU)' : ''}`);
+  console.log(`subgrid: settled pigment over ${N}x${N} sub-cells of the paper's relief at ${(CP_MM / N).toFixed(3)} mm, ${INKRES ? 'the painting with the pen over it' : 'painting-fine.jpg'} ${FW}x${FH}${ctx.sheet._gpu ? ' (GPU)' : ''}`);
   return res;
 };
 const FINAL = await renderSub();
 if (FINAL.fine && !INKRES) imageQueue.enqueue(() => sharp(FINAL.fine, { raw: { width: FINAL.fineW ?? W2 * SUBGRID, height: FINAL.fineH ?? H2 * SUBGRID, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'painting-fine.jpg')));
 if (LOOK_RES > 1 && !INKRES) { const F = renderFine(); imageQueue.enqueue(() => sharp(F.buf, { raw: { width: F.FW, height: F.FH, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'painting-fine.jpg'))); }
-const FINAL_PIXELS=INKRES ? (FINAL.fine ? INKRES.composeFine(FINAL.fine) : INKRES.compose(FINAL.coarse ?? view())) : FINAL.coarse;
+// on the GPU the finish composes the pen over its fine picture itself (finish-engine.mjs inkRatio)
+const FINAL_PIXELS = !INKRES ? FINAL.coarse : FINAL.fine ? (ctx.sheet._gpu ? FINAL.fine : INKRES.composeFine(FINAL.fine)) : picture();
 assertDeviceHealthy(ctx.sheet); // a broken GPU device never writes a painting (src/physics/gpu/device-health.mjs)
 const paintingPngP = imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).png().toFile(path.join(out,'painting.png')));
 imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).jpeg({quality:92}).toFile(path.join(out,'painting.jpg')));
@@ -305,7 +298,7 @@ const placed = FRAMES.map((f, i) => {
 if (opt('thkdump', '0') !== '0') { coherent(ctx.sheet); const th = thickness(ctx.sheet); fs.writeFileSync(path.join(out, 'thickness.f32'), Buffer.concat(th.map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)))); }
 if(PEN_STATE_GATE) fs.writeFileSync(path.join(out,'pen-state-audit.json'),JSON.stringify(PEN_STATE_AUDIT,null,2));
 if(ctx.sheet._layerStoragePolicy)compactLowerLayers(ctx.sheet,ctx.sheet._layerStoragePolicy());
-fs.writeFileSync(path.join(out, 'backend.json'), JSON.stringify({ ...PAINTER, ...GPU_INFO, layerStorage:{main:layerStorageStats(ctx.sheet),...(INKRES?{fine:layerStorageStats(INKRES.fine)}:{})}, gpuStats: gpuStats(ctx.sheet), performanceOptions: { opticalThreads: ctx.opticalThreads, trackedTransfers: SPEED_TRANSFERS, edgePingPong: process.env.GPU_EDGE_PINGPONG === '1', fusedWetScanRequested: process.env.GPU_FUSE_WETSCAN === '1', pressureSolver: PRESSURE_SOLVER } }, null, 1));
+fs.writeFileSync(path.join(out, 'backend.json'), JSON.stringify({ ...PAINTER, ...GPU_INFO, layerStorage:{main:layerStorageStats(ctx.sheet),...(INKRES?{fine:layerStorageStats(INKRES.fine)}:{})}, gpuStats: gpuStats(ctx.sheet), performanceOptions: { opticalThreads: ctx.opticalThreads, pressureSolver: PRESSURE_SOLVER } }, null, 1));
 console.log(backendLine(GPU_INFO)); // the backend this painting was made on, again at the end (details in backend.json)
 fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ ...PAINTER, width: OUT_W, height: OUT_H, presentation: { framePolicy: FRAME_POLICY.all ? 'all' : 'checkpoints', checkpoints: [10,25,50,75,100], video: Boolean(OUTPUT_VIDEO), frameFormat: ctx.FRAME_FORMAT === 'jpg' ? 'jpeg (quality 88)' : `${ctx.FRAME_FORMAT} (lossless)`, requestedTimeline: TIMELINE, retimed: Boolean(RETIMED) }, ...(RETIMED ? { timeline: { target: RETIMED.target.code, fallback: RETIMED.target.fallback, milestones: RETIMED.target.milestones } } : {}), frames: num('phaselabels', 0) > 0 ? labelFrames(placed, RETIMED?.target.milestones ?? null) : placed }, null, 1));
 await Promise.all([drainFrames(), imageQueue.flush()]); if (ctx.FRAMER) ctx.FRAMER.close();

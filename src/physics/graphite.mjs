@@ -28,12 +28,10 @@ export function toothTake(paper, i, v, tooth) {
  * measured mean density), `width` the line's width in cells, `vary` how far pressure wanders (0..1).
  * Each cell keeps the most graphite any point of one stroke gives it (a max, so nothing pools); crossing strokes add.
  */
-export function pencilDraw(sheet, strokes, k, { amount, width = 1.2, vary = 0.35, tooth = 0.4, spacing = 0.35, seed = 1, pressureReference = null, beforeStroke = null, afterStroke = null, arcScale = 1, skipOffSheetPlanning = false, usePointWidths = false, ordinal = 0 } = {}) {
+export function pencilDraw(sheet, strokes, k, { amount, width = 1.2, vary = 0.35, tooth = 0.4, spacing = 0.35, seed = 1, pressureReference = null, beforeStroke = null, afterStroke = null, onDeposit = null, arcScale = 1, skipOffSheetPlanning = false, usePointWidths = false, ordinal = 0 } = {}) {
   if (pressureReference !== null && (!Number.isFinite(pressureReference) || pressureReference <= 0)) throw new Error('pencil pressureReference must be finite and positive');
-  // Preserve resident sheet truth before direct dry deposition and publish it afterwards.
-  if(!skipOffSheetPlanning)sheet._gpu?.syncAll(sheet);
-  let synced=!skipOffSheetPlanning;
-  const { w, h } = sheet, paper = sheet.paper, D = sheet.D[k];
+  // On a GPU sheet the deposit is planned here and added there (link addDeposit); nothing comes back.
+  const { w, h } = sheet, paper = sheet.paper, D = sheet.D?.[k], gpu = sheet._gpu;
   const maxWidth=usePointWidths?Math.max(width,...strokes.flatMap(g=>g.points.map(p=>p.nw??width))):width;
   const r = width / 2, R = Math.ceil(maxWidth / 2 + 1), best = new Map();
   let drawn = 0, cellsLaid = 0, offSheetSkipped=0;
@@ -62,13 +60,15 @@ export function pencilDraw(sheet, strokes, k, { amount, width = 1.2, vary = 0.35
       }
       arc += L;
     }
-    if(best.size&&!synced){sheet._gpu?.syncAll(sheet);synced=true;}
     beforeStroke?.({ gesture:g, ordinal:gi, cells:[...best.keys()] });
     if(TAPE && sheet._tape) TAPE.push({k:'g',pigment:k,points:P,options:{amount,width,vary,tooth,spacing,seed,pressureReference,arcScale,usePointWidths,ordinal:gi+ordinal}});
-    for (const [i, v] of best) { D[i] += amount * v * toothTake(paper, i, v, tooth); cellsLaid++; }
+    if (gpu) {
+      const cells = Uint32Array.from(best.keys()).sort(), values = new Float32Array(cells.length);
+      cells.forEach((i, j) => { const v = best.get(i); values[j] = amount * v * toothTake(paper, i, v, tooth); });
+      cellsLaid += cells.length; onDeposit?.(cells, values); gpu.addDeposit(sheet, k, cells, values);
+    } else for (const [i, v] of best) { D[i] += amount * v * toothTake(paper, i, v, tooth); cellsLaid++; }
     drawn++;
-    if(afterStroke){if(best.size)sheet._gpu?.cpuWroteAll();afterStroke({gesture:g,ordinal:gi,offSheet:!best.size});}
+    afterStroke?.({gesture:g,ordinal:gi,offSheet:!best.size});
   });
-  if (cellsLaid) sheet._gpu?.cpuWroteAll();
   return { drawn, cells: cellsLaid, offSheetSkipped };
 }

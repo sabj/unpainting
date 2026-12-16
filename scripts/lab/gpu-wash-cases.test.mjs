@@ -29,7 +29,7 @@ test('the wash cases dry to the same rim and colour on the GPU sheet as on the C
     // section brush has its own contact tests and does not reproduce CPU lane depletion.
     const run = backend => {
       const dir = path.join(out, backend);
-      execFileSync(process.execPath, [path.join(ROOT, 'scripts/lab/wash-cases.mjs'), ROOT, dir, '--backend', backend, '--cells', String(MM), '--modes', 'full', '--cases', CASES.join(',')], { stdio: 'pipe', env: { ...process.env, GPU_STROKES: '0' } });
+      execFileSync(process.execPath, [path.join(ROOT, 'scripts/lab/wash-cases.mjs'), ROOT, dir, '--backend', backend, '--cells', String(MM), '--modes', 'full', '--cases', CASES.join(',')], { stdio: 'pipe' });
       return { dir, info: JSON.parse(fs.readFileSync(path.join(dir, 'cases.json'), 'utf8')) };
     };
     const cpu = run('cpu'), gpu = run('gpu');

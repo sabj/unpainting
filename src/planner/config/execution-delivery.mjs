@@ -36,6 +36,10 @@ export function washDelivery(before, after, mask, mix, { width, scale = 1, share
     }
     if (mask[i]) { cells++; if (now > 0) covered++; if (now > old) increased++; }
   }
+  return washDeliveryOf({ added, inside, prior, cells, covered, increased }, mix, share);
+}
+/** washDelivery's record from its sums (a GPU sheet works them out where its layers are: GpuLink.deliveries). */
+export function washDeliveryOf({ added, inside, prior, cells, covered, increased }, mix, share = 1) {
   return { cells, commandedPigment: mix.map(v => v * cells * share), netSheetPigment: added,
     netFootprintPigment: inside, priorFootprintPigment: prior,
     pigmentOutsideFootprint: added.map((v,j) => v - inside[j]),

@@ -47,10 +47,10 @@ function domainFixture(freshCount=34){
  const cells=Array.from({length:100},(_,i)=>i),freshCells=cells.slice(0,freshCount);
  const target={w:10,h:10,n:100,W:Float32Array.from(cells,i=>i<freshCount?.09:.23),s:new Float32Array(100),paper:{capacity:new Float32Array(100).fill(1)}};
  const waitStart=numericCaller.indexOf('const observeWet='),waitBinding=numericCaller.slice(waitStart,numericCaller.indexOf(';',waitStart)+1);
- const observe=new Function('measurePaper','target','SPEED_PAPER','getObservationCells',waitBinding+'return observeWet;')(measurePaper,target,false,()=>cells);
+ const observe=new Function('measurePaper','target','getObservationCells',waitBinding+'return observeWet;')(measurePaper,target,()=>cells);
  const prepare=read=>prepareWetBed({
   settings:{radius:9},bristles:18,seed:911,pigments:1,target,points:[{x:5,y:5,r:9,p:1}],prepOpts:{lift:false},
-  observe:read,gate:()=>measurePaper(target,cells,false,{stats:'gate'}),
+  observe:read,gate:()=>measurePaper(target,cells,{stats:'gate'}),
   createBrush:o=>({o}),dip:()=>{},thirsty:b=>{b.pickup=true;},
   // Scripted clean-water actions isolate the observation contract; they are not new brush physics.
   stroke:b=>{for(const i of cells)target.W[i]=b.pickup?Math.min(target.W[i],.1):Math.max(target.W[i],.09);},
@@ -59,14 +59,14 @@ function domainFixture(freshCount=34){
  const wait=()=>layIntoWetBed({paper:observe(),observe,O:{},step:()=>{
   for(const i of cells)target.W[i]=Math.max(0,target.W[i]-(i<freshCount?.001:.0005));
  }});
- const bound=new Function('measurePaper','target','freshCells','cells','SPEED_PAPER','getObservationCells',sourceLine('const observeBed=')+';return observeBed;')(measurePaper,target,freshCells,cells,false,()=>cells);
+ const bound=new Function('measurePaper','target','freshCells','cells','getObservationCells',sourceLine('const observeBed=')+';return observeBed;')(measurePaper,target,freshCells,cells,()=>cells);
  return {cells,freshCells,target,observe,prepare,wait,bound};
 }
 test('numeric wet-bed preparation measures the same allowed contact as strict admission, including glossy overlap',()=>{
  resetChecks();setStrict(true);
  try{
   const old=domainFixture();
-  const prepared=old.prepare(()=>measurePaper(old.target,old.freshCells,false,{uniform:false}));
+  const prepared=old.prepare(()=>measurePaper(old.target,old.freshCells,{uniform:false}));
   assert.equal(prepared.paper.cells,34);assert.equal(prepared.actions.length,0,'fresh-only bed already passes preparation');
   assert.ok(prepared.paper.moistShare>=.7&&prepared.paper.waterP50<=.15);
   assert.throws(old.wait,/wet wash laid on uneven paper/,'waiting for glossy overlap dries the fresh portion too far');
@@ -107,7 +107,7 @@ for(const angle of [0,Math.PI/4,Math.PI/2,3*Math.PI/4]){
  const b=createBrush(settings);dip(b,{water:.58,conc:[.1]});
  const points=[{x:15.1,y:15.1,r:1.5,p:.02},{x:15.1+.3*Math.cos(angle),y:15.1+.3*Math.sin(angle),r:1.5,p:.02}];
  const contact=candidateContact(b,sheet,points,{upright:false,neighborRadius:0,includeTouched:false}); const cells=contact.cells.filter(i=>contact.primaryMask[i]);
- const observe=()=>measurePaper(sheet,cells,true,{uniform:false});
+ const observe=()=>measurePaper(sheet,cells,{uniform:false});
  const got=prepareWetBed({settings,bristles:12,seed:911,pigments:1,target:sheet,points:chargeBedPoints(points),prepOpts:{upright:false,lift:false,spacing:.7},observe,gate:observe,advance:()=>step(sheet,{dt:.1}),createBrush,dip,thirsty,stroke});
  assert.ok(cells.length <= 4, 'a point, rather than a wash');
  if(got.paper.moistShare<.7)assert.ok(got.adaptation,'an unresolved bed is an explicit material answer');
@@ -131,7 +131,7 @@ test('waiting for a painted bed to lose its shine retains its pigment instead of
  const settings={model:'section',radius:5,bristles:12,capacity:100,belly:12,feed:.4,give:.9,free:.4,film:.25,wetMix:.85,bridge:.98,bridgeSoft:3};
  const points=[{x:10,y:18,r:5,p:.7},{x:60,y:18,r:5,p:.7}],b=createBrush(settings);dip(b,{water:.88,conc:[1]});
  const c=candidateContact(b,sheet,points,{upright:false}),cells=c.cells.filter(i=>c.primaryMask[i]);
- const observe=()=>measurePaper(sheet,cells,true,{uniform:false}),before=thicknessTotals(sheet)[0];let pickups=0;
+ const observe=()=>measurePaper(sheet,cells,{uniform:false}),before=thicknessTotals(sheet)[0];let pickups=0;
  const r=prepareWetBed({settings,bristles:12,seed:911,pigments:1,target:sheet,points,prepOpts:{upright:false,lift:false},observe,gate:observe,
   advance:()=>step(sheet,{...DEFAULTS,dt:2}),createBrush,dip,thirsty:(...args)=>{pickups++;return thirsty(...args);},stroke});
  assert.equal(pickups,0);assert.ok(r.actions.some(a=>a.operation==='wait for ordinary absorption and evaporation'));

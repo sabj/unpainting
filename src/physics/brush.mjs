@@ -6,9 +6,6 @@ import { laneFactors } from './brush-load-variance.mjs';
 // paint reaches a cell when the hair's liquid spans the depth from the hair to the paper's tooth there.
 import { deposit, soak, collectFlows, createSheet, thickness } from './sheet.mjs';
 import { toothRange, SURFACE_MM } from './paper.mjs';
-import { checkedStroke } from './gpu/stroke-check.mjs';
-import { markCpuStrokeCell } from './cpu-stroke-dirty.mjs';
-import { brushContactLookahead, sectionContactLookahead, sectionContactLookaheadStrip, lookaheadCount } from './cpu-contact-lookahead.mjs';
 import { TUFT, REF_MM, tuftShape, contactShare, roundProfile, kappaOf, headOf, feedRate, moveChain, footprint, exchangeCell, toothReach } from './tuft-section.mjs';
 
 export function createBrush(opts = {}) {
@@ -428,7 +425,6 @@ function splatCpu(sheet, x, y, r, want, c, brush, p, conc, pig) {
       for (let k = 0; k < K; k++) pig[k] = conc[k] * give;
       soak(sheet, i, give, pig, free); used += give; touched = true;
     }
-    if (touched) markCpuStrokeCell(sheet, xx, yy);
   }
   return used;
 }
@@ -443,13 +439,11 @@ function splatRect(brush, sheet, path) {
   for (const q of path) { if ((q.p ?? 1) > pmax) pmax = q.p; if (q.r != null && q.r > rmax) rmax = q.r; }
   return strokeRect(brush, sheet, path, Math.max(rmax, 1.05 * rmax * (brush.flat ? 0.9 + 0.1 * pmax : 0.25 + 0.75 * pmax) + 0.5));
 }
-// Splats run on the CPU copy; on a GPU sheet the link brings their box down and the paint back up (as stroke does).
+// Splats run on CPU sheets only (calibration scraps); a GPU sheet takes section strokes alone.
 function splatStroke(brush, sheet, path, options = {}) {
-  const link = sheet._gpu;
   brush._pend?.link.settleBrush(brush);
-  if (!link || link.paused || !path.length) return splatStrokeImpl(brush, sheet, path, options);
-  link.beginStroke(sheet, splatRect(brush, sheet, path), { tracked: !options.between || options.gpuBetween === true, instrument: 'brush' });
-  try { return splatStrokeImpl(brush, sheet, path, options); } finally { link.endStroke(sheet); }
+  if (sheet._gpu && path.length) throw new Error('a splat stroke on a GPU sheet: only the section brush paints on the GPU');
+  return splatStrokeImpl(brush, sheet, path, options);
 }
 function splatStrokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = true, upright = false } = {}) {
   const rec = tapeStroke(brush, sheet, path, { spacing, lift, upright, splat: true });
@@ -467,11 +461,6 @@ function splatStrokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = tr
   if (lift) { brush.carry = 0; nextStroke(brush); } else brush._onPaper = true;
   return Wb;
 }
-// A private snapshot of nearby GPU tiles lets a section brush widen its CPU window without another transfer.
-const sectionPrefetchMargin = Math.max(0, Math.floor(Number(ENV.GPU_SECTION_PREFETCH ?? 4)) || 0);
-// CPU_STROKE_TRACE=1: count why strokes stayed on the CPU copy, printed at exit
-const CPU_TRACE = ENV.CPU_STROKE_TRACE === '1' ? new Map() : null;
-if (CPU_TRACE) process.on('exit', () => { for (const [k, n] of CPU_TRACE) console.error(`CPUSTROKE ${n} ${k}`); });
 // Even a sub-cell press needs a landing and some travel. Sampling it only at
 // distance zero leaves the tuft closed on its point and records no deposit.
 function strokeSpacing(path, spacing) {
@@ -486,43 +475,23 @@ export function stroke(brush, sheet, path, options = {}) {
   censusMark();
   if (brush.model !== 'tuft' && !brush.depositDepth && splats(brush)) return splatStroke(brush, sheet, path, options);
   const link = sheet._gpu;
-  // A section stroke goes to the GPU when its `between` only flows the sheet; gpuBetween: false keeps it on the CPU copy.
-  // The link throws if a `between` reads the sheet during planning. Row and tuft strokes run on the CPU copy.
-  const betweenOk = !options.between || options.gpuBetween === true || (options.gpuBetween !== false && link?.anyBetween);
-  const isSection = brush.model === 'section';
-  const fits = isSection && sectionPlanFits(brush, sheet, varyPath(brush, path, sheet.paper, options.lift), options.spacing ?? 0.7, link?.strokePlanCapacity ?? 3900000);
-  const gpuOk = isSection && !!link && !link.paused && path.length > 0 && link.brushGpu && betweenOk && gpuSized(brush, sheet) && fits;
+  if (!link || !path.length) return strokeImpl(brush, sheet, path, options);
+  // the row and tuft brushes: the walk planned here, the cells on the GPU (gpu/row-brush-gpu.mjs)
+  if (brush.model !== 'section' && link.rowStroke) return link.rowStroke(brush, sheet, path, options);
+  // On a GPU sheet every stroke is a section stroke laid on the GPU; its `between` may only flow the sheet (the link throws
+  // if it reads the sheet while the plan is made). There is no CPU stroke on a GPU sheet.
+  const why = brush.model !== 'section' ? `a ${brush.model} brush` : options.between && options.gpuBetween === false ? 'gpuBetween: false'
+    : !gpuSized(brush, sheet) ? 'a brush too big for the GPU section kernel'
+    : !sectionPlanFits(brush, sheet, varyPath(brush, path, sheet.paper, options.lift), options.spacing ?? 0.7, link.strokePlanCapacity ?? 3900000) ? 'a section plan over the GPU plan capacity' : null;
+  if (why) throw new Error(`a CPU stroke on a GPU sheet (${why}): only the section brush paints on the GPU`);
   const p = brush._pend;
   if (p) {
-    // A pending GPU stroke: continue on the GPU when possible (_cont 2 when hairs and belly are still there, 1 for the
-    // generator only), otherwise settle the brush's state back first.
-    if (gpuOk && !link.check && link.resident && p.link === link) {
-      brush._cont = p.hairs ? 2 : 1; brush._restore = p.state;
-    } else if (gpuOk && !link.check && link.lastPend === p && p.link === link) brush._cont = p.hairs ? 2 : 1;
+    // A pending GPU stroke: continue on the GPU (_cont 2 when hairs and belly are still there, 1 for the generator only)
+    if (link.resident && p.link === link) { brush._cont = p.hairs ? 2 : 1; brush._restore = p.state; }
+    else if (link.lastPend === p && p.link === link) brush._cont = p.hairs ? 2 : 1;
     else p.link.settleBrush(brush);
   }
-  if (CPU_TRACE && link && !gpuOk) { const k = JSON.stringify({ model: brush.model, paused: !!link.paused, empty: !path.length, brushGpu: !!link.brushGpu, betweenOk, onGpu: isSection && gpuSized(brush, sheet), fits, pathLen: path.length > 2000 ? '>2000' : path.length > 200 ? '>200' : 'small' }); CPU_TRACE.set(k, (CPU_TRACE.get(k) ?? 0) + 1); }
-  if (!link || link.paused || !path.length) return strokeImpl(brush, sheet, path, options);
-  if (gpuOk) {
-    if (link.check) { invalidatePaperCertificate(sheet); return checkedStroke(brush, sheet, path, options, { cpuStroke: strokeImpl, gpuStroke: sectionStrokeGpu, rect: link.validRect(strokeRect(brush, sheet, path)) }); }
-    return sectionStrokeGpu(brush, sheet, path, options);
-  }
-  const transport = {
-    tracked: !options.between || options.gpuBetween === true, instrument: 'brush',
-    // a CPU stroke the GPU kernel would have taken but cannot: an overflowing section plan, or any row stroke
-    planOverflow: !!link.brushGpu && gpuSized(brush, sheet) && (!isSection || !fits),
-    periodic: options.gpuBetween === true && typeof options.between === 'function', flowEvery: options.flowEvery ?? 0,
-  };
-  if(isSection&&transport.tracked){
-    let mask=0;
-    for(let k=0;k<sheet.K;k++)if(brush.resP?.[k]!==0||brush.hairs.some(hr=>hr.pig?.[k]!==0))mask|=1<<k;
-    transport.pigmentMask=mask;
-  }
-  if (brush.model === 'section' && brush.radius > 0 && sectionPrefetchMargin > 0) {
-    transport.prefetch = Math.ceil(brush.radius) + sectionPrefetchMargin;
-  }
-  link.beginStroke(sheet, strokeRect(brush, sheet, path), transport);
-  try { return strokeImpl(brush, sheet, path, options); } finally { link.endStroke(sheet); }
+  return sectionStrokeGpu(brush, sheet, path, options);
 }
 
 // The stroke's entry on the mark tape (nothing when no tape is recording); returns the list its flows are collected into.
@@ -643,32 +612,10 @@ function sectionStroke(brush, sheet, path, { spacing = 0.7, between, lift = true
   sheet.clock = sheet.clock ?? 0;
   sheet._contactBrush = brush;
   const rad = new Float64Array(S), geom = { pts: null, S, rad, flat: brush.flat, bx: 1, by: 0, thick: 0, onBox: null, observedMask: candidateMask };
-  // A footprint outside the fresh window reads, with it, where the hand goes next (flowEvery steps, the most a stroke lays
-  // before the sheet flows and the window goes stale; 256 when the stroke does not flow mid-stroke), so a stroke reads once
-  // per flow epoch rather than splitting into many sequential GPU waits.
-  const ahead = lookaheadCount(flowEvery) || 256;
-  const laReach = brush.flat ? 1.5 : Math.max(1.8, shape.length + 0.5);
-  const stripReach = brush.flat ? 1.5 : 2.1;
-  const stripFirst = brush.flat ? 1.5 : 3.2;
-  const laPad = Math.ceil(2 * ET + 4);
-  if (sheet._cpuDemandWindow) geom.onBox = (x0, y0, x1, y1) => {
-    const r = [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
-    if (sheet._cpuDemandWindow.covers(r)) return;
-    if (sheet._cpuDemandWindow.sparse) {
-      const strip = ahead ? sectionContactLookaheadStrip(brush, path, { k, t, spacing, count: ahead, w, h, reach: stripReach, firstReach: stripFirst, pad: laPad }) : [];
-      strip.unshift(r);
-      sheet._cpuDemandWindow.preloadRects(strip);
-      return;
-    }
-    const la = ahead ? sectionContactLookahead(brush, path, { k, t, spacing, count: ahead, w, h, reach: laReach, pad: laPad }) : null;
-    sheet._cpuDemandWindow.require(la ? unionRect(la, r) : r);
-  };
   const noise1 = vr ? sectionField(1046) : null, noise2 = vr ? sectionField(1058) : null;
   let noiseInv1 = 0, noiseInv2 = 0;
   if (vr) {
-    const demandBox = geom.onBox;
     geom.onBox = (x0, y0, x1, y1) => {
-      demandBox?.(x0, y0, x1, y1);
       noise1.prepare(x0, y0, x1, y1, noiseInv1);
       noise2.prepare(x0, y0, x1, y1, noiseInv2);
     };
@@ -758,7 +705,7 @@ function sectionStroke(brush, sheet, path, { spacing = 0.7, between, lift = true
         let aa;
         if (brush.flat) aa = flatAa;
         else { const pl = p * (0.6 + 0.4 * (1 - across * across)); aa = 1 - Math.exp(kadt * (0.35 + 0.65 * (pl < 1 ? pl : 1))); }
-        countContact(i); markCpuStrokeCell(sheet, i);
+        countContact(i);
         exchangeCell(sheet, i, hr, capL[j], keep * capL[j], aa, contact, hb[j], g, buf);
         // the lane's head follows what it gave or took
         sat[j] = hr.water / (capL[j] || 1); hb[j] = headOf(sat[j], keep, Hb);
@@ -865,13 +812,6 @@ function strokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = true, u
     // Each row is cut to the strip a step can touch, a cell wider than the exact per-cell tests below.
     const reachA = spacing * 0.5 + 0.6 + reachOff + roundReach, reachS = Math.max(sideL, sideR) + 0.5 + 2 * ET, clk = sheet.clock;
     const X0 = Math.max(0, Math.floor(cx - rx)), X1 = Math.min(w - 1, Math.ceil(cx + rx)), Y1 = Math.min(h - 1, Math.ceil(cy + ry));
-    const demandY0 = Math.max(0, Math.floor(cy - ry));
-    if (sheet._cpuDemandWindow && X1 >= X0 && Y1 >= demandY0)
-      {
-        const contact=[X0,demandY0,X1-X0+1,Y1-demandY0+1],count=tuft?0:lookaheadCount(flowEvery);
-        if(!sheet._cpuDemandWindow.covers(contact)){const la=count?brushContactLookahead(brush,path,{k,t,spacing,upright,hx,hy,count,w,h}):null;
-          sheet._cpuDemandWindow.require(la?unionRect(la,contact):contact);}
-      }
     stepNo++;
     for (let yy = Math.max(0, Math.floor(cy - ry)); yy <= Y1; yy++) {
       const dy = yy + 0.5 - cy;
@@ -939,7 +879,6 @@ function strokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = true, u
         if (tuft && liquidShare>0 && recentContact) contact=Math.max(0,contact-strengths[i]);
         if (contact<=0) continue;
         countContact(i);
-        markCpuStrokeCell(sheet, i);
         // wetMix: bristles in a wet film exchange equal volumes with it, charging prewet paper without a second puddle
         if (brush.wetMix && sheet.W[i] > 0.03) {
           const water = sheet.W[i], exchange = Math.min(hr.water, water) * brush.wetMix * contact;
@@ -1003,11 +942,6 @@ function strokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = true, u
   let freeSum = 0, freeN = 0;
   for (const hr of brush.hairs) { const sat = hr.water / (brush.capacity * hr.len || 1); if (sat > brush.free) { freeSum += (sat - brush.free) / (1 - brush.free); freeN++; moveMass(hr, pool, Math.min(hr.water, 0.0015 * (brush.depositDepth || brush.capacity))); } }
   const cells = [];
-  if (sheet._cpuDemandWindow) {
-    const x0=Math.max(0,Math.floor(last.x-r)),x1=Math.min(w-1,Math.ceil(last.x+r));
-    const y0=Math.max(0,Math.floor(last.y-r)),y1=Math.min(h-1,Math.ceil(last.y+r));
-    if(x1>=x0 && y1>=y0)sheet._cpuDemandWindow.require([x0,y0,x1-x0+1,y1-y0+1]);
-  }
   for (let yy = Math.floor(last.y - r); yy <= Math.ceil(last.y + r); yy++) for (let xx = Math.floor(last.x - r); xx <= Math.ceil(last.x + r); xx++) if (xx >= 0 && yy >= 0 && xx < w && yy < h && Math.hypot(xx - last.x, yy - last.y) <= r && sheet.M[yy * w + xx]) cells.push(yy * w + xx);
   // The bead joins the wet paint there as one more touch of those hairs at the lift would (beadRoom): no deeper than their
   // free liquid lays. What the paper there cannot take stays on the brush, as it does off the sheet or over dry paper.
@@ -1017,9 +951,104 @@ function strokeImpl(brush, sheet, path, { spacing = 0.7, between, lift = true, u
   if (lay > 0) {
     if (lay < pool.water) moveMass(pool, belly, pool.water - lay);
     const water = pool.water, pig = pool.pig.slice();
-    for (let q = 0; q < cells.length; q++) { if (!(room[q] > 0)) continue; const i = cells[q], f = room[q] / roomSum; countContact(i); markCpuStrokeCell(sheet, i); deposit(sheet, i, water * f, pig.map(v => v * f)); }
+    for (let q = 0; q < cells.length; q++) { if (!(room[q] > 0)) continue; const i = cells[q], f = room[q] / roomSum; countContact(i); deposit(sheet, i, water * f, pig.map(v => v * f)); }
   } else if (pool.water > 0) moveMass(pool, belly, pool.water);
   return brush.hairs.reduce((s2, hr) => s2 + hr.water, 0) + brush.resW;
+}
+
+// The row and tuft brushes on a GPU sheet (gpu/row-brush-gpu.mjs): strokeImpl's walk with the cells left out. Each step's
+// footprint (centre, heading, half-widths, the tuft's hair offsets, the clumps' wander, the grain offset, the box and the
+// clock) is planned here, from the path and the brush's geometry; the hairs, the belly and the cells change on the GPU.
+// `between` runs after each step as strokeImpl runs it. Returns the plan, or null for an empty path.
+export const ROW_STEP = 20;
+export function planRowStroke(brush, sheet, path, { spacing = 0.7, between, lift = true, upright = false } = {}) {
+  const rec = tapeStroke(brush, sheet, path, { spacing, lift, upright });
+  land(brush, path); path = varyPath(brush, path, sheet.paper, lift);
+  const { w, h, paper } = sheet, K = sheet.K, L = brush.stiffness, Q = groundQuantiles(paper, L, brush.fine, brush.coarse);
+  const ET = edgeTooth(brush, paper), sideX = ET ? 0.1 * varietyOf(brush) : 0, mergeM = mergeOf(brush);
+  let mergeK = 0;
+  if (mergeM > 0 && brush.resP) for (let k = 0; k < K; k++) if (brush.resP[k] > 0 || brush.hairs.some(hr => hr.pig && hr.pig[k] > 0)) mergeK |= 1 << k;
+  const lanes = brush.hairs.length, hairs = brush.hairs, tuft = brush.model === 'tuft', nClumps = brush.clumps.length;
+  const roundLiquid = hr => !tuft || brush.flat ? 0 : smooth((hr.water / (brush.capacity * hr.len || 1) - brush.free) / (1 - brush.free));
+  const liquidShare = hairs.reduce((v, hr) => Math.max(v, roundLiquid(hr)), 0);
+  const maxRadius = path.reduce((v, pt) => Math.max(v, pt.r ?? brush.radius), 0);
+  const recent = Math.ceil((tuft ? Math.max(4, liquidShare * (2.2 * maxRadius + 2)) : 4) / spacing);
+  let hx = 0, hy = 1;
+  if (upright === 'sweep' && path.length > 1) {
+    const ex = path[path.length - 1].x - path[0].x, ey = path[path.length - 1].y - path[0].y, em = Math.hypot(ex, ey);
+    if (em > 1e-6) { hx = ex / em; hy = ey / em; }
+  }
+  let t = brush.carry, k = 1, steps = 0;
+  if (rec) collectFlows(rec, () => steps);
+  sheet.clock = sheet.clock ?? 0;
+  if (sheet._contactBrush !== brush) sheet.clock += recent;
+  if (varietyOf(brush) && (!brush._onPaper || brush._strokeT0 === undefined)) brush._strokeT0 = sheet.clock;
+  const onceT0 = varietyOf(brush) && !tuft ? brush._strokeT0 : 2147483647;
+  sheet._contactBrush = brush;
+  const stride = ROW_STEP + (tuft ? lanes : 0) + nClumps, out = [], box = [w, h, -1, -1];
+  let head = brush._onPaper ? brush.heading ?? null : null;
+  const offs = new Float64Array(lanes);
+  while (k < path.length) {
+    const a = path[k - 1], b = path[k], seg = Math.hypot(b.x - a.x, b.y - a.y) || 1e-6;
+    if (t > seg) { t -= seg; k++; continue; }
+    const u = t / seg, q = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, p: (a.p ?? 1) + ((b.p ?? 1) - (a.p ?? 1)) * u };
+    let tx = upright ? hx : (b.x - a.x) / seg, ty = upright ? hy : (b.y - a.y) / seg;
+    if (!upright && !tuft) { head = turnHeading(head, tx, ty, footHalf(brush, a, b, u, q.p), spacing); [tx, ty] = head; }
+    let cx = q.x, cy = q.y, reachOff = 0, pe = q.p;
+    if (tuft) {
+      const tp = brush.tip ?? (brush.tip = { x: q.x, y: q.y });
+      brush.bend += (q.p - brush.bend) * (1 - Math.exp(-spacing / (brush.radius * (q.p > brush.bend ? .9 : .35))));
+      pe = brush.bend;
+      const lagLen = Math.max(.3, (a.r === undefined ? brush.radius : a.r) * brush.lag * (.25 + .75 * pe)), kTip = 1 - Math.exp(-spacing / lagLen);
+      tp.x += (q.x - tp.x) * kTip; tp.y += (q.y - tp.y) * kTip;
+      const sx = q.x - tp.x, sy = q.y - tp.y, sm = Math.hypot(sx, sy);
+      if (!upright && sm > .25) { const wgt = Math.min(1, sm / (.5 * lagLen + .5)); const ux = tx + (sx / sm - tx) * wgt, uy = ty + (sy / sm - ty) * wgt; const um = Math.hypot(ux, uy) || 1; tx = ux / um; ty = uy / um; }
+      cx = tp.x; cy = tp.y;
+    }
+    const radius = a.r === undefined ? brush.radius : a.r + ((b.r ?? a.r) - a.r) * u;
+    let half = brush.flat ? radius * (0.9 + 0.1 * q.p) * Math.sqrt(Math.min(1, q.p / 0.5)) : radius * (0.25 + 0.75 * q.p);
+    if (tuft) {
+      half = brush.flat ? radius * (.9 + .1 * pe) * Math.sqrt(Math.min(1, pe / .5)) * (1 + .1 * pe) : radius * (.2 + .65 * pe + .2 * pe * pe);
+      const reach = radius * .9 * (.15 + .85 * pe);
+      for (let j = 0; j < lanes; j++) { const rel = lanes > 1 ? 2 * j / (lanes - 1) - 1 : 0; offs[j] = brush.flat ? -radius * .35 * pe * rel * rel : reach * (1 - hairs[j].len); reachOff = Math.max(reachOff, Math.abs(offs[j])); }
+    }
+    const [sideL, sideR] = sidesAt(brush, half, cx, cy), fringe = 1 + 0.08 * half;
+    const roundReach = brush.flat ? 0 : half * liquidShare;
+    const R = Math.ceil(half * (1 + sideX) + 1 + reachOff + 2 * ET), thin = spacing * 0.5 + 1.1 + reachOff + roundReach;
+    const rx = upright ? Math.abs(ty) * R + Math.abs(tx) * thin : R, ry = upright ? Math.abs(tx) * R + Math.abs(ty) * thin : R;
+    const reachA = spacing * 0.5 + 0.6 + reachOff + roundReach, reachS = Math.max(sideL, sideR) + 0.5 + 2 * ET;
+    const X0 = Math.max(0, Math.floor(cx - rx)), X1 = Math.min(w - 1, Math.ceil(cx + rx)), Y0 = Math.max(0, Math.floor(cy - ry)), Y1 = Math.min(h - 1, Math.ceil(cy + ry));
+    let gdx = 0, gdy = 0;
+    if (brush.grainTable) [gdx, gdy] = brush.grainTable[((brush.travel / brush.grainPeriod) | 0) % brush.grainTable.length];
+    const cxi = Math.floor(cx), cyi = Math.floor(cy), rowAt = out.length;
+    box[0] = Math.min(box[0], X0); box[1] = Math.min(box[1], Y0); box[2] = Math.max(box[2], X1); box[3] = Math.max(box[3], Y1);
+    out.push(cxi, cx - cxi, cyi, cy - cyi, tx, ty, q.p, half, sideL, sideR, fringe, reachA, reachS, X0, X1, Y0, Y1, sheet.clock, gdx, gdy);
+    if (tuft) for (let j = 0; j < lanes; j++) out.push(offs[j]);
+    for (let c = 0; c < nClumps; c++) out.push(1 + brush.streak * (2 * along1(c + brush.clumps[c].lift * 7, brush.travel / brush.streakLength) - 1));
+    if (out.length - rowAt !== stride) throw new Error('row plan: step size');
+    steps++; if (between) between(steps);
+    t += spacing; brush.travel += spacing; sheet.clock++;
+  }
+  brush.carry = t;
+  brush.heading = lift ? null : head;
+  if (rec) collectFlows(null, null);
+  let bead = null;
+  if (!lift) brush._onPaper = true;
+  else {
+    brush.carry = 0; nextStroke(brush);
+    if (tuft) { brush.tip = null; brush.bend = 0; }
+    sheet._contactBrush = null;
+    const last = path[path.length - 1];
+    if (last) { bead = { x: last.x, y: last.y, r: Math.max(1.5, brush.radius * 0.35), p: last.p ?? 1 }; box[0] = Math.min(box[0], Math.floor(bead.x - bead.r)); box[1] = Math.min(box[1], Math.floor(bead.y - bead.r)); box[2] = Math.max(box[2], Math.ceil(bead.x + bead.r)); box[3] = Math.max(box[3], Math.ceil(bead.y + bead.r)); }
+  }
+  // the integers (centre cells, box, clock, grain offset) are exact as floats below 2^24
+  if (sheet.clock >= 2 ** 24) throw new Error('row plan: the sheet clock is past 2^24 steps');
+  const data = Float32Array.from(out);
+  const [tlo, tspan] = toothRange(paper), [gtlo, gtspan] = paper.zUm ? [tlo, tspan] : [0, 1];
+  return {
+    rect: [box[0], box[1], box[2] - box[0] + 1, box[3] - box[1] + 1], steps, stride, data, Q, lanes, nClumps, tuft, bead, mergeK, mergeM, liquidShare, recent, onceT0, ET, spacing, L, tlo, tspan, gtlo, gtspan,
+    wetting: !!sheet.wetting, serial: !!(brush.depositDepth && (brush.load ?? 0) >= brush.free),
+  };
 }
 
 // The section brush's GPU stroke: plans compact per-step tuft geometry on CPU (zero per-cell CPU work)

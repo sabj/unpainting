@@ -12,7 +12,7 @@
 //   steps after the same distance of brush travel: its count of splats a step is scaled by 0.7 / spacing, as the
 //   painter's own `every` is.
 // Steps a script asks for (a wait) are posted back to back; the GPU worker joins consecutive steps into one submit
-// (src/physics/gpu/worker.mjs pendingSteps).
+// (src/physics/gpu/engine-core.mjs pendingSteps).
 
 export const BRUSH_EVERY = 24, PEN_EVERY = 60;
 

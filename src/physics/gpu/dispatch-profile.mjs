@@ -1,6 +1,6 @@
 // Opt-in CPU telemetry. Native GPU objects remain native; no queue waits added.
 // Besides the totals it counts, by kernel (the pipeline's label up to any '#' of overrides): dispatches, workgroups and
-// passes, and the worker op that was being handled (`state.op`, set by worker.mjs); readbacks (map calls) by op and bytes.
+// passes, and the worker op that was being handled (`state.op`, set by engine-core.mjs); readbacks (map calls) by op and bytes.
 const base = label => String(label || '?').split('#')[0];
 export function instrumentDispatches(device) {
   if (device.dispatchProfile) return device.dispatchProfile;

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePaper } from '../../demos/lab/media/paper.js';
 import { createSheet, deposit, step, DEFAULTS } from '../../demos/lab/media/sheet.js';
-import { StepfullAdapter, openDevice } from '../../demos/lab/gpu/gpu-physics.js';
+import { openGpu } from '../../demos/lab/media/gpu/stepfull.js';
+import { LiveSheet } from '../../demos/lab/media/gpu/live-sheet.js';
 
-// Both sides of the lab (its CPU copy of the painter's sheet and its own WebGPU kernels) dry a wet blob with a dry bay
+// Both sides of the lab (its CPU copy of the painter's sheet and its live WebGPU sheet) dry a wet blob with a dry bay
 // cut into it: with the edge flow off, and with the pinned-edge feed on (edge-feed.js on the CPU; the same geometry and
 // its transport kernels, media/gpu/edge-geometry.js and edge-feed-wgsl.js, on the GPU). Skipped where no WebGPU
 // adapter is available.
@@ -24,12 +25,16 @@ const worst = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math
 // Dawn's instance and adapter must stay reachable or the GC frees them under the running device (the CLI keeps them the same way)
 const KEEP = [];
 async function device() {
-  try { const w = await import('webgpu'); Object.assign(globalThis, w.globals); const gpu = w.create([]); KEEP.push(gpu); const o = await openDevice(gpu); KEEP.push(o.adapter); return o.device; } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return null; }
+  try { const w = await import('webgpu'); Object.assign(globalThis, w.globals); const gpu = w.create([]); KEEP.push(gpu); return (await openGpu(gpu, { hardware: true })).device; } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return null; }
+}
+// The Lab's live sheet over `sheet` (which it takes over), `steps` steps, the planes brought down into `out`.
+async function stepLive(dev, sheet, out, o, steps) {
+  const live = await LiveSheet.create(dev, { sheet, O: o });
+  try { await live.step(steps); await live.idle(); await live.gpu.download(out); } finally { live.destroy(); }
+  return out;
 }
 async function runGpu(dev, opts, mm) {
-  const sheet = blob(mm), g = await StepfullAdapter.create(dev, sheet, { ...DEFAULTS, ...opts, mmPerCell: mm }, { deferPipelines: false });
-  await g.advance(STEPS); await g.idle(); await g.download(sheet); g.destroy();
-  return sheet;
+  return stepLive(dev, blob(mm), blob(mm), { ...DEFAULTS, ...opts, mmPerCell: mm }, STEPS);
 }
 
 // level paper: the lab's kernels refuse slope
@@ -62,16 +67,15 @@ test('the Lab keeps deposited grains still below the connected-film threshold, a
     }
     return s;
   };
-  const cpu = make(), gpu = make(), original = cpu.D[0].slice();
-  const g = await StepfullAdapter.create(dev, gpu, opts, { deferPipelines: false });
+  const cpu = make(), original = cpu.D[0].slice();
   try {
     for (let i = 0; i < 8; i++) step(cpu, opts);
-    await g.advance(8); await g.download(gpu);
+    const gpu = await stepLive(dev, make(), make(), opts, 8);
     assert.equal(worst(cpu.D[0], original), 0, 'the CPU grain cannot roll in disconnected water');
     assert.equal(worst(gpu.D[0], original), 0, 'the GPU grain cannot roll or scour in disconnected water');
     assert.equal(gpu.G[0].reduce((a, b) => a + b, 0), 0, 'flow alone cannot lift the disconnected bed');
     assert.ok(worst(cpu.W, gpu.W) < 2e-6, 'the physical water flow still runs');
-  } finally { g.destroy(); dev.destroy(); }
+  } finally { dev.destroy(); }
 });
 
 
@@ -88,15 +92,15 @@ test('the Lab exchanges and sorts mixed grains in a connected pool with the CPU 
     }
     return s;
   };
-  const cpu = make(), gpu = make(), original = cpu.D[1].slice();
+  const cpu = make(), original = cpu.D[1].slice();
   const mass = s => s.G.map((_, k) => s.G[k].reduce((a, b) => a + b, 0) + s.P[k].reduce((a, b) => a + b, 0) + s.D[k].reduce((a, b) => a + b, 0));
-  const before = mass(cpu), g = await StepfullAdapter.create(dev, gpu, opts, { deferPipelines: false });
+  const before = mass(cpu);
   try {
     for (let i = 0; i < 12; i++) step(cpu, opts);
-    await g.advance(12); await g.download(gpu);
+    const gpu = await stepLive(dev, make(), make(), opts, 12);
     assert.ok(worst(cpu.D[1], original) > .001, 'the wet grains actually settled or moved');
     assert.ok(worst(cpu.W, gpu.W) < 2e-4);
     for (const key of ['G', 'P', 'D']) for (let k = 0; k < 2; k++) assert.ok(worst(cpu[key][k], gpu[key][k]) < 2e-4, `${key}[${k}]`);
     for (const s of [cpu, gpu]) for (const [k, value] of mass(s).entries()) assert.ok(Math.abs(value / before[k] - 1) < 1e-5);
-  } finally { g.destroy(); dev.destroy(); }
+  } finally { dev.destroy(); }
 });

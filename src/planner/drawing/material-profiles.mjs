@@ -1,6 +1,7 @@
 // Drawing materials (sepia ink, black ink, graphite) and the caps on how much each drawing stage lays.
 import { strongestShare } from './drawing-plan.mjs';
 import { drawGestures, dryPenGate } from '../../physics/draw.mjs';
+import { rectCells } from '../../physics/gpu/paper-cells.mjs';
 import { pencilDraw } from './pencil-line.mjs';
 import { MATERIAL_PROFILES } from '../../physics/drawing-materials.mjs';
 export function materialProfile(name){const p=MATERIAL_PROFILES[name];if(!p)throw Error(`No drawing material profile: ${name}`);return p;}
@@ -51,7 +52,7 @@ export function drawMaterial(sheet,gestures,want,w,h,{medium,stage='opening',mmP
  const gate=event=>{
   if(dryInk||profile.kind==='graphite'){dryGate(event);if(audit.at(-1)?.dried)opts.afterDry?.(event);}
   else{
-   const {sheet,pen,footprint}=event;sheet._gpu?.ensureFresh(sheet,footprint);
+   const {sheet,pen,footprint}=event;sheet._gpu?.readPaper(sheet,rectCells(footprint,w));
    const [x,y,bw,bh]=footprint;let water=0,pore=0;
    for(let yy=y;yy<y+bh;yy++)for(let xx=x;xx<x+bw;xx++){const i=yy*w+xx;water=Math.max(water,sheet.W[i]);pore=Math.max(pore,sheet.s[i]/Math.max(1e-9,sheet.paper.capacity[i]));}
    audit.push({index:event.index,technique:'finish ink on existing paper moisture',footprint,before:{water,pore},after:{water,pore},dried:false,instrument:{ink:pen.ink,capacity:pen.capacity,fill:pen.ink/pen.capacity,drop:pen.drop,concentration:Array.from(pen.conc)}});

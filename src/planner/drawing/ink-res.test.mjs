@@ -57,16 +57,6 @@ test('compose is N times the size and darker on the line than beside it', () => 
   assert.ok(at(90, 31) < at(90, 45));
 });
 
-test('on a GPU sheet the carry reads the sheet down first and tells the GPU it wrote', () => {
-  const { main, R } = setup();
-  const calls = [];
-  main._gpu = { syncAll: () => calls.push('syncAll'), cpuWroteAll: () => calls.push('cpuWroteAll') };
-  R.draw([line], new Float32Array(W * H).fill(1), W, H, { ink: [10], peak: 1 });
-  assert.ok(calls.includes('cpuWroteAll'));
-  assert.ok(calls.indexOf('syncAll') < calls.lastIndexOf('cpuWroteAll'));
-  assert.equal(calls.at(-1), 'cpuWroteAll');
-});
-
 import { renderLayers } from '../../physics/km.mjs';
 test('single active ink optics equal a full palette, including zero planes', () => {
   const mass = Float32Array.from([0, 1e-8, .001, .1, 1, 10, 100]);

@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {runTape} from '../../demos/lab/worker/live-tape.js';
-import {applyHandOperation,footprint,watchContact} from '../../demos/lab/worker/operations.js';
+import {applyHandOperation,footprint,footprintRect,handToolOperation} from '../../demos/lab/worker/operations.js';
 import {makePaper} from '../../demos/lab/media/paper.js';
 import {createSheet,liftResist} from '../../demos/lab/media/sheet.js';
 import {PIGMENTS} from '../../demos/lab/media/pigments.js';
-import {GpuPhysics} from '../../demos/lab/gpu/gpu-physics.js';
 const fresh=()=>createSheet(makePaper(64,48,{seed:9}),[PIGMENTS[5]]);
 const recording=marks=>({w:64,h:48,scale:10,brushes:[0],pens:[],brushOpts:[{radius:2,flat:true,capacity:20,variety:0}],penOpts:[],pigments:[PIGMENTS[5]],marks});
 const api=sheet=>({sheet:()=>sheet,ready:async()=>true,begin:()=>{},end:()=>{},touch:async(p,r,fn)=>fn(),present:()=>{},progress:()=>{},mutate:async fn=>fn(),flow:()=>{}});
@@ -27,29 +26,23 @@ test('all recorded non-paint actions are named before mutation and have the actu
  assert.deepEqual(seen,['mask','clip','dip','dry','flow','blot','unmask','unclip']);assert.equal(sheet.clip,null);
 });
 
-test('recorded large radii fit the WebGPU upload rectangle and changed-cell overlay',async()=>{
- const sheet=fresh(),geometry=Object.assign(Object.create(GpuPhysics.prototype),{w:64,h:48});
+test('recorded large radii reach as far as the recorded radius',async()=>{
+ const sheet=fresh();
  let farPaint=false,contacts=0;
  await runTape(recording([{k:'d',b:0,w:1,c:[.6]},{k:'s',b:0,lf:0,d:[[160,240,100,160],[460,240,100,160]]}]),{
  ...api(sheet),touch:async(points,reach,fn)=>{
   assert.ok(reach>=19,'reach must use the 16-cell recorded radius, not the 2-cell default');
-  const rect=geometry.rect(points,reach),changed=watchContact(sheet,rect),before=sheet.G[0].slice();fn();
-  const contact=changed();
-  for(let i=0;i<sheet.n;i++)if(sheet.G[0][i]!==before[i]){
-   const x=i%64,y=Math.floor(i/64);assert.ok(x>=rect[0]&&x<rect[0]+rect[2]&&y>=rect[1]&&y<rect[1]+rect[3],'all changed paint must be uploaded');
-   assert.equal(contact.mask[(y-rect[1])*rect[2]+x-rect[0]],1);
-   if(Math.abs(y-24)>8)farPaint=true;
-  }
-  return contact;
- },present:(p,r,d,l,c)=>{contacts++;assert.ok(c.mask.some(Boolean));}});
- assert.ok(farPaint,'wide paint lands well outside the old upload bounds');assert.ok(contacts>0);
+  const before=sheet.G[0].slice();fn();
+  for(let i=0;i<sheet.n;i++)if(sheet.G[0][i]!==before[i]&&Math.abs(Math.floor(i/64)-24)>8)farPaint=true;
+  return null;
+ },present:()=>{contacts++;}});
+ assert.ok(farPaint,'wide paint lands well away from the path');assert.ok(contacts>0);
 });
 
-test('a fully clipped stroke yields no changed cells and no invented contact',async()=>{
+test('a fully clipped stroke changes no cell',async()=>{
  const sheet=fresh();sheet.clip=new Uint8Array(sheet.n);
  await runTape(recording([{k:'d',b:0,w:1,c:[.6]},{k:'s',b:0,d:[[160,240,100,100],[460,240,100,100]]}]),{
- ...api(sheet),touch:async(p,r,fn)=>{const changed=watchContact(sheet,[0,0,64,48]);fn();return changed();},
- present:(p,r,d,l,c)=>assert.equal(c.mask.some(Boolean),false)
+ ...api(sheet),touch:async(p,r,fn)=>{const before=[sheet.W.slice(),sheet.G[0].slice()];fn();assert.deepEqual([sheet.W,sheet.G[0]],before);return null;}
  });
 });
 
@@ -88,21 +81,27 @@ test('carrying on mid-stroke never deposits a lift bead at the unvisited endpoin
  assert.equal(sheet.G[0][24*64+60],0,'the far endpoint was never visited');
 });
 
-test('GPU hand blot/lift transfer only the footprint and match whole-mask CPU pixels',async()=>{
- const {handToolOperation,footprintRect}=await import('../../demos/lab/worker/operations.js');
+test('the GPU hand blot and lift match the CPU tools',async t=>{
+ const {create,globals}=await import('webgpu');Object.assign(globalThis,globals);
+ const {openGpu}=await import('../../demos/lab/media/gpu/stepfull.js'),{LiveSheet}=await import('../../demos/lab/media/gpu/live-sheet.js');
+ let device;try{({device}=await openGpu(create([])));}catch(e){if(process.env.GPU_REQUIRED==='1')throw e;return t.skip(e.message);}
+ const {DEFAULTS}=await import('../../demos/lab/media/sheet.js');
  for(const kind of ['blot','lift'])for(const [a,b,r] of [[{x:20.2,y:15.5},{x:30,y:20},3.2],[{x:-2,y:0},{x:2,y:3},4]]){
   const cpu=fresh(),gpu=fresh();
   for(const sheet of [cpu,gpu]){
    sheet.W.fill(2);sheet.M.fill(1);sheet.G[0].fill(.7);sheet.P[0].fill(.9);sheet.D[0].fill(.2);sheet.s.fill(.3);
    sheet.resist=new Uint8Array(sheet.n);sheet.resist[15*64+20]=1;
   }
-  const calls=[],rect=footprintRect(64,48,a,b,r);
-  const phys={ensureFresh:async(s,bounds)=>calls.push(['down',bounds]),up:(s,bounds)=>calls.push(['up',bounds]),syncAll:()=>assert.fail('full read'),upload:()=>assert.fail('full upload')};
+  const live=await LiveSheet.create(device,{sheet:gpu,O:DEFAULTS});
   applyHandOperation(cpu,kind,footprint(64,48,a,b,r));
-  const local=await handToolOperation(gpu,kind,a,b,r,phys);
-  assert.deepEqual(calls,[['down',rect],['up',rect]]);assert.equal(local.mask.length,rect[2]*rect[3]);assert.ok(local.mask.length<gpu.n);
-  for(const name of ['W','G','D','P','M','s','ever'])assert.deepEqual(gpu[name],cpu[name],name);
+  const local=await handToolOperation(gpu,live,kind,a,b,r);
+  assert.equal(local.mask.length,footprintRect(64,48,a,b,r).reduce((w,v,i)=>i===2?v:i===3?w*v:w,0));
+  const {fields}=await live.read();live.destroy();
+  for(const name of ['W','s'])for(let i=0;i<cpu.n;i++)assert.ok(Math.abs(fields[name][i]-cpu[name][i])<1e-6,`${kind} ${name} ${i}`);
+  for(const name of ['G','D','P'])for(let i=0;i<cpu.n;i++)assert.ok(Math.abs(fields[name][0][i]-cpu[name][0][i])<1e-6,`${kind} ${name} ${i}`);
+  assert.deepEqual(fields.M,Uint8Array.from(cpu.M));
  }
+ device.destroy();
 });
 test('a recorded fractional blot (thousandths) replays to the sheet it was recorded on; a binary one replays as before',async()=>{
  const {blot,tapeSheet,DEFAULTS}=await import('../../demos/lab/media/sheet.js');
@@ -121,27 +120,25 @@ test('a recorded fractional blot (thousandths) replays to the sheet it was recor
  assert.equal(replayed.D[0][full],Math.fround(.2),'without a loose share settled pigment stays');
  assert.ok(replayed.D[0][(12+8)*64+20+8]<.2*(1-.6*.8),'the recorded loose share is replayed');
 });
-test('localized mask extends film without resetting resistFrom and skips unchanged GPU uploads',async()=>{
- const {handToolOperation}=await import('../../demos/lab/worker/operations.js');
- const sheet=fresh(),calls=[],phys={syncAll:async()=>calls.push('sync'),upload:()=>calls.push('upload')};
+test('localized mask extends film without resetting resistFrom and sends the GPU only real changes',async()=>{
+ const sheet=fresh(),calls=[],live={setResist:()=>calls.push('resist')};
  const a={x:10,y:10},b={x:30,y:30};
  sheet.layers.push([new Float32Array(sheet.n)]);
- await handToolOperation(sheet,'mask',a,a,3,phys);const from=sheet.resistFrom;
- await handToolOperation(sheet,'mask',a,a,3,phys);assert.deepEqual(calls,['sync','upload']);
+ await handToolOperation(sheet,live,'mask',a,a,3);const from=sheet.resistFrom;
+ await handToolOperation(sheet,live,'mask',a,a,3);assert.deepEqual(calls,[]);
  sheet.layers.push([new Float32Array(sheet.n)]);
- await handToolOperation(sheet,'mask',b,b,3,phys);assert.equal(sheet.resistFrom,from);
+ await handToolOperation(sheet,live,'mask',b,b,3);assert.equal(sheet.resistFrom,from);assert.deepEqual(calls,['resist']);
  sheet.G[0].fill(1);liftResist(sheet);assert.equal(sheet.G[0][10*64+10],0);assert.equal(sheet.G[0][30*64+30],0);assert.equal(sheet.G[0][0],1);
 });
 
 test('localized hand tools retain full-sheet mask geometry in recorded tapes',async()=>{
- const {handToolOperation}=await import('../../demos/lab/worker/operations.js');
  const {tapeSheet}=await import('../../demos/lab/media/sheet.js');
  const sheet=fresh(),tape=[],a={x:8,y:10},b={x:14,y:12},mask=Array.from(footprint(64,48,a,b,3));
  sheet._tape=true;tapeSheet(tape);
  try{
-  await handToolOperation(sheet,'mask',a,b,3);
+  await handToolOperation(sheet,null,'mask',a,b,3);
   assert.deepEqual(tape[0],{k:'r',m:mask});
-  await handToolOperation(sheet,'blot',a,b,3);
+  await handToolOperation(sheet,null,'blot',a,b,3);
   assert.deepEqual(tape[1].m,mask);assert.equal(tape[1].k,'b');
  }finally{tapeSheet(null);}
 });

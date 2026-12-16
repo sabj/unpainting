@@ -14,6 +14,10 @@ export function inkMoved(before, after) {
   if (before.length !== after.length) throw Error('ink held: the two readings are of different sheets');
   let total = 0, left = 0, now = 0;
   for (let i = 0; i < before.length; i++) { total += before[i]; now += after[i]; if (after[i] < before[i]) left += before[i] - after[i]; }
+  return movedShare({ total, now, left });
+}
+/** inkMoved's shares from its sums: the ink before (`total`), now, and what left the cells it was in (`left`). */
+export function movedShare({ total, now, left }) {
   if (!(total > 0)) throw Error('ink held: no ink in the first reading');
   return { moved: left / total, lost: Math.max(0, total - now) / total, total };
 }

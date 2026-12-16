@@ -1,9 +1,10 @@
 // A whole sheet.mjs step on the GPU with the sheet resident (see stepfull.wgsl). Node with the `webgpu` package (Dawn),
 // or a browser's navigator.gpu passed to openGpu. sheet.mjs stays the reference and the fallback.
 import { slideRate, reposeStep } from '../grain-field.mjs';
-import { PaperReadback } from './paper-readback.mjs';
 import { PaperGate } from './paper-gate.mjs';
 import { RectTransfer } from './rect-transfer.mjs';
+import { DeltaRead } from './delta-read.mjs';
+import { SheetEdits } from './sheet-edits.mjs';
 import { PigmentCells } from './pigment-cells.mjs';
 import {FINISH_WET_SCAN, FINISH_WET_SCAN_14} from './finish-wet-scan.mjs';
 import { edgeFeedWgsl, EF_RMAX, EF_BMAX, EF_TAIL } from './edge-feed-wgsl.mjs';
@@ -16,6 +17,7 @@ import { wetBoxes, solveEdgeBoxGpu } from './edge-geometry.mjs';
 import { GpuContactDistance, contactGrid } from './contact-distance.mjs';
 import { GpuDryingPressure } from './drying-pressure-gpu.mjs';
 import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
+import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
 import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, planStepAt } from '../time-chunks.mjs';
@@ -23,38 +25,28 @@ import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
-// GPU_WGSL_FILE: another copy of the shader, for timing experiments on a variant without editing this one
-// Node reads the shader from disk; a browser (navigator.gpu, see openGpu) fetches it next to this module.
-const ENV = typeof process !== 'undefined' ? process.env : {};
-const WGSL_FILE = ENV.GPU_WGSL_FILE ? ENV.GPU_WGSL_FILE : new URL('./stepfull.wgsl', import.meta.url);
-const WGSL = typeof process !== 'undefined' && process.versions?.node ? (await import('node:fs')).readFileSync(WGSL_FILE, 'utf8')
-  : await fetch(WGSL_FILE).then(r => { if (!r.ok) throw new Error(`stepfull.wgsl: ${r.status}`); return r.text(); });
+const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
-const envNum = (k, d) => { const v = Number(ENV[k] ?? d); return Number.isFinite(v) ? v : d; };
-// one dispatch builds a step's tile list (GPU_SPARSE_ALL=0: three separate dispatches)
 const onesCache = new Map(), ONES = n => onesCache.get(n) ?? (onesCache.set(n, new Float32Array(n).fill(1)), onesCache.get(n));
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
-const EF_BATCH = Math.max(1, envNum('GPU_EDGE_BATCH', 25));
-// Between strokes' flows (advance, not a dry), a moved outline remakes the feed's geometry only once this many steps have
-// passed since it was last made: the geometry (a pressure solve over the whole wet box, about 200 ms at full size) then
-// trails the wash's front by a few steps while it is being painted. A dry remakes it at once, as the CPU sheet does.
-// Set by the painter's fast mode (src/painter/runtime.mjs nativeEdgeLagPolicy: 16); otherwise 0, at once.
-const EF_STROKE_LAG = Math.max(0, envNum('GPU_EDGE_LAG', 0));
-const SPARSE_ALL = ENV.GPU_SPARSE_ALL !== '0';
+const EF_BATCH = 25;
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable or the GC frees them under the running device
 
-export async function openGpu(gpu) {
+/** A device with the limits the kernels need. With `hardware`, a software adapter (SwiftShader, llvmpipe) counts as none. */
+export async function openGpu(gpu, { timestamps = false, hardware = false } = {}) {
   if (!gpu) throw new Error('no WebGPU implementation');
   KEEP.push(gpu);
   const adapter = await gpu.requestAdapter(); if (!adapter) throw new Error('no WebGPU adapter'); KEEP.push(adapter);
+  const info = adapter.info ?? {}, name = [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'webgpu';
+  if (hardware && (adapter.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(name))) throw new Error('software WebGPU adapter');
   const L = adapter.limits;
-  const device = await adapter.requestDevice({ requiredFeatures: ENV.GPU_TIMESTAMPS === '1' && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
+  const device = await adapter.requestDevice({ requiredFeatures: timestamps && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
     maxStorageBuffersPerShaderStage: Math.min(14, L.maxStorageBuffersPerShaderStage),
     maxStorageBufferBindingSize: L.maxStorageBufferBindingSize, maxBufferSize: L.maxBufferSize,
     // the brush kernel keeps its hairs (16 KB) and the feed's log (9.6 KB) in workgroup memory
     maxComputeWorkgroupStorageSize: Math.min(32768, L.maxComputeWorkgroupStorageSize),
   } });
-  KEEP.push(device); return { adapter, device };
+  KEEP.push(device); return { adapter, device, name };
 }
 
 const UF = [['w', 'u'], ['h', 'u'], ['n', 'u'], ['tw', 'u'], ['th', 'u'], ['ntiles', 'u'], ['K', 'u'], ['hasTop', 'u'], ['holdOn', 'u'], ['cap', 'u'], ['nAct', 'u'], ['p3', 'u'],
@@ -71,7 +63,7 @@ const UF = [['w', 'u'], ['h', 'u'], ['n', 'u'], ['tw', 'u'], ['th', 'u'], ['ntil
   // the film's wet-in-wet spreading (film-mix.mjs): rate per sub-step (filmMix x the step's stirred time / sub-steps /
   // cell^2), filmMixHalf, sub-steps, the stir kept over the step
   'fmRate', 'fmHalf', 'fmIters', 'fmKeep'].map(k => [k, 'f'])];
-export { UF, UBYTES_EXPORT as UBYTES, SRC_EXPORT as SRC, PRELUDE, analyse, precompilePipelines };
+export { UF, UBYTES_EXPORT as UBYTES, SRC_EXPORT as SRC, analyse };
 // settling needs the paper's hollow unit (paper.mjs toothHollow): a paper made without it cannot settle on the GPU
 const hollowUnitOf = paper => { if (!(paper?.hollowUnit > 0)) throw new Error('GPU sheet: the paper has no hollowUnit (make it with makePaper or scanPaper)'); return paper.hollowUnit; };
 const UOFF = Object.fromEntries(UF.map(([k], i) => [k, i * 4]));
@@ -111,28 +103,26 @@ const PIPE_CACHE = new WeakMap();
 
 // The fused finishing kernels need ten (FINISH_WET_SCAN) and fourteen (FINISH_WET_SCAN_14) storage buffers a stage; a
 // device with fewer runs their unfused halves (stepsInPass picks by which pipelines exist).
-function buildShaderSources(device, out4Cut, demandReadback) {
-  const fuse = globalThis.process?.env?.GPU_FUSE_STEPS !== '0';
-  const maxStorage = fuse ? (device.limits?.maxStorageBuffersPerShaderStage ?? 14) : 0;
+function buildShaderSources(device, out4Cut) {
+  const maxStorage = device.limits?.maxStorageBuffersPerShaderStage ?? 14;
   const source = SRC + (maxStorage >= 10 ? FINISH_WET_SCAN : '') + (maxStorage >= 14 ? FINISH_WET_SCAN_14 : '');
   const demandShaderSource = source.replace('const OUT4_CUT: u32 = 4294967295u;', `const OUT4_CUT: u32 = ${out4Cut}u;`);
-  const ordinarySource = demandReadback
-    ? demandShaderSource
-    : demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/, '').replace(/^@group\(0\) @binding\(43\).*$/m, '');
+  // upload_metadata_rect is compiled on its own when first used (ensureUploadMetadata)
+  const ordinarySource = demandShaderSource.replace(/@compute[^\n]*\nfn upload_metadata_rect[\s\S]*?\n}/, '').replace(/^@group\(0\) @binding\(43\).*$/m, '');
   return { source, demandShaderSource, ordinarySource, maxStorage };
 }
 
-function getBaseCache(device, { out4Cut = 4294967295, demandReadback = ENV.GPU_DEMAND_READBACK === '1', async = false, lazy = false } = {}) {
+function getBaseCache(device, { out4Cut = 4294967295, async = false, lazy = false } = {}) {
   let byKey = PIPE_CACHE.get(device);
   if (!byKey) { byKey = new Map(); PIPE_CACHE.set(device, byKey); }
-  const { source, demandShaderSource, ordinarySource, maxStorage } = buildShaderSources(device, out4Cut, demandReadback);
+  const { source, demandShaderSource, ordinarySource, maxStorage } = buildShaderSources(device, out4Cut);
   const tier = maxStorage >= 14 ? 14 : maxStorage >= 10 ? 10 : 8;
-  const key = `${out4Cut}:${demandReadback ? 1 : 0}:${tier}:${lazy ? 1 : 0}`;
+  const key = `${out4Cut}:${tier}:${lazy ? 1 : 0}`;
   let base = byKey.get(key);
   if (base) return base;
   const info = analyse(source);
   if (globalThis.DEBUG_USES) for (const e of info.entries) console.log(e, info.uses(e).map(b => info.decl.find(x => x.binding === b)?.name).join(','));
-  if (!demandReadback || ENV.GPU_DEMAND_READBACK !== '1') info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
+  info.entries = info.entries.filter(name => name !== 'upload_metadata_rect');
   const kind = Object.fromEntries(info.decl.map(x => [x.binding, x.kind]));
   const names = Object.fromEntries(info.decl.map(x => [x.binding, x.name]));
   const module = device.createShaderModule({ code: ordinarySource });
@@ -216,20 +206,6 @@ function warmExtraPipelines(device, base, afterDone) {
   }).catch(() => {});
 }
 
-/** Kick off asynchronous shader/pipeline compilation for a device without blocking first paint. */
-function precompilePipelines(device, { fixedBed = true, out4Cut = 4294967295, lazy = true } = {}) {
-  const base = getBaseCache(device, { out4Cut, demandReadback: false, async: true, lazy });
-  const waits = [];
-  if (base.ready) waits.push(base.ready);
-  if (fixedBed) {
-    const fb = ensureFixedBedPipelines(device, base, true);
-    if (fb) waits.push(fb);
-  }
-  const done = waits.length ? Promise.all(waits).then(() => base) : Promise.resolve(base);
-  warmExtraPipelines(device, base, done);
-  return done;
-}
-
 /** The largest per-sheet storage buffers for n cells and K pigments, and which pass the device's binding/buffer limits. */
 export function sheetBufferFit(n, K, fixedBed, limits) {
   const f = n * 4, kf = f * Math.max(1, K), sizes = { OUT4: kf * 4, QXY: kf * 2, PAPER: f * 4, G: kf, DEP: fixedBed ? f * 3 : f };
@@ -237,7 +213,27 @@ export function sheetBufferFit(n, K, fixedBed, limits) {
   return { sizes, limit, over: Object.entries(sizes).filter(([, b]) => b > limit) };
 }
 
+/** The four constant planes a sheet binds of its paper: PAPER, PAPER2, PAPER3, and BPAP, what a brush reads of it. */
+export function paperPlanes(paper, n) {
+  if (!paper.grainH) throw new Error('GPU sheet: the paper has no grainH (make it with makePaper or scanPaper)');
+  if (!paper.throat) throw new Error('GPU sheet: the paper has no throat (make it with makePaper or scanPaper)');
+  const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * 4), PB = new Float32Array(n * 4);
+  // water levels over the surface, with the cockle; the brush meets the valley (brush.mjs)
+  const surface = paper.surface || paper.valley || paper.height, valley = paper.valley || paper.height;
+  for (let i = 0, q = 0; i < n; i++, q += 4) {
+    P4[q] = paper.capacity[i]; P4[q + 1] = paper.grain[i]; P4[q + 2] = paper.fdx[i]; P4[q + 3] = paper.fdy[i];
+    P2[q] = px[i]; P2[q + 1] = py[i];
+    P3[q] = paper.tooth[i]; P3[q + 1] = paper.throat[i]; P3[q + 2] = surface[i]; P3[q + 3] = paper.grainH[i];
+    PB[q] = paper.height[i]; PB[q + 1] = paper.tooth[i]; PB[q + 2] = valley[i]; PB[q + 3] = paper.proud ? paper.proud[i] : paper.height[i] - valley[i];
+  }
+  return { P4, P2, P3, PB };
+}
+
 export class GpuSheet {
+  /**
+   * `cfg`: engine-options.mjs, and what only a direct caller sets (persistent, batch, sparseTight, workers, edgeLagMaxDt,
+   * maxLvSubs, the pipeline timing of a browser's start).
+   */
   static async create(device, sheet, o, cfg = {}) {
     const g = new GpuSheet(); let failure = null;
     // out of memory while the sheet starts is a failed start (the CPU sheet takes over), not an uncaptured device error
@@ -256,17 +252,22 @@ export class GpuSheet {
     this.demandSetup=null;this.demandSetupCount=0;
     const { w, h, n, K, paper } = sheet, d = device;
     if (K > 16) throw new Error('GpuSheet: at most 16 pigments');
-    this.resident = cfg.resident ?? (ENV.GPU_RESIDENT === '1');
-    this.persistent = this.resident && (cfg.persistent ?? (ENV.GPU_PERSISTENT !== '0'));
-    this.batch = this.resident && (cfg.batch ?? (ENV.GPU_BATCH !== '0')); this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
-    this.efStrokeLag = cfg.edgeLag;
+    this.cfg = cfg;
+    this.resident = !!cfg.resident;
+    this.persistent = this.resident && (cfg.persistent ?? true);
+    this.batch = this.resident && (cfg.batch ?? true); this.batchItems = []; this.brushSlots = new Map(); this.archives = new Map(); this.archiveSequence = 0;
+    // Between strokes' flows (advance, not a dry), a moved outline remakes the feed's geometry only once this many steps have
+    // passed since it was last made: the geometry (a pressure solve over the whole wet box, about 200 ms at full size) then
+    // trails the wash's front by a few steps while it is being painted. A dry remakes it at once, as the CPU sheet does.
+    // The painter's fast mode takes 16 (src/painter/runtime.mjs nativeEdgeLagPolicy); 0 is at once.
+    this.efStrokeLag = cfg.edgeLag ?? 0;
     this.efLagMaxDt = cfg.edgeLagMaxDt ?? 0.25;
     this.maxLvSubs = cfg.maxLvSubs ?? 0;
     this.asyncPipelines = !!cfg.asyncPipelines;
-    this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
+    this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d, cfg); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
     this.tw = Math.ceil(w / TILE); this.th = Math.ceil(h / TILE); this.ntiles = this.tw * this.th;
-    this.workers = workerCount(this.ntiles);
+    this.workers = cfg.workers ?? 128;
     this.pigments = sheet.pigments;
     // every field is bound whole: a plane set past the device's binding limit (OUT4 is 16 bytes x pigments x cells) cannot
     // run; say which and how big instead of failing in validation
@@ -280,7 +281,7 @@ export class GpuSheet {
     if (o.fixedBed > 0) { B.DEP.destroy(); B.DEP = mk(f * 3); }
     for (const k of ['PAPER', 'PAPER2', 'PAPER3', 'BPAP']) B[k] = mk(f * 4);
     // the section brush's plan and hairs (up to SB floats), then the paper's capacity (section-brush-gpu.mjs)
-    this.strokePlanBudget=strokePlanBudget(planMiB(ENV.GPU_STROKE_PLAN_MIB,n),n,d.limits);this.SB=this.strokePlanBudget.words;B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
+    this.strokePlanBudget=strokePlanBudget(planMiB(cfg.strokePlanMiB,n),n,d.limits);this.SB=this.strokePlanBudget.words;B.BSTR=mk(this.strokePlanBudget.gpuBufferBytes);
     this.resistMask = null;
     for (const k of ['G', 'P', 'D', 'TOP', 'SC', 'OUTM']) B[k] = mk(f * K);
     B.DD = mk(f * K * 2);
@@ -294,28 +295,16 @@ export class GpuSheet {
     // the film mixing's blocks (film-mix-wgsl.mjs): static 8-component water (8*nc), 4x4 micro-face weights, 3 per-slot + 3 block pigment planes (FMG), 2 per-slot fresh planes (FMF); tile tables + block component maps
     { const nc = Math.ceil(w / FM_B) * Math.ceil(h / FM_B); B.FMW = mk(FM_MAX_COMP * nc * 4); B.FMA = mk(4 * nc * 16); B.FMG = mk((3 * FM_MAX_COMP + 3) * K * nc * 4); B.FMF = mk(2 * FM_MAX_COMP * K * nc * 4); B.FMT = mk((3 * this.ntiles + 1 + 3 * nc) * 4); }
     B.RC = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); B.CTR = mk((16 + this.ntiles) * 4); B.ARGS = mk(96, GPUBufferUsage.INDIRECT); B.U = d.createBuffer({ size: UBYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    if (ENV.GPU_DEMAND_READBACK === '1') B.UPLOAD_META = mk(8);
     const put = (buf, arr, off = 0) => d.queue.writeBuffer(buf, off, arr);
     // paper: constant for a sheet
-    const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * 4), hv = paper.surface || paper.valley || paper.height;
-    if (!paper.grainH) throw new Error('GPU sheet: the paper has no grainH (make it with makePaper or scanPaper)');
-    if (!paper.throat) throw new Error('GPU sheet: the paper has no throat (make it with makePaper or scanPaper)');
-    for (let i = 0; i < n; i++) {
-      P4.set([paper.capacity[i], paper.grain[i], paper.fdx[i], paper.fdy[i]], i * 4); P2.set([px[i], py[i], 0, 0], i * 4);
-      P3.set([paper.tooth[i], paper.throat[i], hv[i], paper.grainH[i]], i * 4);
-    }
-    put(B.PAPER, P4); put(B.PAPER2, P2); put(B.PAPER3, P3);
-    // what a brush reads of the paper: height, tooth, valley and how proud the fibres stand (brush.mjs)
-    const PB = new Float32Array(n * 4);
-    const bv = paper.valley || paper.height;   // the brush meets the valley, not the water's cockled surface (brush.mjs)
-    for (let i = 0; i < n; i++) PB.set([paper.height[i], paper.tooth[i], bv[i], paper.proud ? paper.proud[i] : paper.height[i] - bv[i]], i * 4);
-    put(B.BPAP, PB); put(B.BSTR, paper.capacity, this.SB * 4);
+    const planes = paperPlanes(paper, n);
+    put(B.PAPER, planes.P4); put(B.PAPER2, planes.P2); put(B.PAPER3, planes.P3); put(B.BPAP, planes.PB); put(B.BSTR, paper.capacity, this.SB * 4);
     this.cap = this.ntiles; this.hold = 0; this.epoch = 0; this.knownDry = false; this.lastCount = this.ntiles; this.pending = false;
     this.glossyPossible = false; this.glossyArmed = false;
     this.efAlloc(o.edgeEvap > 0); this.lvAlloc(levelOn(o));
     this.setOptions(this.o);
     const out4Cut = this.out4Planes < K ? this.out4Planes * n : 4294967295;
-    const base = getBaseCache(d, { out4Cut, demandReadback: ENV.GPU_DEMAND_READBACK === '1', async: this.asyncPipelines, lazy: !!cfg.lazyPipelines });
+    const base = getBaseCache(d, { out4Cut, async: this.asyncPipelines, lazy: !!cfg.lazyPipelines });
     const fbWait = this.o.fixedBed > 0 ? ensureFixedBedPipelines(d, base, this.asyncPipelines) : null;
     this._pipeBase = base;
     this.demandShaderSource = base.demandShaderSource;
@@ -676,7 +665,7 @@ export class GpuSheet {
       capStep: this.poreTime.fraction, capEps: o.capEps, capDelta: o.capDelta, sizing: o.sizing ?? SIZING, wickFilter: o.wickFilter ?? 0.2,
       wetEps: o.wetEps, paperDry: o.paperDry, capSigma: o.capSigma, spill: o.spill, spillHeight: o.spillHeight, dampEase: o.dampEase, pinning: o.pinning ?? 0, pinFibre: o.pinFibre ?? 0,
       enclose: o.encloseEase ?? 0, slideCap: o.slideCap ?? 0, holeFill: o.holeFill ?? 0, padB: this.workers, filmDiff: Math.max(0, (o.filmDiffuse ?? 0) * fraction), filmDepth: o.filmDepth ?? 0.03,
-      padC: ENV.GPU_SPARSE_TIGHT === '0' || this.poreTime.iters > TILE ? 0 : 1, holeSpan: o.holeSpan ?? 0, mar: (o.marangoni ?? 0) * fraction, slope: o.slope ?? 0,
+      padC: this.cfg?.sparseTight === false || this.poreTime.iters > TILE ? 0 : 1, holeSpan: o.holeSpan ?? 0, mar: (o.marangoni ?? 0) * fraction, slope: o.slope ?? 0,
       mmPerCell: o.mmPerCell > 0 ? o.mmPerCell : (this.mmPerCell > 0 ? this.mmPerCell : (this.paper?.mmPerCell > 0 ? this.paper.mmPerCell : 0.3)),
       edgeFlowDepth: o.edgeFlowDepth ?? 0.06,
       ...levelUniforms(o, dt, this.lvMm?.(o) ?? 0.3, this.lv ?? levelBudget()),
@@ -821,7 +810,7 @@ export class GpuSheet {
     // capillary transport and pore drying, but skip the surface-only passes.
     if (this.resident && this.dryS?.dampOnly) {
       for(let s=0;s<steps;s++) {
-        if (SPARSE_ALL) go('sparse_all',0,[1]); else { go('sparse_start',0,[1]); go('sparse_build',24); go('tiles_args',0,[1]); }
+        if (this.cfg?.sparseAll !== false) go('sparse_all',0,[1]); else { go('sparse_start',0,[1]); go('sparse_build',24); go('tiles_args',0,[1]); }
         if (fmIters > 0) go('fmix_tick', 0, [1]);
         pores();
         go('p5a'); finish(s === steps - 1);
@@ -831,7 +820,7 @@ export class GpuSheet {
     // the fused step: 18 dispatches a step
     for (let s = 0; s < steps; s++) {
       // the tile list comes first: the edge feed does not read it, and the stir is taken before the feed moves paint
-      if (this.resident && SPARSE_ALL) go('sparse_all', 0, [1]); else { if (this.resident) { go('sparse_start', 0, [1]); go('sparse_build', 24); } else { go('tiles_prep', 0, [nT]); go('tiles_build', 0, [nT]); } go('tiles_args', 0, [1]); }
+      if (this.resident && this.cfg?.sparseAll !== false) go('sparse_all', 0, [1]); else { if (this.resident) { go('sparse_start', 0, [1]); go('sparse_build', 24); } else { go('tiles_prep', 0, [nT]); go('tiles_build', 0, [nT]); } go('tiles_args', 0, [1]); }
       filmMixBegin();
       this.efEncode(pass);
       this.lvEncode?.(pass);
@@ -863,10 +852,10 @@ export class GpuSheet {
     this.sectionBrush ??= new SectionBrushGpu(this, PRELUDE, { asyncPipelines: this.asyncPipelines });
     return this.sectionBrush.run(data, info);
   }
-  /** Whether a mid-stroke flow may reuse the current edge-feed geometry under GPU_EDGE_LAG (matching efSteps). */
+  /** Whether a mid-stroke flow may reuse the current edge-feed geometry under edgeLag (matching efSteps). */
   efCanLag() {
     if (!this.efOn || !this.ef) return false;
-    const efLag = this.efStrokeLag ?? EF_STROKE_LAG, maxDt = this.efLagMaxDt ?? 0.25;
+    const efLag = this.efStrokeLag ?? 0, maxDt = this.efLagMaxDt ?? 0.25;
     return (this.o.dt ?? 0.1) <= maxDt && efLag > 0 && this.ef.count > 0
       && ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity)) < efLag;
   }
@@ -913,7 +902,7 @@ export class GpuSheet {
   }
 
   setCap(cap) {
-    this.cap = ENV.GPU_FULLCAP ? this.ntiles : Math.max(1, Math.min(this.ntiles, Math.ceil(cap)));
+    this.cap = Math.max(1, Math.min(this.ntiles, Math.ceil(cap)));
     this.device.queue.writeBuffer(this.b.U, UOFF.cap, new Uint32Array([this.cap]));
   }
   // Direct dispatches are cheaper than indirect ones (Dawn validates indirect arguments with an extra pass), so the host
@@ -967,11 +956,11 @@ export class GpuSheet {
    */
   async efSteps(steps, measure = false, { deferSubmit = false } = {}) {
     this.flushStrokes();
-    // Inside the fast-mode stroke-lag window (EF_STROKE_LAG > 0) geometry is not refreshed anyway: submit without
+    // Inside the fast-mode stroke-lag window (edgeLag > 0) geometry is not refreshed anyway: submit without
     // stalling the GPU queue on a synchronous readEdgeStatus round trip or whole-sheet ef_watch scan.
     // Count lag in physical 0.1s step-equivalents and never lag across long ramped steps (dt > 0.25), so a wash's
     // post-stroke settle wait refreshes its full pinned-edge geometry promptly.
-    const efLag = this.efStrokeLag ?? EF_STROKE_LAG, maxDt = this.efLagMaxDt ?? 0.25;
+    const efLag = this.efStrokeLag ?? 0, maxDt = this.efLagMaxDt ?? 0.25;
     const stepWeight = Math.max(1, Math.round((this.o.dt ?? 0.1) / 0.1));
     if (!measure && steps > 0 && efLag > 0 && (this.o.dt ?? 0.1) <= maxDt && this.ef.count > 0 && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag) {
       const remLag = efLag - ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity));
@@ -1055,7 +1044,7 @@ export class GpuSheet {
     for (let done = 0; done < steps; done += chunk) {
       this.step(Math.min(chunk, steps - done), chunk);
       const c = await this.counters(); this.noteCount(c[0]); await this.lvAdapt?.();
-      if (globalThis.GPU_PROF) { const f = globalThis.GPU_PROF.advanceTiles ??= { ms: 0, n: 0 }; f.n += Math.min(chunk, steps - done) * c[0]; }
+      if (this.timings) { const f = this.timings.advanceTiles ??= { ms: 0, n: 0 }; f.n += Math.min(chunk, steps - done) * c[0]; }
       if (c[1] === 0) { this.knownDry = true; return; }
     }
   }
@@ -1248,15 +1237,13 @@ export class GpuSheet {
     this.rectTransfer ??= new RectTransfer(this.device);
     return this.rectTransfer.read(this, rects, mask);
   }
-  async readPigmentCells(k,cells) {
-    this.flushStrokes();this.pigmentCells ??= new PigmentCells(this.device);
-    return this.pigmentCells.read(this,k,cells);
-  }
-  writePigmentCells(k,cells,data,rect) {
+  /** Add `values` to pigment k's deposit at `cells` (unique), inside `rect`: a dry drawing laid on the sheet; `max`: the
+   *  larger of the two is kept. */
+  addPigmentCells(k,cells,values,rect,max=false) {
     if(this.lv)this.lv.light=false;
     if(this.ef){this.ef.stale=true;this.ef.batch=1;}
     this.flushStrokes();this.pigmentCells ??= new PigmentCells(this.device);
-    const enc=this.pigmentCells.write(this,k,cells,data);
+    const enc=this.pigmentCells.add(this,k,cells,values,max);
     this.device.queue.writeBuffer(this.b.RC,0,new Uint32Array(rect));
     this.rectPass(enc,'mark_rect',rect);
     this.device.queue.submit([enc.finish()]);this.bumpFor(rect);
@@ -1266,12 +1253,10 @@ export class GpuSheet {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.read(this,indices,full);
   }
-  async readPaperRects(rects) {
-    this.flushStrokes();
-    this.paperReadback ??= new PaperReadback(this.device);
-    return this.paperReadback.read(this, rects);
+  async readPaperCells(indices) {
+    this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
+    return this.paperGate.gather(this,indices);
   }
-  async readPaperRect(rect) { return this.readPaperRects([rect]); }
   /** Write packed planes back (the layout readRect returns) and flag the tiles that hold water. */
   async ensureUploadMetadata() {
     if (this.b.UPLOAD_META) return;
@@ -1329,16 +1314,6 @@ export class GpuSheet {
     }
     this.bumpFor(logicalRect ?? rect);
   }
-  writeRects(rects, packed, logicalRect, mask) {
-    if(this.lv)this.lv.light=false;
-    if(this.ef){this.ef.stale=true;this.ef.batch=1;}
-    this.noteWaterWrite?.(false);
-    this.flushStrokes();this.rectTransfer ??= new RectTransfer(this.device);
-    const enc=this.rectTransfer.write(this,rects,packed,mask);
-    this.device.queue.writeBuffer(this.b.RC,0,new Uint32Array(logicalRect));
-    this.rectPass(enc,'mark_rect',logicalRect);
-    this.device.queue.submit([enc.finish()]);this.bumpFor(logicalRect);
-  }
   /** Pull a rectangle of the GPU state into the CPU sheet. */
   async syncDown(sheet, rect) {
     const [x0, y0, rw, rh] = rect, a = rw * rh, K = this.K, p = await this.readRect(rect), w = sheet.w;
@@ -1386,7 +1361,7 @@ export class GpuSheet {
     // left to dry, the film is still till dryEnd (sheet.mjs dry(), film-mix.mjs filmMixStill)
     this.fmStill = true;
     const levelPlan = analyticTail ? fastLevelPlan(oLevel, level, levelMax) : null;
-    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: false, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:ENV.GPU_FAST_DRY_CHUNK == null ? null : fastDryChunk(ENV.GPU_FAST_DRY_CHUNK),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
+    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: false, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
   }
   /** Returns { t, done }: steps taken so far, and whether the sheet was found dry (no step after that changes it). */
   async dryAdvance(until = Infinity) {
@@ -1467,18 +1442,16 @@ export class GpuSheet {
         S.lastWetCounter = c[1]; if (!this.efOn) await this.lvAdapt?.();
       }
       nextSurface=needLevel?new Float32Array(c.buffer)[2]:null;S.lastCounters=c;S.lastEpoch=this.epoch;
-      if (globalThis.GPU_PROF) { const P = globalThis.GPU_PROF, e = P.drySteps ??= { ms: 0, n: 0 }; e.n += chunk; const f = P.dryTiles ??= { ms: 0, n: 0 }; f.n += chunk * c[0]; }
-      if (globalThis.DRY_TRACE) console.error(`dry t=${S.t} count=${c[0]} wet=${c[1]} cap=${this.cap} ${(performance.now() - (this._t0 ??= performance.now())).toFixed(0)}ms`);
-      if (ENV.DRY_TRACE2) (S.hist??=[]).push(S.t+":"+c[0]+":"+c[1]+":"+new Float32Array(c.buffer)[7].toExponential(1));
+      if (this.timings) { const P = this.timings, e = P.drySteps ??= { ms: 0, n: 0 }; e.n += chunk; const f = P.dryTiles ??= { ms: 0, n: 0 }; f.n += chunk * c[0]; }
       if (c[1] === 0 || c[6] === 0 || c[7] === 0) this.setGlossyState?.(false, false);
       else if (glossySeen === true) this.glossyArmed = true;
       else if (glossySeen === false && this.glossyArmed) this.glossyArmed = false;
-      if (this.resident && c[6] === 0 && ENV.GPU_DAMP !== '0') { if(!S.dampOnly) S.dampAt=S.t; S.dampOnly = true; }
+      if (this.resident && c[6] === 0) S.dampOnly = true;
       if (S.analyticTail && until === Infinity && c[6] === 0 && c[7] === 0 && (S.quietBlocked === undefined ? await finishQuietDryTail(this) : S.quietBlocked === 0)) {
         if (S.quietBlocked === 0) this.evaporateInPlace(true);
         c[1] = 0; c[6] = 0; c[7] = 0; S.lastEpoch = this.epoch; S.done = true;
         S.analyticTailUsed = true;
-        if (globalThis.GPU_PROF) { const entry = globalThis.GPU_PROF.quietDryTail ??= {ms:0,n:0}; entry.n++; }
+        if (this.timings) { const entry = this.timings.quietDryTail ??= {ms:0,n:0}; entry.n++; }
       }
       if (c[1] === 0) S.done = true;
     }
@@ -1498,8 +1471,6 @@ export class GpuSheet {
   encodeLevel(){const e=this.device.createCommandEncoder();e.clearBuffer(this.b.CTR,8,4);const pass=this.timestamps.begin(e,'dry-level');pass.setPipeline(this.p.level_k);pass.setBindGroup(0,this.bg.level_k);if(this.persistent)pass.dispatchWorkgroups(this.workers);else pass.dispatchWorkgroupsIndirect(this.b.ARGS,0);pass.end();this.device.queue.submit([e.finish()]);}
   async dryEnd() {
     const S = this.dryS; this.dryS = null;
-    if (ENV.DRY_TRACE2) { const z=new Uint32Array(await this.readWords("CTR",64)); console.error(`CUM tileSteps=${z[8]} mTileSteps=${z[9]} steps=${z[10]} wetTileSteps=${z[11]}`); }
-    if (ENV.DRY_TRACE2) console.error(`DRYT t=${S.t} fastAt=${S.fastAt} level=${S.level} levelMax=${S.levelMax} dt=${S.dt} tail=${S.analyticTail} tailUsed=${!!S.analyticTailUsed} adaptive=${!!S.adaptiveUsed} damp=${!!S.dampOnly} dampAt=${S.dampAt} cnt=${S.lastCounters?.[0]} hist=${(S.hist??[]).join(",")}`);
     let c;if(this.resident&&S.lastCounters&&S.lastEpoch===this.epoch)c=S.lastCounters;else{const readStarted=performance.now();c=await this.counters();S.counterReads++;S.counterReadMs+=performance.now()-readStarted;} this.lastStillWet = 0; if (c[1] !== 0) { if (!S.allowWet) throw new Error(`Sheet is still wet after dry() limit of ${S.max} steps`); this.lastStillWet = c[1]; this.evaporateInPlace(); }
     // the dry over, the film wakes: what stands counts as the last step's, none of it fresh (film-mix.mjs filmMixWake)
     this.fmStill = false;
@@ -1545,7 +1516,7 @@ export class GpuSheet {
     if (this.optical) {
       // Only resident fix_args prepares the sparse tile list and indirect dispatch.
       // Ordinary fix still archives a complete TOP layer; compose it in full.
-      if (hadTop && this.opticalCount > 1) this.optical.append(this.b.TOP, this.resident ? {sparse:true,flags:this.b.FLAGS2,args:this.b.ARGS} : {});
+      if (hadTop) this.optical.append(this.b.TOP, this.resident ? {sparse:true,flags:this.b.FLAGS2,args:this.b.ARGS} : {});
       this.opticalCount++;
     }
     if (hadTop && onBeforeOverwriteTop) await onBeforeOverwriteTop();
@@ -1556,7 +1527,7 @@ export class GpuSheet {
     if (hadTop && deferTop) {
       const ks = []; for (let k = 0; k < this.K; k++) if (topMask === undefined || (topMask >>> k) & 1) ks.push(k);
       const bytes = Math.max(16, ks.length * this.n * 4);
-      const buffer = d.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+      const buffer = d.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
       ks.forEach((k, q) => e2.copyBufferToBuffer(this.b.TOP, k * this.n * 4, buffer, q * this.n * 4, this.n * 4));
       archive = ++this.archiveSequence; this.archives.set(archive, { buffer, ks });
     }
@@ -1576,21 +1547,8 @@ export class GpuSheet {
     this.hasTop = true; this.setOptions({});
     return { hadTop, pushed: true, topMask: cf[5], archive };
   }
-  /** Bring down an immutable lower layer only when a CPU consumer needs it. */
-  async readArchive(id, out) {
-    this.flushStrokes();
-    const item = this.archives.get(id); if (!item) throw new Error(`Unknown GPU layer ${id}`);
-    const d = this.device, bytes = item.buffer.size;
-    const rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(item.buffer, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ);
-    const data = new Float32Array(rb.getMappedRange());
-    item.ks.forEach((k, q) => out.set(data.subarray(q * this.n, (q + 1) * this.n), k * this.n));
-    rb.unmap(); rb.destroy(); item.buffer.destroy(); this.archives.delete(id);
-  }
-
   /** Read immutable layers in one bounded transfer, retaining their exact CPU contents. */
-  async readArchives(ids, out) {
+  async readArchives(ids, out, keep = false) {
     this.flushStrokes();
     const items = ids.map(id => { const item = this.archives.get(id); if (!item) throw new Error("Unknown GPU layer " + id); return item; });
     const bytes = items.reduce((n, item) => n + item.ks.length * this.n * 4, 0);
@@ -1602,7 +1560,7 @@ export class GpuSheet {
       await rb.mapAsync(GPUMapMode.READ); out.set(new Float32Array(rb.getMappedRange()));
       rb.unmap(); rb.destroy();
     }
-    for (const id of ids) { this.archives.get(id).buffer.destroy(); this.archives.delete(id); }
+    if (!keep) for (const id of ids) { this.archives.get(id).buffer.destroy(); this.archives.delete(id); }
   }
 
   /** One transfer for all requested top-layer planes, instead of a round trip per pigment. */
@@ -1625,31 +1583,6 @@ export class GpuSheet {
     this.topRb.unmap();
   }
 
-  /** Pack TOP rows into pigment-major regional planes. */
-  async readTopRect(out, rect, mask = undefined) {
-    this.flushStrokes();
-    const [x0, y0, rw, rh] = rect;
-    if (!rect.every(Number.isInteger) || x0 < 0 || y0 < 0 || rw < 1 || rh < 1 || x0 + rw > this.w || y0 + rh > this.h) throw new RangeError('invalid top rectangle');
-    const d = this.device, a = rw * rh, ks = [];
-    for (let k = 0; k < this.K; k++) if (mask === undefined || (mask >>> k) & 1) ks.push(k);
-    if (!ks.length) return;
-    const bytes = ks.length * a * 4;
-    if (!this.topRb || this.topRb.size < bytes) {
-      this.topRb?.destroy();
-      this.topRb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    }
-    const enc = d.createCommandEncoder();
-    ks.forEach((k, q) => {
-      for (let y = 0; y < rh; y++) enc.copyBufferToBuffer(this.b.TOP, (k * this.n + (y0 + y) * this.w + x0) * 4, this.topRb, (q * a + y * rw) * 4, rw * 4);
-    });
-    d.queue.submit([enc.finish()]);
-    await this.topRb.mapAsync(GPUMapMode.READ, 0, bytes);
-    try {
-      const data = new Float32Array(this.topRb.getMappedRange(0, bytes));
-      ks.forEach((k, q) => out.set(data.subarray(q * a, (q + 1) * a), k * a));
-    } finally { this.topRb.unmap(); }
-  }
-
   /** fix() for a CPU sheet whose layer list should follow: the superseded layer is filled in and a placeholder is pushed. */
   async fixInto(sheet) {
     const K = this.K, n = this.n, out = this.hasTop ? new Float32Array(K * n) : null, r = await this.fix(out);
@@ -1658,72 +1591,30 @@ export class GpuSheet {
     sheet.layers.push(sheet.pigments.map(() => new Float32Array(n)));
   }
   /**
-   * G + D + P per pigment into `out` (K planes of n floats), computed here: a third of what coming down whole would carry.
-   * With `mask`, only the planes of those pigments come down (the others hold nothing and are left as they are in `out`).
+   * The wet sums (G + D + P) of the pigments in `mask`, and the top layer's planes in `topMask`, brought into the host's
+   * copies `sumHost` and `topHost` (K planes of n floats each, kept by the caller between calls): only the 16x16 tiles that
+   * changed since the last call come down (delta-read.mjs). Returns the bytes read.
    */
-  async wetSums(out, mask = undefined) {
+  async readDelta(sumHost, sumMask, topHost = null, topMask = 0) {
     this.flushStrokes();
-    const d = this.device, K = this.K, n = this.n, bytes = K * n * 4, pb = n * 4;
-    const rb = this.sumRb ?? (this.sumRb = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
-    const enc = d.createCommandEncoder(), pass = this.timestamps.begin(enc, 'wetSums');
-    pass.setPipeline(this.p.gdp_sum); pass.setBindGroup(0, this.bg.gdp_sum); pass.dispatchWorkgroups(Math.ceil(this.w / 16), Math.ceil(this.h / 16)); pass.end();
-    const want = k => mask === undefined || (mask >>> k) & 1;
-    for (let k = 0; k < K; k++) if (want(k)) enc.copyBufferToBuffer(this.b.DD, k * pb, rb, k * pb, pb);
-    d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ, 0, bytes);
-    const all = new Float32Array(rb.getMappedRange(0, bytes));
-    for (let k = 0; k < K; k++) if (want(k)) out.set(all.subarray(k * n, (k + 1) * n), k * n);
-    rb.unmap();
-  }
-  /** Read the live top and wet sums from the same queue state with one map. */
-  async readTopAndSums(topOut, sumOut, topMask, sumMask) {
-    this.flushStrokes();
-    const d = this.device, n = this.n, pb = n * 4, sums = [], top = [];
+    const d = this.device, delta = this.delta ??= new DeltaRead(d, this.w, this.h, this.K), sums = [], top = [];
     for (let k = 0; k < this.K; k++) {
-      if ((sumMask >>> k) & 1) sums.push(k);
-      if (this.hasTop && (topMask >>> k) & 1) top.push(k);
+      if (sumHost && (sumMask >>> k) & 1) sums.push(k);
+      if (topHost && (topMask >>> k) & 1) top.push(k);
     }
-    const bytes = Math.max(16, (sums.length + top.length) * pb);
-    if (!this.topSumRb || this.topSumRb.size < bytes) {
-      this.topSumRb?.destroy();
-      this.topSumRb = d.createBuffer({size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-    }
-    const rb = this.topSumRb, enc = d.createCommandEncoder();
+    let bytes = 0;
     if (sums.length) {
-      const pass = this.timestamps.begin(enc, 'wetSums');
-      pass.setPipeline(this.p.gdp_sum); pass.setBindGroup(0, this.bg.gdp_sum);
-      pass.dispatchWorkgroups(Math.ceil(this.w / 16), Math.ceil(this.h / 16)); pass.end();
+      const enc = d.createCommandEncoder(), pass = this.timestamps.begin(enc, 'wetSums');
+      pass.setPipeline(this.p.gdp_sum); pass.setBindGroup(0, this.bg.gdp_sum); pass.dispatchWorkgroups(Math.ceil(this.w / 16), Math.ceil(this.h / 16)); pass.end();
+      delta.encode(enc, this.b.DD, 0, 'sums', sums); d.queue.submit([enc.finish()]);
+      bytes += await delta.read(sumHost, sums);
     }
-    let at = 0;
-    for (const k of sums) { enc.copyBufferToBuffer(this.b.DD, k * pb, rb, at, pb); at += pb; }
-    for (const k of top) { enc.copyBufferToBuffer(this.b.TOP, k * pb, rb, at, pb); at += pb; }
-    d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ, 0, bytes);
-    try {
-      const data = new Float32Array(rb.getMappedRange(0, bytes)); at = 0;
-      for (const k of sums) { sumOut.set(data.subarray(at, at + n), k * n); at += n; }
-      for (const k of top) { topOut.set(data.subarray(at, at + n), k * n); at += n; }
-    } finally { rb.unmap(); }
-  }
-  /**
-   * What a frame is rendered from, copied out in queue order and read back without holding anything up (framer.mjs): the
-   * wet sums (G + D + P) of the pigments in `sumMask`, the top dried layer's planes in `topMask`, and the water if `wantW`,
-   * packed in that order. Returns a promise of the Float32Array; the GPU carries on meanwhile.
-   */
-  snapshot({ sumMask, topMask, wantW }) {
-    this.flushStrokes();
-    const d = this.device, K = this.K, n = this.n, pb = n * 4;
-    const ks = m => { const a = []; for (let k = 0; k < K; k++) if ((m >>> k) & 1) a.push(k); return a; };
-    const S = ks(sumMask), T = this.hasTop ? ks(topMask) : [], planes = S.length + T.length + (wantW ? 1 : 0);
-    const bytes = Math.max(16, planes * pb), rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    const enc = d.createCommandEncoder();
-    if (S.length) { const pass = this.timestamps.begin(enc, 'snapshot'); pass.setPipeline(this.p.gdp_sum); pass.setBindGroup(0, this.bg.gdp_sum); pass.dispatchWorkgroups(Math.ceil(this.w / 16), Math.ceil(this.h / 16)); pass.end(); }
-    let at = 0;
-    for (const k of S) { enc.copyBufferToBuffer(this.b.DD, k * pb, rb, at, pb); at += pb; }
-    for (const k of T) { enc.copyBufferToBuffer(this.b.TOP, k * pb, rb, at, pb); at += pb; }
-    if (wantW) { enc.copyBufferToBuffer(this.b.W, 0, rb, at, pb); at += pb; }
-    d.queue.submit([enc.finish()]);
-    return rb.mapAsync(GPUMapMode.READ).then(() => { const out = new Float32Array(rb.getMappedRange().slice(0, Math.max(4, at))); rb.unmap(); rb.destroy(); return { data: out, sums: S, top: T, hasTop: this.hasTop }; });
+    if (top.length) {
+      const enc = d.createCommandEncoder();
+      delta.encode(enc, this.b.TOP, 0, 'top', top); d.queue.submit([enc.finish()]);
+      bytes += await delta.read(topHost, top);
+    }
+    return bytes;
   }
   /** Replace the top dried layer (K planes of n floats). */
   uploadTop(planes) {
@@ -1739,7 +1630,18 @@ export class GpuSheet {
     const src = typeof SharedArrayBuffer !== 'undefined' && planes.buffer instanceof SharedArrayBuffer ? planes.slice() : planes;
     this.device.queue.writeBuffer(this.b.TOP, 0, src); this.hasTop = true; this.setOptions({}); }
   /** Replace the masking-fluid mask. */
-  setResist(mask) { if (this.ef) this.ef.stale = true; if(mask && !this.resistMask)this.optical?.beginMask(mask,this.opticalCount>1?this.b.TOP:null);if(!mask && this.resistMask)this.optical?.endMask();this.resistMask = mask ? Uint8Array.from(mask) : null; this.writeResist(); }
+  setResist(mask) { if (this.ef) this.ef.stale = true; if(mask && !this.resistMask)this.optical?.beginMask(mask,this.hasTop?this.b.TOP:null);if(!mask && this.resistMask)this.optical?.endMask();this.resistMask = mask ? Uint8Array.from(mask) : null; this.writeResist(); }
+  /** Masking fluid off: each cell keeps `keep` of what lay over it (the top dried layer's too with `top`), then no mask. */
+  liftResist(keep, top) { this.edited(); this.edits.lift(this, keep, top && this.hasTop); this.setResist(null); }
+  /** A tissue press (sheet.mjs blot); resolves to its account (sheet-edits.mjs). */
+  async blot(contact, values) { this.edited(); return this.edits.blot(this, contact, values); }
+  // an edit outside the steps: the levelling's light and the edge feed's geometry no longer describe the sheet
+  edited() {
+    this.flushStrokes(); this.edits ??= new SheetEdits(this.device);
+    if (this.lv) this.lv.light = false;
+    if (this.ef) { this.ef.stale = true; this.ef.batch = 1; }
+    this.epoch++; this.knownDry = false;
+  }
   writeResist() {
     this.flushStrokes();
     const u = new Uint32Array(this.n), r = this.resistMask;
@@ -1747,31 +1649,19 @@ export class GpuSheet {
     this.device.queue.writeBuffer(this.b.RESIST, 0, u);
   }
 
-  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.contactDistance = null; this.dryingPressure?.destroy(); this.dryingPressure = null; this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.sumRb?.destroy(); this.topRb?.destroy(); this.topSumRb?.destroy(); this.paperReadback?.destroy();this.paperGate?.destroy();this.rectTransfer?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
+  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.contactDistance = null; this.dryingPressure?.destroy(); this.dryingPressure = null; this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.topRb?.destroy(); this.paperGate?.destroy();this.rectTransfer?.destroy();this.delta?.destroy();this.edits?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
 }
 
 // --- folded from permeability.mjs ---
 // Use the reference face permeability, including its relief scaling and cache.
 import { permeability } from '../sheet.mjs';
-export { permeability };
 
 // --- folded from edge-refresh-options.mjs ---
 // efRefresh reads these settings to build its work boxes and pressure geometry.
 // Solver budgets, pigment lists and optical settings do not change that problem.
-export function edgeRefreshKey(sheet, o, pores) {
+function edgeRefreshKey(sheet, o, pores) {
   const mm = o.mmPerCell > 0 ? o.mmPerCell : sheet.mmPerCell > 0 ? sheet.mmPerCell : sheet.paper?.mmPerCell || 0.3;
   return [mm, o.edgeMm ?? 1, o.edgeEvap, o.reachMm ?? 1.5, o.holeSpan ?? 0, Math.max(2, pores?.iters ?? 1)].join(':');
-}
-
-// --- folded from workers.mjs ---
-// Persistent worker groups: each group walks the active tile list with a stride of the group count.
-// GPU_WORKERS: a group count, or auto to scale with tiles. A single sheet defaults to 128. A batch scales with its tile
-// count (`scale`), since its list carries the tiles of every sheet.
-export function workerCount(ntiles, scale = false) {
-  const env = typeof process !== 'undefined' ? process.env.GPU_WORKERS : undefined;
-  if (env && env !== 'auto') { const n = Math.floor(Number(env)); return Number.isFinite(n) ? Math.max(1, Math.min(4096, n)) : 32; }
-  if (!scale && env !== 'auto') return 128;
-  return Math.max(32, Math.min(2048, Math.ceil(ntiles / 48)));
 }
 
 // --- folded from quiet-dry-tail.mjs ---

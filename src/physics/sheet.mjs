@@ -1,6 +1,6 @@
 import { grainSlide, grainMobility, grainDrag } from './grain-water.mjs';
 import { slideRate, reposeStep } from './grain-field.mjs';
-import { certifyDryFixed, validDryFixedCertificate, invalidatePaperCertificate, recordWetCell, recordWetCells, recordWetStep, syncWetReachVersion } from './paper-certificate.mjs';
+import { certifyDryFixed, validDryFixedCertificate, invalidatePaperCertificate, recordWetCell, recordWetStep, syncWetReachVersion } from './paper-certificate.mjs';
 import { censusDry } from './census.mjs';
 import { SIZING } from './sizing.mjs';
 import { edgeFeed, resetEdgeFeed } from './edge-feed.mjs';
@@ -130,11 +130,10 @@ const F32 = n => (PAR ? PAR.shared(Float32Array, n) : new Float32Array(n));
 const U8 = n => (PAR ? PAR.shared(Uint8Array, n) : new Uint8Array(n));
 const I32 = n => (PAR ? PAR.shared(Int32Array, n) : new Int32Array(n));
 
-// GPU backend (src/physics/gpu/link.mjs). A sheet with `_gpu` set keeps its truth on the GPU between calls; the functions
-// below that read or write the whole sheet bring the CPU copy up to date first (coherent) and, when they write it, say
-// so (wrote). With `_gpu` unset none of this runs and the sheet is exactly the CPU reference.
+// GPU backend (src/physics/gpu/link.mjs). A sheet with `_gpu` set is painted, dried, masked, blotted and fixed on the GPU;
+// what still reads the whole sheet here brings the CPU copy up to date first (coherent). With `_gpu` unset none of this
+// runs and the sheet is exactly the CPU reference.
 export const coherent = sheet => { if (sheet._gpu) sheet._gpu.syncAll(sheet); };
-const wrote = sheet => { invalidatePaperCertificate(sheet); if (sheet._gpu) sheet._gpu.cpuWroteAll(); };
 
 export function createSheet(paper, pigments) {
   const { w, h, n } = paper;
@@ -152,9 +151,6 @@ export function createSheet(paper, pigments) {
     resist: null, resistFrom: null, resistStrength: null,
     edge: F32(n), steps: 0,
   };
-  sheet.prewetRegion = (mask, waterMm, opts) => prewetRegion(sheet, mask, waterMm, opts);
-  sheet.depositPassage = (mask, conc, water, opts) => depositPassage(sheet, mask, conc, water, opts);
-  sheet.softEdgeRing = (mask, radiusMm, strength, opts) => softEdgeRing(sheet, mask, radiusMm, strength, opts);
   return sheet;
 }
 
@@ -173,7 +169,6 @@ const masked = (sheet, i) => sheet.resist !== null && sheet.resist[i] === 1;
 export function applyResist(sheet, mask, strength = null) {
   // a resist keeps paint off the cells it covers, so a replay without it paints straight through a reserved light
   if (TAPE && sheet._tape) TAPE.push(strength ? { k: 'r', m: Array.from(mask), s: Array.from(strength, v => Math.round(v * 100)) } : { k: 'r', m: Array.from(mask) });
-  coherent(sheet);
   sheet.resist = mask;
   // `strength` (0 to 1 a cell, or null for 1 everywhere): how much of what is laid over the film comes off with it.
   // Fluid put on thin at a light's rim lets some paint through, so the light keeps a soft, broken edge (--softmask).
@@ -182,7 +177,7 @@ export function applyResist(sheet, mask, strength = null) {
   // dried on top in the meantime; everything already on the paper underneath stays. Remembering how many layers had
   // dried when it went on is what separates the two.
   sheet.resistFrom = sheet.layers.length;
-  wrote(sheet);
+  invalidatePaperCertificate(sheet); sheet._gpu?.setResist(mask);
 }
 // A painter's control of a wash edge: the bead is carried to a line and stops there. With a clip set, every brush on
 // this sheet reaches only the cells in it (brush.mjs stroke), so a passage is laid out to its edge and no further,
@@ -243,7 +238,7 @@ function filmPlaneOrderSafe(planes, inputs, n) {
 export function liftResist(sheet, { byPlane = false } = {}) {
   if (TAPE && sheet._tape) TAPE.push({ k: 'R' });
   const r = sheet.resist; if (!r) return;
-  coherent(sheet);
+  if (sheet._gpu) return liftResistGpu(sheet, r);
   const from = sheet.resistFrom ?? sheet.layers.length, st = sheet.resistStrength ?? null;
   let layers, planes;
   if (byPlane) {
@@ -285,7 +280,21 @@ export function liftResist(sheet, { byPlane = false } = {}) {
   }
   sheet.resist = null; sheet.resistFrom = null; sheet.resistStrength = null;
   layersChanged(sheet);
-  wrote(sheet);
+}
+// The live sheet and its top dried layer are on the GPU and change there (gpu/sheet-edits.mjs). The layers under the top
+// are kept in this process: those laid over the fluid change here.
+function liftResistGpu(sheet, r) {
+  const link = sheet._gpu, layers = sheet.layers, st = sheet.resistStrength, from = sheet.resistFrom ?? layers.length, top = layers.length - 1;
+  const keep = new Float32Array(sheet.n).fill(1); let graded = false;
+  for (let i = 0; i < sheet.n; i++) if (r[i]) { keep[i] = st && st[i] < 1 ? 1 - st[i] : 0; graded ||= keep[i] > 0; }
+  // the dried layers laid over the fluid, under the top, are edited where the GPU holds them
+  const indices = Array.from({ length: Math.max(0, top - from) }, (_, j) => from + j);
+  link.liftResist(sheet, keep, from <= top);
+  if (indices.length) link.keepLayers(sheet, indices, keep);
+  // a graded fluid leaves part of what lay over it: the optical composite's checkpoint would take it all away
+  if (graded) link.invalidateOptical();
+  sheet.resist = null; sheet.resistFrom = null; sheet.resistStrength = null;
+  layersChanged(sheet, indices.map(i => layers[i]), { onGpu: true });
 }
 
 // the pickup strength at which a full contact wicks all the free film (a medium press: blot-mask.mjs)
@@ -302,7 +311,8 @@ const COUPLED_BLOT_FLOOR = 0.30;
  * pigment, the share of its loose deposit (settled on the wet surface, not yet bound) that a full contact also takes;
  * the caller sets it by the pigment's staining. Dried layers remain. Dry cells and cells with only pore moisture
  * release nothing.
- * Returns removed {water, pigment} for inventory accounting. */
+ * Returns what it removed, { water, pigment }, and what lay under its wet contact, weighted by the contact: `under` (all
+ * pigment, dried layers aside), `suspended` (what was still in the water) and `wetCells`. */
 export function blot(sheet, mask, { strength = 0.85, pigmentShare = 0.9, looseShare = null, rect = null } = {}) {
   if (rect && (rect.length !== 4 || !rect.every(Number.isInteger) || rect[0] < 0 || rect[1] < 0 || rect[2] < 0 || rect[3] < 0 || rect[0]+rect[2] > sheet.w || rect[1]+rect[3] > sheet.h)) throw new RangeError('blot rect must lie inside the sheet');
   if (!mask || mask.length !== (rect ? rect[2] * rect[3] : sheet.n)) throw new RangeError(`blot needs a mask of the sheet's ${sheet.n} cells`);
@@ -321,17 +331,26 @@ export function blot(sheet, mask, { strength = 0.85, pigmentShare = 0.9, looseSh
       ? { k: 'b', m: Array.from(full, v => Math.round(Math.max(0, Math.min(1, v)) * 1000)), div: 1000, s: strength, p: pigmentShare, ...loose }
       : { k: 'b', m: Array.from(full), s: strength, p: pigmentShare, ...loose });
   }
-  coherent(sheet);
   const { W, s, M, G, D, P, K, n, paper } = sheet, film = DEFAULTS.film, pigment = new Array(K).fill(0);
   const hasTooth = paper.tooth != null && paper.toothSpan > 0 && Number.isFinite(paper.toothLo);
   const relScale = Math.max(1e-4, (paper.relief || 0.25) * 0.4);
-  let water = 0;
+  if (sheet._gpu) {
+    const contact = new Float32Array(n);
+    if (rect) for (let y = 0; y < rect[3]; y++) for (let x = 0; x < rect[2]; x++) contact[(rect[1] + y) * sheet.w + rect[0] + x] = mask[y * rect[2] + x];
+    else contact.set(mask);
+    const taken = sheet._gpu.blot(sheet, contact, { strength, share: pigmentShare, loose: looseShare && Array.from(looseShare), film, wick: WICK_STRENGTH, coupled: COUPLED_BLOT_FLOOR, hasTooth, toothLo: paper.toothLo, toothSpan: paper.toothSpan, relScale });
+    invalidatePaperCertificate(sheet);
+    return taken;
+  }
+  let water = 0, under = 0, suspended = 0, wetCells = 0;
   const count = rect ? rect[2] * rect[3] : n;
   for (let j = 0; j < count; j++) {
     const contact = Math.min(1, mask[j]);
     if (!(contact > 0)) continue;
     const i = rect ? (rect[1] + Math.floor(j / rect[2])) * sheet.w + rect[0] + j % rect[2] : j;
     if (!M[i] || W[i] < film) continue;   // no film under the tissue
+    wetCells++;
+    for (let k = 0; k < K; k++) { under += contact * (G[k][i] + D[k][i] + P[k][i]); suspended += contact * G[k][i]; }
     const eff = strength * contact;
     if (!(eff > 0)) continue;
     // Free film above DEFAULTS.film wicks first.
@@ -361,8 +380,8 @@ export function blot(sheet, mask, { strength = 0.85, pigmentShare = 0.9, looseSh
     }
   }
   if (water > 0) sheet.wetDirty = 1;
-  wrote(sheet);
-  return { water, pigment };
+  invalidatePaperCertificate(sheet);
+  return { water, pigment, under, suspended, wetCells };
 }
 
 /** A touch too dry to stand as water: the water goes into the pores (any excess stays as a film) and the pigment
@@ -401,138 +420,6 @@ const depositScaled = (sheet, i, water, pig, g) => {
   sheet.W[i] += water; sheet.M[i] = 1; sheet.ever[i] = 1; sheet.wetDirty = 1;
   if (pig) for (let k = 0; k < sheet.K; k++) { const v = pig[k] * g; if (v) sheet.G[k][i] += v; }
 };
-
-/**
- * Pre-wet a region of the paper with clean water, saturating the capillary pores
- * and establishing a uniform damp sheen (wet bed) without pigment.
- * Prevents premature boundary drying and enables continuous wet-into-wet wash merging.
- */
-function prewetRegion(sheet, mask = null, waterMm = 0.03, { dampPoreShare = 0.85, surfaceFilm = 0.02, protect = null } = {}) {
-  coherent(sheet);
-  const { n, paper, W, s, M, ever } = sheet;
-  const capacity = paper.capacity;
-  const mmPerCell = paper.mmPerCell > 0 ? paper.mmPerCell : 0.218;
-  const targetDepth = Math.max(surfaceFilm, (waterMm / mmPerCell) * 0.1);
-  const wettedIndices = [];
-
-  for (let i = 0; i < n; i++) {
-    if (mask && !mask[i]) continue;
-    if (protect?.[i]) continue;
-    if (sheet.resist?.[i] === 1 && (sheet.resistStrength?.[i] ?? 1) === 1) continue;
-
-    const cap = capacity[i];
-    const targetPore = cap * dampPoreShare;
-    if (s[i] < targetPore) s[i] = targetPore;
-
-    if (W[i] < targetDepth) W[i] = targetDepth;
-
-    M[i] = 1;
-    ever[i] = 1;
-    wettedIndices.push(i);
-  }
-
-  sheet.wetDirty = 1;
-  recordWetCells(sheet, wettedIndices);
-  wrote(sheet);
-
-  if (TAPE && sheet._tape) {
-    TAPE.push({ k: 'pw', m: mask ? Array.from(mask) : null, w: waterMm });
-  }
-
-  return wettedIndices.length;
-}
-
-/**
- * Deposit an entire passage directly through a mask with specified pigment concentration and water load.
- */
-function depositPassage(sheet, mask, pigmentConcentration, waterLoad, options = {}) {
-  coherent(sheet);
-  const { prewet = false, waterMm = 0.03, protect = null } = options;
-  if (prewet) {
-    prewetRegion(sheet, mask, waterMm, options);
-  }
-  const n = sheet.n;
-  const indices = [];
-  for (let i = 0; i < n; i++) {
-    if (mask && !mask[i]) continue;
-    if (protect?.[i]) continue;
-    if (sheet.resist?.[i] === 1 && (sheet.resistStrength?.[i] ?? 1) === 1) continue;
-    deposit(sheet, i, waterLoad, pigmentConcentration);
-    indices.push(i);
-  }
-  recordWetCells(sheet, indices);
-  wrote(sheet);
-  return indices.length;
-}
-
-/**
- * Compute a damp perimeter feathering ring around a mask, applying damp pore moisture without pigment.
- */
-function softEdgeRing(sheet, mask, radiusMm = 1.0, featherStrength = 0.7, options = {}) {
-  if (!(radiusMm > 0)) return { wettedCells: 0, maxMoistureAdded: 0 };
-  coherent(sheet);
-  const { w, h, paper, s, ever } = sheet;
-  const capacity = paper.capacity;
-  const mmPerCell = paper.mmPerCell > 0 ? paper.mmPerCell : 0.218;
-  const rCells = Math.max(1, Math.round(radiusMm / mmPerCell));
-  const protect = options.protect ?? null;
-  const wetted = [];
-
-  const n = w * h;
-  const dist = new Float32Array(n).fill(Infinity);
-  let q = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (!mask || !mask[i]) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const j = yy * w + xx;
-        if (mask && mask[j]) continue;
-        if (protect?.[j]) continue;
-        if (sheet.resist?.[j] === 1 && (sheet.resistStrength?.[j] ?? 1) === 1) continue;
-        if (dist[j] > 1) { dist[j] = 1; q.push(j); }
-      }
-    }
-  }
-
-  for (let step = 1; step < rCells && q.length; step++) {
-    const next = [];
-    for (const i of q) {
-      const x = i % w, y = (i / w) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const j = yy * w + xx;
-        if (mask && mask[j]) continue;
-        if (protect?.[j]) continue;
-        if (sheet.resist?.[j] === 1 && (sheet.resistStrength?.[j] ?? 1) === 1) continue;
-        if (dist[j] > step + 1) { dist[j] = step + 1; next.push(j); }
-      }
-    }
-    q = next;
-  }
-
-  for (let i = 0; i < n; i++) {
-    const d = dist[i];
-    if (d > rCells) continue;
-    const falloff = Math.max(0, (rCells - d + 1) / (rCells + 1));
-    const target = capacity[i] * featherStrength * falloff;
-    if (target > 0) {
-      if (s[i] < target) s[i] = target;
-      ever[i] = 1;
-      wetted.push(i);
-    }
-  }
-
-  if (wetted.length) {
-    sheet.wetDirty = 1;
-    recordWetCells(sheet, wetted);
-    wrote(sheet);
-  }
-  return wetted.length;
-}
 
 // The part of the sheet still worth working: what is wet, plus pores still holding water. Paper this close to dry is
 // finished, and leaving it out keeps every later step cheap.
@@ -682,7 +569,7 @@ export function step(sheet, o = DEFAULTS, reduction = null, chunkDt = undefined)
   if (o !== DEFAULTS) o = { ...DEFAULTS, ...o };
   if (!Number.isFinite(o.dt) || o.dt < 0) throw new RangeError('dt must be finite and nonnegative');
   const clock = sheet[SHEET_CLOCK]; if (clock) clock.t += o.dt;
-  if (sheet._gpu && !sheet._gpu.paused) {
+  if (sheet._gpu) {
     const res = sheet._gpu.step(sheet, o);
     if (wetValid) syncWetReachVersion(sheet);
     return res;
@@ -1298,7 +1185,7 @@ export function dry(sheet, max = 40000, o = DEFAULTS, { level = 60, levelMax = 4
   const link = sheet._gpu;
   // A watched dry stays on the GPU too: it stops at the steps the watcher wants, and whatever the watcher reads (a frame's
   // render) comes down then. The GPU stills its own film for the dry (stepfull.mjs dryBegin, dryEnd).
-  if (link && !link.paused) {
+  if (link) {
     const t = link.dry(sheet, max, o, { level, levelMax, levelTol, dt, analyticTail: analyticTail && !onStep, allowWet: true }, onStep ? { onStep, steps } : null);
     if (link.lastStillWet) { const wetCells = link.lastStillWet; link.lastStillWet = 0; check(DRY_LIMIT, false, { max, wetCells, gpu: true }); }
     if (link.lastDryZero) certifyDryFixed(sheet);
@@ -1394,10 +1281,7 @@ function surfaceLevel(sheet, slope = 0) {
 
 /** Fix whatever is deposited as a dried layer (its binder has set). */
 export function fix(sheet) {
-  if (sheet._gpu && !sheet._gpu.paused) { coherent(sheet); try { return fixCpu(sheet); } finally { wrote(sheet); } }
-  return fixCpu(sheet);
-}
-function fixCpu(sheet) {
+  if (sheet._gpu) { invalidatePaperCertificate(sheet); sheet._gpu.fix(sheet); return; }
   resetEdgeFeed(sheet);
   for (let k = 0; k < sheet.K; k++) { const Pk = sheet.P[k], Dk = sheet.D[k]; for (let i = 0; i < sheet.n; i++) if (Pk[i]) { Dk[i] += Pk[i]; Pk[i] = 0; } }
   let any = false;
@@ -1429,6 +1313,8 @@ export function layersOf(sheet) {
 const ENV = typeof process !== 'undefined' ? process.env : {};
 export function thickness(sheet, { held = false, channels = null } = {}) {
   if (held) return heldThickness(sheet);
+  // a GPU sheet sums its own layers and sends the sums down (no dried layer comes down for it)
+  if (sheet._gpu?.thicknessRead) return sheet._gpu.thicknessRead(sheet, channels ? [...new Set(channels.filter(k => Number.isInteger(k) && k >= 0 && k < sheet.K))] : sheet.G.map((_, k) => k));
   if (channels) return thicknessChannels(sheet, channels);
   if (PAR) { const t = PAR.thickness(sheet); if (t) return t; }
   if (ENV.LAYER_CACHE === '0') return thicknessPlain(sheet);
@@ -1444,7 +1330,7 @@ function thicknessChannels(sheet, channels) {
   for (const k of valid) mask |= 1 << k;
   const link = sheet._gpu;
   let sums = null;
-  if (link && !link.paused && !link.stroke) {
+  if (link) {
     link.syncTop(sheet, false, mask);
     sums = link.wetSums(sheet, mask);
     if (!sums && link.stale) coherent(sheet);
@@ -1518,11 +1404,13 @@ function thicknessPlain(sheet) {
   return sheet.G.map((_, k) => { const out = new Float32Array(n); for (const layer of L) { const a = layer[k]; for (let i = 0; i < n; i++) out[i] += a[i]; } return out; });
 }
 /** Something wrote into a dried layer other than by pushing a new one: the cached sums of the layers are stale. */
-export const layersChanged = (sheet, changed = sheet.layers) => {
+export const layersChanged = (sheet, changed = sheet.layers, { onGpu = false } = {}) => {
   invalidatePaperCertificate(sheet);
   sheet._layerVer = (sheet._layerVer || 0) + 1;
   for (const layer of changed) layer._cacheVersion = (layer._cacheVersion ?? 0) + 1;
-  if (sheet._fixedBed && sheet._gpu && !sheet._gpu.paused) sheet._gpu.fixedLayersChanged(sheet, changed);
+  // the CPU wrote them (the GPU's copies go), or, onGpu, the GPU did and the CPU's copies wait for a read
+  if (!onGpu) sheet._gpu?.layersEdited?.(sheet, changed);
+  if (sheet._fixedBed && sheet._gpu) sheet._gpu.fixedLayersChanged(sheet, changed);
 };
 // The dried layers under the newest one never change (a rewet reaches only the newest; the things that do write below it
 // call layersChanged), so their sum is kept and each layer is added once, in order, into it. Each cell then sees the same
@@ -1541,7 +1429,7 @@ export function wetSums(sheet) {
 /** The newest dried layer's CPU copy made current (a rewet on the GPU may have lifted some of it). */
 export const syncTopLayer = sheet => { if (sheet._gpu) sheet._gpu.syncTop(sheet, true); };
 /** The CPU copy made current over a rectangle [x, y, w, h] of cells, for code that reads the sheet's arrays directly. */
-const needCells = (sheet, x, y, bw, bh) => { if (sheet._gpu && !sheet._gpu.paused && !ENV.NEEDCELLS_OFF) sheet._gpu.ensureFresh(sheet, [x, y, bw, bh]); };
+const needCells = (sheet, x, y, bw, bh) => { if (sheet._gpu && !ENV.NEEDCELLS_OFF) sheet._gpu.ensureFresh(sheet, [x, y, bw, bh]); };
 function thicknessParts(sheet, materializeWet = true) {
   syncTopLayer(sheet);
   const sums = materializeWet ? wetSums(sheet) : sheet._gpu?.wetSums(sheet) ?? null;
@@ -1582,7 +1470,7 @@ function thicknessCached(sheet) {
 // Preserve each Float32 addition made by thickness(), including rounding the
 // top layer before adding wet sums. Totals retain the original raster sum order.
 function thicknessReadParts(sheet) {
-  const planes = (PAR && PAR.thickness(sheet)) || (ENV.LAYER_CACHE === '0' ? thicknessPlain(sheet) : null);
+  const planes = (sheet._gpu?.thicknessRead && thickness(sheet)) || (PAR && PAR.thickness(sheet)) || (ENV.LAYER_CACHE === '0' ? thicknessPlain(sheet) : null);
   return planes ? {planes} : thicknessParts(sheet, false);
 }
 export function thicknessTotals(sheet) {

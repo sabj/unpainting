@@ -90,7 +90,7 @@ function paintFilm(film, { shown }) {
   jobs.clear();
   const id = ++state.job;
   jobs.set(id, film);
-  worker.postMessage({ type: 'paint', id, seed: seedOf(film.seed), regime: film.regime, land: film.land, mode: film.mode, backend: 'auto', frameMs: shown ? LIVE_FRAME_MS : BACKGROUND_FRAME_MS });
+  worker.postMessage({ type: 'paint', id, seed: seedOf(film.seed), regime: film.regime, land: film.land, mode: film.mode, frameMs: shown ? LIVE_FRAME_MS : BACKGROUND_FRAME_MS });
 }
 
 /** A shipped film: its recorded frames (one video, a frame each 1/fps s) and finished sheet, decoded in turn. */
@@ -345,7 +345,7 @@ $('download').addEventListener('click', () => {
 
 // Open on the first shipped film unless the address asks for another sky, which is painted live.
 syncControls();
-worker?.postMessage({ type: 'warm', mode: state.mode, backend: 'auto' });
+worker?.postMessage({ type: 'warm', mode: state.mode });
 const plain = !params.has('regime') && !params.has('land') && !params.has('mode') && (params.get('seed') ?? '7') === '7';
 if (!worker) filmsOnly();
 else if (plain) playShipped();

@@ -44,14 +44,6 @@ export function renderLayers(layers, pigments, paperRGB, n, scale = 1, extra, mi
   return out;
 }
 
-/**
- * Optical microtexture of a granulating paint on rough paper. `micro.t` is a zero-mean per-cell texture in -1..1
- * (hollows positive) and `micro.amp[k]` how strongly paint k follows it. Thickness is multiplied by 1 + amp[k] t,
- * moving paint between neighbouring cells without changing its mass. Render time only; null leaves it off.
- */
-export function microAmps(pigments, strength) {
-  return pigments.map(p => strength * Math.min(1, 4 * Math.max(0, p.gamma ?? 0)));
-}
 let RENDER_THREADS = null, RENDER_CELLS_THREADS = null;
 export const useRenderThreads = f => { RENDER_THREADS = f; };
 export const useRenderCellsThreads = f => { RENDER_CELLS_THREADS = f; };
@@ -80,7 +72,7 @@ export function renderCells(layers, Kp, Sp, paperRGB, c0, c1, scale, extra, out,
         const i = b0 + c;
         let x;
         if (micro) {
-          // microtexture (microAmps): each paint's share moved toward the hollows by its own granulation
+          // microtexture: each paint's share moved toward the hollows by its own granulation
           const tv = micro.t[i];
           let xm = 0;
           for (let k = 0; k < K; k++) { const v = layer[k][i] * (1 + micro.amp[k] * tv); frac[k] = v; xm += v; }
@@ -113,54 +105,3 @@ export function renderCells(layers, Kp, Sp, paperRGB, c0, c1, scale, extra, out,
 }
 // cells per block: small enough for the block's working arrays to stay in cache
 const RENDER_BLOCK = 4096;
-
-// Cached per-cell optical coefficients of the sparse fixed lower layers, kept as doubles: floats change the image.
-const OPTICAL_LAYERS = new WeakMap();
-function opticalLayer(layer, pigments, n, scale, micro) {
-  const version = layer._cacheVersion ?? 0;
-  let cache = OPTICAL_LAYERS.get(layer);
-  if (cache && cache.version === version && cache.pigments === pigments && cache.n === n && cache.scale === scale && cache.micro === micro) return cache;
-  const K = pigments.length, frac = new Float64Array(K), indices = [], coefficients = [];
-  for (let i = 0; i < n; i++) {
-    let x0 = 0; for (let k = 0; k < K; k++) x0 += layer[k][i];
-    if (x0 <= 1e-7) continue;
-    let x;
-    if (micro) {
-      const tv = micro.t[i]; let xm = 0;
-      for (let k = 0; k < K; k++) { const v = layer[k][i] * (1 + micro.amp[k] * tv); frac[k] = v; xm += v; }
-      if (xm <= 1e-9) continue;
-      for (let k = 0; k < K; k++) frac[k] /= xm;
-      x = xm * scale;
-    } else {
-      for (let k = 0; k < K; k++) frac[k] = layer[k][i] / x0;
-      x = x0 * scale;
-    }
-    indices.push(i);
-    for (let c = 0; c < 3; c++) {
-      let Kc = 0, Sc = 0;
-      for (let k = 0; k < K; k++) { Kc += frac[k] * pigments[k].K[c]; Sc += frac[k] * pigments[k].S[c]; }
-      rt(Kc, Sc, x); coefficients.push(RT_R, RT_T * RT_T);
-    }
-  }
-  cache = { version, pigments, n, scale, micro, indices: Uint32Array.from(indices), coefficients: Float64Array.from(coefficients) };
-  OPTICAL_LAYERS.set(layer, cache); return cache;
-}
-
-/** Same pixels as renderLayers; the last fixed layer and wet wash remain live. */
-export function renderLayersCached(layers, pigments, paperRGB, n, scale = 1, micro = null) {
-  const R = new Float64Array(n * 3), out = new Uint8ClampedArray(n * 3);
-  for (let i = 0; i < R.length; i++) R[i] = paperRGB[i] / 255;
-  const fixed = Math.max(0, layers.length - 2);
-  for (let L = 0; L < fixed; L++) {
-    const cache = opticalLayer(layers[L], pigments, n, scale, micro), values = cache.coefficients;
-    for (let q = 0; q < cache.indices.length; q++) {
-      const i = cache.indices[q] * 3;
-      for (let c = 0; c < 3; c++) {
-        const j = q * 6 + c * 2, r = values[j], t2 = values[j + 1], under = R[i + c];
-        R[i + c] = r + t2 * under / (1 - r * under);
-      }
-    }
-  }
-  renderCells(layers.slice(fixed), pigments.map(p => p.K), pigments.map(p => p.S), paperRGB, 0, n, scale, null, out, R, null, micro);
-  return out;
-}

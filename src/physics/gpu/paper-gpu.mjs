@@ -2,13 +2,13 @@
 // Dual-purpose & browser-safe: pairs with CPU paperRelief / makePaper / subcellSpread init with zero Node-only imports.
 import { dispatch1D } from './dispatch-1d.mjs';
 import { PAPER_GPU_WGSL } from './paper-gpu-wgsl.mjs';
-import { reliefFieldData, HEIGHT_SPAN_UM } from '../paper-relief.mjs';
-import { GRAIN_MM, grainUnit } from '../grain-field.mjs';
+import { HEIGHT_SPAN_UM } from '../paper-relief.mjs';
+import { reliefFieldGpu, runRelief } from './relief-gpu.mjs';
+import { GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
 import { SURFACE_MM, makePaper } from '../paper.mjs';
 import { fibreThroat } from '../fibre-throat.mjs';
 
 const PIPELINES = new WeakMap();
-const TILE_CACHE = new WeakMap();
 
 async function getPipelines(device) {
   let cached = PIPELINES.get(device);
@@ -57,21 +57,6 @@ async function getPipelines(device) {
   cached = { reliefLayout, fieldLayout, p };
   PIPELINES.set(device, cached);
   return cached;
-}
-
-function cachedTileBuffer(device, arr) {
-  let map = TILE_CACHE.get(device);
-  if (!map) { map = new WeakMap(); TILE_CACHE.set(device, map); }
-  let buf = map.get(arr);
-  if (!buf) {
-    buf = device.createBuffer({
-      size: Math.max(16, arr.byteLength),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(buf, 0, arr);
-    map.set(arr, buf);
-  }
-  return buf;
 }
 
 function mkBuf(device, bytes) {
@@ -181,9 +166,7 @@ function encodeRelief(device, pipe, dummy, w, h, mmPerCell, fieldData, outZUm, o
   const maxPerDim = device.limits.maxComputeWorkgroupsPerDimension;
   const { tiles, off, rmsUm, strength } = fieldData;
   const k = Math.max(1, Math.min(8, Math.ceil(mmPerCell / 0.04)));
-  const bT0 = cachedTileBuffer(device, tiles[0].z);
-  const bT1 = tiles.length > 1 ? cachedTileBuffer(device, tiles[1].z) : dummy;
-  const bS = strength ? cachedTileBuffer(device, strength.z) : dummy;
+  const bT0 = tiles[0].buf, bT1 = tiles[1]?.buf ?? dummy, bS = strength?.buf ?? dummy;
 
   const splitStep = s => { const hi = Math.round(s * 256) / 256; return [hi, s - hi]; };
   const [s0Hi, s0Lo] = splitStep(mmPerCell / tiles[0].dx);
@@ -221,14 +204,38 @@ function encodeRelief(device, pipe, dummy, w, h, mmPerCell, fieldData, outZUm, o
   return uGpu;
 }
 
+// grainUnit (grain-field.mjs) on the device: the relief on its fine patch, low-passed at grainMm, its RMS about its
+// millimetre mean away from the edges. One number a device, paper and grainMm, read back once.
+const UNITS = new WeakMap();
+function grainUnitGpu(device, pipe, { seed, relief }, grainMm = GRAIN_MM) {
+  let map = UNITS.get(device);
+  if (!map) UNITS.set(device, map = new Map());
+  const key = JSON.stringify([seed, relief, grainMm]);
+  if (!map.has(key)) map.set(key, (async () => {
+    const F = await reliefFieldGpu(device, relief, seed), n = Math.round(UNIT_SIDE_MM / UNIT_MM), sigma = grainMm / UNIT_MM;
+    const [z, f, a, b, dummy] = [n * n * 4, n * n * 4, n * n * 4, n * n * 4, 16].map(bytes => mkBuf(device, bytes));
+    const uRel = encodeRelief(device, pipe, dummy, n, n, UNIT_MM, F, z, a);
+    const g = { w: n, h: n, mode: 2, a: sigma, radius: Math.max(1, Math.ceil(3 * sigma)) }, box = { w: n, h: n, radius: Math.round(HOLLOW_MM / 2 / UNIT_MM) };
+    const m = { w: n, h: n, mode: 1, margin: Math.round(HOLLOW_MM / UNIT_MM) };
+    const st = await runRelief(device, [
+      ['conv', { ...g, axis: 0 }, { fa: z, fb: a }], ['conv', { ...g, axis: 1 }, { fa: a, fb: f }],
+      ['conv', { ...box, axis: 0 }, { fa: f, fb: a }], ['conv', { ...box, axis: 1 }, { fa: a, fb: b }],
+      ['moments', m, { fa: b, fb: f }], ['moments_end', m, {}],
+    ], true);
+    for (const x of [z, f, a, b, dummy, uRel]) x.destroy();
+    return st[2] / HEIGHT_SPAN_UM;
+  })());
+  return map.get(key);
+}
+
 /**
  * Evaluate paperRelief(w, h, mmPerCell, { seed, relief }) on Metal/WebGPU.
- * Matches CPU paperRelief tightly (< 1e-5 um difference).
+ * The tiles are made on the device (relief-gpu.mjs); matches CPU paperRelief to f32 FFT error.
  */
 export async function paperReliefGpu(device, w, h, mmPerCell, { seed = 1, relief = 'cold' } = {}) {
   if (!(mmPerCell > 0)) throw new Error('paper-gpu: mmPerCell must be positive');
   const pipe = await getPipelines(device);
-  const fieldData = reliefFieldData(relief, seed);
+  const fieldData = await reliefFieldGpu(device, relief, seed);
   const n = w * h, bytes = n * 4;
   const dummy = mkBuf(device, 16);
   const outZUm = mkBuf(device, bytes);
@@ -252,7 +259,7 @@ export async function paperReliefGpu(device, w, h, mmPerCell, { seed = 1, relief
  */
 export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed = 1, relief = 'cold' } = {}) {
   const pipe = await getPipelines(device);
-  const fieldData = reliefFieldData(relief, seed);
+  const fieldData = await reliefFieldGpu(device, relief, seed);
   const FN = FW * FH, bytes = FN * 4;
   const maxPerDim = device.limits.maxComputeWorkgroupsPerDimension;
 
@@ -273,7 +280,7 @@ export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed 
   const uF = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   let uRel = null;
 
-  const unit = grainUnit({ seed, relief }) * HEIGHT_SPAN_UM;
+  const unit = (await grainUnitGpu(device, pipe, { seed, relief })) * HEIGHT_SPAN_UM;
 
   try {
     device.pushErrorScope('validation');
@@ -393,7 +400,7 @@ export async function makePaperGpu(device, w, h, options = {}) {
   const physMm = coldPress ? coldPress.mmPerCell : mmPerCell;
   const isPhys = physMm > 0;
 
-  const fieldData = isPhys ? reliefFieldData(relief, seed) : null;
+  const fieldData = isPhys ? await reliefFieldGpu(device, relief, seed) : null;
   const maxPerDim = device.limits.maxComputeWorkgroupsPerDimension;
   const n = w * h, bytes = n * 4;
   const fs = mmPerCell > 0 ? (280 / 1086) / mmPerCell : scale;
@@ -406,8 +413,7 @@ export async function makePaperGpu(device, w, h, options = {}) {
   const sizes = [16, bytes, Math.ceil(n/256)*12];
   if (isPhys) {
     sizes.push((2*Math.max(1,Math.ceil(3*(grainMm > 0 ? grainMm : GRAIN_MM)/physMm))+1)*4);
-    for (const tile of fieldData.tiles) sizes.push(tile.z.byteLength);
-    if (fieldData.strength) sizes.push(fieldData.strength.z.byteLength);
+    for (const t of [...fieldData.tiles, fieldData.strength]) if (t) sizes.push(t.n * t.n * 4);
     if ((cockle.rmsMm ?? .03) > 0) {
       const [broad,fine]=cockle.waveMm ?? [14,4], x=(w-.5)*physMm, y=(h-.5)*physMm;
       sizes.push((Math.floor(x/broad)+2)*(Math.floor(y/broad)+2)*4,
@@ -443,7 +449,7 @@ export async function makePaperGpu(device, w, h, options = {}) {
 
   const gMm = grainMm > 0 ? grainMm : GRAIN_MM;
   const gKern = isPhys ? gaussKernel(gMm / physMm) : null;
-  let hollowUnit = isPhys ? grainUnit({ seed, relief }, gMm) : 1;
+  let hollowUnit = isPhys ? await grainUnitGpu(device, pipe, { seed, relief }, gMm) : 1;
 
   const ckRms = cockle.rmsMm ?? 0.03;
   const ckWave = cockle.waveMm ?? [14, 4];

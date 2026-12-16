@@ -34,20 +34,17 @@ test('fused faces bind exactly ten storage buffers',()=>{
 // their halves. The reference arm takes those halves (their pipelines dropped) and the conservative full-halo tile list.
 const FUSED=['p5c_wetfrontier','p5c_wetscan','p5ab','apply_f0_p3a_dep','apply_f1_p3a_dep'];
 test('GPU fusion and tight frontier retain fields across boundaries, drying and re-upload', {timeout:600000}, async t=>{
-  const keys=['GPU_RESIDENT','GPU_PERSISTENT','GPU_SPARSE_TIGHT','GPU_WORKERS'];
-  const saved=keys.map(k=>process.env[k]);let device;
+  let device;
   try {
     let gpu;
     try {const w=await import('webgpu');Object.assign(globalThis,w.globals);gpu=w.create([]);({device}=await openGpu(gpu));}
     catch(e){if(process.env.GPU_REQUIRED==='1')throw e;t.skip(`GPU unavailable: ${e.message}`);return;}
     // 0.1 mm cells take ten pore passes a step: the tight halo must still cull and match.
-    for(const persistent of ['0','1'])for(const [special,mm] of [[false,0],[true,0],[false,.1]]) {
-      process.env.GPU_RESIDENT='1';process.env.GPU_PERSISTENT=persistent;process.env.GPU_WORKERS='2';
+    for(const persistent of [false,true])for(const [special,mm] of [[false,0],[true,0],[false,.1]]) {
       const o={...DEFAULTS,dt:2,...(mm?{mmPerCell:mm}:{}),...(special?{slope:.2,marangoni:.03,capEps:.01}: {})};
       const sheets=[];const counts=[];
       for(const optimized of [false,true]) {
-        process.env.GPU_SPARSE_TIGHT=optimized?'1':'0';
-        const s=fixture(),g=await GpuSheet.create(device,s,o);
+        const s=fixture(),g=await GpuSheet.create(device,s,o,{resident:true,persistent,workers:2,sparseTight:optimized});
         try {
           for(const name of ['p5c_wetfrontier','p5c_wetscan','p5ab']) {
             assert.equal(!!g.p[name],device.limits.maxStorageBuffersPerShaderStage>=10,name+' compiled where the device holds it');
@@ -76,5 +73,5 @@ test('GPU fusion and tight frontier retain fields across boundaries, drying and 
       else assert.equal(counts[0],counts[1],'low capillary threshold must retain conservative halo');
       t.diagnostic(JSON.stringify({persistent,special,mm,peak,tileSteps:counts}));
     }
-  } finally {device?.destroy();keys.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});}
+  } finally {device?.destroy();}
 });

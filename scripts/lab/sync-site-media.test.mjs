@@ -12,6 +12,10 @@ test("Paint Lab's paper, sheet, brush, pen, pencil and optics are the painter's 
   for (const [rel, code] of files) assert.ok(fs.existsSync(path.join(MEDIA, rel)) && fs.readFileSync(path.join(MEDIA, rel), 'utf8') === code, `demos/lab/media/${rel} differs from src/physics`);
 });
 
+test('the GPU engine reads no environment: its host hands it engine-options.mjs', () => {
+  for (const [rel, code] of generate()) if (rel.startsWith('gpu/')) assert.ok(!/process\.env|\bENV\b/.test(code), `${rel} reads the environment`);
+});
+
 test('the generated media import nothing the browser cannot load', () => {
   for (const [rel, code] of generate()) {
     // a dynamic import (sheet.js's thread pool, never started in the browser) is left as it is

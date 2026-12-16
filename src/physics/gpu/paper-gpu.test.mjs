@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAuxGpuDevice, destroyAuxGpuDevice } from './aux-device.mjs';
 import { paperReliefGpu, makePaperGpu, finishReliefAndGrainGpu, fineDeltaZFromHeightGpu } from './paper-gpu.mjs';
-import { paperRelief, HEIGHT_SPAN_UM } from '../paper-relief.mjs';
+import { paperRelief, reliefFieldData, HEIGHT_SPAN_UM } from '../paper-relief.mjs';
+import { reliefFieldGpu, reliefWordsGpu } from './relief-gpu.mjs';
+import { rngStart, xorshift } from '../paper-relief.mjs';
 import { makePaper } from '../paper.mjs';
 import { grainField, gaussianField, grainUnit } from '../grain-field.mjs';
 
@@ -18,7 +20,7 @@ test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match 
   const rCpu = paperRelief(w, h, mm, { seed: 9, relief: 'cold' });
   const rGpu = await paperReliefGpu(device, w, h, mm, { seed: 9, relief: 'cold' });
   assert.equal(rGpu.rmsUm, rCpu.rmsUm);
-  assert.equal(rGpu.hollowRmsUm, rCpu.hollowRmsUm);
+  assert.ok(Math.abs(rGpu.hollowRmsUm / rCpu.hollowRmsUm - 1) < 1e-6, `hollowRmsUm gpu=${rGpu.hollowRmsUm} cpu=${rCpu.hollowRmsUm}`);
   let maxZ = 0, maxH = 0;
   for (let i = 0; i < w * h; i++) {
     maxZ = Math.max(maxZ, Math.abs(rGpu.zUm[i] - rCpu.zUm[i]));
@@ -69,5 +71,47 @@ test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match 
   assert.equal(dzNp.length, FW * FH);
   assert.ok(dzNp.every(Number.isFinite), 'fineDeltaZFromHeightGpu produces finite values');
 
+  destroyAuxGpuDevice();
+});
+
+// The device draws the CPU's xorshift words bit for bit: every word of a tile's stream (2^23) and of a strength seed's.
+test('relief-gpu draws the CPU xorshift stream exactly', async t => {
+  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  if (!ctx) { t.skip('no WebGPU adapter'); return; }
+  for (const [seed, chunks] of [[1, 131072], [102, 131072], [9 * 977 + 13, 2048], [0, 64]]) {
+    const w = await reliefWordsGpu(ctx.device, seed, chunks);
+    let s = rngStart(seed), bad = 0;
+    for (let i = 0; i < w.length; i++) { s = xorshift(s); if (w[i] !== s) bad++; }
+    assert.equal(bad, 0, `seed ${seed}: ${bad} of ${w.length} words differ`);
+  }
+  destroyAuxGpuDevice();
+});
+
+// The tiles, strength field and hollowRms made on the device against the CPU reference (f64 FFT; f32 on the device).
+// Measured 2026-12-15 (Apple M-series, Metal; xorshift words exact): tile max 2.9e-6 (RMS 0.71), strength max 5.4e-7,
+// hollowRms 8e-8 relative.
+test('relief-gpu makes the CPU reference relief: tiles, strength field, hollowRms, offsets', async t => {
+  const ctx = await getAuxGpuDevice(process.env.GPU_REQUIRED === '1' ? 'on' : 'auto');
+  if (!ctx) { t.skip('no WebGPU adapter'); return; }
+  const { device } = ctx;
+  const read = async (buf, n) => {
+    const rd = device.createBuffer({ size: n * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(buf, 0, rd, 0, n * 4); device.queue.submit([enc.finish()]); await rd.mapAsync(GPUMapMode.READ);
+    const out = new Float32Array(rd.getMappedRange()).slice(); rd.destroy(); return out;
+  };
+  const maxDiff = (a, b) => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+  for (const [relief, seed] of [['cold', 1], ['rough', 3], ['hot', 9]]) {
+    device.pushErrorScope('validation');
+    const G = await reliefFieldGpu(device, relief, seed), C = reliefFieldData(relief, seed);
+    assert.equal(await device.popErrorScope(), null);
+    for (let j = 0; j < 2; j++) {
+      const d = maxDiff(await read(G.tiles[j].buf, C.tiles[j].z.length), C.tiles[j].z);
+      t.diagnostic(`${relief} tile ${j} max ${d}`); assert.ok(d < 1e-5, `${relief} tile ${j} ${d}`);
+    }
+    const ds = maxDiff(await read(G.strength.buf, C.strength.z.length), C.strength.z);
+    t.diagnostic(`${relief} strength max ${ds} hollow ${G.hollowRmsUm / C.hollowRmsUm - 1}`); assert.ok(ds < 2e-6, `${relief} strength ${ds}`);
+    assert.ok(Math.abs(G.hollowRmsUm / C.hollowRmsUm - 1) < 1e-6, `${relief} hollowRmsUm gpu=${G.hollowRmsUm} cpu=${C.hollowRmsUm}`);
+    assert.deepEqual(G.off, C.off);
+  }
   destroyAuxGpuDevice();
 });

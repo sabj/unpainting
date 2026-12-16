@@ -5,10 +5,9 @@ import { census, censusMark } from './census.mjs';
 // ink from the nib by capillary imbibition, so slow strokes are wide and dark and fast ones thin. The nib carries a
 // drop after a dip, feeds through the slit, wicks along fibres, and skips on the paper's hills as it empties. DOM free.
 import { soak, deposit, collectFlows } from './sheet.mjs';
-import { markCpuStrokeCell } from './cpu-stroke-dirty.mjs';
-import { penContactLookahead,lookaheadCount } from './cpu-contact-lookahead.mjs';
 // TAPE and PENS (brush.mjs) are live bindings, read at the call, not at import.
 import { TAPE, PENS, penId } from './brush.mjs';
+import { planPen, TOUCH } from './gpu/pen-gpu.mjs';
 
 // Ink reaching a cell. Dry pores drink it and their fibres take the dye (soak); damp pores take what room they have
 // and the dye joins their water. Dye goes into pores, not standing water: at pen strength the Marangoni term in step
@@ -78,16 +77,6 @@ function touch(pen, sheet, x, y, p, dt, nw) {
 
   // contact: with ink bridging the hollows every cell under the tines drinks; a starving nib touches only high fibres
   const R = Math.ceil(rc + 1), x0 = Math.max(0, Math.floor(x - R)), x1 = Math.min(w - 1, Math.ceil(x + R)), y0 = Math.max(0, Math.floor(y - R)), y1 = Math.min(h - 1, Math.ceil(y + R));
-  if (sheet._cpuDemandWindow) {
-    const ahead=sheet._cpuDemandPenAhead?.();
-    const reach=Math.max(R,Math.ceil(rc+pen.reach));
-    const ax=Math.max(0,Math.floor(x-reach)),bx=Math.min(w-1,Math.ceil(x+reach));
-    const ay=Math.max(0,Math.floor(y-reach)),by=Math.min(h-1,Math.ceil(y+reach));
-    if(bx>=ax && by>=ay) {
-      const contact=[ax,ay,bx-ax+1,by-ay+1];
-      if(!sheet._cpuDemandWindow.covers(contact))sheet._cpuDemandWindow.require(ahead??contact);
-    }
-  }
   const seeds = [];
   for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
     const i = yy * w + xx, dd = Math.hypot(xx + 0.5 - x, yy + 0.5 - y), cover = Math.min(1, rc + 0.5 - dd); if (cover <= 0) continue;
@@ -152,7 +141,6 @@ function touch(pen, sheet, x, y, p, dt, nw) {
   const hold = cells.map(([j, , d]) => { if (d > 0) return 0; const r = Math.max(0, 1.5 * capacity[j] - held(j)); room += r; return r; });
   const into = Math.min(lost, room), back = lost - into, margin = share.reduce((a, v, q) => a + (cells[q][2] > 0 ? v : 0), 0);
   cells.forEach(([j, want, d], q) => {
-    markCpuStrokeCell(sheet, j);
     const water = want * scale, dye = share[q] + (room > 0 ? (into * hold[q]) / room : 0) + (d > 0 ? (margin > 0 ? (back * share[q]) / margin : 0) : 0);
     if (water > 0) inkInto(sheet, j, water, pen.conc.map(v => v * dye), dampOf(j));
     else if (dye > 0) for (let k = 0; k < K; k++) sheet.D[k][j] += pen.conc[k] * dye; // ink passing through filled pores leaves dye on their fibres
@@ -170,20 +158,20 @@ export function penRect(pen, sheet, path) {
 
 export function penStroke(pen, sheet, path, options = {}) {
   beginWetOperation(sheet);
-  const link = sheet._gpu;
-  if (!link || link.paused || !path.length) return penStrokeImpl(pen, sheet, path, options);
-  link.beginStroke(sheet, penRect(pen, sheet, path), { tracked: !options.between || options.gpuBetween === true, instrument:'pen', periodic:options.gpuBetween===true&&typeof options.between==='function', flowEvery:options.flowEvery??0 });
-  try { return penStrokeImpl(pen, sheet, path, options); } finally { link.endStroke(sheet); }
+  // a live sheet (gpu/live-sheet.mjs) and the fine ink sheet on the GPU (ink-res.mjs) draw with the pen kernel
+  if (sheet._gpu?.penStroke && path.length) return sheet._gpu.penStroke(pen, sheet, path, options);
+  if (sheet._gpu && path.length) throw new Error('a pen stroke on a GPU sheet: the pen draws on a CPU sheet');
+  return penStrokeImpl(pen, sheet, path, options);
 }
 
 /**
- * Draw along points {x, y, p, v} (p pressure 0..1, v speed in pixels per unit of time; a point with dwell > 0 holds the
- * pen there for that time). Returns the ink left. `between(step)` lets the sheet flow as the pen moves.
+ * The mark tape's record of a pen stroke along `path` (null when nothing records it): a P mark of the points, ended where
+ * the pen dips mid-stroke and begun again after the dip (split), or ended where it runs dry (end). `steps()` counts the
+ * sheet's flows inside the stroke.
  */
-function penStrokeImpl(pen, sheet, path, { between, spacing = 0.5,flowEvery=0, refill = null, refillBelow = 0 } = {}) {
-  if (!pen.conc) return 0;
+function penTape(pen, sheet, path, spacing, steps) {
   // only the painting's own sheet, and only a pen the recorder gave an id to
-  let rec = TAPE && pen._tapeId !== undefined && sheet._tape ? [] : null;
+  if (!(TAPE && pen._tapeId !== undefined && sheet._tape)) return null;
   // points as integers: x and y in tenths of a cell; pressure, speed and dwell in hundredths
   const encode = q => [
       Math.round(q.x * 10), Math.round(q.y * 10),
@@ -193,23 +181,40 @@ function penStrokeImpl(pen, sheet, path, { between, spacing = 0.5,flowEvery=0, r
       // contact width, only when the path sets one
       ...(q.nw == null ? [] : [Math.round(q.nw * 100)]),
     ];
-  const gestureId = rec ? TAPE.length : null;
+  const gestureId = TAPE.length;
+  let rec = [], mark, recordStart = 0, recordHead = null, flowStart = 0;
   const record = points => {
-    const mark = {k:'P',gestureId,pen:pen._tapeId,sp:spacing,points:points.map(p=>({...p})),fl:rec,d:points.map(encode),
+    mark = {k:'P',gestureId,pen:pen._tapeId,sp:spacing,points:points.map(p=>({...p})),fl:rec,d:points.map(encode),
     // a pen drawn on a finer sheet than the painting's (--inkres), in that sheet's cells; absent otherwise
       ...(sheet._tapeRes ? { r: sheet._tapeRes } : {})};
-    TAPE.push(mark);return mark;
+    TAPE.push(mark);
   };
-  let mark = rec ? record(path) : null, recordStart = 0, recordHead = null, flowStart = 0;
   const truncate = (k, point) => {
     const done = [...(recordHead ? [recordHead] : []), ...path.slice(recordStart, k + 1), point];
     mark.points = done.map(p => ({...p}));
     mark.d = done.map(encode);
   };
+  record(path);
+  collectFlows(rec, () => steps() - flowStart);
+  return {
+    // End the recorded path at the dip, then record D followed by the rest of P. Existing replay tools need no new event
+    // format. Simulation and its flow cadence continue uninterrupted at exactly the same sample.
+    split(k, point, dip) { truncate(k, point); dip(); rec = []; flowStart = steps(); recordStart = k + 1; recordHead = point; record([point, ...path.slice(k + 1)]); collectFlows(rec, () => steps() - flowStart); },
+    end: truncate,
+    close() { collectFlows(null, null); },
+  };
+}
+const along = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: (a.p ?? .5) + ((b.p ?? .5) - (a.p ?? .5)) * t, v: (a.v ?? 1) + ((b.v ?? a.v ?? 1) - (a.v ?? 1)) * t, ...(a.nw == null ? {} : { nw: a.nw + ((b.nw ?? a.nw) - a.nw) * t }) });
+
+/**
+ * Draw along points {x, y, p, v} (p pressure 0..1, v speed in pixels per unit of time; a point with dwell > 0 holds the
+ * pen there for that time). Returns the ink left. `between(step)` lets the sheet flow as the pen moves.
+ */
+function penStrokeImpl(pen, sheet, path, { between, spacing = 0.5,flowEvery=0, refill = null, refillBelow = 0 } = {}) {
+  if (!pen.conc) return 0;
   buffers(pen, sheet);
-  if(sheet._cpuDemandWindow && lookaheadCount(flowEvery))sheet._cpuDemandPenAhead=penContactLookahead(pen,path,spacing,lookaheadCount(flowEvery),sheet.w,sheet.h);
   let steps = 0;
-  if (rec) collectFlows(rec, () => steps-flowStart);
+  const tape = penTape(pen, sheet, path, spacing, () => steps);
   const tick = () => { steps++; if (between) between(steps); };
   // the nib running dry ends the stroke; the tape has to be released on that path too, so it breaks rather than returns
   walk: for (let k = 0; k < path.length; k++) {
@@ -223,28 +228,38 @@ function penStrokeImpl(pen, sheet, path, { between, spacing = 0.5,flowEvery=0, r
       // A planned drawing may reload at the current position, including inside
       // a long simplified segment. Standalone physical strokes still run dry.
       if (refill && pen.ink < pen.capacity * refillBelow) {
-        const t=q/m, point={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,
-          p:(a.p??.5)+((b.p??.5)-(a.p??.5))*t,v:va+(vb-va)*t,
-          ...(na==null?{}:{nw:na+(nb-na)*t})};
-        // End the recorded path at the dip, then record D followed by the rest
-        // of P. Existing replay tools need no new event format. Simulation and
-        // its flow cadence continue uninterrupted at exactly the same sample.
-        if (rec) truncate(k, point);
-        refill(pen);
-        if(rec){rec=[];flowStart=steps;recordStart=k+1;recordHead=point;mark=record([point,...path.slice(k+1)]);collectFlows(rec,()=>steps-flowStart);}
+        if (tape) tape.split(k, along(a, b, q / m), () => refill(pen)); else refill(pen);
       }
-      if (pen.ink <= 0 && pen.drop <= 0) {
-        const t = q / m;
-        if (rec) truncate(k, {x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t,
-          p:(a.p??.5)+((b.p??.5)-(a.p??.5))*t, v:va+(vb-va)*t,
-          ...(na==null ? {} : {nw:na+(nb-na)*t})});
-        break walk;
-      }
+      if (pen.ink <= 0 && pen.drop <= 0) { tape?.end(k, along(a, b, q / m)); break walk; }
       const u = q / m, v = Math.max(0.05, va + (vb - va) * u);
       touch(pen, sheet, a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, (a.p ?? 0.5) + ((b.p ?? 0.5) - (a.p ?? 0.5)) * u, L / m / v, na == null ? undefined : na + (nb - na) * u);
       tick();
     }
   }
-  if (rec) collectFlows(null, null);
+  tape?.close();
+  return pen.ink;
+}
+
+/**
+ * penStroke on a sheet whose touches run on the GPU (the fine ink sheet, ink-res.mjs): `run(touches, refillBelow)` lays
+ * planned touches (planPen) in order and returns the index of the touch where the pen stopped, to be refilled or because
+ * it ran dry, or -1, with the pen's ink, drop and clock brought back. Dips, the stroke's end and the mark tape are as
+ * penStrokeImpl makes them. No flows between touches.
+ */
+export function penStrokeRun(pen, sheet, path, { spacing = 0.5, refill = null, refillBelow = 0 } = {}, run) {
+  beginWetOperation(sheet);
+  if (!pen.conc || !path.length) return pen.conc ? pen.ink : 0;
+  const tape = penTape(pen, sheet, path, spacing, () => 0), at = [], touches = planPen(path, { spacing }, at), count = touches.length / TOUCH;
+  // the kernel's test, in float32 as it makes it
+  const below = () => refill && pen.ink < Math.fround(Math.fround(refillBelow) * Math.fround(pen.capacity));
+  for (let from = 0; from < count;) {
+    const stop = run(touches.slice(TOUCH * from), refill ? refillBelow : 0);
+    if (stop < 0) break;
+    const q = from + stop, [k, s, m] = at[q], point = along(path[k], path[k + 1], s / m);
+    if (!below()) { tape?.end(k, point); break; }   // dry
+    if (tape) tape.split(k, point, () => refill(pen)); else refill(pen);
+    from = q;
+  }
+  tape?.close();
   return pen.ink;
 }

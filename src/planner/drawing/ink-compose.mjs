@@ -76,3 +76,20 @@ export function createInkComposer({N,W2,H2,width:WH,height:HH}) {
 
  return {setRatio(ratio){invInkL=ratio;version++;},compose:composeImpl};
 }
+
+/**
+ * The fine pen's transmittance over the coarse ink's, per fine pixel and channel (into `out`, WH x HH x 3): `inkH` the pen's
+ * ink rendered at the fine grid, `inkL` what was carried down rendered at the painting's, bilinearly upsampled. A paint
+ * render multiplied by it shows the pen at its own grid.
+ */
+export function inkRatio({ N, W2, H2, width: WH, height: HH }, inkH, inkL, out) {
+  const tab = (n, m) => { const a = new Int32Array(n), b = new Int32Array(n), t = new Float32Array(n); for (let x = 0; x < n; x++) { const f = Math.min(m - 1, Math.max(0, (x + 0.5) / N - 0.5)), x0 = Math.floor(f); a[x] = x0; b[x] = Math.min(m - 1, x0 + 1); t[x] = f - x0; } return [a, b, t]; };
+  const [x0, x1, tx] = tab(WH, W2), [y0, y1, ty] = tab(HH, H2), r0 = new Float64Array(WH * 3), r1 = new Float64Array(WH * 3);
+  const row = (y, dst) => { for (let x = 0, o = 0; x < WH; x++, o += 3) { const a = (y * W2 + x0[x]) * 3, b = (y * W2 + x1[x]) * 3, t = tx[x], t0 = 1 - t; for (let c = 0; c < 3; c++) dst[o + c] = inkL[a + c] * t0 + inkL[b + c] * t; } };
+  for (let y = 0; y < HH; y++) {
+    row(y0[y], r0); if (y1[y] !== y0[y]) row(y1[y], r1);
+    const rb = y1[y] !== y0[y] ? r1 : r0, t = ty[y], t0 = 1 - t, o = y * WH * 3;
+    for (let i = 0; i < WH * 3; i++) out[o + i] = inkH[o + i] / Math.max(1, r0[i] * t0 + rb[i] * t);
+  }
+  return out;
+}

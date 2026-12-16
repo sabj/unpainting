@@ -8,7 +8,7 @@
 //   checkBlot(p, at)                    the passage's fields, said plainly when wrong
 //   blotLayer(p, contacts, {...})       the plan's layer and instruction for it (the paint step lays it with layBlot)
 //   layBlot(sheet, blot, { cellMm })    the presses on the sheet, with a record of what they took
-import { blot as blotSheet, coherent, DEFAULTS } from '../../physics/sheet.mjs';
+import { blot as blotSheet } from '../../physics/sheet.mjs';
 import { looseLiftShare } from '../../physics/lift.mjs';
 import { blotPickup, blotFootprintMask, BLOT_DEFAULT_MM, BLOT_FIRMNESS } from './blot-mask.mjs';
 
@@ -65,20 +65,11 @@ export function blotLayer(p, contacts, { stage, areaMm2 = 0, underShare = 0 }) {
  */
 export function layBlot(sheet, blot, { cellMm }) {
   const mask = blotFootprintMask(blot.contacts, sheet.w, sheet.h, cellMm, sheet.paper, { strength: blot.strength });
-  coherent(sheet);
-  const { W, M, G, D, P, K } = sheet;
-  let cells = 0, wetCells = 0, under = 0, suspended = 0;
-  for (let i = 0; i < sheet.n; i++) {
-    if (!(mask[i] > 0)) continue;
-    cells++;
-    if (!M[i] || W[i] < DEFAULTS.film) continue;
-    wetCells++;
-    for (let k = 0; k < K; k++) { under += mask[i] * (G[k][i] + D[k][i] + P[k][i]); suspended += mask[i] * G[k][i]; }
-  }
+  const cells = mask.reduce((n, v) => n + (v > 0 ? 1 : 0), 0);
   // the loose deposit comes up by each pigment's staining, as under a damp brush (lift.mjs): ultramarine's grains nearly
   // as freely as what is suspended, a phthalo's a quarter as much, waterproof ink and graphite not at all
   const looseShare = sheet.pigments.map(q => +(blot.pigmentShare * looseLiftShare(q.omega)).toFixed(4));
-  const taken = wetCells ? blotSheet(sheet, mask, { strength: blot.strength, pigmentShare: blot.pigmentShare, looseShare }) : { water: 0, pigment: [] };
+  const taken = blotSheet(sheet, mask, { strength: blot.strength, pigmentShare: blot.pigmentShare, looseShare }), { under, suspended, wetCells } = taken;
   const removed = taken.pigment.reduce((a, v) => a + v, 0);
   return { presses: blot.contacts.length, cells, wetCells, waterRemoved: +taken.water.toFixed(4), pigmentUnder: +under.toFixed(5), suspendedShare: under > 0 ? +(suspended / under).toFixed(4) : 0, pigmentRemoved: +removed.toFixed(5), liftShare: under > 0 ? +(removed / under).toFixed(4) : 0 };
 }

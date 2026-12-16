@@ -8,6 +8,7 @@
 // - wet (wetEps, 0.004 water per cell): below it a cell has no wet face and passes no water to its neighbours.
 import fs from 'node:fs';
 import { DEFAULTS, SHEET_CLOCK } from '../../physics/sheet.mjs';
+import { rectCells } from '../../physics/gpu/paper-cells.mjs';
 import { strokeCells } from '../../planner/washes/wetdry.mjs';
 
 /** Water statistics over a list of cells: count, mean water, share at or above the film depth, share above wetEps,
@@ -40,7 +41,7 @@ export function createWetTrace({ file, sheet, contact = null, film = DEFAULTS.fi
   const emit = rec => { buf.push(JSON.stringify(rec)); if (buf.length >= 256) flush(); };
   const flush = () => { if (buf.length) { fs.writeSync(fd, buf.join('\n') + '\n'); buf = []; } };
   // fresh water planes over a rectangle (the painter's own paper reads do the same); a CPU sheet is always fresh
-  const fresh = rect => { if (rect && sheet._gpu && !sheet._gpu.paused) sheet._gpu.ensurePaperFresh(sheet, rect, true); };
+  const fresh = rect => { if (rect && sheet._gpu) sheet._gpu.readPaper(sheet, rectCells(rect, w)); };
   const all = { length: n, *[Symbol.iterator]() { for (let i = 0; i < n; i++) yield i; } };
   const ring = cells => {
     const e = ++epoch, out = [];

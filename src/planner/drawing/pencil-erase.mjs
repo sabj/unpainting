@@ -80,12 +80,25 @@ export function erasePencil(planes, weights, { strength = 0.85, SC = 1, w, W2 })
   return { cells, meanLift: cells ? lift / cells : 0 };
 }
 
+/** erasePencil's share kept per sheet cell (1 - strength x weight, 1 where it lifts nothing), for a GPU sheet. */
+function eraseFactors(weights, n, { strength = 0.85, SC = 1, w, W2 }) {
+  if (!(strength >= 0 && strength <= 1)) throw new Error(`--preperase: a share from 0 to 1, not ${strength}`);
+  const f = new Float32Array(n).fill(1);
+  for (let i = 0; i < n; i++) { const e = strength * (SC === 1 ? weights[i] : weights[(((i / W2) | 0) / SC | 0) * w + ((i % W2) / SC | 0)]); if (e > 1e-4) f[i] = 1 - e; }
+  return f;
+}
+
 /** The painter's call: lift graphite pigment `k` on `sheet` (its loose, deposited, pore and dried-layer planes). */
 export function erasePrep({ sheet, k, dabs, strength, SC, w, W2, layersChanged, log = () => {} }) {
-  sheet._gpu?.syncLower?.(sheet, Infinity);
-  const r = erasePencil([sheet.G[k], sheet.D[k], sheet.P[k], ...sheet.layers.map(L => L[k])], dabWeights(dabs), { strength, SC, w, W2 });
-  layersChanged(sheet);
-  sheet._gpu?.cpuWroteAll?.();
+  let r;
+  if (sheet._gpu) { // the share each cell keeps is the plan's; the planes are scaled where they are
+    const f = eraseFactors(dabWeights(dabs), sheet.n, { strength, SC, w, W2 }), e = sheet._gpu.scaleChannels(sheet, [k], f, { positive: true, stats: k });
+    r = { cells: e.cells, meanLift: e.cells ? e.lift / e.cells : 0 };
+    layersChanged(sheet, e.layers, { onGpu: true });
+  } else {
+    r = erasePencil([sheet.G[k], sheet.D[k], sheet.P[k], ...sheet.layers.map(L => L[k])], dabWeights(dabs), { strength, SC, w, W2 });
+    layersChanged(sheet);
+  }
   log(`prep erase: graphite lifted in the lights before the washes, ${dabs.dabs.length} eraser dabs over ${r.cells} cells, ${(100 * r.meanLift).toFixed(0)}% on average where lifted (strength ${strength})`);
   return r;
 }

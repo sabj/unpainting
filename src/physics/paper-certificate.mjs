@@ -14,7 +14,7 @@ export function invalidatePaperCertificate(sheet) {
 
 export function certifyZeroPaper(sheet) {
   Object.defineProperty(sheet, ZERO, {configurable:true, writable:true, value:{
-    sheet, W:sheet.W, s:sheet.s, gpu:sheet._gpu, version:sheet._gpu?.version, paused:sheet._gpu?.paused,
+    sheet, W:sheet.W, s:sheet.s, gpu:sheet._gpu, version:sheet._gpu?.version,
   }});
   let buf = sheet[WET_BUF];
   if (!buf || buf.n !== sheet.n) {
@@ -25,19 +25,19 @@ export function certifyZeroPaper(sheet) {
     if (!buf.epoch) { buf.cells?.fill(0); buf.epoch = 1; }
   }
   Object.defineProperty(sheet, WET_REACH, {configurable:true, writable:true, value:{
-    sheet, W:sheet.W, s:sheet.s, gpu:sheet._gpu, version:sheet._gpu?.version, paused:sheet._gpu?.paused,
+    sheet, W:sheet.W, s:sheet.s, gpu:sheet._gpu, version:sheet._gpu?.version,
     epoch: buf.epoch, boxes: [], steps: 0, exactCells: true,
   }});
 }
 
 export function hasZeroPaperCertificate(sheet) {
   const c=sheet[ZERO];
-  return !!c && c.sheet===sheet && c.W===sheet.W && c.s===sheet.s && c.gpu===sheet._gpu && c.version===sheet._gpu?.version && c.paused===sheet._gpu?.paused;
+  return !!c && c.sheet===sheet && c.W===sheet.W && c.s===sheet.s && c.gpu===sheet._gpu && c.version===sheet._gpu?.version;
 }
 
 export function validWetReachCertificate(sheet) {
   const c=sheet[WET_REACH];
-  return !!c && c.sheet===sheet && c.W===sheet.W && c.s===sheet.s && c.gpu===sheet._gpu && c.version===sheet._gpu?.version && c.paused===sheet._gpu?.paused;
+  return !!c && c.sheet===sheet && c.W===sheet.W && c.s===sheet.s && c.gpu===sheet._gpu && c.version===sheet._gpu?.version;
 }
 
 export function beginWetOperation(sheet) {
@@ -50,7 +50,7 @@ export function beginWetOperation(sheet) {
 
 export function syncWetReachVersion(sheet) {
   const c = sheet[WET_REACH];
-  if (c && c.sheet === sheet && c.W === sheet.W && c.s === sheet.s && c.gpu === sheet._gpu && c.paused === sheet._gpu?.paused) {
+  if (c && c.sheet === sheet && c.W === sheet.W && c.s === sheet.s && c.gpu === sheet._gpu) {
     c.version = sheet._gpu?.version;
   } else if (sheet[WET_REACH]) {
     sheet[WET_REACH] = null;

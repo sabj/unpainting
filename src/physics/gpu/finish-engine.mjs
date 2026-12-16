@@ -1,0 +1,267 @@
+// The finish (finish-gpu.mjs: the sheet at N times its resolution, the paper's grain under the paint) of the engine's own
+// sheet, on the engine's device: every dried layer from the fix's archives (or, for a layer the host wrote, its planes),
+// the top dried layer and the wet paint, each pigment spread inside its own bounding box as the CPU reference does. The
+// boxes are found on the GPU; the picture comes back once.
+import { renderSubgridLayersGpu } from './finish-gpu.mjs';
+import { finishReliefAndGrainGpu } from './paper-gpu.mjs';
+
+const WGSL = /* wgsl */ `
+struct U { w: u32, h: u32, n: u32, k: u32, slot: u32, off: u32, p0: u32, p1: u32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> A: array<f32>;
+@group(0) @binding(2) var<storage, read> B: array<f32>;
+@group(0) @binding(3) var<storage, read> C: array<f32>;
+@group(0) @binding(4) var<storage, read_write> DST: array<f32>;
+@group(0) @binding(5) var<storage, read_write> BOX: array<atomic<u32>>;
+fn cell(g: vec3<u32>) -> u32 { return g.x + g.y * 65535u * 256u; }
+// G + D + P of pigment k into slot s
+@compute @workgroup_size(256) fn wet_plane(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  let a = u.k * u.n + i;
+  DST[u.slot * u.n + i] = A[a] + B[a] + C[a];
+}
+// DST[slot] += the plane at A[off ..]
+@compute @workgroup_size(256) fn add_plane(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  DST[u.slot * u.n + i] = DST[u.slot * u.n + i] + A[u.off + i];
+}
+// A passage's delivery (execution-delivery.mjs washDelivery) from the thickness planes now (A, u.slot of them) and, when
+// u.off is 1, at its start (C); B the region over the plan grid (u.k sheet cells a side, u.p0 plan cells a row). Each of
+// GROUPS workgroups strides over the sheet and writes 3 C + 3 sums: added per channel (whole sheet), inside the region,
+// before inside the region, then the region's cells, those holding pigment, those that gained.
+const GROUPS = 256u;
+var<workgroup> part: array<f32, 256>;
+fn reduce(l: u32, v: f32, at: u32) {
+  part[l] = v; workgroupBarrier();
+  for (var s = 128u; s > 0u; s = s >> 1u) { if (l < s) { part[l] = part[l] + part[l + s]; } workgroupBarrier(); }
+  if (l == 0u) { DST[at] = part[0]; }
+  workgroupBarrier();
+}
+@compute @workgroup_size(256) fn delivery(@builtin(local_invocation_index) l: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+  let NC = u.slot; let width = 3u * NC + 3u; let base = wg.x * width;
+  for (var c = 0u; c < NC; c++) {
+    var added = 0.0; var inside = 0.0; var prior = 0.0;
+    for (var i = wg.x * 256u + l; i < u.n; i += GROUPS * 256u) {
+      let now = A[c * u.n + i]; var old = 0.0; if (u.off == 1u) { old = C_(c * u.n + i); }
+      added += now - old;
+      if (B[((i / u.w) / u.k) * u.p0 + (i % u.w) / u.k] > 0.0) { inside += now - old; prior += old; }
+    }
+    reduce(l, added, base + c); reduce(l, inside, base + NC + c); reduce(l, prior, base + 2u * NC + c);
+  }
+  var cells = 0.0; var covered = 0.0; var increased = 0.0;
+  for (var i = wg.x * 256u + l; i < u.n; i += GROUPS * 256u) {
+    if (!(B[((i / u.w) / u.k) * u.p0 + (i % u.w) / u.k] > 0.0)) { continue; }
+    var now = 0.0; var old = 0.0;
+    for (var c = 0u; c < NC; c++) { now += A[c * u.n + i]; if (u.off == 1u) { old += C_(c * u.n + i); } }
+    cells += 1.0; if (now > 0.0) { covered += 1.0; } if (now > old) { increased += 1.0; }
+  }
+  reduce(l, cells, base + 3u * NC); reduce(l, covered, base + 3u * NC + 1u); reduce(l, increased, base + 3u * NC + 2u);
+}
+fn C_(i: u32) -> f32 { return C[i]; }
+// cells where any of the u.slot planes of A (now) differs from C (before): each appends its index and the differences
+// (u.slot + 1 floats) to DST at a slot taken from BOX[0]
+@compute @workgroup_size(256) fn changed(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  var any = false;
+  for (var c = 0u; c < u.slot; c++) { if (A[c * u.n + i] != C[c * u.n + i]) { any = true; } }
+  if (!any) { return; }
+  let at = atomicAdd(&BOX[0], 1u) * (u.slot + 1u);
+  DST[at] = f32(i);
+  for (var c = 0u; c < u.slot; c++) { DST[at + 1u + c] = A[c * u.n + i] - C[c * u.n + i]; }
+}
+// how much of the held lines (inkMoved, planner/drawing/ink-held.mjs) left their cells: for each of u.slot channels, each of
+// GROUPS workgroups sums the thickness before (C), now (A) and what each cell lost
+@compute @workgroup_size(256) fn held(@builtin(local_invocation_index) l: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+  let NC = u.slot; let base = wg.x * 3u * NC;
+  for (var c = 0u; c < NC; c++) {
+    var total = 0.0; var now = 0.0; var left = 0.0;
+    for (var i = wg.x * 256u + l; i < u.n; i += GROUPS * 256u) {
+      let b = C[c * u.n + i]; let a = A[c * u.n + i];
+      total += b; now += a; if (a < b) { left += b - a; }
+    }
+    reduce(l, total, base + c); reduce(l, now, base + NC + c); reduce(l, left, base + 2u * NC + c);
+  }
+}
+// a dried layer's plane at DST[off ..] keeps A[i] of each cell, none where A[i] is 0 (masking fluid off: sheet.mjs liftResist)
+@compute @workgroup_size(256) fn keep_plane(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  let keep = A[i]; if (keep >= 1.0) { return; }
+  let q = u.off + i;
+  if (keep == 0.0) { DST[q] = 0.0; } else { DST[q] = DST[q] * keep; }
+}
+// the box of the cells above zero of the plane at A[off ..]: min x, max x + 1, min y, max y + 1 into BOX[4 slot ..]
+@compute @workgroup_size(256) fn bbox(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  if (!(A[u.off + i] > 0.0)) { return; }
+  let x = i % u.w; let y = i / u.w; let b = 4u * u.slot;
+  atomicMin(&BOX[b], x); atomicMax(&BOX[b + 1u], x + 1u); atomicMin(&BOX[b + 2u], y); atomicMax(&BOX[b + 3u], y + 1u);
+}`;
+
+export class FinishEngine {
+  constructor(device) {
+    const d = this.device = device, module = d.createShaderModule({ code: WGSL });
+    this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
+    const layout = d.createPipelineLayout({ bindGroupLayouts: [this.layout] });
+    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'changed', 'held', 'keep_plane'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
+    this.blank = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }); this.blankW = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE });
+  }
+  pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW } = {}) {
+    const d = this.device, ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(ub, 0, new Uint32Array([...U, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)));
+    const pass = enc.beginComputePass(); pass.setPipeline(this.p[name]);
+    pass.setBindGroup(0, d.createBindGroup({ layout: this.layout, entries: [ub, a, b, c, dst, box].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
+    const groups = Math.ceil(n / 256); pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); pass.end();
+    d.queue.onSubmittedWorkDone().then(() => ub.destroy());
+  }
+  /** Boxes of planes [{ buffer, offset (floats) }] of a w x h sheet: [{ x0, x1, y0, y1 }], x1 < 0 when the plane is empty. */
+  async boxes(planes, w, h) {
+    if (!planes.length) return [];
+    const d = this.device, n = w * h, bytes = planes.length * 16;
+    const box = d.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(box, 0, new Uint32Array(planes.length * 4).map((_, i) => (i % 2 === 0 ? 0xffffffff : 0)));
+    const rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), enc = d.createCommandEncoder();
+    planes.forEach((p, slot) => this.pass(enc, 'bbox', [w, h, n, 0, slot, p.offset], n, { a: p.buffer, box }));
+    enc.copyBufferToBuffer(box, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const v = new Uint32Array(rb.getMappedRange().slice(0)); rb.destroy(); box.destroy();
+    return planes.map((_, s) => (v[4 * s + 1] === 0 ? { x0: w, x1: -1, y0: h, y1: -1 } : { x0: v[4 * s], x1: v[4 * s + 1] - 1, y0: v[4 * s + 2], y1: v[4 * s + 3] - 1 }));
+  }
+  /**
+   * Render engine `e`'s sheet. `lower`: the dried layers under the top, oldest first, each { id } of an archive or K
+   * planes. `relief`: { seed, relief, mm } of the paper (cold-press, mm a cell). Returns { fine, coarse } as packed RGB.
+   */
+  /** Every layer of engine `e`'s sheet as planes [{ k, buffer, offset }], oldest first; `owned` the buffers made for it. */
+  stack(e, { lower, topMask, wetMask }, owned) {
+    const g = e.gpu, d = this.device, { w, h, n, K, b } = g;
+    const bits = m => Array.from({ length: K }, (_, k) => k).filter(k => (m >>> k) & 1);
+    const stack = [];
+    for (const layer of lower) {
+      if (layer.id) { const item = g.archives.get(layer.id); if (!item) throw new Error(`no GPU layer ${layer.id}`); stack.push(item.ks.map((k, q) => ({ k, buffer: item.buffer, offset: q * n }))); continue; }
+      const ks = layer.map((a, k) => (a && a.some(v => v > 0) ? k : -1)).filter(k => k >= 0);
+      if (!ks.length) continue;
+      const buffer = d.createBuffer({ size: ks.length * n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }); owned.push(buffer);
+      ks.forEach((k, q) => d.queue.writeBuffer(buffer, q * n * 4, layer[k]));
+      stack.push(ks.map((k, q) => ({ k, buffer, offset: q * n })));
+    }
+    g.flushStrokes();
+    if (g.hasTop) stack.push(bits(topMask).map(k => ({ k, buffer: b.TOP, offset: k * n })));
+    const wet = bits(wetMask);
+    if (wet.length) {
+      const buffer = d.createBuffer({ size: wet.length * n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }); owned.push(buffer);
+      const enc = d.createCommandEncoder(); wet.forEach((k, s) => this.pass(enc, 'wet_plane', [w, h, n, k, s], n, { a: b.G, b: b.D, c: b.P, dst: buffer })); d.queue.submit([enc.finish()]);
+      stack.push(wet.map((k, s) => ({ k, buffer, offset: s * n })));
+    }
+    return stack;
+  }
+  /** The thickness (every layer and the wet paint, summed in order) of `channels`, as C planes in a new buffer. */
+  thickness(e, { lower, topMask, wetMask, channels }) {
+    const g = e.gpu, d = this.device, { w, h, n } = g, owned = [], C = channels.length;
+    const T = d.createBuffer({ size: Math.max(16, C * n * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const enc = d.createCommandEncoder(); enc.clearBuffer(T);
+    for (const planes of this.stack(e, { lower, topMask, wetMask }, owned)) for (const p of planes) { const c = channels.indexOf(p.k); if (c >= 0) this.pass(enc, 'add_plane', [w, h, n, 0, c, p.offset], n, { a: p.buffer, dst: T }); }
+    d.queue.submit([enc.finish()]); d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy()));
+    return T;
+  }
+  /**
+   * washDelivery's numbers for each region of `masks` (plan cells, `w` a row, SC sheet cells a side) from thickness planes
+   * `now` and `before` (or none): R x (3 C + 3) numbers, added, inside and prior per channel, then cells, covered and
+   * increased. The work is queued at once; the promise resolves when the sums are back.
+   */
+  deliveries(e, { now, before = null, masks, SC, w: pw, C }) {
+    const g = e.gpu, d = this.device, { w, h, n } = g, width = 3 * C + 3, part = 256 * width * 4, R = masks.length, owned = [];
+    const P = d.createBuffer({ size: Math.max(16, R * part), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), rb = d.createBuffer({ size: Math.max(16, R * part), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder();
+    masks.forEach((mask, r) => {
+      const B = d.createBuffer({ size: Math.ceil(mask.length / 4) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(B, 0, Float32Array.from(mask, v => (v ? 1 : 0)));
+      const ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(ub, 0, Uint32Array.of(w, h, n, SC, C, before ? 1 : 0, pw, 0));
+      owned.push(B, ub);
+      const pass = enc.beginComputePass(); pass.setPipeline(this.p.delivery);
+      pass.setBindGroup(0, d.createBindGroup({ layout: this.layout, entries: [ub, now, B, before ?? this.blank, { buffer: P, offset: r * part, size: part }, this.blankW].map((x, binding) => ({ binding, resource: x.buffer ? x : { buffer: x } })) }));
+      pass.dispatchWorkgroups(256); pass.end();
+    });
+    if (R) enc.copyBufferToBuffer(P, 0, rb, 0, R * part);
+    d.queue.submit([enc.finish()]);
+    const read = R ? rb.mapAsync(GPUMapMode.READ).then(() => new Float32Array(rb.getMappedRange().slice(0))) : Promise.resolve(new Float32Array(0));
+    return read.then(v => {
+      const out = new Float64Array(R * width);
+      for (let r = 0; r < R; r++) for (let q = 0; q < 256; q++) for (let c = 0; c < width; c++) out[r * width + c] += v[(r * 256 + q) * width + c];
+      return out;
+    }).finally(() => { rb.destroy(); P.destroy(); owned.forEach(x => x.destroy()); });
+  }
+  /** inkMoved's sums for each of C channels, from thickness planes `now` and `before`: [{ total, now, left }]. */
+  async held(e, { now, before, C }) {
+    const d = this.device, { w, h, n } = e.gpu, width = 3 * C, bytes = Math.max(16, 256 * width * 4);
+    const P = d.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder(), ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(ub, 0, Uint32Array.of(w, h, n, 0, C, 0, 0, 0));
+    const pass = enc.beginComputePass(); pass.setPipeline(this.p.held);
+    pass.setBindGroup(0, d.createBindGroup({ layout: this.layout, entries: [ub, now, this.blank, before, P, this.blankW].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
+    pass.dispatchWorkgroups(256); pass.end(); enc.copyBufferToBuffer(P, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const v = new Float32Array(rb.getMappedRange().slice(0)); rb.destroy(); P.destroy(); ub.destroy();
+    const sum = new Float64Array(width); for (let q = 0; q < 256; q++) for (let c = 0; c < width; c++) sum[c] += v[q * width + c];
+    return Array.from({ length: C }, (_, c) => ({ total: sum[c], now: sum[C + c], left: sum[2 * C + c] }));
+  }
+  /** Dried layers (archive ids of engine `e`) each keep `keep` (n floats) of every cell, none where it is 0. */
+  keepLayers(e, ids, keep) {
+    const g = e.gpu, d = this.device, { w, h, n } = g;
+    const K = d.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(K, 0, keep);
+    g.flushStrokes(); const enc = d.createCommandEncoder();
+    for (const id of ids) { const item = g.archives.get(id); if (!item) throw new Error(`no GPU layer ${id}`); item.ks.forEach((_, q) => this.pass(enc, 'keep_plane', [w, h, n, 0, 0, q * n], n, { a: K, dst: item.buffer })); }
+    d.queue.submit([enc.finish()]); d.queue.onSubmittedWorkDone().then(() => K.destroy());
+  }
+  /**
+   * The fixed bed (DEP's third plane: every dried layer under the top summed, oldest first, pigment by pigment, as
+   * fixed-bed.mjs does on the CPU) rebuilt from `lower` ({ id } or K planes each) after a layer under the top changed.
+   */
+  fixedBed(e, lower) {
+    const g = e.gpu, d = this.device, { w, h, n, b } = g, owned = [];
+    g.flushStrokes(); const enc = d.createCommandEncoder(); enc.clearBuffer(b.DEP, 2 * n * 4, n * 4);
+    for (const layer of lower) {
+      if (layer.id) { const item = g.archives.get(layer.id); if (!item) throw new Error(`no GPU layer ${layer.id}`); item.ks.forEach((_, q) => this.pass(enc, 'add_plane', [w, h, n, 0, 2, q * n], n, { a: item.buffer, dst: b.DEP })); continue; }
+      for (const plane of layer) {
+        if (!plane || plane.every(v => v === 0)) continue; // adding zeros to a sum that starts at +0 changes no bit
+        const buffer = d.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); owned.push(buffer); d.queue.writeBuffer(buffer, 0, plane);
+        this.pass(enc, 'add_plane', [w, h, n, 0, 2, 0], n, { a: buffer, dst: b.DEP });
+      }
+    }
+    d.queue.submit([enc.finish()]); d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy()));
+  }
+  /** Cells where thickness `now` differs from `before` (C planes each), in order: { cells, deposits (C arrays) }. */
+  async changedCells(e, { now, before, C }) {
+    const d = this.device, { w, h, n } = e.gpu, stride = C + 1;
+    const out = d.createBuffer({ size: Math.max(16, n * stride * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const count = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const rb = d.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder(); enc.clearBuffer(count);
+    this.pass(enc, 'changed', [w, h, n, 0, C], n, { a: now, c: before, dst: out, box: count });
+    enc.copyBufferToBuffer(count, 0, rb, 0, 16); d.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const m = new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); rb.destroy(); count.destroy();
+    let v = new Float32Array(0);
+    if (m) {
+      const bytes = m * stride * 4, r2 = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), e2 = d.createCommandEncoder();
+      e2.copyBufferToBuffer(out, 0, r2, 0, bytes); d.queue.submit([e2.finish()]);
+      await r2.mapAsync(GPUMapMode.READ); v = new Float32Array(r2.getMappedRange().slice(0)); r2.destroy();
+    }
+    out.destroy();
+    const order = Array.from({ length: m }, (_, j) => j).sort((a, b) => v[a * stride] - v[b * stride]);
+    return { cells: Uint32Array.from(order, j => v[j * stride]), deposits: Array.from({ length: C }, (_, c) => Float32Array.from(order, j => v[j * stride + 1 + c])) };
+  }
+  /** `inkRatio` a buffer of the fine ink's ratio at this N (frame-post-gpu.mjs): the pen composed over the fine picture. */
+  async render(e, { lower, N, gain, shade, paperRGB, relief, wantCoarse, topMask, wetMask, inkRatio = null }) {
+    const g = e.gpu, d = this.device, { w, h, n } = g, owned = [];
+    const stack = this.stack(e, { lower, topMask, wetMask }, owned);
+    const flat = stack.flat(), boxes = await this.boxes(flat, w, h);
+    let at = 0;
+    const gpuLayers = [];
+    for (const planes of stack) {
+      const live = planes.map((p, q) => ({ ...p, box: boxes[at + q] })).filter(p => p.box.x1 >= 0); at += planes.length;
+      if (!live.length) continue;
+      gpuLayers.push({ ks: live.map(p => p.k), boxes: live.map(p => p.box), fill: (enc, dst) => live.forEach((p, s) => enc.copyBufferToBuffer(p.buffer, p.offset * 4, dst, s * n * 4, n * 4)) });
+    }
+    const FW = w * N, FH = h * N, fg = await finishReliefAndGrainGpu(d, FW, FH, relief.mm / N, N, { seed: relief.seed, relief: relief.relief });
+    try {
+      return await renderSubgridLayersGpu({ device: d, sheetLayers: [], gpuLayers, pigments: g.pigments, paper: null, heightFine: fg.height, deltaZFine: fg.deltaZ,
+        paperRGB, shade, W2: w, H2: h, N, gain, wantCoarse, inkRatioGpu: inkRatio ? (enc, dst) => enc.copyBufferToBuffer(inkRatio, 0, dst, 0, inkRatio.size) : null });
+    } finally { d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy())); }
+  }
+  destroy() { this.blank.destroy(); this.blankW.destroy(); }
+}

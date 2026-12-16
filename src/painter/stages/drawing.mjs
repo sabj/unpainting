@@ -19,7 +19,7 @@ import {dropMask} from '../../planner/coarse/blockin.mjs';
 import {brushedWashPaths, sweepCover, containPaths, gradientSweepAngle, prewetArea} from '../../physics/wash.mjs';
 import {pencilBatches, prepFade} from '../../planner/drawing/pencil-stage.mjs';
 import {renderInkProof} from '../../planner/drawing/ink-res.mjs';
-import {layVectors, inkForDarkness} from '../../planner/drawing/ink-vectors.mjs';
+import {inkForDarkness} from '../../planner/drawing/ink-vectors.mjs';
 import {layVectorsOnSheet} from '../../planner/drawing/lay-vectors-sheet.mjs';
 import {drawingBatches, drawingTimeMm, bigFormsFirst} from '../../planner/drawing/drawing-film.mjs';
 import {components, removeSmall, dilate, erode} from '../../planner/config/raster.js';
@@ -42,7 +42,7 @@ const { JSONL, opt, num, measurePaper, liftResist, SPEED_PROFILE, root, out,
   ANCHORS, paperRGB, PIGS, LIGHT_CELLS, SMALL, setClip, SEP, 
   PREP_ERASE, STAGE_PLAN, STYLE_ON, INKLOAD, OUTLINE_MEDIUM, INK, PENCIL, PENCIL_STAGE, GRAPHITE, SHEET_PIGS, 
   GRAPHITE_AT, dry, dip, stroke, pencilDraw, SC, W2, H2, N2, PB, paper, INKRES, 
-  PEN_STATE_AUDIT, drawingCapsFor, penDraw, OUT_W, OUT_H, O, GPU_INFO, base, render, view, BRUSH, UPRIGHT, 
+  PEN_STATE_AUDIT, drawingCapsFor, penDraw, OUT_W, OUT_H, O, GPU_INFO, base, render, view, picture, BRUSH, UPRIGHT,
   highlights, expected, sheetDensity, drainFrames, mark, WET, CAL, snap, shoot, FILM_BY_PAINT, PEN_FRAMES, 
   SOURCE_INK, planPen, FRAME_POLICY } = ctx;
 Object.assign(ctx, { drawPass });
@@ -318,7 +318,7 @@ function vectorHand(V, { closing = false } = {}) {
       // on the fine sheet beside the ink when there is one, as the pencil drawing is
       const gFine = onFine(GRAPHITE_AT);
       const g = await inBatches(layin, sub => {
-        if (gFine) { const q = layVectors({ ...doc, strokes: sub }, INKRES.fine.D[INKRES.channel(GRAPHITE_AT)], INKRES.width, INKRES.height, sheetMm / INKRES.width, inkForDarkness(gDark), { each: full ? (s,n)=>{INKRES.changed();captureVector(s,n,'graphite');} : null }); INKRES.changed(); INKRES.carry(); return q; }
+        if (gFine) { const q = INKRES.layVectors(INKRES.channel(GRAPHITE_AT), { ...doc, strokes: sub }, sheetMm / INKRES.width, inkForDarkness(gDark), { observe: full, each: full ? (s,n)=>{INKRES.changed();captureVector(s,n,'graphite');} : null }); INKRES.changed(); INKRES.carry(); return q; }
         return layVectorsOnSheet(ctx.sheet, GRAPHITE_AT, { ...doc, strokes: sub }, W2, H2, sheetMm / W2, inkForDarkness(gDark), { afterStroke: full ? (s,n)=>captureVector(s,n,'graphite') : null });
       }, phase ? `pencil lay-in, ${phase}` : 'pencil lay-in');
       ctx.drawnCount += g.strokes;
@@ -333,7 +333,7 @@ function vectorHand(V, { closing = false } = {}) {
     let nothing = 0; const each = (s, n, indices) => { if (!n) nothing++; ctx.recordInkExecution(s,n,pencil?'graphite':'ink',{width:w,height:h,mm:sheetMm/w,indices}); };
     const r = rest.length ? await inBatches(rest, sub => {
       if (fineSheet) {
-        const q = layVectors({ ...doc, strokes: sub }, sheet.D[at], w, h, sheetMm / w, inkForDarkness(darkOf), { each: full ? (s,n,indices)=>{each(s,n,indices);INKRES.changed();captureVector(s,n,pencil?'graphite':'ink');} : each, fill:num('inkfill',1) });
+        const q = INKRES.layVectors(at, { ...doc, strokes: sub }, sheetMm / w, inkForDarkness(darkOf), { observe: full, each: full ? (s,n,indices)=>{each(s,n,indices);INKRES.changed();captureVector(s,n,pencil?'graphite':'ink');} : each, fill:num('inkfill',1) });
         INKRES.changed(); INKRES.carry();
         return q;
       }
@@ -462,7 +462,7 @@ if (!ctx.RESUMING && PEN_FIRST && opt('draw', '1') !== '0' && DRAWING !== 'none'
   }
   if (PREP_ERASE && STAGE_PLAN?.files.prep && GRAPHITE) followErase(INKRES, ctx.sheet, GRAPHITE_AT, () => erasePrep({ sheet: ctx.sheet, k: GRAPHITE_AT, dabs: PREP_ERASE, strength: num('preperase', 0.85), SC, w, W2, layersChanged, log: console.log }));
   ctx.INK_THK = thickness(ctx.sheet).map((a, j) => Float32Array.from(a, (v, i) => Math.max(0, v - before[j][i])));
-  await sharp(INKRES ? INKRES.compose(view()) : render(), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(path.join(out, 'drawing-opening.png'));
+  await sharp(picture(!!INKRES), { raw: { width: OUT_W, height: OUT_H, channels: 3 } }).png().toFile(path.join(out, 'drawing-opening.png'));
 }
 // The masking fluid goes on after the opening drawing has set, as a painter masks over dry ink: the film keeps the
 // washes off the lights, and lifting it leaves the drawing under it (applyResist: what was on the paper before the
@@ -530,11 +530,16 @@ ctx.sheet._layerStoragePolicy = () => ({from:Math.max(1,PREPF?.upto??1),
   retainPigments:num('pencilerase',0)>0?[GRAPHITE_AT]:[]});
 const fadePrep = () => {
   if (!PREPF) return 0;
-  ctx.sheet._gpu?.syncLower(ctx.sheet, process.env.GPU_COMPOSITE === '1' ? PREPF.upto : Infinity);
   const P = PIGS.length, paint = new Float32Array(n);
   for (let i = 0; i < n; i++) { let v = 0; for (let j = 0; j < P; j++) v += expected[i * P + j] * PREPF.kk[j]; paint[i] = v; }
+  const fade = { under: num('prepunder', 0.7), clean: num('prepclean', 0.1), SC, w, W2 };
+  if (ctx.sheet._gpu) { // the share each cell keeps is the plan's; the planes are scaled where they are
+    const f = new Float32Array(N2).fill(1), faded = prepFade([f], PREPF.applied, PREPF.keep, paint, fade);
+    layersChanged(ctx.sheet, ctx.sheet._gpu.scaleChannels(ctx.sheet, [PREPF.k], f, { upto: PREPF.upto }).layers, { onGpu: true });
+    return faded;
+  }
   const planes = [ctx.sheet.G[PREPF.k], ctx.sheet.D[PREPF.k], ctx.sheet.P[PREPF.k], ...ctx.sheet.layers.slice(0, PREPF.upto).map(L => L[PREPF.k])];
-  const faded = prepFade(planes, PREPF.applied, PREPF.keep, paint, { under: num('prepunder', 0.7), clean: num('prepclean', 0.1), SC, w, W2 });
+  const faded = prepFade(planes, PREPF.applied, PREPF.keep, paint, fade);
   layersChanged(ctx.sheet, ctx.sheet.layers.slice(0, PREPF.upto)); // it scaled dried layers in place: the cached sums of them are stale
   return faded;
 };

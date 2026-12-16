@@ -18,8 +18,8 @@ test('GPU dry completion certifies exact zero paper without a gate readback', t 
     if(info.backend!=='gpu'){t.skip(info.reason);return;}
     dry(sheet,1000,DEFAULTS,{analyticTail:true,dt:14});
     const link=sheet._gpu;assert.equal(link.lastDryZero,true);assert.equal(hasZeroPaperCertificate(sheet),true);
-    let reads=0;const original=link.ensurePaperFresh;
-    link.ensurePaperFresh=function(...args){reads++;return original.apply(this,args);};
+    let reads=0;const original=link.readPaper;
+    link.readPaper=function(...args){reads++;return original.apply(this,args);};
     const pen=createPen();dipPen(pen,[.1]);const gate=dryPenGate();
     gate({sheet,pen,footprint:[0,0,4,4],index:0});assert.equal(reads,0);
     step(sheet,DEFAULTS);assert.equal(hasZeroPaperCertificate(sheet),false);
@@ -56,8 +56,8 @@ import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {validDryFixedCertificate} from '../paper-certificate.mjs';
 
 test('public queued threshold dry preserves residual pores and cannot skip a later dry',t=>{
-  const keys=['GPU_ASYNC_DRY','GPU_RESIDENT','GPU_PAPER_OBSERVE'],saved=keys.map(k=>process.env[k]);
-  process.env.GPU_ASYNC_DRY='1';process.env.GPU_RESIDENT='1';process.env.GPU_PAPER_OBSERVE='1';
+  const keys=['GPU_ASYNC_DRY','GPU_RESIDENT'],saved=keys.map(k=>process.env[k]);
+  process.env.GPU_ASYNC_DRY='1';process.env.GPU_RESIDENT='1';
   const sheet=createSheet(makePaper(16,16,{seed:7}),[{K:[.35,.49,.66],S:[.06,.025,.014],rho:.05,omega:1.4,gamma:.15}]);
   sheet.s.fill(.0001);
   try{

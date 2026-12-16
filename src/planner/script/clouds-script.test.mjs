@@ -72,8 +72,8 @@ test('painting-script 2 glossy wet bed + damp lift executes end-to-end with clea
   for (let y = 44; y <= 76; y++) for (let x = 20; x <= 140; x++) cells.push(y * w + x);
   const prep = prepareWetBed({
     settings, bristles: 24, seed: 7, pigments: 2, target: sheet, points: pts, prepOpts: { upright: 'sweep', lift: false },
-    observe: () => measurePaper(sheet, cells, false, { uniform: false }),
-    gate: () => measurePaper(sheet, cells, false, { stats: 'gate' }),
+    observe: () => measurePaper(sheet, cells, { uniform: false }),
+    gate: () => measurePaper(sheet, cells, { stats: 'gate' }),
     advance: () => step(sheet, { ...DEFAULTS, dt: 2 }),
     createBrush, dip, thirsty, stroke, glossy: true,
   });
@@ -82,7 +82,7 @@ test('painting-script 2 glossy wet bed + damp lift executes end-to-end with clea
   // Verify layIntoWetBed(..., { glossy: true }) admits the glossy sheen with 0 waits
   const waited = layIntoWetBed({
     paper: prep.paper,
-    observe: () => measurePaper(sheet, cells, false, { uniform: false }),
+    observe: () => measurePaper(sheet, cells, { uniform: false }),
     step: o => step(sheet, o),
     O: DEFAULTS,
     glossy: true,

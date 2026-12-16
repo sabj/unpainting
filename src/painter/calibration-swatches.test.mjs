@@ -26,7 +26,7 @@ import { calibrateDryMark } from '../planner/config/scrap-swatch.mjs';
 test('a narrow point between geometric cell centres is calibrated from its physical native brush contact',()=>{
  const pigment={K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0};
  const T={name:'wet on dry',passes:1,water:.78,wetMix:.7,bridge:.92,bridgeSoft:3,intoWet:false,sample:{native:true,washSample:true,radiusMm:.6,pressure:.119,lengthMm:1.227,points:[[0,0,.119],[0,.4255,.119],[0,.851,.119],[0,1.227,.119]]}};
- const c=calibration.createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,SPEED_PAPER:true,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
+ const c=calibration.createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
  const [reading]=c.scrapSwatches([T]);
  assert.ok(reading.plain.nativeFootprintCells>0,'the actual brush touches native paper cells');
  assert.ok(reading.plain.delivered>0&&Number.isFinite(reading.plain.delivered),'the measured pigment release calibrates this touch');
@@ -35,7 +35,7 @@ test('a narrow point between geometric cell centres is calibrated from its physi
 test('a short live landing followed by lifted travel releases measurable pigment', () => {
  const pigment={K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0};
  const T={name:'wet on dry',passes:1,water:.78,wetMix:.7,bridge:.92,bridgeSoft:3,intoWet:false,sample:{native:true,washSample:true,radiusMm:.6,pressure:.06,lengthMm:5,points:[[0,0,.06],[0,.1,.06],[0,.5,.015],[0,5,.015]]}};
- const c=calibration.createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,SPEED_PAPER:true,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
+ const c=calibration.createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:.26,scale:1,seed:5,coldPress:{mmPerCell:.26}},GCHUNK:24,BRUSH:8,FINAL_W:1112,UPRIGHT:false,WASH_FLAT_SPLAY:.03,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w:1112,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
  const [reading]=c.scrapSwatches([T]);
  assert.ok(reading.plain.delivered>0&&Number.isFinite(reading.plain.delivered));
 });

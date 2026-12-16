@@ -18,7 +18,7 @@ const uncaptured = (name, message) => { const e = new Event('uncapturederror'); 
 
 test('the first uncaptured device error marks the device broken, once, with its kind and message', () => {
   const { device } = fakeDevice(), seen = [];
-  watchDevice(device, t => seen.push(t), { fakeAfterOps: 0 });
+  watchDevice(device, t => seen.push(t), { fakeDeviceError: 0 });
   device.dispatchEvent(uncaptured('GPUOutOfMemoryError', 'vkAllocateMemory failed with VK_ERROR_OUT_OF_DEVICE_MEMORY\n - While calling [Device].CreateBuffer'));
   device.dispatchEvent(uncaptured('GPUValidationError', '[Invalid CommandBuffer] is invalid due to a previous error.'));
   assert.deepEqual(seen, ['out of memory: vkAllocateMemory failed with VK_ERROR_OUT_OF_DEVICE_MEMORY']);
@@ -26,8 +26,8 @@ test('the first uncaptured device error marks the device broken, once, with its 
 
 test('a lost device breaks it unless the loss was asked for', async () => {
   const a = fakeDevice(), b = fakeDevice(), seen = [];
-  watchDevice(a.device, t => seen.push(['a', t]), { fakeAfterOps: 0 });
-  watchDevice(b.device, t => seen.push(['b', t]), { fakeAfterOps: 0 });
+  watchDevice(a.device, t => seen.push(['a', t]), { fakeDeviceError: 0 });
+  watchDevice(b.device, t => seen.push(['b', t]), { fakeDeviceError: 0 });
   a.lose({ reason: 'unknown', message: 'Device was lost' }); b.lose({ reason: 'destroyed', message: 'device was destroyed' });
   await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(seen, [['a', 'device lost (unknown) Device was lost']]);
@@ -35,7 +35,7 @@ test('a lost device breaks it unless the loss was asked for', async () => {
 
 test('GPU_FAKE_DEVICE_ERROR reports a synthetic error on the Nth message only', () => {
   const { device } = fakeDevice(), seen = [];
-  const w = watchDevice(device, t => seen.push(t), { fakeAfterOps: 3 });
+  const w = watchDevice(device, t => seen.push(t), { fakeDeviceError: 3 });
   w.tick(); w.tick(); assert.equal(seen.length, 0);
   w.tick(); w.tick(); assert.equal(seen.length, 1);
   assert.match(seen[0], /synthetic device error on GPU message 3/);
@@ -123,7 +123,7 @@ test('a real Dawn validation error is caught by the watch, though the read-back 
     // Queue completion and mapping do not fence uncapturederror event delivery. Wait for the
     // watch itself, rather than assuming Dawn dispatches the event within 200 ms under load.
     const reported = Promise.withResolvers();
-    watchDevice(device, message => { seen.push(message); reported.resolve(); }, { fakeAfterOps: 0 });
+    watchDevice(device, message => { seen.push(message); reported.resolve(); }, { fakeDeviceError: 0 });
     const src = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_SRC });
     const dst = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = device.createCommandEncoder();

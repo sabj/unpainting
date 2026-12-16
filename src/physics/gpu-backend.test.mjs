@@ -13,6 +13,7 @@ import { createSheet, step, dry, thickness, totals, DEFAULTS as SHEET_DEFAULTS, 
 // largest 0.1% of the peak). Their own parity, cell by cell: gpu/gpu-film-level.test.mjs (a puddle run into damp paint).
 const DEFAULTS = { ...SHEET_DEFAULTS, edgeEvap: 0, invade: 0 };
 import { createBrush, dip, stroke } from './brush.mjs';
+import { createPen, dipPen, penStroke } from './pen.mjs';
 import { attachGpu, gpuStats } from './gpu/link.mjs';
 
 const pigments = [
@@ -24,7 +25,7 @@ const N = 96;
 // A short painting: a wet stroke that flows while it is laid, a settle, a second stroke into the wet, a dry, and a
 // glaze over the dried layer that lifts a little of it.
 function paint(sheet, O) {
-  const brush = createBrush({ flat: true, radius: 6, wetMix: 0.5, capacity: 80, seed: 3 });
+  const brush = createBrush({ model: 'section', flat: true, radius: 6, wetMix: 0.5, capacity: 80, seed: 3 });
   dip(brush, { water: 1, conc: [0.8, 0.1] });
   stroke(brush, sheet, [{ x: 20, y: 24, p: 1, r: 6 }, { x: 74, y: 30, p: 1, r: 6 }], { upright: 'sweep', gpuBetween: true, between: k => { if (k % 6 === 0) step(sheet, O); } });
   for (let q = 0; q < 40; q++) step(sheet, O);
@@ -61,18 +62,17 @@ test('the GPU sheet paints within the CPU sheet\'s own float noise', { timeout: 
   } finally { g._gpu.close(); }
 });
 
-// 033 item 4: a row stroke on a GPU sheet runs on its CPU copy and goes back up, so the GPU sheet must hold the same
-// water and pigment as the CPU sheet (the CPU stroke conserves: physics.test.mjs), and as much standing film; the section
-// brush's GPU contact against its CPU one: gpu/section-brush-gpu.test.mjs
-test('a loaded stroke on dry paper leaves the same water, pigment and standing film on the GPU as on the CPU', { timeout: 120000 }, t => {
-  const lay = sheet => { const b = createBrush({ flat: true, radius: 6, capacity: 80, seed: 3 }); dip(b, { water: 1, conc: [0.8, 0.1] }); stroke(b, sheet, [{ x: 20, y: 24, p: 1, r: 6 }, { x: 74, y: 30, p: 1, r: 6 }], { upright: 'sweep' }); const T = totals(sheet); return { water: T.water, pig: T.pig, film: sheet.W.reduce((v, x) => v + x, 0) }; };
-  const cpu = lay(fresh()), g = fresh(), info = attachGpu(g, DEFAULTS, { mode: 'auto', log: () => {} });
+// A GPU sheet takes section strokes alone: a row brush or a pen on it is an error, never a stroke on a CPU copy.
+test('a row brush or a pen on a GPU sheet throws and leaves the sheet untouched', { timeout: 120000 }, t => {
+  const g = fresh(), info = attachGpu(g, DEFAULTS, { mode: 'auto', log: () => {} });
   if (info.backend !== 'gpu') { t.skip(`no GPU: ${info.reason}`); return; }
   try {
-    const gpu = lay(g); assert.ok(gpuStats(g).cpuStrokes >= 1 && !gpuStats(g).strokes, 'the row stroke was laid on the GPU sheet\'s CPU copy');
-    const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b)), `${what}: GPU ${a} against CPU ${b}`);
-    near(gpu.water, cpu.water, 'water'); gpu.pig.forEach((v, k) => near(v, cpu.pig[k], 'pigment ' + k)); near(gpu.film, cpu.film, 'standing film');
-    assert.ok(cpu.film > cpu.water - cpu.film, `standing ${cpu.film} against pores ${cpu.water - cpu.film}`); console.log(JSON.stringify({ cpu, gpu }));
+    const row = createBrush({ flat: true, radius: 6, capacity: 80, seed: 3 }); dip(row, { water: 1, conc: [0.8, 0.1] });
+    assert.throws(() => stroke(row, g, [{ x: 20, y: 24, p: 1, r: 6 }, { x: 74, y: 30, p: 1, r: 6 }], { upright: 'sweep' }), /CPU stroke on a GPU sheet \(a row brush\)/);
+    const pen = createPen({}); dipPen(pen, [0.5, 0]);
+    assert.throws(() => penStroke(pen, g, [{ x: 10, y: 10, p: 1 }, { x: 40, y: 12, p: 1 }]), /pen stroke on a GPU sheet/);
+    const s = gpuStats(g); assert.equal(s.strokes ?? 0, 0); assert.equal(s.up, 0);
+    const T = totals(g); assert.equal(T.water, 0); assert.ok(T.pig.every(v => v === 0));
   } finally { g._gpu.close(); }
 });
 test('--gpu off leaves the sheet on the untouched CPU path', () => {
@@ -119,10 +119,8 @@ test('pinned-edge feed parity across CPU and GPU with dynamic mmPerCell', { time
             mask[y * 64 + x] = 1;
           }
         }
-        cpu.prewetRegion(mask, 0.12);
-        gpu.prewetRegion(mask, 0.12);
-        for (let i = 0; i < 64 * 64; i++) {
-          if (mask[i]) { cpu.W[i] = 0.12; gpu.W[i] = 0.12; }
+        for (const sheet of [cpu, gpu]) for (let i = 0; i < 64 * 64; i++) if (mask[i]) {
+          sheet.W[i] = 0.12; sheet.s[i] = 0.85 * sheet.paper.capacity[i]; sheet.M[i] = 1; sheet.ever[i] = 1;
         }
 
         // Force GPU to upload initial state
@@ -166,39 +164,3 @@ test('pinned-edge feed parity across CPU and GPU with dynamic mmPerCell', { time
     }
   }
 });
-
-
-// brush-review item 8: a damp round carrying paint, drawn through a wet wash, gives its paint into it as it drinks; the
-// GPU sheet's copy of the wash trades both ways as the CPU sheet does.
-test('a damp round carrying paint through a wet wash lays the same paint on the GPU as on the CPU', { timeout: 120000 }, t => {
-  const lay = sheet => {
-    const flat = createBrush({ flat: true, radius: 10, capacity: 100, belly: 12, give: 0.9, free: 0.4, wetMix: 0.55, seed: 5 });
-    dip(flat, { water: 0.62, conc: [0.3, 0] }); stroke(flat, sheet, [{ x: 8, y: 48, p: 0.9, r: 10 }, { x: 88, y: 48, p: 0.9, r: 10 }], { upright: 'sweep' });
-    for (let j = 0; j < 10; j++) step(sheet, DEFAULTS);
-    const round = createBrush({ radius: 2.5, bristles: 8, capacity: 26, belly: 2, feed: 0.08, give: 0.7, free: 0.4, film: 0.22, wetMix: 0.15, seed: 31 });
-    dip(round, { water: 0.3, conc: [0, 0.5] });
-    stroke(round, sheet, [{ x: 20, y: 46, p: 0.7, r: 2.5 }, { x: 76, y: 50, p: 0.7, r: 2.5 }]);
-    const T = totals(sheet); return { water: T.water, pig: T.pig };
-  };
-  const cpu = lay(fresh()), g = fresh(), info = attachGpu(g, DEFAULTS, { mode: 'auto', log: () => {} });
-  if (info.backend !== 'gpu') { t.skip(`no GPU: ${info.reason}`); return; }
-  try {
-    const gpu = lay(g); assert.ok(gpuStats(g).cpuStrokes >= 2 && !gpuStats(g).strokes, 'the row strokes were laid on the GPU sheet\'s CPU copy');
-    const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b)), `${what}: GPU ${a} against CPU ${b}`);
-    near(gpu.water, cpu.water, 'water'); gpu.pig.forEach((v, k) => near(v, cpu.pig[k], 'pigment ' + k));
-    assert.ok(cpu.pig[1] > 0, 'the round laid its paint');
-  } finally { g._gpu.close(); }
-});
-
-// A dry brush on cold-press tooth: on the GPU sheet's CPU copy the same cells are touched and the same paint is laid.
-test('a dry brush over cold-press tooth lays the same paint on the GPU as on the CPU', { timeout: 120000 }, t => {
-  const m = 0.6, cold = () => createSheet(makePaper(N, N, { mmPerCell: m, seed: 9, toothScale: 0.2, coldPress: { mmPerCell: m, bumpMm: [0.5, 2], cover: 2.2, swell: 0.3 } }), pigments);
-  const lay = sheet => { const b = createBrush({ flat: true, radius: 4, bristles: 12, capacity: 100, belly: 12, feed: 0.4, give: 0.9, free: 0.4, film: 0.25, wetMix: 0, bridge: 0.38, bridgeSoft: 1, seed: 31 }); dip(b, { water: 0.22, conc: [0.5, 0] }); stroke(b, sheet, [{ x: 10, y: 48, p: 0.9, r: 4 }, { x: 86, y: 48, p: 0.9, r: 4 }], { upright: 'sweep' }); return totals(sheet).pig[0]; };
-  const cpu = lay(cold()), g = cold(), info = attachGpu(g, DEFAULTS, { mode: 'auto', log: () => {} });
-  if (info.backend !== 'gpu') { t.skip(`no GPU: ${info.reason}`); return; }
-  try {
-    const gpu = lay(g); assert.ok(gpuStats(g).cpuStrokes >= 1 && !gpuStats(g).strokes, 'the row stroke was laid on the GPU sheet\'s CPU copy');
-    assert.ok(cpu > 0 && Math.abs(gpu - cpu) <= 1e-4 * cpu, `GPU ${gpu} against CPU ${cpu}`);
-  } finally { g._gpu.close(); }
-});
-

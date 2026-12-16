@@ -27,39 +27,6 @@ function fixture(instrument = true) {
   if (!instrument) link.recordTransfer = () => {};
   return { sheet, link, gpu, trace };
 }
-const run = f => {
-  const { sheet: sh, link: l } = f;
-  l.stale = true; l.fresh.stale();
-  l.beginStroke(sh, [1, 1, 4, 4]);
-  sh.W[18] = .5; sh.G[0][18] = .2;
-  l.step(sh, {});
-  sh.W[19] += .3;
-  l.step(sh, {});
-  l.endStroke(sh);
-  l.syncAll(sh);
-};
-test('scalar transfer attribution preserves transport order and every sheet plane', () => {
-  const before = fixture(false), after = fixture(); run(before); run(after);
-  assert.deepEqual(after.trace, before.trace);
-  assert.deepEqual(after.gpu, before.gpu);
-  for (const k of ['W', 's', 'M', 'ever', 'G', 'P', 'D', 'steps']) assert.deepEqual(after.sheet[k], before.sheet[k]);
-  const s = after.link.stats, phases = Object.values(s.transferPhases);
-  assert.equal(s.cpuStrokes, 1); assert.equal(s.cpuStrokeFlows, 2); assert.equal(s.cpuStrokeRectCells, 16);
-  assert.equal(s.transferPhases['cpu-stroke-entry'].down, 1);
-  assert.equal(s.transferPhases['cpu-stroke-flow'].up, 2);
-  assert.equal(s.transferPhases['cpu-stroke-flow'].down, 2);
-  assert.equal(s.transferPhases['cpu-stroke-end'].up, 1);
-  assert.equal(s.transferPhases['outside-stroke'].down, 1);
-  for (const k of ['up', 'down', 'upBytes', 'downBytes']) assert.equal(phases.reduce((a, p) => a + p[k], 0), s[k]);
-  assert.equal(after.link.transferPhase, 'outside-stroke');
-});
-test('flow attribution scope is restored after transport throws', () => {
-  const f = fixture(); f.link.stroke = [0, 0, 2, 2];
-  f.link.up = () => { throw new Error('transport failed'); };
-  assert.throws(() => f.link.step(f.sheet, {}), /transport failed/);
-  assert.equal(f.link.transferPhase, 'outside-stroke');
-});
-
 test('GPU initialization transfers private copies and retains owner arrays and Buffer masks',t=>{
   const sheet=createSheet(makePaper(8,8),[{K:[1,1,1],S:[.1,.1,.1],rho:.05,omega:1,gamma:0}]);
   sheet.G[0][3]=.125;sheet.D[0][3]=.25;sheet.P[0][3]=.5;
@@ -71,7 +38,7 @@ test('GPU initialization transfers private copies and retains owner arrays and B
   if(info.backend!=='gpu'){t.skip('GPU unavailable');return;}
   try{
     planes.forEach((a,i)=>assert.deepEqual(new Uint8Array(a.buffer,a.byteOffset,a.byteLength),before[i]));
-    sheet._gpu.call({op:'sums',mask:1});
+    sheet._gpu.call({op:'delta',sumMask:1});
     assert.equal(sheet._gpu.sumData[3],.875);
   }finally{sheet._gpu.close();}
 });
@@ -88,9 +55,9 @@ test('initial pigment masks retain numeric semantics for signed zeros, NaNs, sub
  }
 });
 
-test('paper gate scratch reuse never overwrites a live cached cell set',()=>{
+test('paper answers are kept for exactly the cells asked, eight at a time',()=>{
   const {sheet,link}=fixture();
-  link.stale=true;link.fresh.stale();link.paperVersion=-1;
+  link.stale=true;link.fresh.stale();link.paper.box=0; // every set is reduced on the GPU
   let calls=0;
   link.call=msg=>{
     assert.equal(msg.op,'paperGate');calls++;
@@ -98,16 +65,9 @@ test('paper gate scratch reuse never overwrites a live cached cell set',()=>{
   };
   for(let offset=0;offset<12;offset++){
     const cells=Array.from({length:40},(_,i)=>(i+offset)%sheet.n);
-    assert.ok(link.measurePaperGate(sheet,cells,null,[0,0,8,8],true).dry);
-    const before=calls;
-    for(const entry of [...link.paperGateCache]){
-      const query=Array.from(entry.cells);
-      assert.ok(link.measurePaperGate(sheet,query,null,[0,0,8,8],true).dry);
-      assert.deepEqual(Array.from(entry.cells),query);
-    }
-    assert.equal(calls,before,'every retained request is still a cache hit');
-    assert.ok(link.paperGateCache.length<=8);
+    assert.ok(link.measurePaper(sheet,cells,null,false).dry);
+    for(const gate of [...link.paper.gates])assert.ok(link.measurePaper(sheet,Array.from(gate.cells),null,false).dry);
+    assert.equal(calls,offset+1,'every kept answer is reused');
+    assert.ok(link.paper.gates.length<=8);
   }
-  assert.equal(calls,12);
-  assert.ok(link.paperGateIndices,'the retired allocation is available for reuse');
 });

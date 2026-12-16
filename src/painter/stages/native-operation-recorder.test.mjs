@@ -47,7 +47,7 @@ test('fine exact vectors are visible before their grouped carry, without changin
  const doc={sheetMm:w,heightMm:h,strokes:[4,10].map((y,i)=>({seq:i,dark:.5,outline:[[[3,y],[20,y],[20,y+1],[3,y+1]]]}))};
  const run=observe=>{
   const main=createSheet(makePaper(w,h,{seed:19}),pigments),fine=makeInkRes({N:2,W2:w,H2:h,paperOpts:{seed:19},pigments,main}),frames=[];
-  const view=()=>fine.compose(renderLayers(layersOf(main),pigments,Buffer.alloc(w*h*3,255),w*h,1));
+  const view=()=>main._gpu?gpuPicture(main,fine,255):fine.compose(renderLayers(layersOf(main),pigments,Buffer.alloc(w*h*3,255),w*h,1));
   layVectors(doc,fine.fine.D[0],w*2,h*2,.5,d=>d,{each:observe?()=>{fine.changed();frames.push(view());}:null});
   fine.changed();fine.carry();
   return {pixels:view(),frames,D:fine.fine.D,main:main.D};
@@ -114,6 +114,11 @@ test('fine ink captures each deposited gesture with fresh native rendering and u
 
 // Without a GPU the test is skipped and says so (GPU_REQUIRED=1: it fails instead). Time limit: 4 s idle, over the old 120 s
 // when the GPU and the processors are shared with other work; a hang is still caught.
+// A GPU sheet's picture as the painter takes it (sheet.mjs picture): composed on the GPU, the fine ink included.
+function gpuPicture(sheet,fine,grey){
+ const under=Object.assign(new Float64Array(sheet.n*3).fill(grey/255),{_immutable:true});
+ sheet._gpu.initOptical(sheet,null);return Buffer.from(sheet._gpu.opticalFrame(sheet,under,{wet:null,ink:fine.version()}).buffer);
+}
 test('GPU recording parity through brush, fine carry, drawing dry and graphite', {skip:process.platform!=='darwin'&&'GPU recording parity is checked on macOS only',timeout:600000},async t=>{
  const {attachGpu}=await import('../../physics/gpu/link.mjs');
  const {coherent,step}=await import('../../physics/sheet.mjs');
@@ -125,16 +130,16 @@ test('GPU recording parity through brush, fine carry, drawing dry and graphite',
  function run(record){
   const sheet=createSheet(makePaper(width,height,{seed:15}),pigments),info=attachGpu(sheet,DEFAULTS,{mode:'on',log:()=>{}});assert.equal(info.backend,'gpu');assert.equal(info.fallback,false);
   const fine=makeInkRes({N:2,W2:width,H2:height,paperOpts:{seed:15},pigments,main:sheet,inkAt:1});
-  const view=()=>fine.compose(renderLayers(layersOf(sheet),pigments,Buffer.alloc(width*height*3,248),sheet.n,1));
+  const view=()=>gpuPicture(sheet,fine,248);
   const writer=record?createNativeOperationRecorder({directory,width:width*2,height:height*2,diskFloor:10*1024**3}):null;
   const capture=operation=>writer?.capture(view(),{operation});
   if(record)for(const name of ['wet','carry','settle']){const original=fine[name];fine[name]=(...args)=>{const value=original(...args);capture('ink-'+name);return value;};}
   try{
-   capture('initial');const brush=createBrush({radius:3,flat:true,capacity:10,seed:17});dip(brush,{water:.7,conc:[.3,0]});stroke(brush,sheet,[{x:4,y:6,p:.6},{x:39,y:17,p:.8}],{upright:'sweep'});capture('brush');step(sheet,DEFAULTS);
+   capture('initial');const brush=createBrush({model:'section',radius:3,flat:true,capacity:10,seed:17});dip(brush,{water:.7,conc:[.3,0]});stroke(brush,sheet,[{x:4,y:6,p:.6},{x:39,y:17,p:.8}],{upright:'sweep'});capture('brush');step(sheet,DEFAULTS);
    drawFineMaterial(fine,[10,17].map(y=>({points:[{x:4,y,s:.6,nw:.8},{x:39,y,s:.6,nw:.8}]})),{w:width,h:height,medium:'drawing-ink',sourceInk:true,mmPerCell:.25,O:DEFAULTS,...(record?{afterStroke:()=>capture('ink'),afterDry:()=>capture('drawing-dry')}:{})});
    dry(sheet,30000,DEFAULTS,{levelMax:90,dt:14,analyticTail:true});capture('dry');fine.settle();
    drawMaterial(sheet,[{points:[{x:5,y:25,s:.6},{x:38,y:26,s:.7}]}],new Float32Array(sheet.n),width,height,{medium:'graphite-HB',mmPerCell:1,O:DEFAULTS,...(record?{afterStroke:()=>capture('graphite'),afterDry:()=>capture('drawing-dry')}:{})});capture('layer');
-   const pixels=view();writer?.finish(pixels);coherent(sheet);return {pixels,fields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(sheet[k])])),fineFields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(fine.fine[k])]))};
+   const pixels=view();writer?.finish(pixels);coherent(sheet);return {pixels,fields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(sheet[k])])),fineFields:fine.exportState().fields};
   }finally{closeGpu(sheet);}
  }
  const off=run(false),on=run(true);assert.deepEqual(on.pixels,off.pixels);assert.deepEqual(on.fields,off.fields);assert.deepEqual(on.fineFields,off.fineFields);
@@ -165,13 +170,13 @@ test('refill boundaries capture every physical ink segment without changing gest
   const tape=recordMarks(true),main=createSheet(makePaper(w,h,{seed:19}),pigments);main._tape=true;
   if(process.platform==='darwin'){const info=attachGpu(main,DEFAULTS,{mode:'on',log:()=>{}});assert.equal(info.backend,'gpu');assert.equal(info.fallback,false);}
   const fine=makeInkRes({N:2,W2:w,H2:h,paperOpts:{seed:19},pigments,main}),audit=[],segments=[],gestureCallbacks=[];
-  const view=()=>fine.compose(renderLayers(layersOf(main),pigments,Buffer.alloc(w*h*3,255),w*h,1));
+  const view=()=>main._gpu?gpuPicture(main,fine,255):fine.compose(renderLayers(layersOf(main),pigments,Buffer.alloc(w*h*3,255),w*h,1));
   const writer=record?createNativeOperationRecorder({directory,width:w*2,height:h*2,diskFloor:0}):null;
   writer?.capture(view(),{operation:'initial'});
   try{
    drawFineMaterial(fine,[{points:[{x:3,y:12,s:.6,nw:.8},{x:74,y:12,s:.6,nw:.8}]}],{w,h,medium:'drawing-ink',sourceInk:true,mmPerCell:.25,O:DEFAULTS,pen:{reservoir:2},audit,afterStroke:e=>gestureCallbacks.push(e.reloads),...(record?{afterSegment:e=>{segments.push({reason:e.reason,pixels:Buffer.from(view())});writer.capture(view(),{operation:'ink',reason:e.reason});}}:{})});
    const pixels=Buffer.from(view());writer?.finish(pixels);coherent(main);
-   return {pixels,tape:structuredClone(tape),audit,segments,gestureCallbacks,fields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(fine.fine[k])])),mainFields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(main[k])]))};
+   return {pixels,tape:structuredClone(tape),audit,segments,gestureCallbacks,fields:fine.exportState().fields,mainFields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(main[k])]))};
   }finally{recordMarks(false);closeGpu(main);}
  }
  const off=run(false),on=run(true);assert.deepEqual(on.pixels,off.pixels);assert.deepEqual(on.tape,off.tape);assert.deepEqual(on.fields,off.fields);assert.deepEqual(on.mainFields,off.mainFields);assert.deepEqual(on.audit,off.audit);assert.deepEqual(on.gestureCallbacks,off.gestureCallbacks);assert.equal(on.gestureCallbacks.length,1);
@@ -179,35 +184,6 @@ test('refill boundaries capture every physical ink segment without changing gest
  assert.equal(on.audit[0].reloadsWithinStroke,penMarks.length-1);for(let i=1;i<on.segments.length;i++)assert.notEqual(hash(on.segments[i-1].pixels),hash(on.segments[i].pixels),'each completed segment must deposit visible ink');
  verifyNativeMarkCoverage(on.tape,{ink:on.segments.length,brush:0,graphite:0});
  const {manifest,rgb}=await reconstruct(directory);assert.deepEqual(Buffer.from(rgb),on.pixels);assert.deepEqual(manifest.events.filter(e=>e.operation==='ink').map(e=>e.pixelSHA256),on.segments.map(e=>hash(e.pixels)));
-});
-
-for(const demand of ['0','1'])test('main GPU refill frames read current ink and flowed layers, not the version memo (demand '+demand+')', {skip:process.platform!=='darwin',timeout:120000},async t=>{
- const {attachGpu}=await import('../../physics/gpu/link.mjs'),{coherent,step}=await import('../../physics/sheet.mjs');
- const priorDemand=process.env.GPU_DEMAND_READBACK;process.env.GPU_DEMAND_READBACK=demand;t.after(()=>{if(priorDemand===undefined)delete process.env.GPU_DEMAND_READBACK;else process.env.GPU_DEMAND_READBACK=priorDemand;});
- const {readActiveStroke}=await import('./sheet.mjs'),{renderSheet}=await import('../../physics/render-cache.mjs');
- const source=fs.readFileSync(new URL('./sheet.mjs',import.meta.url),'utf8');
- const raw=source.slice(source.indexOf('const renderRaw = () => {'),source.indexOf('const render = () =>'));
- const w=100,h=60,pigments=[materialProfile('drawing-ink').pigment],base=Buffer.alloc(w*h*3,250),directory=dir(t);
- function run(record){
-  const main=createSheet(makePaper(w,h,{seed:23}),pigments);attachGpu(main,DEFAULTS,{mode:'on',log:()=>{}});
-  const ctx={sheet:main,RENDER_REUSED:0},view=new Function('ctx','renderSheet','readActiveStroke','SHEET_PIGS','base','N2','NATIVE_PAINT_MODE','SPEED_GPU_OPTICS','WETRENDER','num',raw+';return renderRaw;')(ctx,renderSheet,readActiveStroke,pigments,base,w*h,{mode:'strict'},false,false,()=>0);
-  let writer=null;
-  try{
-   const brush=createBrush({radius:8,flat:true,capacity:40,seed:9});dip(brush,{water:.7,conc:[.4]});stroke(brush,main,[{x:8,y:40,p:.6},{x:90,y:40,p:.8}],{upright:'sweep'});
-   dry(main,30000,DEFAULTS,{levelMax:90,dt:14,analyticTail:true});dip(brush,{water:.7,conc:[.1]});stroke(brush,main,[{x:8,y:40,p:.6},{x:90,y:40,p:.8}],{upright:'sweep'});step(main,DEFAULTS);
-   const tape=recordMarks(true);main._tape=true;
-   writer=record?createNativeOperationRecorder({directory,width:w,height:h,diskFloor:10*1024**3}):null;writer?.capture(view(),{operation:'initial'});
-   const events=[],audit=[];let gestures=0;
-   drawMaterial(main,[{points:[{x:4,y:12,s:.6,nw:.8},{x:94,y:12,s:.6,nw:.8}]}],new Float32Array(w*h),w,h,{medium:'drawing-ink',mmPerCell:.25,O:DEFAULTS,pen:{reservoir:.5},dryInk:false,audit,afterStroke:()=>gestures++,...(record?{afterSegment:e=>{const topStale=main._gpu.topStale,version=main._gpu.version,rgb=view(),reference=renderLayers(layersOf(main),pigments,base,w*h,1);assert.equal(hash(rgb),hash(reference),'production frame equals current physical pigment');assert.equal(main._gpu.version,version,'observation cannot advance GPU physics');events.push({version,topStale,hash:hash(rgb),reason:e.reason});writer.capture(rgb,{operation:'ink',reason:e.reason});}}:{})});
-   const pixels=Buffer.from(view());writer?.finish(pixels);coherent(main);
-   return {pixels,tape:structuredClone(tape),audit,gestures,events,fields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(main[k])]))};
-  }finally{recordMarks(false);closeGpu(main);}
- }
- const off=run(false),on=run(true);assert.deepEqual(on.pixels,off.pixels);assert.deepEqual(on.fields,off.fields);assert.deepEqual(on.tape,off.tape);assert.deepEqual(on.audit,off.audit);assert.equal(on.gestures,1);
- assert(on.events.length>3);assert(on.events.some((e,i,a)=>i&&e.version===a[i-1].version&&e.hash!==a[i-1].hash),'two real segments between GPU flow steps must have different frames');
- assert(on.events.some(e=>e.topStale),'fixture must refresh a GPU-changed dried layer');
- assert(new Set(on.events.map(e=>e.version)).size>2,'fixture must cross GPU flow boundaries');
- verifyNativeMarkCoverage(on.tape,{ink:on.events.length,brush:0,graphite:0});const {rgb}=await reconstruct(directory);assert.deepEqual(Buffer.from(rgb),on.pixels);
 });
 
 test('empty first refill segment remains an explicit unchanged native event',async t=>{

@@ -1,4 +1,5 @@
-import {createInkComposer} from './ink-compose.mjs';
+import { createInkComposer, inkRatio } from './ink-compose.mjs';
+import { makeInkResGpu, fineDraw } from './ink-res-gpu.mjs';
 import { census } from '../../physics/census.mjs';
 import { certifyZeroPaper, certifyDryFixed, hasZeroPaperCertificate, invalidatePaperCertificate } from '../../physics/paper-certificate.mjs';
 // Pipeline: inking, stage 6 (pen on the fine sheet).
@@ -13,13 +14,31 @@ import { createSheet, fix, coherent, layersChanged } from '../../physics/sheet.m
 import { drawGestures } from '../../physics/draw.mjs';
 import { renderLayers } from '../../physics/km.mjs';
 import { TAPE } from '../../physics/brush.mjs';
+import { layVectors } from './ink-vectors.mjs';
 
 const isGraphitePigment = p => /graphite|pencil/i.test(p?.kind ?? p?.name ?? '');
 
-export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, graphiteAt = null, gain = 1, pad: opt_pad = null, paper: cachedPaper = null }) {
-  if (!Number.isFinite(N)) return null;
+/**
+ * The fine sheet for the painting's sheet `main`. It lives on the GPU when `main` does; that is known when it is first
+ * drawn on (the painter attaches the GPU after making this), so the sheet is made then.
+ */
+export function makeInkRes(args) {
+  if (!Number.isFinite(args.N) || !(Math.round(args.N) > 1)) return null;
+  const N = Math.round(args.N), width = args.W2 * N, height = args.H2 * N;
+  let impl = null;
+  const of = () => impl ??= makeInkResOn(args);
+  const { inkAt = 0, graphiteAt = null, pigments } = args;
+  if (!Number.isInteger(inkAt) || !pigments[inkAt]) throw new Error('Invalid fine-sheet ink channel');
+  if (graphiteAt != null && (!Number.isInteger(graphiteAt) || !isGraphitePigment(pigments[graphiteAt]))) throw new Error(`fine sheet: channel ${graphiteAt} is not the pencil's graphite`);
+  const channels = graphiteAt == null || graphiteAt === inkAt ? [inkAt] : [inkAt, graphiteAt];
+  const R = { N, width, height, channels, get fine() { return of().fine; }, get stats() { return of().stats; } };
+  for (const name of ['draw', 'settle', 'version', 'frameComposition', 'compose', 'composeKept', 'composeFine', 'nativeInk', 'carry', 'wet', 'remapInk', 'changed', 'exportState', 'importState', 'channel', 'erased', 'layVectors'])
+    R[name] = (...a) => of()[name](...a);
+  return R;
+}
+
+function makeInkResOn({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, graphiteAt = null, gain = 1, pad: opt_pad = null, paper: cachedPaper = null }) {
   N = Math.round(N);
-  if (!(N > 1)) return null;
   const WH = W2 * N, HH = H2 * N, nH = WH * HH, nL = W2 * H2;
   const paper = cachedPaper ?? makePaper(WH, HH, { ...paperOpts, scale: (paperOpts.scale ?? 1) * N });
   if (!Number.isInteger(inkAt) || !pigments[inkAt]) throw new Error('Invalid fine-sheet ink channel');
@@ -28,7 +47,6 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
   // the pencil's beside the ink
   const chans = graphiteAt == null || graphiteAt === inkAt ? [inkAt] : [inkAt, graphiteAt], K = chans.length;
   const finePigments = chans.map(c => pigments[c]);
-  const fine = createSheet(paper, finePigments);
   /** The fine sheet's channel for the painting's channel `c`; a channel the fine sheet does not carry is refused. */
   const channel = c => { const k = chans.indexOf(c); if (k < 0) throw new Error(`fine sheet: the painting's channel ${c} is not drawn on it (it carries ${chans.join(', ')})`); return k; };
   function remapInk(ink) {
@@ -37,9 +55,12 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
     for (let k = 0; k < ink.length; k++) if (k !== inkAt && ink[k] !== 0) throw new Error('Only inkAt may deposit on the fine sheet');
     return chans.map(c => ink[c]);
   }
+  // the painting's sheet on the GPU: the fine sheet is there too
+  if (main._gpu?.fineInit) return makeInkResGpu({ N, W2, H2, paper, pigments, main, inkAt, chans, finePigments, channel, remapInk, gain, pad: opt_pad, isGraphitePigment });
   let materialVersion = 0, renderVersion = -1, inkH, inkL;
   const totalVersion = new Array(K).fill(-1), total = new Array(K).fill(null);
   const changed = () => { materialVersion++; };
+  const fine = createSheet(paper, finePigments);
   // strokes go on the mark tape tagged with N, so a replay of the tape treats them the same way
   if (main._tape) { fine._tape = main._tape; fine._tapeRes = N; fine._tapePigmentMap = { count: pigments.length, indices: chans }; }
   // what has been carried down to the painting's sheet, per pigment, so the next call carries only what is new
@@ -106,26 +127,7 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
   /** drawGestures on the fine sheet: points in the painting's cells, want on the painting's grid. */
   function draw(gestures, want, w, h, { ink, peak = null, pen = {}, low = 0.25 } = {}) {
     ink = remapInk(ink);
-    const t0 = Date.now();
-    const at = (x, y) => want[Math.max(0, Math.min(h - 1, Math.round(y))) * w + Math.max(0, Math.min(w - 1, Math.round(x)))];
-    if (peak == null) {
-      const v = []; for (const g of gestures) for (const p of g.points) v.push(at(p.x, p.y));
-      v.sort((a, b) => a - b); peak = v.length ? Math.max(1e-4, v[Math.floor(v.length * 0.95)]) : 1;
-    }
-    // every size N times, every volume N squared; the speed N times, so a stroke takes the time it took
-    const P = { ...pen, nib: (pen.nib ?? 0.8) * N, flex: (pen.flex ?? 1.5) * N, travel: (pen.travel ?? 1.5) * N, reach: (pen.reach ?? 12) * N,
-      reservoir: (pen.reservoir ?? 250) * N * N, feed: (pen.feed ?? 1.2) * N * N, drop: (pen.drop ?? 2) * N * N,
-      // At N = 1 a cell floors a line's width; the fine sheet's floor is N times smaller, so lines come out thinner.
-      // --inkrespad: widen the contact by this x (N - 1) fine cells; 0.25 matches the ink darkness at N = 1.
-      pad: opt_pad ?? 0.25 * (N - 1) };
-    const up = gestures.map(g => ({ ...g, points: g.points.map(p => {
-      const s = p.s != null ? Math.min(1, p.s) : Math.min(1, at(p.x, p.y) / peak);
-      // drawGestures adds half a cell to put a point in its cell's middle; the fine sheet's middle is N times further
-      const q = { x: (p.x + 0.5) * N - 0.5, y: (p.y + 0.5) * N - 0.5, s, v: (p.v ?? 1.9 - 1.1 * s) * N };
-      if (p.nw != null) q.nw = p.nw * N;
-      if (p.dwell) q.dwell = p.dwell;
-      return q;
-    }) }));
+    const t0 = Date.now(), { P, up } = fineDraw(N, gestures, want, w, h, { pen, peak }, opt_pad);
     wet();
     const scaledInk = Array.isArray(ink) ? ink.map(v => v * gain) : ink;
     const r = drawGestures(fine, up, [0], 1, 1, { ink: scaledInk, peak: 1, pen: P, low });
@@ -144,7 +146,6 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
       certifyZeroPaper(fine);
       return;
     }
-    coherent(main); // the painting's sheet may live on the GPU; read its water from there
     const cf = paper.capacity, cm = main.paper.capacity;
     let any = false;
     for (let i = 0; i < nL; i++) if (main.M[i] || main.s[i] > 0) { any = true; break; }
@@ -185,7 +186,7 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
     try { return carryImpl(); } finally { census.inkres.carryMs += performance.now() - t; }
   }
   function carryImpl() {
-    let wrote = false, wholeWrite = false;
+    let wrote = false;
     for (let k = 0; k < K; k++) {
       const T = fineTotal(k), S = seen[k], add = carryAdd;
       let any = false, yLo = H2, yHi = -1;
@@ -213,36 +214,20 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
       if (!any) continue;
       wrote = true;
       const inv = 1 / (N * N), D = main.D[chans[k]], G = main.G[chans[k]], L = inkLo[k], M = main.M;
-      // The fine sheet already identifies the changes. Read only their actual
-      // recipient and pigment before adding, never a whole-sheet round trip.
-      const cells=[];for(let i=yLo*W2,end=(yHi+1)*W2;i<end;i++)if(add[i])cells.push(i);
-      const apply=()=>{for (const i of cells) {
+      for (let i = yLo * W2, end = (yHi + 1) * W2; i < end; i++) {
         const ai = add[i];
-        if (ai) {
-          add[i] = 0;
-          const a = ai * inv;
-          let applied;
-          if (M[i]) {
-            const prev = G[i];
-            const next = Math.max(0, prev + a);
-            G[i] = next;
-            applied = next - prev;
-          } else {
-            const prev = D[i];
-            const next = Math.max(0, prev + a);
-            D[i] = next;
-            applied = next - prev;
-          }
-          L[i] += applied;
-        }
-      }};
-      if(main._gpu?.editPigmentCells&&!main._gpu.paused)main._gpu.editPigmentCells(main,chans[k],Uint32Array.from(cells),apply);
-      else {coherent(main);apply();wholeWrite=true;}
+        if (!ai) continue;
+        add[i] = 0;
+        const a = ai * inv;
+        let applied;
+        if (M[i]) { const prev = G[i], next = Math.max(0, prev + a); G[i] = next; applied = next - prev; }
+        else { const prev = D[i], next = Math.max(0, prev + a); D[i] = next; applied = next - prev; }
+        L[i] += applied;
+      }
     }
     if (wrote) {
       renderVersion = -1; // Reset renderVersion so downstream composition detects carried ink
       invalidatePaperCertificate(main); // new pigment has not been fixed by the earlier dry
-      if(wholeWrite)main._gpu?.cpuWroteAll?.();
     }
   }
 
@@ -274,56 +259,14 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
     const t = performance.now(); census.inkres.composeCalls++;
     try { return composeImpl(lo); } finally { census.inkres.composeMs += performance.now() - t; }
   }
-  let x0Tab = null, x1Tab = null, txTab = null, y0Tab = null, y1Tab = null, tyTab = null, invInkL = null, hBuf0 = null, hBuf1 = null;
-  function ensureComposeTables() {
-    if (x0Tab) return;
-    x0Tab = new Int32Array(WH); x1Tab = new Int32Array(WH); txTab = new Float32Array(WH);
-    for (let x = 0; x < WH; x++) {
-      const fx = Math.min(W2 - 1, Math.max(0, (x + 0.5) / N - 0.5)), x0 = Math.floor(fx);
-      x0Tab[x] = x0 * 3; x1Tab[x] = Math.min(W2 - 1, x0 + 1) * 3; txTab[x] = fx - x0;
-    }
-    y0Tab = new Int32Array(HH); y1Tab = new Int32Array(HH); tyTab = new Float32Array(HH);
-    for (let y = 0; y < HH; y++) {
-      const fy = Math.min(H2 - 1, Math.max(0, (y + 0.5) / N - 0.5)), y0 = Math.floor(fy);
-      y0Tab[y] = y0 * W2 * 3; y1Tab[y] = Math.min(H2 - 1, y0 + 1) * W2 * 3; tyTab[y] = fy - y0;
-    }
-    hBuf0 = new Float64Array(WH * 3);
-    hBuf1 = new Float64Array(WH * 3);
-  }
-  function interpRow(src, yOff, dst, xa = 0, xb = WH - 1) {
-    for (let x = xa, o = xa * 3; x <= xb; x++, o += 3) {
-      const a = yOff + x0Tab[x], b = yOff + x1Tab[x], tx = txTab[x], tx0 = 1 - tx;
-      dst[o] = src[a] * tx0 + src[b] * tx;
-      dst[o + 1] = src[a + 1] * tx0 + src[b + 1] * tx;
-      dst[o + 2] = src[a + 2] * tx0 + src[b + 2] * tx;
-    }
-  }
   // The fine pen's transmittance over the coarse ink's, per fine pixel: what the paint's own render of the ink is
   // multiplied by to show the pen at its own grid.
+  let invInkL = null;
   function ensureInkRatio() {
-    ensureComposeTables();
-    const rowLen = WH * 3;
     if (renderVersion !== materialVersion) {
       inkH = renderLayers([finePigments.map((_, k) => fineTotal(k))], finePigments, whiteH, nH, 1);
       inkL = renderLayers([inkLo], finePigments, white, nL, 1);
-      invInkL ??= new Float32Array(nH * 3);
-      let r0 = hBuf0, r1 = hBuf1, cy0 = -1, cy1 = -1;
-      for (let y = 0; y < HH; y++) {
-        const ya = y0Tab[y], yc = y1Tab[y], ty = tyTab[y], ty0 = 1 - ty, row = y * rowLen;
-        if (ya !== cy0) {
-          if (ya === cy1) { const t = r0; r0 = r1; r1 = t; cy1 = cy0; cy0 = ya; }
-          else { interpRow(inkL, ya, r0); cy0 = ya; }
-        }
-        let rb = r0;
-        if (yc !== ya) {
-          if (yc !== cy1) { interpRow(inkL, yc, r1); cy1 = yc; }
-          rb = r1;
-        }
-        for (let i = 0; i < rowLen; i++) {
-          const bInk = r0[i] * ty0 + rb[i] * ty;
-          invInkL[row + i] = inkH[row + i] / Math.max(1, bInk);
-        }
-      }
+      invInkL = inkRatio({ N, W2, H2, width: WH, height: HH }, inkH, inkL, invInkL ?? new Float32Array(nH * 3));
       renderVersion = materialVersion;
     }
   }
@@ -368,6 +311,9 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
     return cells;
   }
 
+  /** Vector strokes laid on the fine sheet's channel k (ink-vectors.mjs layVectors, the larger value kept). */
+  function lay(k, doc, mm, inkOf, opts = {}) { const { observe, ...rest } = opts; return layVectors(doc, fine.D[k], WH, HH, mm, inkOf, rest); }
+
   function exportState() {
     coherent(fine);
     const fields=Object.fromEntries(Object.entries(fine).filter(([k,v])=>!['paper','pigments','_gpu','_gpuInfo','_renderCaches'].includes(k)&&typeof v!=='function'));
@@ -384,7 +330,7 @@ export function makeInkRes({ N, W2, H2, paperOpts, pigments, main, inkAt = 0, gr
     carriedLo.forEach(a=>a.fill(0));carriedHi.forEach(a=>a.fill(WH-1));
     changed();totalVersion.fill(-1);renderVersion=-1;
   }
-  return { N, width: WH, height: HH, draw, settle, frameComposition, compose, composeKept, composeFine, nativeInk, carry, wet, stats, fine, remapInk, changed, exportState, importState, channel, channels: chans, erased };
+  return { N, width: WH, height: HH, draw, settle, frameComposition, compose, composeKept, composeFine, nativeInk, carry, wet, stats, fine, remapInk, changed, exportState, importState, channel, channels: chans, erased, layVectors: lay };
 }
 
 

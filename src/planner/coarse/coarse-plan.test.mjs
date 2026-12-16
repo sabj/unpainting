@@ -503,7 +503,7 @@ test('a centred pale remnant deposits pigment at native sheet density', async()=
   const {createSwatchCalibration}=await import('../../painter/calibration.mjs');
   const {DEFAULTS}=await import('../../physics/sheet.mjs');
   const pigment={K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0},w=1112,mm=.26;
-  const swatches=createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:mm,scale:1,seed:5,coldPress:{mmPerCell:mm}},GCHUNK:24,BRUSH:8,FINAL_W:w,UPRIGHT:false,WASH_FLAT_SPLAY:.03,SPEED_PAPER:true,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
+  const swatches=createSwatchCalibration({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell:mm,scale:1,seed:5,coldPress:{mmPerCell:mm}},GCHUNK:24,BRUSH:8,FINAL_W:w,UPRIGHT:false,WASH_FLAT_SPLAY:.03,NATIVE_PAINT_MODE:{mode:'full'},PB:false,w,valuePlan:true,brush:{radius:8,flat:false},channels:1,options:{},CAL:{},STOCK_TECHNIQUES:[]});
   const T={name:'wet on dry',passes:1,water:.76,wetMix:.7,bridge:.92,bridgeSoft:3,intoWet:false};
   const centred=markFor(shapeGeometry([10*40+10],40,.751),{what:'',edge:'crisp',kit:[1.2,3,5],seed:410});
   const sample={...representativeMark(centred.strokes),native:true,washSample:true};

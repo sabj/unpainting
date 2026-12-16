@@ -10,12 +10,13 @@ test('reruns release shared GPU before another attach and tag every message',asy
  const pause=new Promise(resolve=>release=resolve);
  const context=vm.createContext({performance,setTimeout,Float32Array,Uint8Array,Uint8ClampedArray,
   BY_KEY:{ultramarine:{}},DEFAULTS:{},BENCH_STROKES:[{id:'one',paper:'cold'}],navigator:{gpu:{}},
-  GpuPhysics:{create:async()=>({name:'mock',setOptions(){},load:async()=>{attached++;calls.push('attach');if(attached===1)await pause;},step:async()=>calls.push('step'),fix(){},syncAll(){}})},
   benchPigments:()=>[],layBenchStroke:async(s,{ops})=>{const sheet={n:1,w:1,h:1,paper:{mmPerCell:1}};await ops.attach(sheet);await ops.step(sheet,1,{});await ops.read(sheet);return {sheet,pigments:[],steps:1};},
   paperReflectance:()=>new Float32Array(3).fill(1),layersOf:()=>[],renderLayers:()=>new Uint8Array(3),
   postMessage:m=>messages.push(m)
  });
  vm.runInContext(source,context);
+ const live={setOptions(){},step:async()=>calls.push('step'),idle:async()=>{},fix:async()=>{},pending:Promise.resolve(),setBase(){},readPixels:async()=>new Uint8ClampedArray(4),destroy(){}};
+ context.loadEngine=async()=>({name:'mock',device:{},LiveSheet:{create:async()=>{attached++;calls.push('attach');if(attached===1)await pause;return live;}}});
  const run=gen=>context.onmessage({data:{type:'run',gen,mmPerCell:1,backends:['gpu']}});
  run(1);while(!attached)await tick();assert.equal(attached,1);
  run(2);run(3);await tick();assert.equal(attached,1,'old await owns GPU until it settles');
@@ -28,8 +29,10 @@ test('reruns release shared GPU before another attach and tag every message',asy
 
 test('GPU dampness counts exact W > 1e-3 cells using only the water plane',async()=>{
  const source=(await fs.readFile(new URL('../../demos/lab/strokes/bench-worker.js',import.meta.url),'utf8')).replace(/^import .*;$/gm,'');
- const calls=[],context=vm.createContext({BY_KEY:{},Float32Array,p:{sheet:{levelReady:async()=>calls.push('level'),readWords:async(name,bytes)=>{calls.push([name,bytes]);return Float32Array.of(0,.001,.0011,.2).buffer;}}}});
+ const calls=[],live={readRect:async rect=>{calls.push(rect);return Float32Array.of(0,.001,.0011,.2,9,9);}};
+ const context=vm.createContext({BY_KEY:{},Float32Array,g:{device:{},LiveSheet:{create:async()=>live}}});
  vm.runInContext(source,context);
- assert.equal(await vm.runInContext('gpuOps(p).standing({n:4})',context),3); // Float32 .001 rounds slightly above the JS threshold.
- assert.deepEqual(calls,['level',['W',16]]);
+ const ops=vm.runInContext('gpuOps(g)',context);await ops.attach({n:4},{});
+ assert.equal(await ops.standing({n:4,w:4,h:1}),3); // Float32 .001 rounds slightly above the JS threshold.
+ assert.equal(JSON.stringify(calls),"[[0,0,4,1]]");
 });

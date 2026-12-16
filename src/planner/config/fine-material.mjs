@@ -49,6 +49,7 @@ export function drawOnFineSheet(sheet, N, gestures, {w,h,edgeStrength,cache,...o
  * a hand's run of neighbouring strokes would otherwise pay on every stroke. The sheet is fixed once, by settle().
  */
 export function dryFootprint(sheet,max,o,opts,footprint){
+ if(sheet._gpu?.dryRect){sheet._gpu.dryRect(footprint);clearWetFootprint(sheet,footprint);return 0;}
  const [x0,y0,fw,fh]=footprint;
  for(let y=y0;y<y0+fh;y++)for(let x=x0;x<x0+fw;x++){
   const i=y*sheet.w+x;

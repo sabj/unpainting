@@ -56,11 +56,10 @@ export function pencilStroke(pencil, paper, G, path, { spacing = 0.5 } = {}) {
  *  pigment), where it moves and settles with the wash. Call between sheet steps. */
 export function wetGraphite(sheet, G, k, { rate = 0.03, dt = 0.1 } = {}) {
   const loose = G.loose; if (!loose) return;
-  if (sheet._gpu) sheet._gpu.syncAll(sheet);
+  if (sheet._gpu) throw new Error('wetGraphite works on a CPU sheet (the reference); nothing paints with it on the GPU');
   for (let i = 0; i < sheet.n; i++) {
     if (!sheet.M[i] || loose[i] <= 0 || sheet.W[i] < 0.02) continue;
     const q = Math.min(loose[i], G[i]) * Math.min(1, rate * dt * 10); // only graphite that is there can be picked up
     loose[i] -= q; G[i] -= q; sheet.G[k][i] += q;
   }
-  if (sheet._gpu) sheet._gpu.cpuWroteAll();
 }

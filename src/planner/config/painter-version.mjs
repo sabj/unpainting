@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 export const PAINTER_VERSION = 'V107';
 /** Simulation version for paper, water, pigment, brush and pen. Bump when src/physics behavior changes.
  * The initial value is documented in docs/versions.md. */
-export const SIM_VERSION = '105';
+export const SIM_VERSION = '106';
 /** Benchmark panel, rubric and image protocol. Bump for any change to judging. */
 export const JUDGE_VERSION = 'J1';
 export const JUDGE_RE = /^J[1-9]\d*$/;
