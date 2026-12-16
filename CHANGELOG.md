@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.1 (release candidate)
+
+Fixes found while finishing the 0.6 benchmark, checked colour studies, and a harness that reruns the whole grid.
+
+Engine
+- Masking fluid goes on after the opening drawing has set. Lifting it used to take the ink drawn over it, so lines came out hollow wherever the plan reserved paper.
+- A wet-into-wet stroke whose bed dried patchy before it landed is laid into a re-wetted bed. Cezanne's preparation used to stop there.
+
+Harness
+- A session writes only in its own folder and temp folder, and L1–L3 rounds see nothing of the home folder.
+- `run.json` records where every look and the final were painted, and each run gets a status before scoring: clean, budget stop, model failure, disqualified or machine failure.
+- `rebench.mjs` runs the full grid on cloud VMs and resumes from disk.
+- Remote painting outlasts a lapsed credential, a VM that briefly stops and an output of several gigabytes.
+- Remote painting works over SSH (`UNPAINT_VM_CLI=ssh`: RunPod, any cloud instance) or through a provider's own command line. `vm-sync.mjs` sets a VM up and checks it.
+- The L4b brief describes the real judging.
+
+Scoring
+- The scorer's headline is Quality, Process and Combined Elo against Auto (`bench/scorer/elo_ladder.py`). Machine failures are left out and listed.
+
+Inputs
+- A colour study must pass `study_check.py` before it is used, and `study_select.py` picks one per level so the three step apart in detail.
+
+To do
+- Rerun the full grid, every model at L1–L4, on one render backend.
+- Review three planner rules fitted to one picture each, and remove those that do not hold in general. Each changes what Auto paints, so rerun the benchmark after:
+  - the wet-reach guard: a wet-on-wet base wash within 14 mm of a narrow (under 20 mm) reserved light is laid dry (fitted to Mittens' chin);
+  - the warm stamp guard: an isolated saturated warm mark on a pale plane is rejected (fitted to White Ships' hawsehole);
+  - the pale-sky tint: a sky a few L* under the study's white is read as tint (`study-clusters.mjs`, fitted to Ender and Bonington).
+- `harness/choice.mjs` tells the models `formbrush` defaults to 17 mm inside faces; the planner applies no ceiling unless it is set. Correct the text or the planner.
+- The test fix on `main` removed nine tests 0.6.0 did not meet. Decide which of those behaviours to bring back.
+- `study_2` is weak at mid-scale value and form.
+- Drawing phases laid during the washes still go on over the masking fluid.
+
 ## 0.6.0 (2026-12-14)
 
 Cleaner washes, and the benchmark moves to Elo.

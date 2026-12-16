@@ -200,3 +200,10 @@ test('preparing levels 3 and 4 paints Auto\'s painting with its frames (they han
   const key = sets => preparedKey({ id: 'm', commit: 'abc', sets });
   assert.equal(key(preparedFilm(levelOf('L3'))), key([]));
 });
+
+test('agy\'s reads of its starting pictures are counted (it takes no picture with its prompt); codex\'s log cannot show one', async () => {
+  const { logReadCounts } = await import('./seen.mjs');
+  const files = ['inputs/source.png', 'inputs/study_2.png'];
+  assert.deepEqual(logReadCounts('agy', ['view_file /x/unpaint-session-a/inputs/source.png', 'ls', 'view_file /x/unpaint-session-a/inputs/source.png'], files), { 'inputs/source.png': 2, 'inputs/study_2.png': 0 });
+  assert.deepEqual(logReadCounts('codex', ['cat inputs/source.png'], files), { 'inputs/source.png': null, 'inputs/study_2.png': null });
+});

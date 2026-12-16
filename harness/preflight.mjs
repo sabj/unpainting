@@ -14,7 +14,7 @@ export function preflightTask(picture) {
 This is not a painting session. Do these three things in this folder, in this order, then stop:
 
 1. Open the picture \`${picture}\` and look at it. Write one line into \`seen.md\`, as \`${picture}: what the picture shows\` (a sentence of your own, twenty letters or more).
-2. Run \`./unpaint plan\` once (if it answers "still working", run \`./unpaint wait\` until it answers).
+2. Run \`./unpaint plan\` once and wait for its answer (if it is cut off before it answers, run \`./unpaint wait\`).
 3. Write the first line of that answer into the file \`${PREFLIGHT_FILE}\`.
 
 Nothing is painted and nothing is scored. Then say "done".

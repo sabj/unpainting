@@ -43,3 +43,18 @@ export function logReads(cli, commands, files) {
   }
   return out;
 }
+
+/**
+ * How often the command's own log shows each handed picture read by a file tool (a count; null where the log cannot
+ * show one: codex). agy takes no picture with its prompt (agy 1.5.30: its stream-json input takes text blocks only),
+ * so at L4 its starting pictures reach it only by these reads, and delivered-images.json records them.
+ */
+export function logReadCounts(cli, commands, files) {
+  const out = {};
+  for (const f of files) {
+    if (cli === 'codex') { out[f] = null; continue; }
+    const tool = (cli === 'claude' || cli === 'mlx') ? /^Read\s/ : /^(read_file|view_file|view_image|read_image)\s/;
+    out[f] = commands.filter(c => tool.test(c) && (c.includes(`/${f}`) || c.trim().endsWith(` ${f}`))).length;
+  }
+  return out;
+}

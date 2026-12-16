@@ -13,6 +13,7 @@ L1–L3 need `--work rounds`. L4 is the default open session. Sessions run on a 
 
 - `cli.mjs`: one session (`npm run paint`).
 - `run-benchmark.mjs`: every model × picture × level at once.
+- `rebench.mjs`: the full grid on cloud render VMs, resumable. `rebench-preflight.mjs` checks every picture first.
 - `authors.json`: the models and the CLI that runs each.
 - `*BRIEF.md`, `SESSION-README.md`: what the model reads, painting tips included. Don't edit them between benchmark runs.
 
@@ -32,6 +33,7 @@ npm run fetch-inputs                                   # the prepared pictures i
 export UNPAINT_VM_CLI=ssh UNPAINT_VM_ID=root@203.0.113.7
 node harness/vm-sync.mjs $UNPAINT_VM_ID --set core     # code, preparation files and a check
 npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --out work/astra-L4
+node harness/rebench.mjs --vms root@203.0.113.7,root@203.0.113.8 --out work/rebench   # the full grid
 ```
 
 Start the VM as root from an image with PyTorch and CUDA, with `NVIDIA_DRIVER_CAPABILITIES=all` in its environment. `vm-sync.mjs` installs what else it needs (`vm-setup.sh`) and fails unless the VM has this checkout's `src/` tree and WebGPU reports the NVIDIA GPU. Sync again after any commit that changes `src/`. The checkout goes to `/root/unpainting`; `UNPAINT_VM_REPO` moves it.
@@ -47,4 +49,4 @@ A run with a provider's command line can outlive the credential it started with.
 - The harness reads the file before each VM call, uses its values for that call alone, and never logs a value.
 - Delete the file when the run ends.
 
-With no file, a run whose credential lapses waits up to 4 h and then fails that painting.
+With no file, a run whose credential lapses waits up to 4 h and then fails that painting as a machine failure; the rebench moves it aside and paints it again.

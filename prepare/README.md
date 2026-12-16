@@ -13,7 +13,17 @@ What a picture needs before Auto or a model can paint it.
 | the drawing as vector strokes, in mm of the sheet | `vectors.sh`, then `vision/tag-medium.py` |
 | the record in `SUBJECTS.json`, every file pinned by sha256 | `register.py` |
 
-The studies go from broad to fine: `study_1` big shapes, `study_2` shadow masses, `study_3` smaller forms and accents. Prompts are in `prompts/`.
+The studies go from broad to fine: `study_1` the block-in, `study_2` soft washes of the main masses, `study_3` the fine study. Prompts are in `prompts/`.
+
+The image model keeps almost all of a picture's detail whatever the prompt says, so `study_2` and `study_3` can be made from a source simplified first (`study_pre.py`).
+
+A study must pass `study_check.py` before it is used. Against its source, its darks must not be washed out or crushed, its colour masses must keep their hue and chroma, and it must not add dark patches, white holes or hard edges. `study_select.py` then takes one passing candidate per level so that the three rise in measured detail.
+
+```sh
+$UNPAINT_PREP_PYTHON prepare/study_check.py studio/img/ID.jpg studies/ID-study_2.png study_2   # exit 1 = rejected
+$UNPAINT_PREP_PYTHON prepare/study_select.py subjects.json studies/candidates out --seeds 42,7,11,1,2,3
+$UNPAINT_PREP_PYTHON prepare/study_registry.py adopt <prep>/SUBJECTS.json out/selection.json <new-prep>
+```
 
 ## Settings
 
@@ -28,7 +38,7 @@ The studies go from broad to fine: `study_1` big shapes, `study_2` shadow masses
 
 ## The image model
 
-Qwen-Image-Edit 2511, 8-bit (`mlx-community/qwen-image-edit-2511-8bit`, run by `mflux`), with the Lightning 8-step LoRA: 8 steps, guidance 1. It peaks at about 54 GB of memory. The same seed gives slightly different pixels on another machine.
+Qwen-Image-Edit 2511, 8-bit (`mlx-community/qwen-image-edit-2511-8bit`, run by `mflux`), with the Lightning 8-step LoRA: 8 steps, guidance 1. It peaks at about 54 GB of memory. On a cloud GPU, `study_model_cloud.py` runs the same model in bf16 with diffusers (5 to 10 s a study on an H100). The same seed gives slightly different pixels on another machine.
 
 Not enough memory? Paint the pictures that ship, which come with their studies.
 

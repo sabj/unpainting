@@ -59,10 +59,14 @@ test('nothing here guesses where the preparation folder is, and no script carrie
 
 test('the five prompts the studies, lay-in and ink line were made with are in the repository', () => {
   for (const p of ['study_1', 'study_2', 'study_3', 'l1', 'e6']) assert.ok(fs.readFileSync(path.join(HERE, 'prompts', `${p}.txt`), 'utf8').trim().length > 200, p);
-  const r = py('import study_model as m; print(m.size_for(3451, 2363, 1), m.size_for(896, 1200, 1), len(m.prompt_of("study_1")))');
-  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /^\(1568, 1072, 3451, 2363\) \(896, 1200, 896, 1200\) \d+/);
+  const r = py('import study_model as m; print(m.size_for(3451, 2363, 1), m.size_for(896, 1200, 1), m.size_for(3451, 2363, 1, m.LINE_AREA), len(m.prompt_of("study_1")))');
+  // a colour study is made at no more than 1024 x 1024 of area (larger canvases come out stair-stepped); line prompts keep 1.7 MP
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /^\(1232, 832, 3451, 2363\) \(880, 1184, 896, 1200\) \(1568, 1072, 3451, 2363\) \d+/);
   const bad = spawnSync('python3', ['-B', path.join(HERE, 'study_model.py'), 'a|b|nope|1|42'], { encoding: 'utf8' });
-  assert.notEqual(bad.status, 0); assert.match(bad.stderr, /prompt 'nope' is none of study_1, study_2, study_3, l1, e6/);
+  assert.notEqual(bad.status, 0); assert.match(bad.stderr, /prompt 'nope' is none of study_1, study_2, study_3, study_middle, study_glaze, study_faithful, l1, e6, study_2_b4/);
+  // a recipe (study_pre.RECIPES) is its prompt given a simplified source
+  const rc = py('import study_model as m, study_pre as p; print(m.prompt_of("study_middle_ms30") == m.prompt_of("study_middle"), p.RECIPES["study_middle_ms30"][1])');
+  assert.equal(rc.status, 0, rc.stderr); assert.match(rc.stdout, /^True \[\['meanshift', 30, 36\], \['blur', 1\.5\]\]/);
 });
 
 test('the inputs manifest lists every file with its checksum and its seed; a changed, missing or unprepared input is a fault', () => {
@@ -175,7 +179,7 @@ test('seedchoice.py preserves prior choice on incomplete seed sets without KeyEr
     best.studies = {};
     for (const [i, [level, file]] of Object.entries(best.files).entries()) {
       fs.writeFileSync(path.join(dir, file), level);
-      best.studies[level] = { detail: (i + 1) / 4, sha256: crypto.createHash('sha256').update(level).digest('hex') };
+      best.studies[level] = { detail: (i + 1) / 4, sha256: crypto.createHash('sha256').update(level).digest('hex'), check: { ok: true } };
     }
     fs.writeFileSync(path.join(dir, 'segaudit', 'pick.json'), JSON.stringify(pick));
     const r = spawnSync('python3', ['-B', path.join(HERE, 'seedchoice.py')], { cwd: HERE, encoding: 'utf8', env: { ...process.env, UNPAINT_PREP: dir, PYTHONDONTWRITEBYTECODE: '1' } });
@@ -249,4 +253,52 @@ test('choose_layin.py rejects obsolete --strip and unknown kind arguments instea
       assert.doesNotMatch(r.stderr + r.stdout, /no candidates/, `must reject bad args before searching inkprep candidates (${JSON.stringify(badArgs)})`);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('study_check.py passes a faithful middle study and rejects the 0.6 failure kinds (blotches, washed-out darks, hard-edged blobs), near-copies, stair-stepped fills and ladders that do not step', (t) => {
+  const PY = process.env.UNPAINT_PREP_PYTHON ?? path.join(ROOT, '.venv-seg/bin/python');
+  if (spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status !== 0) return t.skip('no preparation Python');
+  const r = spawnSync(PY, ['-B', '-c', `
+import json, tempfile, os, numpy as np
+from PIL import Image
+from scipy import ndimage
+from study_check import check, set_fails
+rng = np.random.default_rng(0); d = tempfile.mkdtemp()
+y, x = np.mgrid[0:512, 0:640] / 512.0
+base = np.stack([200 - 120 * x * y, 160 - 90 * y, 120 - 60 * x], -1)          # smooth warm gradient with darks lower right
+src = np.clip(base + ndimage.gaussian_filter(rng.normal(0, 6, base.shape), (1, 1, 0)), 0, 255)
+def save(a, n): p = os.path.join(d, n); Image.fromarray(np.clip(a, 0, 255).astype('uint8')).save(p); return p
+S = save(src, 'src.png')
+studies = {'faithful': ndimage.gaussian_filter(src, (2, 2, 0))}                  # a middle step: about 40% of the source's detail, 69% of its mid-scale
+b = studies['faithful'].copy(); b[300:380, 100:180] -= 70; studies['blotch'] = b
+studies['washed'] = 255 - (255 - studies['faithful']) * 0.45
+h = studies['faithful'].copy(); h[40:200, 300:520] = h[40:200, 300:520].mean((0, 1)) - 25; studies['blob'] = h
+studies['copy'] = ndimage.gaussian_filter(src, (0.5, 0.5, 0))                   # the source again: no simplification
+q = np.round(studies['faithful'] / 24) * 24                                   # flat fills of a few values ...
+studies['stairs'] = np.kron(q[::3, ::3], np.ones((3, 3, 1)))[:512, :640]        # ... whose oblique rims are 3 px stair-steps
+out = {k: check(S, save(v, k + '.png'), 'study_2') for k, v in studies.items()}
+out['copy3'] = check(S, save(studies['copy'], 'copy.png'), 'study_3')
+L = lambda dist, detail, fine, mid=None: dict(dist=dist, detail=detail, fineKeep=fine, **({} if mid is None else {'mid': mid}))
+good = {'study_1': L(25, 50, 0.3), 'study_2': L(14, 62, 0.45), 'study_3': L(10, 80, 0.65)}
+out['set'] = [set_fails(good),
+              set_fails({**good, 'study_2': L(10.5, 78, 0.6)}),                            # study_2 next to study_3 (0.6.1 pass 2)
+              set_fails({**good, 'study_1': L(13, 50, 0.3)}),                              # a block-in closer to the source than study_2
+              set_fails({**good, 'study_2': L(14, 62, 0.45, 80), 'study_3': L(10, 80, 0.65, 85)})]   # study_2 next to study_3 at mid scale
+print(json.dumps(out))`], { cwd: HERE, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout);
+  assert.equal(got.faithful.ok, true, JSON.stringify(got.faithful));
+  assert.ok(got.blotch.fails.some(f => f.startsWith('falseDark')), JSON.stringify(got.blotch));
+  assert.ok(got.washed.fails.some(f => /darkKeep|chroma/.test(f)), JSON.stringify(got.washed));
+  assert.ok(got.blob.fails.some(f => /hardEdges|falseDark/.test(f)), JSON.stringify(got.blob));
+  // 0.6.1 (second pass): a middle study that is the source again, and one made of stair-stepped flat fills, are rejected
+  assert.ok(got.copy.fails.some(f => f.startsWith('fineKeep')), JSON.stringify(got.copy));
+  assert.ok(got.stairs.fails.some(f => f.startsWith('blocky')), JSON.stringify(got.stairs));
+  assert.ok(!got.faithful.fails.some(f => /blocky|fineKeep/.test(f)), JSON.stringify(got.faithful));
+  // 0.6.1 (third pass): a near-copy fails the fine study's detail band, and a set whose rungs don't step apart fails
+  assert.ok(got.copy3.fails.some(f => f.startsWith('detail')) && got.copy3.fails.some(f => f.startsWith('mid')), JSON.stringify(got.copy3));
+  assert.deepEqual(got.set[0], []);
+  assert.ok(got.set[1].some(f => /study_2 detail/.test(f)), JSON.stringify(got.set[1]));
+  assert.ok(got.set[2].some(f => /study_1 dist/.test(f)), JSON.stringify(got.set[2]));
+  assert.ok(got.set[3].some(f => /study_2 mid/.test(f)), JSON.stringify(got.set[3]));
 });

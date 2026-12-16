@@ -10,7 +10,7 @@ R = prep_root()
 HERE = os.path.dirname(os.path.abspath(__file__))
 M = json.load(open(os.environ.get('SUBJECTS_JSON') or R + '/SUBJECTS.json'))   # SUBJECTS_JSON: a candidate manifest, before a repin
 STACK = tuple(zip(LEVELS, (6, 4, 2)))
-SEEDS = ('42', '7', '11')
+SEEDS = tuple(os.environ.get('STUDY_SEEDS', '42 7 11').split())   # studies.sh makes the same seeds
 
 def subjects():
     out = []

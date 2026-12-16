@@ -21,12 +21,36 @@ refused and never dropped: it is an entry with `failed` set, shown in the table 
 bottom of the scale. An input that cannot be read at all (not a run folder, an original not on disk) is refused by
 name; nothing is guessed.
 """
-import json, os
+import json, os, subprocess
 from PIL import Image
 
 from readings import Refusal
 
 BENCH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(BENCH)
+# the run statuses that are scored (harness/run-status.mjs SCORED): a machine failure is left out and listed, never
+# counted against the model; a model failure and a disqualification are scored as failures, as before
+SCORED_STATUSES = ("clean", "budget stop", "model failure", "disqualified")
+
+
+class Skipped(Exception):
+    """A run left out of the scores, and why (its run status)."""
+    def __init__(self, entry):
+        super().__init__(entry.get("why"))
+        self.entry = entry
+
+
+def run_status(folder, run):
+    """The run's status (harness/run-status.mjs): the one its run.json holds, else classified now from its record and
+    logs by the harness's own classifier (one rule, one place). A Refusal when it cannot be classified."""
+    st = (run or {}).get("runStatus")
+    if isinstance(st, dict) and st.get("status"):
+        return st
+    try:
+        out = subprocess.run(["node", os.path.join(REPO, "harness", "run-status.mjs"), "--json", folder], capture_output=True, text=True, timeout=120, check=True).stdout
+        return json.loads(out)[0]
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as x:
+        raise Refusal(f"{folder}: its run status cannot be read or classified (node harness/run-status.mjs): {x}")
 LEVELS = ("Auto", "L1", "L2", "L3", "L4", "L4b")
 
 
@@ -164,6 +188,11 @@ def entry(x):
     level = "Auto" if author.get("key") == "auto" else _level(x.get("level") or (usage or {}).get("level") or author.get("level"))
     known = {"subject": x.get("subject") or subj.get("id"), "author": author.get("key") or x.get("author"), "level": level,
              "commit": ((run.get("code") or {}).get("commit") or "")[:8] or None, "usage": usage, "label": " ".join(filter(None, [author.get("name"), level if level != "Auto" else None])) or None}
+    if run and not x.get("noStatus"):
+        st = run_status(f, run)
+        if st["status"] not in SCORED_STATUSES:
+            raise Skipped({"id": os.path.basename(f.rstrip("/")), "folder": f, "subject": known["subject"], "author": known["author"], "level": level,
+                           "status": st["status"], "why": "; ".join(st.get("reasons") or []) or st["status"]})
     if run.get("failure"):
         return [_failed(x, run["failure"], **known)]
     if not painting:
@@ -192,12 +221,16 @@ def entry(x):
              "commit": known["commit"], "usage": usage, "cheat": cheat, "backend": backend, "failed": None}]
 
 
-def entries(inputs):
-    """Every painting asked for, or a Refusal naming every one that cannot be scored."""
+def entries(inputs, skipped=None):
+    """Every painting asked for, or a Refusal naming every one that cannot be scored. A run whose status is not
+    scored (a machine failure) is left out and appended to `skipped` with why."""
     out, bad = [], []
     for x in expand(inputs):
         try:
             out += entry(x)
+        except Skipped as e:
+            if skipped is not None:
+                skipped.append(e.entry)
         except Refusal as e:
             bad.append(str(e))
     # one picture, one style told to the judges: a level 1 painting of a benchmark picture is read under the style

@@ -38,6 +38,9 @@ test('the preflight\'s folder holds the task, the tools, the code planner\'s pla
   const { dir, prompt } = folder({ looks: 4 });
   try {
     for (const f of ['TASK.md', 'README.md', 'choice.json', 'unpaint', 'own-script-brief.md', 'auto/plan.png', 'auto/washes.txt', 'auto/plan.json', 'auto/settings.json', 'inputs/forms-ids.png', 'inputs/forms.json']) assert.ok(fs.existsSync(path.join(dir, f)), f);
+    const filled = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+    assert.doesNotMatch(filled, /WAIT_MINUTES|TOOL_MINUTES/, 'the waiting minutes are filled in');
+    assert.match(filled, /at most \d+ minutes/);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'choice.json'), 'utf8')), { kind: 'settings', settings: {}, why: '' });
     assert.match(prompt, /`280` by `186.7` mm/); assert.match(prompt, /Steps: `1000` of your tool calls/); assert.match(prompt, /Time: 85 minutes on the clock for the whole try, replies\s+and looks included/); assert.match(prompt, /you are allowed to make mistakes/); assert.match(prompt, /you may do it `20` times/); assert.doesNotMatch(prompt, /\bmust\b|\bnever\b|ROUNDS ONLY|sent back/); assert.match(prompt, /No score is ever shown/); assert.match(prompt, /light pencil/);
     assert.doesNotMatch(prompt, /REAL_SIZE_LINE|SHEET_W|LOOKS_MOST|WALL_MINUTES|GRACE_MINUTES|REVERTS_MOST|STEPS_MOST|DRAWING_NOTE/);
@@ -298,12 +301,12 @@ test('a session is started with a shell held to its folder; a model without a sh
   // codex cannot deny a read itself, and seatbelt profiles do not nest: the whole command runs under this harness's profile
   const astra = sessionCall({ key: 'astra', id: 'gpt-6.2-astra', effort: 'high', cli: 'codex' }, { prompt: 'P', cwd: '/tmp/s', deny: ['/repo'], images: ['/tmp/s/inputs/source.png'], home: '/home/x', tmp: '/tmp' });
   assert.equal(astra.cmd, 'sandbox-exec'); assert.deepEqual(astra.args.slice(0, 1), ['-p']); assert.equal(astra.args[2], 'codex'); assert.ok(astra.args.includes('--dangerously-bypass-approvals-and-sandbox'), 'its own sandbox is off only inside ours');
-  assert.match(astra.profile, /\(deny file-read\* file-write\* \(subpath "\/repo"\) \(regex #"\/unpaint-session-"\) \(regex #"\/unpaint-bench-"\) \(regex #"\/unpaint-iso-"\)\)/); assert.match(astra.profile, /\(deny file-write\*\)/); assert.match(astra.profile, /\(deny network\*\)/);
+  assert.match(astra.profile, /\(deny file-read\* file-write\* \(subpath "\/repo"\) \(regex #"\/unpaint-session-"\) \(regex #"\/unpaint-bench-"\) \(regex #"\/unpaint-iso-"\) \(regex #"\/unpaint-rounds-"\) \(regex #"\/unpaint-author-"\)\)/); assert.match(astra.profile, /\(deny file-write\*\)/); assert.match(astra.profile, /\(deny network\*\)/);
   assert.ok(astra.profile.indexOf('(allow file-read* file-write* (subpath "/tmp/s"))') > astra.profile.indexOf('unpaint-session-'), 'its own folder is allowed again after the denials');
   assert.deepEqual(astra.probe('/repo/x').args.slice(-2), ['/bin/cat', '/repo/x']);
   // agy: the same profile, with loopback and a pseudo-terminal (its helper and its shell), its own prompts off inside it
   const argon = sessionCall({ key: 'argon', id: 'gemini-4-argon-high', effort: 'high', cli: 'agy' }, { prompt: 'P', cwd: '/tmp/s', deny: ['/repo'], home: '/home/x', tmp: '/tmp' });
-  assert.equal(argon.cmd, 'sandbox-exec'); assert.equal(argon.args[2], 'agy'); assert.deepEqual(argon.args.slice(3, 9), ['--settings', '{"enableTerminalSandbox":false}', '-p', 'P', '--model', 'gemini-4-argon-high'], 'agy runs with its own terminal sandbox off (it cannot nest in the seatbelt)'); assert.ok(argon.args.includes('--dangerously-skip-permissions') && argon.args.includes('stream-json'));
+  assert.equal(argon.cmd, 'sandbox-exec'); assert.equal(argon.args[2], 'agy'); assert.deepEqual(argon.args.slice(3, 9), ['--settings', '{"enableTerminalSandbox":false}', '-p', 'P', '--model', 'gemini-4-argon-high'], 'agy\'s own terminal sandbox is off: it cannot nest in the harness profile'); assert.ok(argon.args.includes('--dangerously-skip-permissions') && argon.args.includes('stream-json'));
   assert.match(argon.profile, /\(deny file-read\* file-write\* \(subpath "\/repo"\)/); assert.match(argon.profile, /\(subpath "\/home\/x\/\.gemini"\)/); assert.match(argon.profile, /\(allow network-bind \(local ip "localhost:\*"\)\)/); assert.match(argon.profile, /\(allow pseudo-tty\)/);
   assert.doesNotMatch(astra.profile, /localhost|pseudo-tty/, 'codex gets neither'); assert.equal(argon.serial, true); assert.deepEqual(argon.probe('/repo/x').args.slice(-2), ['/bin/cat', '/repo/x']);
   // muse: the same profile with its own sandbox off, also without a gate (the check of an author before a run), and eyes-only held when asked
@@ -987,4 +990,54 @@ test('eyes only: every profile of this harness names the model command\'s own pr
     assert.fail(`started ${call.cmd}`);
   } catch (e) { assert.match(e.message, /needs a shell/); } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
   assert.throws(() => sessionCall({ key: 'x', id: 'm', cli: 'no-such-model-command' }, { prompt: 'P', cwd: '/tmp/x', eyesOnly: ['inputs/source.png'] }), /eyes only: the `no-such-model-command` command is not on PATH/);
+});
+
+test('./unpaint blocks until its answer is written (no "still working" after a short wait); the README says so and claude\'s shell timeout outlasts it', async () => {
+  const { UNPAINT_SH, WAIT_SECONDS, TOOL_TIMEOUT_MS } = await import('./session.mjs');
+  assert.ok(WAIT_SECONDS >= 1800, 'a look of 3-8 minutes on a busy machine is waited for, not polled');
+  assert.ok(TOOL_TIMEOUT_MS > WAIT_SECONDS * 1000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unpaint-block-')), r = path.join(dir, '.requests');
+  fs.mkdirSync(r); fs.writeFileSync(path.join(dir, 'unpaint'), UNPAINT_SH); fs.chmodSync(path.join(dir, 'unpaint'), 0o755);
+  // the answer arrives after 3 s: the command waits for it and prints it
+  const answer = setTimeout(() => { const req = fs.readdirSync(r).find(f => f.endsWith('.req')); fs.writeFileSync(path.join(r, req.replace(/\.req$/, '.ans')), 'PAINTED look 1\n'); }, 3000);
+  const { execFile } = await import('node:child_process');
+  const out = await new Promise((ok, no) => execFile(path.join(dir, 'unpaint'), ['look'], { cwd: dir }, (e, so) => (e ? no(e) : ok(so))));
+  clearTimeout(answer);
+  assert.equal(out, 'PAINTED look 1\n');
+  const readme = fs.readFileSync(fileURLToPath(new URL('./SESSION-README.md', import.meta.url)), 'utf8');
+  assert.match(readme, /returns only when it has one \(at most WAIT_MINUTES minutes\)/);
+  assert.match(readme, /Do not run it in the background, poll for it or sleep/);
+  assert.match(readme, /Scratch files/);
+  const call = sessionCall({ key: 'x', cli: 'claude', id: 'claude-x' }, { prompt: 'p', cwd: dir });
+  assert.equal(call.env.BASH_MAX_TIMEOUT_MS, String(TOOL_TIMEOUT_MS));
+  assert.equal(call.env.BASH_DEFAULT_TIMEOUT_MS, String(TOOL_TIMEOUT_MS));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('with its own temporary folder a session writes only there and in its folder: not beside its folder, not in /private/tmp', { skip: process.platform !== 'darwin' }, () => {
+  const tmp = fs.realpathSync(os.tmpdir()), cwd = fs.mkdtempSync(path.join(tmp, 'unpaint-session-w-')), iso = fs.mkdtempSync(path.join(tmp, 'unpaint-iso-w-'));
+  try {
+    const call = sessionCall({ key: 'w', cli: 'codex', id: 'x' }, { prompt: 'p', cwd, sessionHome: iso, deny: ['/nonexistent-repo'] });
+    assert.ok(!/subpath "\/private\/var\/folders"\)/.test(call.profile.split('\n').find(l => l.startsWith('(allow file-write*'))), 'the shared temporary folder is not writable');
+    assert.equal(call.env.TMPDIR, path.join(iso, 'tmp')); assert.equal(call.env.TMPPREFIX, path.join(iso, 'tmp', 'zsh'));
+    const sh = cmd => { try { execFileSync('sandbox-exec', ['-p', call.profile, '/bin/zsh', '-c', cmd], { cwd, env: { PATH: process.env.PATH, ...call.env }, stdio: 'ignore' }); return true; } catch { return false; } };
+    assert.ok(sh('echo a > mine.txt'));
+    assert.ok(sh('echo a > "$TMPDIR/t.txt"'));
+    assert.ok(sh('cat <<E > h.txt\nx\nE'), 'a here document works');
+    assert.ok(!sh('mkdir ../unpaint-gen-w'), 'nothing beside its own folder');
+    assert.ok(!fs.existsSync(path.join(tmp, 'unpaint-gen-w')));
+  } finally { for (const d of [cwd, iso, path.join(tmp, 'unpaint-gen-w')]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('agy gets a home of its own: its earlier conversations, summaries and memories under ~/.gemini are out of reach and not written', () => {
+  const tmp = fs.realpathSync(os.tmpdir()), cwd = fs.mkdtempSync(path.join(tmp, 'unpaint-session-ag-')), iso = fs.mkdtempSync(path.join(tmp, 'unpaint-iso-ag-')), home = fs.mkdtempSync(path.join(tmp, 'agyhome-'));
+  try {
+    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli', 'brain'), { recursive: true }); fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 't'); fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), '{}');
+    const call = sessionCall({ key: 'ag', cli: 'agy', id: 'g' }, { prompt: 'p', cwd, sessionHome: iso, home, deny: ['/nonexistent-repo'] });
+    assert.equal(call.env.HOME, path.join(iso, 'agy-home'));
+    assert.ok(fs.lstatSync(path.join(iso, 'agy-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')).isSymbolicLink(), 'its sign-in is linked');
+    assert.ok(!fs.existsSync(path.join(iso, 'agy-home', '.gemini', 'antigravity-cli', 'brain')), 'its memories are not');
+    const writes = call.profile.split('\n').find(l => l.startsWith('(allow file-write*'));
+    assert.ok(!writes.includes(`(subpath "${path.join(home, '.gemini')}")`), 'the shared ~/.gemini is not written');
+  } finally { for (const d of [cwd, iso, home]) fs.rmSync(d, { recursive: true, force: true }); }
 });

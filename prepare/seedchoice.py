@@ -46,9 +46,11 @@ def publish(root, pick_file):
                 shutil.copyfile(root / chosen, temp)
                 if hashlib.sha256(temp.read_bytes()).hexdigest() != result['sha256']:
                     raise ValueError(f'{name}: {chosen} changed after scoring')
+                if not result.get('check', {}).get('ok'):   # pick.py runs study_check.py on every study it scores
+                    raise ValueError(f'{name}: {chosen} has no passing acceptance check (study_check.py) in the pick')
                 copies.append((temp, root / destination))
                 files[level] = destination
-                studies[level] = dict(detail=result['detail'], sha256=result['sha256'], chosenFrom=chosen)
+                studies[level] = dict(detail=result['detail'], sha256=result['sha256'], chosenFrom=chosen, check=result['check'])
             choices[name] = dict(seed=seed, final=final, why=why, promptSet=variant, id=pick['id'], inputId=iid,
                                  files=files, studies=studies, seedsOnDisk=seeds, detailMeasure=MEASURE)
             print(f'{name}: seed {seed}, {variant}, final={final}')

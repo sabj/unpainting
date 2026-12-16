@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from pick_subjects import R, SUBJ, SEEDS, study
 from study_levels import LEVELS, flat_share, detail_of
+from study_check import check as CHECK, set_fails as SET_FAILS
 from subjects_lib import sha256
 # Seams (23 Nov 2026): a study with white outlines round its shapes, or a bare paper border round the sheet, is charged for what it has more of
 # than the picture: prepare/vision/study-seams.py (its header gives the measure and the weights). Added to each study's penalty.
@@ -94,16 +95,23 @@ if __name__ == '__main__':
                 if any(os.path.exists(f) for f in fs.values()): sets[key] = {'incomplete': [k for k, f in fs.items() if not os.path.exists(f)]}
                 continue
             detail = {path: detail_of(path) for path in fs.values()}
-            ranked = sorted(fs.values(), key=detail.__getitem__)
-            if len(set(detail.values())) != len(LEVELS):
-                sets[key] = {'rejected': 'two study levels have equal measured detail'}
+            # 0.6.1: each file keeps the level its prompt made. Before, the three files were re-labelled by measured detail,
+            # which is how three block-in variants became 0.6's study_1/2/3; a set that does not rise in detail is rejected.
+            if not all(detail[fs[a]] < detail[fs[b]] for a, b in zip(LEVELS, LEVELS[1:])):
+                sets[key] = {'rejected': 'the study levels do not rise in measured detail'}
                 continue
-            fs = dict(zip(LEVELS, ranked))
+            checks = {k: CHECK(sj['image'], f, k) for k, f in fs.items()}
+            failed = {k: r['fails'] for k, r in checks.items() if not r['ok']}
+            if not failed and SET_FAILS({k: r['metrics'] for k, r in checks.items()}):
+                failed = {'set': SET_FAILS({k: r['metrics'] for k, r in checks.items()})}
+            if failed:   # the acceptance check (study_check.py): a study that changes values or hues or adds marks is never used
+                sets[key] = {'rejected': 'acceptance check: ' + '; '.join(f"{k} {', '.join(v)}" for k, v in failed.items())}
+                continue
             per = {k: score(prep(Image.open(f), W, H, sig), P, prep(Image.open(f), W, H, sig2), Pf, value_stats(Image.open(f), W, H), Pv) for k, f in fs.items()}
             warnings = [f'{k} low chroma' for k, v in per.items() if k == 'study_1' and min(v.get('chromaMean', 1), v.get('chromaP90', 1)) < CHROMA_MIN]
             for k_, f_ in fs.items():
                 sm_ = SEAMS.measure(Image.open(f_)); pen_ = SEAMS.penalty(sm_, PM)
-                per[k_].update(detail=detail[f_], sha256=sha256(f_), seamLength=sm_['seamLength'], borderShare=sm_['borderShare'], seamPenalty=pen_); per[k_]['penalty'] = round(per[k_]['penalty'] + pen_, 2)
+                per[k_].update(check=dict(ok=True, metrics=checks[k_]['metrics']), detail=detail[f_], sha256=sha256(f_), seamLength=sm_['seamLength'], borderShare=sm_['borderShare'], seamPenalty=pen_); per[k_]['penalty'] = round(per[k_]['penalty'] + pen_, 2)
             v3 = per['study_1']
             if v3['valueDiff'] > VALUE_MAX or not (PAINTED_RANGE[0] <= v3['paintedRatio'] <= PAINTED_RANGE[1]):
                 warnings.append('study_1 values off the picture (quantile difference %.1f L*, painted ratio %.2f)' % (v3['valueDiff'], v3['paintedRatio']))

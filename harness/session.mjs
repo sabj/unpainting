@@ -60,8 +60,15 @@ export const DEFAULT_WALL_MINUTES = 360, DEFAULT_GRACE_MINUTES = 10;
  * Past it the session is asked to hand in, and STEP_GRACE steps later it is ended.
  */
 export const DEFAULT_STEPS = 1000, STEP_GRACE = 50;
-/** Seconds ./unpaint waits before it says "still working" (300s eliminates ~90% of wait-polling turns on local & cloud GPU; override via UNPAINT_WAIT_SECONDS). */
-const WAIT_SECONDS = Math.max(50, Number(process.env.UNPAINT_WAIT_SECONDS) || 300);
+/**
+ * Seconds ./unpaint blocks for its answer before it gives up waiting (override via UNPAINT_WAIT_SECONDS). A look is a
+ * painting of 3 to 8 minutes, longer on a busy machine: the command blocks until it is painted, so a model never polls
+ * (0.6 had it return "still working" after 300s and the models spent 25-110 polling turns a L4 painting). Past this the
+ * command says so and `./unpaint wait` takes up the wait. The wait is never the model's time (sessionServer measures it).
+ */
+export const WAIT_SECONDS = Math.max(50, Number(process.env.UNPAINT_WAIT_SECONDS) || 2700);
+/** The shell-tool timeout a command line is started with (ms): longer than ./unpaint's own wait, so the command answers first. */
+export const TOOL_TIMEOUT_MS = (WAIT_SECONDS + 300) * 1000;
 
 /** The most a file of the session's folder may hold when this side reads it (bytes). */
 const MOST_READ = 4 << 20;
@@ -108,7 +115,7 @@ case "\${1:-}" in
 esac
 i=0
 while [ ! -f "$r/$id.ans" ]; do
-  i=$((i+1)); if [ "$i" -gt ${WAIT_SECONDS} ]; then echo "still working. Run: ./unpaint wait   (waiting is not counted in your time)"; exit 0; fi
+  i=$((i+1)); if [ "$i" -gt ${WAIT_SECONDS} ]; then echo "still working after ${Math.round(WAIT_SECONDS / 60)} minutes (the machine is busy). Run: ./unpaint wait   (waiting is not counted in your time)"; exit 0; fi
   sleep 1
 done
 cat "$r/$id.ans"
@@ -158,7 +165,7 @@ export function writeSession({ dir, packet, sheet, realSize = null, medium, code
   else if (plannerTools) dirs.unshift(PLANNER_DIR);
   for (const d of dirs) mk(d);
   const put = (f, text) => fs.writeFileSync(path.join(dir, f), text);
-  const ink = /^ink/.test(medium), optIn = preparedDrawing === 'opt-in', v = { TOOLS_NOTE: tools, STEPS_MOST: steps, 'REAL_SIZE_LINE\n': realSizeLine(realSize, sheet) ? `${realSizeLine(realSize, sheet)}\n` : '', SHEET_W: sheet.widthMm, SHEET_H: sheet.heightMm, WALL_MINUTES: wallMinutes, GRACE_MINUTES: graceMinutes, LOOKS_MOST: looks, REVERTS_MOST: reverts, SHOW_COST: SHOW_ORIGINAL_COST,
+  const ink = /^ink/.test(medium), optIn = preparedDrawing === 'opt-in', v = { TOOLS_NOTE: tools, STEPS_MOST: steps, 'REAL_SIZE_LINE\n': realSizeLine(realSize, sheet) ? `${realSizeLine(realSize, sheet)}\n` : '', SHEET_W: sheet.widthMm, SHEET_H: sheet.heightMm, WALL_MINUTES: wallMinutes, GRACE_MINUTES: graceMinutes, LOOKS_MOST: looks, REVERTS_MOST: reverts, SHOW_COST: SHOW_ORIGINAL_COST, WAIT_MINUTES: Math.round(WAIT_SECONDS / 60), TOOL_MINUTES: Math.round(TOOL_TIMEOUT_MS / 60000),
     DRAWING_NOTE: optIn
       ? `The prepared ${ink ? 'ink' : 'light pencil'} drawing is optional and OFF by default (the sheet starts blank). Set \`"medium": "${ink ? 'pen' : 'pencil'}"\` in \`choice.json\` (or select specific prepared lines in \`"lines"\`) only if you choose to lay it; otherwise the brush makes the shapes on clean paper.`
       : ink ? 'As prepared, the drawing is waterproof ink laid before the washes; it carries the form and the washes go over it. It is offered, not required: laying no drawing (`"medium": "none"` in `choice.json`) is a normal choice, and then the brush makes the shapes on clean paper.' : 'As prepared, the drawing is light pencil laid before the washes; it only places the forms, and the paint carries form, value and edge. It is offered, not required: laying no drawing (`"medium": "none"` in `choice.json`) is a normal choice, and then the brush makes the shapes on clean paper.',
@@ -604,6 +611,11 @@ export function cleanEnv(env = process.env) {
 }
 
 const q = s => `"${String(s).replace(/[\\"]/g, '\\$&')}"`;
+/** The user's own cache folder (macOS: DARWIN_USER_CACHE_DIR, beside the temporary folder), as a list: none elsewhere. */
+export function userCacheDir() {
+  if (process.platform !== 'darwin') return [];
+  try { const d = execFileSync('/usr/bin/getconf', ['DARWIN_USER_CACHE_DIR'], { encoding: 'utf8' }).trim(); return d ? [fs.realpathSync(d)] : []; } catch { return []; }
+}
 /**
  * zsh writes a here document to a temporary file named by its TMPPREFIX (/tmp/zshXXXXXX), not under TMPDIR: a session
  * whose temporary folder is its own (isolated) cannot write /private/tmp, and every `cat <<EOF` in its shell fails with
@@ -622,8 +634,8 @@ export function seatbelt({ deny, write, cwd, ownDirs = [], local = false, gated 
   // them: its own folder, `ownDirs` (this session's isolated HOME/CODEX_HOME/TMPDIR), `readable` and `write`
   // gated: nothing goes out but to this machine's loopback, where the session's gate (session-net.mjs) passes the
   // model's own service only; readable: folders read again after the denials (the toolbox's Python)
-  // other sessions' folders, by name: a working session's (unpaint-session-), its isolated home (unpaint-iso-) and a level 1 attempt's (unpaint-bench-)
-  const closedOff = `(deny file-read* file-write* ${deny.map(d => `(subpath ${q(d)})`).join(' ')} (regex #"/unpaint-session-") (regex #"/unpaint-bench-") (regex #"/unpaint-iso-"))`;
+  // other sessions' folders, by name: a working session's (unpaint-session-), its isolated home (unpaint-iso-), a level 1 attempt's (unpaint-bench-), a round's (unpaint-rounds-) and a one-reply author's (unpaint-author-)
+  const closedOff = `(deny file-read* file-write* ${deny.map(d => `(subpath ${q(d)})`).join(' ')} (regex #"/unpaint-session-") (regex #"/unpaint-bench-") (regex #"/unpaint-iso-") (regex #"/unpaint-rounds-") (regex #"/unpaint-author-"))`;
   return ['(version 1)', '(allow default)',
     '(deny file-write*)', `(allow file-write* ${write.map(d => `(subpath ${q(d)})`).join(' ')} (literal "/dev/null") (literal "/dev/dtracehelper") (regex #"^/dev/tty"))`,
     closedOff,
@@ -669,8 +681,11 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
   const isoTmp = isoHome ? path.join(isoHome, 'tmp') : null;
   if (isoTmp) fs.mkdirSync(isoTmp, { recursive: true });
   const ownDirs = isoHome ? [isoHome] : [];
-  const writeTmp = isoTmp ? [isoTmp, '/private/var/folders'] : [real(tmp), '/private/tmp', '/private/var/folders'];
-  const tmpEnv = isoTmp ? { TMPDIR: isoTmp } : {};
+  // with its own temporary folder a session writes there and in its folder, not in the shared temporary folder
+  // where every other session's folder lies (0.6: Opus wrote ../unpaint-gen beside its own folder); the user's
+  // cache folder stays writable for the programs' own caches. zsh keeps its here-documents under TMPPREFIX.
+  const writeTmp = isoTmp ? [isoTmp, ...userCacheDir()] : [real(tmp), '/private/tmp', '/private/var/folders'];
+  const tmpEnv = isoTmp ? { TMPDIR: isoTmp, TMPPREFIX: path.join(isoTmp, 'zsh') } : {};
   // eyesOnly: the folder's pictures that are for looking at (eyes-only.mjs): under a profile of this harness only the
   // model command's own program reads them. A command that is not installed has no viewer to name: it is not started.
   const eyes = eyesOnly ? { pictures: eyesOnly, viewers: findViewers(author.cli) } : null;
@@ -694,7 +709,7 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
       NO_PROXY: '127.0.0.1,localhost',
       no_proxy: '127.0.0.1,localhost',
     } : {};
-    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: '120000', BASH_MAX_TIMEOUT_MS: '600000', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn,
+    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn,
       stdin: images.length ? inlineMessage(prompt, images) : undefined,
       args: ['-p', profile, 'claude', '-p', ...(images.length ? ['--input-format', 'stream-json'] : [prompt]), '--model', author.id, ...(author.effort && !isMlx ? ['--effort', author.effort] : []), '--allowedTools', 'Read Write Edit Glob Grep Bash', '--dangerously-skip-permissions', '--settings', JSON.stringify(settings), '--setting-sources', 'project', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'],
       probe: file => ({ cmd: 'sandbox-exec', args: ['-p', profile, '/bin/cat', file] }),
@@ -704,7 +719,7 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
     const isMlx = author.cli === 'mlx';
     const settings = { sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false }, permissions: { deny: all.map(d => `Read(/${d}/**)`) } };
     const mlxEnv = isMlx ? { ANTHROPIC_BASE_URL: process.env.RAPID_MLX_URL ?? 'http://127.0.0.1:7659', ANTHROPIC_AUTH_TOKEN: 'rapid-mlx', ANTHROPIC_API_KEY: 'rapid-mlx', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' } : {};
-    return { cmd: 'claude', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: '120000', BASH_MAX_TIMEOUT_MS: '600000', ...mlxEnv }, unset: [], ...(isMlx ? { serial: true } : {}),
+    return { cmd: 'claude', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), ...mlxEnv }, unset: [], ...(isMlx ? { serial: true } : {}),
       stdin: images.length ? inlineMessage(prompt, images) : undefined,
       args: ['-p', ...(images.length ? ['--input-format', 'stream-json'] : [prompt]), '--model', author.id, ...(author.effort && !isMlx ? ['--effort', author.effort] : []), '--allowedTools', 'Read Write Edit Glob Grep Bash', '--settings', JSON.stringify(settings), '--setting-sources', 'project', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'],
       probe: null, eyesHeld: false, closed: 'its shell runs in the command\'s own sandbox (writes only in its folder, network held to the command\'s allowed hosts) and neither its shell nor its file tools can read the repository, the subject list, the caches or other sessions' };
@@ -775,10 +790,27 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
     const signIn = gate ? [path.join(home, 'Library', 'Application Support', 'antigravity'), path.join(home, 'Library', 'Keychains')] : [];
     const readable = [...(toolbox?.readable ?? []), ...(gate && agy ? [agy] : []), ...signIn];
     const agyDeny = [...all, path.join(home, '.gemini', 'antigravity-cli', 'conversations'), path.join(home, '.gemini', 'antigravity', 'conversations')];
-    const profile = seatbelt({ deny: agyDeny, write: [...new Set([path.join(home, '.gemini'), ...writeTmp])], cwd: real(cwd), ownDirs, local: true, gated: Boolean(gate), eyes, readable: [...new Set(readable)], hidden: gate ? [...new Set([home, real(home), '/Users', '/Volumes'])] : [], metadata: gate && agy ? [path.dirname(agy), home] : [] })
+    // its own home (with isoHome): ~/.gemini holds every earlier conversation's summaries, its memories ("brain") and
+    // history; the session gets a home of its own holding only its sign-in and program files (linked, read-only to it)
+    let agyHome = null, agyWrite = [path.join(home, '.gemini')];
+    if (isoHome) {
+      agyHome = path.join(isoHome, 'agy-home'); const src = path.join(home, '.gemini', 'antigravity-cli'), dst = path.join(agyHome, '.gemini', 'antigravity-cli');
+      fs.mkdirSync(path.join(dst, 'conversations'), { recursive: true });
+      for (const f of ['antigravity-oauth-token', 'bin', 'builtin', 'installation_id']) { const p = path.join(src, f); if (fs.existsSync(p) && !fs.existsSync(path.join(dst, f))) { fs.symlinkSync(p, path.join(dst, f)); readable.push(p); } }
+      for (const f of ['settings.json', 'jetski_state.pbtxt']) { const p = path.join(src, f); if (fs.existsSync(p)) fs.copyFileSync(p, path.join(dst, f)); }
+      const lib = path.join(agyHome, 'Library'), as = path.join(lib, 'Application Support'); fs.mkdirSync(as, { recursive: true });
+      if (!fs.existsSync(path.join(lib, 'Keychains'))) fs.symlinkSync(path.join(home, 'Library', 'Keychains'), path.join(lib, 'Keychains'));
+      if (!fs.existsSync(path.join(as, 'antigravity')) && fs.existsSync(path.join(home, 'Library', 'Application Support', 'antigravity'))) fs.symlinkSync(path.join(home, 'Library', 'Application Support', 'antigravity'), path.join(as, 'antigravity'));
+      readable.push(path.join(home, 'Library', 'Keychains'), path.join(home, 'Library', 'Application Support', 'antigravity'));
+      agyWrite = [agyHome, path.join(home, 'Library', 'Application Support', 'antigravity')];
+    }
+    const profile = seatbelt({ deny: agyDeny, write: [...new Set([...agyWrite, ...writeTmp])], cwd: real(cwd), ownDirs, local: true, gated: Boolean(gate), eyes, readable: [...new Set(readable)], hidden: gate ? [...new Set([home, real(home), '/Users', '/Volumes'])] : [], metadata: gate && agy ? [path.dirname(agy), home] : [] })
       // its shell is zsh too: the here-document files zsh keeps in /private/tmp, as claude's and codex's profiles allow them
       + `\n(allow file-read* file-write* ${ZSH_HEREDOC})`;
-    return { cmd: 'sandbox-exec', env: { ...tmpEnv, DO_NOT_TRACK: '1', ...(gate ? proxyEnv(gate.url) : {}), ...(toolbox?.env ?? {}) }, unset: [], profile, serial: true, gated: Boolean(gate), signIn,
+    return { cmd: 'sandbox-exec', env: { ...tmpEnv, ...(agyHome ? { HOME: agyHome } : {}), DO_NOT_TRACK: '1', ...(gate ? proxyEnv(gate.url) : {}), ...(toolbox?.env ?? {}) }, unset: [], profile, serial: true, gated: Boolean(gate), signIn,
+      // its own terminal sandbox off (a user setting may turn it on): it is a seatbelt of its own, which cannot nest in this
+      // harness's profile, and every command of its shell then fails with "sandbox-exec: ... Operation not permitted"
+      // (0.6: up to 46 failed commands in one Gemini L4 session). This harness's profile holds its shell instead.
       args: ['-p', profile, 'agy', '--settings', JSON.stringify({ enableTerminalSandbox: false }), '-p', prompt + openFirstLine(images, cwd), '--model', author.id, '--dangerously-skip-permissions', '--output-format', 'stream-json'],
       probe: file => ({ cmd: 'sandbox-exec', args: ['-p', profile, '/bin/cat', file] }),
       closed: `the whole command runs under a seatbelt profile of this harness: neither its shell nor its file tools can read the repository, the subject list, the caches or other sessions, it writes only in its folder, its own settings folder and temporary folders, and ${gate ? 'reaches only this machine\'s loopback, where a gate passes its own service\'s hosts and refuses every other (no downloads, no installs)' : 'reaches the network on port 443 and this machine\'s loopback only'} (its own permission prompts are off inside the profile)${HELD}`, eyesHeld: Boolean(eyes) };

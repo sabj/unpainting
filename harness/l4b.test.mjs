@@ -29,7 +29,10 @@ test('L4b brief enables full pixel access, drops eyes-only disqualification, and
   });
   assert.match(txt, /OPEN-BOOK OPTIMIZATION MODE \(Level L4b\)/);
   assert.match(txt, /full unrestricted read access/);
-  assert.match(txt, /no human-ness progression judge applies/);
+  assert.doesNotMatch(txt, /no human-ness progression judge applies/);
+  assert.match(txt, /How it is judged/);
+  assert.match(txt, /Elo/);
+  assert.match(txt, /do not tile the sheet/);
   assert.match(txt, /Auto 0\.6/);
   assert.match(txt, /at most 8080 strokes/);
   assert.match(txt, /rendering unit 4992/);
