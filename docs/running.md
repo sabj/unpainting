@@ -1,6 +1,6 @@
 # Getting started
 
-You need [Node.js 25+](https://nodejs.org/en/download) and `npm ci`. `ffmpeg` is optional, for MP4s (`--video 0` skips them). The painter needs WebGPU: Metal on Apple Silicon, Vulkan on NVIDIA. With no GPU, `--gpu off` paints on the CPU, slowly. On a Linux NVIDIA box WebGPU also needs `libvulkan1` and the EGL driver file that [`harness/vm-setup.sh`](../harness/vm-setup.sh) writes.
+You need [Node.js 25+](https://nodejs.org/en/download) and `npm ci`. `ffmpeg` is optional, for MP4s (`--video 0` skips them). The painter needs WebGPU: Metal on Apple Silicon, Vulkan on NVIDIA. On a Linux NVIDIA box WebGPU also needs `libvulkan1` and the EGL driver file that [`harness/vm-setup.sh`](../harness/vm-setup.sh) writes.
 
 The examples and your own pictures also need Python and SAM:
 
@@ -18,7 +18,6 @@ By hand: [vision tools](../prepare/vision/README.md). Run the Python scripts wit
 npm run quick-start        # a graded wash → work/plan-graded-wash/result.png
 npm run example:animal     # Tiepolo pen and wash
 npm run example:portrait   # Sargent watercolour, no ink
-npm run example:animal -- --gpu off   # no GPU
 ```
 
 Runs never overwrite a folder, so give each one a new `--out`. Sample outputs are in `examples/output/`.

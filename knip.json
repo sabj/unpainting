@@ -30,6 +30,10 @@
     "bench/scripts/dry-painter.mjs",
     "bench/v3/tips/**"
   ],
+  "ignoreBinaries": [
+    "ffmpeg",
+    "sandbox-exec"
+  ],
   "ignoreIssues": {
     "src/physics/brush.mjs": [
       "exports"
@@ -44,10 +48,5 @@
       "exports",
       "unresolved"
     ]
-  },
-  "ignoreUnresolved": [
-    "\\.\\./\\.\\./demos/lab/media/gpu/.+",
-    "\\.\\./media/gpu/.+",
-    "\\./media/gpu/.+"
-  ]
+  }
 }
