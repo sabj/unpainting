@@ -176,12 +176,12 @@ function ensureFixedBedPipelines(device, base, async) {
 }
 
 function warmExtraPipelines(device, base, afterDone) {
-  if (typeof device.createComputePipelineAsync !== 'function' || base.efWarmStarted) return;
-  base.efWarmStarted = true;
-  Promise.resolve(afterDone).then(() => {
+  if (typeof device.createComputePipelineAsync !== 'function' || base.extraReady) return;
+  base.extraReady = Promise.resolve(afterDone).then(() => {
+    const jobs = [];
     const warmExtra = (name, constants, key) => {
       if (!base.bgl[name] || base.extraP[key]) return;
-      device.createComputePipelineAsync(base.makeDesc(name, constants)).then(pipe => { base.extraP[key] = pipe; }).catch(() => {});
+      jobs.push(device.createComputePipelineAsync(base.makeDesc(name, constants)).then(pipe => { base.extraP[key] = pipe; }));
     };
     for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
       for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
@@ -203,8 +203,8 @@ function warmExtraPipelines(device, base, afterDone) {
       warmLv('lv_s2', { LVROUND: r });
     }
     for (let r = 0; r <= 16; r++) warmLv('lv_transport_continue', { LVROUND: r });
-    GpuDryingPressure.precompile(device).catch(() => {});
-    GpuContactDistance.precompile(device).catch(() => {});
+    jobs.push(GpuDryingPressure.precompile(device), GpuContactDistance.precompile(device));
+    return Promise.allSettled(jobs).then(() => {});
   }).catch(() => {});
 }
 
@@ -212,13 +212,14 @@ function warmExtraPipelines(device, base, afterDone) {
  * Compile a sheet's pipelines on `device` before there is a sheet (Cloud Studies opens the device, then lays out its
  * paper while these compile): a GpuSheet made later with asyncPipelines and the same lazyPipelines finds them in the cache.
  * `fixedBed` compiles the fixed-bed variants too. Resolves once the base pipelines are ready.
+ * With waitForExtras, also wait for the optional drying and transport shaders to finish compiling.
  * @public Cloud Studies' worker (demos/clouds/worker.js) imports this from its synced copy.
  */
-export function precompilePipelines(device, { fixedBed = false, lazy = true } = {}) {
+export function precompilePipelines(device, { fixedBed = false, lazy = true, waitForExtras = false } = {}) {
   const base = getBaseCache(device, { async: true, lazy });
   const ready = Promise.all([base.ready, fixedBed ? ensureFixedBedPipelines(device, base, true) : null].filter(Boolean));
   warmExtraPipelines(device, base, ready);
-  return ready.then(() => base);
+  return (waitForExtras ? Promise.all([ready, base.extraReady]) : ready).then(() => base);
 }
 
 /** The largest per-sheet storage buffers for n cells and K pigments, and which pass the device's binding/buffer limits. */

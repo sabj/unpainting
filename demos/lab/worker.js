@@ -631,6 +631,7 @@ async function liveTape(data, current) {
   });
   // An import's pen drawing (its first data.fastStrokes strokes) is laid without per-stroke frames or waits; a frame is
   // shown about four times a second. Full recorded playback retains its original pacing.
+  let dryerReady = false;
   const interactive = () => quality === 'fast';
   const fast = done => done < (data.fastStrokes || 0); let fastNow = false, fastDrawn = 0;
   const fastFrame = async () => { if (performance.now() - fastDrawn < 250) return false; fastDrawn = performance.now(); await locked(async () => { if (current()) { await render(); dirty = false; } }); return true; };
@@ -712,6 +713,13 @@ async function liveTape(data, current) {
         if (!current()) return;
         const opts = { ...DEFAULTS, ...tape.opts, ...(liveOptions ?? {}) }, quick = interactive();
         live.setOptions({ ...opts, realtime: quick, mmPerCell: sheet.paper?.mmPerCell ?? 0.3 });
+        // Compilation time must not spend the quick dry's evaporation budget.
+        if (isDry && quick && !dryerReady) {
+          const { precompilePipelines } = await import('./media/gpu/stepfull.js');
+          await precompilePipelines(device, { lazy: true, waitForExtras: true });
+          if (!current()) return;
+          dryerReady = true;
+        }
         const t = performance.now();
         if (isDry) await live.dry(m?.m ?? 40000, { level: m?.l ?? 60, levelMax: m?.lm ?? 4000, levelTol: m?.lt ?? 0.02, dt: quick ? Math.max(m?.dt ?? 2, 8) : m?.dt ?? 2 }, { budgetMs: quick ? 180 : Infinity, onProgress: quick ? async () => { await render(); await sleep(0); } : null });
         else await live.step(1, { checkWet: false });
