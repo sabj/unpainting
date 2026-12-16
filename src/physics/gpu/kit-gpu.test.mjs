@@ -54,6 +54,17 @@ test('the kit\'s wet check counts the CPU sheet\'s wet cells, whole sheet and al
   assert.ok(wetCells(s.cpu) > 0);
 });
 
+test('kit pencil counts wet contacts including zero pressure without a cell readback', t => {
+  const s = pair(t, { wet: true }); if (!s) return;
+  const pencil = makePencil({ grade: 'HB' }, 0.25);
+  for (const p of [0, .8]) {
+    const draw = sheet => layPencil(sheet, pencil, G, line(30, p), { graphite: [G] });
+    const cpu = draw(s.cpu); assert.ok(cpu.wet > 0);
+    assert.deepEqual(draw(s.gpu), cpu);
+  }
+  assert.equal(s.gpu._gpu.stats.graphiteContactBytes ?? 0, 0);
+});
+
 test('pencil lines, then the eraser over paint laid after them, as on the CPU sheet; no dried layer comes down', t => {
   const s = pair(t); if (!s) return;
   const pencil = makePencil({ grade: 'HB' }, 0.25);

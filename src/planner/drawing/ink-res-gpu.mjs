@@ -59,8 +59,11 @@ export function makeInkResGpu({ N, W2, H2, paper, pigments, main, inkAt, chans, 
         if (!penIds.has(pen)) penIds.set(pen, nextPen++);
         return penStrokeRun(pen, sheet, path, options, (touches, refillBelow) => link.finePen(penIds.get(pen), pen, touches, refillBelow));
       },
-      // a pencil line (graphite.mjs pencilDraw), added
-      addDeposit(sheet, k, cells, values) { for (const i of cells) { const y = (i / WH) | 0, x = i - y * WH; touched(x, y, x, y); } link.fineDeposit(k, cells, values, true); },
+      graphiteContacts: plan => link.graphiteContacts(plan),
+      graphite(sheet, k, plan) {
+        const [x,y,w,h] = plan.rect; touched(x,y,x+w-1,y+h-1);
+        link.post({ op: 'fineGraphite', k, plan });
+      },
       // the painting's water under the fine cells, brought down (the fine sheet's is a copy of it)
       readPaper(sheet, cells) { if (!dryAll) main._gpu.readPaper(main, [...new Set(Array.from(cells, coarse))].sort((a, b) => a - b)); },
       dryRect(rect) { link.fineDryRect(rect); dried.push(rect); },

@@ -2583,12 +2583,21 @@ test('scattered and gregarious finds: at most 3 members, none overlapping the ma
 });
 
 
+// Exercise the real GPU sheet, but advance the playback clock independently of GPU and shader startup time.
+function playbackTestClock(){
+  let elapsed=0;
+  return {now:()=>elapsed,wait:async ms=>{elapsed+=ms;},advance:ms=>{elapsed+=ms;}};
+}
+
 test('a live painting\'s paced waits and shown frames do not count against the drying time limit', async t => {
   const {NATIVE_PAINT_LIMITS}=await import('./mushrooms.mjs');
-  // The brush's pace alone (2.5 s) and slow frames run past a 1 s limit; the work itself does not.
-  const result=await paintGpu(t,tinyNativeStudy(),{width:48,seed:17,yieldWork:async()=>{},travelMs:2500,checkpointIntervalMs:0,
-    onCheckpoint:async()=>new Promise(r=>setTimeout(r,2)),limits:{...NATIVE_PAINT_LIMITS,maxMs:3000}});if(!result)return;
-  assert.equal(result.complete,true);assert.equal(result.water,0);assert.ok(result.elapsedMs>2500);
+  const clock=playbackTestClock(),limits={...NATIVE_PAINT_LIMITS,maxMs:3000};
+  const result=await paintGpu(t,tinyNativeStudy(),{width:48,seed:17,clock,yieldWork:async()=>{},travelMs:2500,checkpointIntervalMs:0,
+    onCheckpoint:async()=>clock.advance(3500),limits});if(!result)return;
+  assert.equal(result.complete,true);assert.equal(result.water,0);assert.ok(result.elapsedMs>limits.maxMs);
+  // The same amount of time spent on the wash itself must still stop it.
+  const busy=playbackTestClock();
+  await assert.rejects(paintGpu(t,tinyNativeStudy(),{width:48,seed:17,clock:busy,yieldWork:async()=>busy.advance(3500),limits}),/still wet at the time limit/);
 });
 
 test('the repaint after a turn lays its ink almost at once and its washes unpaced',async()=>{
@@ -2625,10 +2634,15 @@ test('wide washes are laid as overlapping brush-wide passes, top to bottom, turn
 
 test('Paint playback paces the brush and a skip lands on the same sheet', async t => {
   const {nativeWashTravel,planNativePassages}=await import('./mushrooms.mjs');
-  const finals=[];const run=async opts=>{const started=performance.now();const r=await paintGpu(t,tinyNativeStudy(),{width:48,seed:23,yieldWork:async()=>{},...opts});finals.push(r&&[r.fields,r.top]);return performance.now()-started;};
+  const finals=[];
+  const run=async opts=>{
+    const clock=playbackTestClock();
+    const r=await paintGpu(t,tinyNativeStudy(),{width:48,seed:23,clock,yieldWork:async()=>{},...opts});
+    finals.push(r&&[r.fields,r.top]);return clock.now();
+  };
   assert.ok(nativeWashTravel(planNativePassages(tinyNativeStudy()))>0);
   const fast=await run({});if(!finals[0])return;const paced=await run({travelMs:600});let calls=0;const skipped=await run({travelMs:60000,skipPacing:()=>++calls>3});
-  assert.ok(paced>=fast+400,`paced ${paced} vs ${fast}`);assert.ok(skipped<10000,'a skip drops the waits');
+  assert.ok(paced>=fast+400,`paced ${paced} vs ${fast}`);assert.ok(calls>3&&skipped<=3*120,'a skip drops the waits after the first three segments');
   assert.deepEqual(finals[1],finals[0]);assert.deepEqual(finals[2],finals[0]);
 });
 

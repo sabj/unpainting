@@ -46,6 +46,7 @@ export const ENGINE_FILES = Object.freeze([
   '../lab/media/gpu/finish-wet-scan.js',
   '../lab/media/gpu/frame-post-gpu.js',
   '../lab/media/gpu/gpu-timestamps.js',
+  '../lab/media/gpu/graphite-gpu.js',
   '../lab/media/gpu/kit-gpu.js',
   '../lab/media/gpu/lift-gpu.js',
   '../lab/media/gpu/live-sheet.js',

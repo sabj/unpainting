@@ -7,6 +7,7 @@ import { instrumentDispatches } from './dispatch-profile.mjs';
 import { watchDevice } from './device-health.mjs';
 import { FineSheetGpu } from './fine-sheet-gpu.mjs';
 import { PenGpu } from './pen-gpu.mjs';
+import { graphitePass } from './graphite-gpu.mjs';
 import { KitGpu } from './kit-gpu.mjs';
 import { LiftGpu } from './lift-gpu.mjs';
 import { markTiles } from './mark-tiles.mjs';
@@ -178,6 +179,24 @@ export class Engine {
 
   // --- writes from a host that edits its own copy
   up({ rect, data, mask }) { this.fullBrushPigments ||= negativeZero(data); this.wrote(mask ?? 0); this.gpu.writeRect(rect, data); }
+  async graphiteContacts(m) {
+    const buffer = graphitePass(this.gpu, m);
+    try { await buffer.mapAsync(GPUMapMode.READ); m.out.set(new Uint32Array(buffer.getMappedRange())); }
+    finally { buffer.destroy(); }
+  }
+  fineGraphite(m) { graphitePass(this.fine, { ...m, fine: true }, this.finePaper); }
+  graphite(m) {
+    const g = this.gpu;
+    this.wrote(1 << m.k);
+    if (g.lv) g.lv.light = false;
+    if (g.ef) { g.ef.stale = true; g.ef.batch = 1; }
+    g.flushStrokes();
+    const laid = graphitePass(g, m, g.paper);
+    if (laid) {
+      const T = this.thick(m, this.all());
+      const done = this.kit.track(this, T, laid, m.trackMask, m.counts); T.destroy(); return done;
+    }
+  }
   depositAdd({ k, cells, values, rect, max = false }) { this.wrote(1 << k); this.gpu.addPigmentCells(k, cells, values, rect, max); }
   wrote(mask) { if (this.options.asyncDry) { this.wetMask |= mask; this.setChannels(); } }
   topUp({ planes, mask }) {
@@ -307,8 +326,6 @@ export class Engine {
     this.kit.scale(this, m.ks, F, m); this.gpu.device.queue.onSubmittedWorkDone().then(() => F.destroy());
     return r ?? new Float64Array(2);
   }
-  /** layPencil: graphite `dg` (n floats) just laid; the record of what lies under it grows. */
-  kitTrack(m) { const T = this.thick(m, this.all()); this.kit.track(this, T, m.dg, m.gmask); this.gpu.device.queue.onSubmittedWorkDone().then(() => T.destroy()); }
   /** rubOut at rub strengths `v`: graphite (gmask) and the soft paints (smask) lifted in every plane; the sums lifted. */
   async kitRub(m) {
     const T = this.thick(m, this.all()), sums = await this.kit.rub(this, T, m.v, m.gmask, m.smask); T.destroy();

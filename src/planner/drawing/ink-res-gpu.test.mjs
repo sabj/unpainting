@@ -71,3 +71,26 @@ test('the fine sheet on the GPU draws, carries, settles and erases as the CPU fi
   assert.ok(px <= 1, `native ink ${px}`);
   assert.ok(pic <= 2 && off <= a.picture.length * 1e-3, `picture ${pic}, ${off} bytes over 1`);
 });
+
+test('fine graphite uses the fine paper tooth and carries into the painting channel', async t => {
+  const { attachGpu } = await import('../../physics/gpu/link.mjs');
+  const { pencilDraw } = await import('../../physics/graphite.mjs');
+  const cpu = make(), gpu = make();
+  const info = attachGpu(gpu, DEFAULTS, { mode: process.env.GPU_REQUIRED === '1' ? 'on' : 'auto', log() {} });
+  if (info.backend !== 'gpu') return t.skip(info.reason);
+  t.after(() => gpu._gpu.close());
+  const draw = main => {
+    const R = makeInkRes({ N, W2: W, H2: H, paper: finePaper, pigments: PIGS, main, inkAt: 1, graphiteAt: 2 });
+    const points = [{ x: 2, y: 7, s: .7, nw: 1 }, { x: 110, y: 72, s: .4, nw: 2 }, { x: 160, y: 99, s: .8, nw: 1.3 }];
+    pencilDraw(R.fine, [{ points }], R.channel(2), { amount: .2, seed: 91, usePointWidths: true, pressureReference: 1 });
+    R.changed(); R.carry();
+    return R;
+  };
+  const ref = draw(cpu), actual = draw(gpu);
+  const n = finePaper.w * finePaper.h, d = actual.exportState().fields.D.subarray(n, 2 * n);
+  gpu._gpu.syncAll(gpu);
+  for (const [a, b] of [[ref.fine.D[1], d], [cpu.D[2], gpu.D[2]], [cpu.G[2], gpu.G[2]]]) {
+    assert.equal(a.length, b.length); assert.ok(a.some(v => v > 0));
+    for (let i = 0; i < a.length; i++) assert.ok(Math.abs(a[i] - b[i]) <= 2e-7, `cell ${i}: ${a[i]} vs ${b[i]}`);
+  }
+});

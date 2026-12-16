@@ -1,3 +1,4 @@
+import {graphiteFixture} from '../../physics/gpu/graphite-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pencilDraw, pencilPigment } from './pencil-line.mjs';
@@ -47,7 +48,12 @@ test('fixed reference rejects invalid calibration without depositing', () => {
 
 test('dry graphite on a GPU sheet goes there as an added deposit; nothing is read or written whole',()=>{
  const dest=sheet(),cpu=sheet(),added=[];
- dest._gpu={syncAll(){assert.fail('read');},cpuWroteAll(){assert.fail('whole write');},addDeposit(sh,k,cells,values){added.push({k,cells,values});}};
+ dest._gpu={syncAll(){assert.fail('read');},cpuWroteAll(){assert.fail('whole write');},graphite(sh,k,plan){
+   assert.ok(!plan.cells&&!plan.values);
+   const plane=new Float32Array(sh.w*sh.h);graphiteFixture(plan,sh.paper,plane);
+   const cells=Uint32Array.from(plane.keys()).filter(i=>plane[i]>0);
+   added.push({k,cells,values:Float32Array.from(cells,i=>plane[i])});
+ }};
  const strokes=[{points:[{x:5,y:10,s:.2},{x:35,y:10,s:.2}]}],o={amount:.3,vary:0,pressureReference:1};
  pencilDraw(dest,strokes,0,o);pencilDraw(cpu,strokes,0,o);
  assert.equal(added.length,1);assert.ok(dest.D[0].every(v=>v===0),'the CPU copy is not written');

@@ -8680,20 +8680,21 @@ export async function openNativeSheet(device,passages,{width=NATIVE_PAINT_LIMITS
 // brush gestures inside its clip, the sheet flowing between strokes, each
 // passage dried and fixed before the next. The brushes are planned here and
 // laid on the GPU; nothing of the sheet comes back.
-export async function paintNativePassages(study,native,{seed=301,maskFor,onCheckpoint=null,isCancelled=()=>false,yieldWork=nativeYield,depositDurationMs=0,checkpointIntervalMs=0,onBrush=null,travelMs=0,skipPacing=()=>false,limits=NATIVE_PAINT_LIMITS}={}){
-  const started=performance.now(),passages=planNativePassages(study),{live,sheet,keys,width,height,paper}=native;
+const playbackClock={now:()=>performance.now(),wait:ms=>new Promise(r=>setTimeout(r,ms))};
+export async function paintNativePassages(study,native,{seed=301,maskFor,onCheckpoint=null,isCancelled=()=>false,yieldWork=nativeYield,depositDurationMs=0,checkpointIntervalMs=0,onBrush=null,travelMs=0,skipPacing=()=>false,limits=NATIVE_PAINT_LIMITS,clock=playbackClock}={}){
+  const started=clock.now(),passages=planNativePassages(study),{live,sheet,keys,width,height,paper}=native;
   const n=width*height,scale=width/1200;
   let strokes=0,steps=0,checkpoints=0,strokeSegments=0,brushDips=0,brushLifts=0,clearWaterStrokes=0,lastCheckpoint=-Infinity,optKey='';
   const timings={paperMs:native.paperMs,setupMs:native.setupMs,maskMs:0,depositMs:0,transportMs:0};
   // transport options go to the engine only when they change
   const options=o=>{const key=JSON.stringify(o);if(key!==optKey){optKey=key;live.setOptions({...DEFAULTS,...o});}};
-  const flow=async(transport,checkWet=true)=>{const t=performance.now();await live.pending;options({...transport,edgeLag:10000,edgeLagMaxDt:.7});const wet=await live.step(1,{checkWet});timings.transportMs+=performance.now()-t;steps++;return wet;};
+  const flow=async(transport,checkWet=true)=>{const t=clock.now();await live.pending;options({...transport,edgeLag:10000,edgeLagMaxDt:.7});const wet=await live.step(1,{checkWet});timings.transportMs+=clock.now()-t;steps++;return wet;};
   const check=()=>{if(isCancelled())throw new DOMException('Cancelled','AbortError');};
-  const stats=()=>({nativeWidth:width,nativeHeight:height,nativeCells:n,channels:keys,strokes,strokeSegments,brushDips,brushLifts,clearWaterStrokes,steps,backend:'gpu',fixedLayers:sheet.layers.length,elapsedMs:performance.now()-started,timings:{...timings},paperReused:native.paperReused,ink:'custom variable-pressure vector ink',drying:'accelerated native transport',previewOptics:'sharp ink at output size; the sheet\'s layered KM over it, composed on the GPU'});
+  const stats=()=>({nativeWidth:width,nativeHeight:height,nativeCells:n,channels:keys,strokes,strokeSegments,brushDips,brushLifts,clearWaterStrokes,steps,backend:'gpu',fixedLayers:sheet.layers.length,elapsedMs:clock.now()-started,timings:{...timings},paperReused:native.paperReused,ink:'custom variable-pressure vector ink',drying:'accelerated native transport',previewOptics:'sharp ink at output size; the sheet\'s layered KM over it, composed on the GPU'});
   // The time limit counts the simulation's own work, not the time spent
   // showing frames or waiting for the live brush's pace (idleMs).
-  let idleMs=0;const overBudget=()=>performance.now()-started-idleMs>limits.maxMs;
-  const publish=async(stage,progress,complete=false,force=false)=>{check();if(!onCheckpoint)return;if(!complete&&!force&&performance.now()-lastCheckpoint<checkpointIntervalMs)return;checkpoints++;const shownAt=performance.now();await onCheckpoint({sheet,live,stage,progress,complete,force,metrics:stats()});lastCheckpoint=performance.now();idleMs+=lastCheckpoint-shownAt;check();};
+  let idleMs=0;const overBudget=()=>clock.now()-started-idleMs>limits.maxMs;
+  const publish=async(stage,progress,complete=false,force=false)=>{check();if(!onCheckpoint)return;if(!complete&&!force&&clock.now()-lastCheckpoint<checkpointIntervalMs)return;checkpoints++;const shownAt=clock.now();await onCheckpoint({sheet,live,stage,progress,complete,force,metrics:stats()});lastCheckpoint=clock.now();idleMs+=lastCheckpoint-shownAt;check();};
   const markCount=passages.reduce((n,p)=>n+p.marks.length,0);
   // Live painting (travelMs): the brush moves at one speed over every pass,
   // so the strokes' travel together takes travelMs; a pause at each lift.
@@ -8701,31 +8702,31 @@ export async function paintNativePassages(study,native,{seed=301,maskFor,onCheck
   // and drying add to the travel rather than being hidden in it; within a
   // stroke the brush catches up by at most PLAYBACK.lagMs. skipPacing drops
   // the waits.
-  const travelTotal=travelMs>0?nativeWashTravel(passages)*scale:0;let deadline=performance.now();
-  const travelWait=async ms=>{if(skipPacing()){deadline=performance.now();return;}deadline+=ms;const wait=deadline-performance.now();if(wait>0){const at=performance.now();await new Promise(r=>setTimeout(r,Math.min(120,wait)));idleMs+=performance.now()-at;}else deadline=Math.max(deadline,performance.now()-PLAYBACK.lagMs);};
+  const travelTotal=travelMs>0?nativeWashTravel(passages)*scale:0;let deadline=clock.now();
+  const travelWait=async ms=>{if(skipPacing()){deadline=clock.now();return;}deadline+=ms;const wait=deadline-clock.now();if(wait>0){const at=clock.now();await clock.wait(Math.min(120,wait));idleMs+=clock.now()-at;}else deadline=Math.max(deadline,clock.now()-PLAYBACK.lagMs);};
   for(let pi=0;pi<passages.length;pi++){
-    const passage=passages[pi],start=pi/passages.length,span=1/passages.length;deadline=performance.now();
+    const passage=passages[pi],start=pi/passages.length,span=1/passages.length;deadline=clock.now();
     const transport=nativePassageTransport(passage);
     for(let mi=0;mi<passage.marks.length;mi++){
       const mark=passage.marks[mi];check();
-      const maskAt=performance.now();setClip(sheet,maskFor?await maskFor(mark,{width,height,scale,paper}):null);timings.maskMs+=performance.now()-maskAt;
+      const maskAt=clock.now();setClip(sheet,maskFor?await maskFor(mark,{width,height,scale,paper}):null);timings.maskMs+=clock.now()-maskAt;
       const gestures=nativeWashPasses(nativeBrushGestures(mark),mark);
       for(let gi=0;gi<gestures.length;gi++){
       const gesture=gestures[gi],material=nativeGestureMaterial(passage,mark,gesture,{keys,scale,seed,strokes});
       const brush=createBrush(material.brush);
       dip(brush,{water:material.water,conc:material.conc});brushDips++;
-      const segments=nativeStrokeSegments(material.points),markStarted=performance.now();
+      const segments=nativeStrokeSegments(material.points),markStarted=clock.now();
       // Each stroke plays out its own travel after the flow before it, so the
       // brush is seen moving even where the simulation's flow is the slower part.
-      if(travelTotal>0)deadline=performance.now();
+      if(travelTotal>0)deadline=clock.now();
       for(let si=0;si<segments.length;si++){
         // the brush comes back from the GPU before its next segment is planned
-        const depositAt=performance.now();stroke(brush,sheet,segments[si],{spacing:1.5,lift:si===segments.length-1});await live.pending;timings.depositMs+=performance.now()-depositAt;strokeSegments++;
+        const depositAt=clock.now();stroke(brush,sheet,segments[si],{spacing:1.5,lift:si===segments.length-1});await live.pending;timings.depositMs+=clock.now()-depositAt;strokeSegments++;
         await onBrush?.({brush,segment:segments[si],lifted:si===segments.length-1,palette:mark.palette,sheet});
         await publish(`${gesture.prewet?'Wetting the paper':passage.id} · stroke ${mi+1} of ${passage.marks.length}`, .22+.78*(start+span*.4*(mi+(gi+(si+1)/segments.length)/gestures.length)/passage.marks.length));
         if(travelTotal>0)await travelWait(travelMs*pathLength(segments[si].map(q=>[q.x,q.y]))/travelTotal);
         else{const due=markStarted+depositDurationMs/Math.max(1,markCount)/gestures.length*(si+1)/segments.length;
-        if(due>performance.now())await new Promise(r=>setTimeout(r,Math.min(33,due-performance.now())));}
+        if(due>clock.now())await clock.wait(Math.min(33,due-clock.now()));}
         await yieldWork();check();
       }
       if(travelTotal>0)await travelWait(PLAYBACK.liftMs);
@@ -8739,16 +8740,16 @@ export async function paintNativePassages(study,native,{seed=301,maskFor,onCheck
     }
     // Drying: dt 0.6 for the first 16 steps, then 2, four steps a batch, the
     // pinned edges' geometry made exactly on entry and every 160 steps after.
-    const at=performance.now(),dryStartSteps=steps;
+    const at=clock.now(),dryStartSteps=steps;
     await live.pending;const ef=live.gpu.ef;if(ef){ef.stale=true;ef.madeAt=-Infinity;}
     const result=await nativeDrySchedule({maxSteps:limits.maxSteps,batchSize:4,
       advance:async(count,dt)=>{options({...transport,dt,edgeLag:160,edgeLagMaxDt:2.5});return live.step(count);},
       checkpoint:async j=>{
         steps=dryStartSteps+j;check();
-        if(onCheckpoint&&performance.now()-lastCheckpoint>=checkpointIntervalMs)await publish(`${passage.id} · flow and pooling`,.22+.78*(start+span*(.4+.58*(1-Math.exp(-j/90)))));
+        if(onCheckpoint&&clock.now()-lastCheckpoint>=checkpointIntervalMs)await publish(`${passage.id} · flow and pooling`,.22+.78*(start+span*(.4+.58*(1-Math.exp(-j/90)))));
         await yieldWork();check();return !overBudget();
       }});
-    timings.transportMs+=performance.now()-at;steps=dryStartSteps+result.steps;
+    timings.transportMs+=clock.now()-at;steps=dryStartSteps+result.steps;
     if(!result.dry)throw new Error('Native wash is still wet at the time limit; painting remains incomplete');
     // The dried last pass streams once before it is fixed: the same pigment as
     // the settled plate, so the final frame does not jump.

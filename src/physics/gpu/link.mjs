@@ -39,7 +39,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
+const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -103,8 +103,27 @@ export class GpuLink {
     counts[direction] = (counts[direction] || 0) + 1;
     counts[direction + 'Bytes'] = (counts[direction + 'Bytes'] || 0) + bytes;
   }
-  /** Add a dry deposit to pigment k at `cells` (unique), on the GPU: graphite.mjs pencilDraw; `max`: keep the larger of
-   *  the two (a drawn vector). Nothing comes back. */
+  graphiteContacts(plan) {
+    const out = new Uint32Array(new SharedArrayBuffer(plan.runs * 8));
+    this.call({ op: 'graphiteContacts', plan, out });
+    this.stats.graphiteContactBytes = (this.stats.graphiteContactBytes ?? 0) + out.byteLength;
+    return out;
+  }
+  graphite(sheet, k, plan, trackMask) {
+    this.notPlanning('graphite');
+    this.flushDrys(sheet); if (this.needFullUp) this.fullUp(sheet);
+    const prevVer = this.version;
+    this.wetMask |= 1 << k; this.syncAct();
+    const counts = trackMask == null ? null : new Uint32Array(new SharedArrayBuffer(8));
+    if (counts) this.call({ op: 'graphite', k, plan, trackMask, counts, ...this.layerArgs(sheet) });
+    else this.post({ op: 'graphite', k, plan });
+    this.staleGpuWrite(plan.rect, 0, 0); this.paper.follow(prevVer, this.version);
+    this.stats.graphiteBatches = (this.stats.graphiteBatches ?? 0) + 1;
+    this.stats.graphiteBytes = (this.stats.graphiteBytes ?? 0) + plan.samples.byteLength + plan.index.byteLength;
+    this.stats.depositAdds = (this.stats.depositAdds ?? 0) + plan.strokes;
+    return counts;
+  }
+  /** Dry vector deposit; `max` keeps the larger of the two. */
   addDeposit(sheet,k,cells,values,max=false) {
     this.notPlanning('a graphite deposit');
     if(!cells.length)return;
@@ -122,9 +141,9 @@ export class GpuLink {
   // --- the pens' fine sheet on the GPU (fine-sheet-gpu.mjs), beside this one; planner/drawing/ink-res.mjs drives it. Only
   // fineCarry changes this sheet.
   fineInit(N, chans, pigments, paper) {
-    const { capacity, height, tooth, valley, fdx, fdy, grain } = paper;
+    const { capacity, height, tooth, valley, fdx, fdy, grain, proud } = paper;
     this.fineChans = chans; this.fineN = N;
-    this.post({ op: 'fineInit', N, chans, pigments: pigments.map(p => ({ K: Array.from(p.K), S: Array.from(p.S) })), paper: { capacity, height, tooth, valley, fdx, fdy, grain } });
+    this.post({ op: 'fineInit', N, chans, pigments: pigments.map(p => ({ K: Array.from(p.K), S: Array.from(p.S) })), paper: { capacity, height, tooth, valley, fdx, fdy, grain, proud } });
   }
   fineWet(sheet) { this.flushDrys(sheet); if (this.needFullUp) this.fullUp(sheet); this.post({ op: 'fineWet' }); }
   /** Planned touches of pen `id`; sets the pen's ink, drop and clock and returns where it stopped (pen-gpu.mjs run). */
@@ -799,8 +818,6 @@ export class GpuLink {
     this.editedOnGpu(held, top);
     return { ...r, layers: held.map(p => sheet.layers[p.index]) };
   }
-  /** kit-graphite.mjs layPencil's record of the paint under graphite `dg` (n floats) just laid. */
-  trackPencil(sheet, dg, gmask) { this.post({ op: 'kitTrack', dg, gmask, ...this.layerArgs(sheet) }, [dg.buffer]); }
   /** kit-graphite.mjs rubOut at rub strengths `v` (n floats): [graphite before, graphite lifted, paint lifted]; the layers. */
   rubOut(sheet, v, gmask, smask) {
     const args = this.layerArgs(sheet), held = this.heldLower(sheet);

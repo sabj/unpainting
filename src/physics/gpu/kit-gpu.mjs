@@ -50,10 +50,18 @@ fn sums(i: u32) -> vec3<f32> {
   }
   return vec3<f32>(paint, gr, soft);
 }
+@group(0) @binding(4) var<storage, read> W: array<f32>;
+@group(0) @binding(5) var<storage, read> S: array<f32>;
+@group(0) @binding(6) var<storage, read> M: array<u32>;
+@group(0) @binding(7) var<storage, read> PAPER: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read_write> COUNTS: array<atomic<u32>>;
 // layPencil: the graphite a stroke laid, and that graphite times the paint under it
 @compute @workgroup_size(256) fn track(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = g.x + g.y * 65535u * 256u; if (i >= u.n) { return; }
-  let dg = V[i]; if (!(dg > 0.0)) { return; }
+  let dg = V[i]; if (dg == 0.0) { return; }
+  atomicAdd(&COUNTS[0], 1u);
+  if (M[i] != 0u || W[i] > 0.0 || S[i] > 0.02 * PAPER[i].x) { atomicAdd(&COUNTS[1], 1u); }
+  if (dg < 0.0) { return; }
   R[i] += dg; R[u.n + i] += dg * sums(i).x;
 }
 // rubOut: each rubbed cell's keep of graphite (under the paint laid over it since) and of paint, and the sums lifted
@@ -139,10 +147,11 @@ export class KitGpu {
   }
   trackBuffer(n) { return (this.tracks ??= this.upload(new Float32Array(4 * n + 3 * 256))); }
   /** layPencil's record: graphite `dg` (n floats) laid now over the paint in thickness `T` (K planes). */
-  track(e, T, dg, gmask) {
-    const { n, K } = e.gpu, V = this.upload(dg), enc = this.device.createCommandEncoder();
-    this.run(enc, 'track', [T, V, this.trackBuffer(n)], [n, K, gmask, 0], { cells: n });
-    this.device.queue.submit([enc.finish()]); this.device.queue.onSubmittedWorkDone().then(() => V.destroy());
+  async track(e, T, V, gmask, out) {
+    const { n, K, b } = e.gpu, enc = this.device.createCommandEncoder(), counts = this.upload(new Uint32Array(2));
+    this.run(enc, 'track', [T, V, this.trackBuffer(n), b.W, b.S, b.M, b.PAPER, counts], [n, K, gmask, 0], { cells: n });
+    this.device.queue.submit([enc.finish()]); V.destroy();
+    try { out.set(new Uint32Array(await this.read(counts, 0, 8))); } finally { counts.destroy(); }
   }
   /** rubOut at rub strengths `v` (n floats): per cell keeps into the track buffer; returns [graphite before, lifted, paint lifted]. */
   async rub(e, T, v, gmask, smask) {

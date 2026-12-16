@@ -60,13 +60,11 @@ function paintAt(sheet, i, graphite) {
 export function layPencil(sheet, pencil, k, pts, { graphite, seed = 1 }) {
   checkPath(pts, 'a pencil line');
   const points = pts.map(q => ({ x: q.x, y: q.y, s: q.p, nw: widthAt(pencil, q.p) }));
-  // a GPU sheet keeps the record there: the graphite laid goes up, the paint under it is read where it is
+  // a GPU sheet keeps the record there: the deposit and the paint under it stay there
   const link = sheet._gpu;
   if (link) {
-    const dg = new Float32Array(sheet.n); let touched = [];
-    pencilDraw(sheet, [{ points }], k, { amount: pencil.amount, width: pencil.width, pressureReference: 1, usePointWidths: true, seed, beforeStroke: ({ cells }) => { touched = cells; }, onDeposit: (cells, values) => cells.forEach((i, j) => { dg[i] += values[j]; }) });
-    link.trackPencil(sheet, dg, graphite.reduce((m, j) => m | (1 << j), 0));
-    return { cells: touched.length, wet: touched.length ? link.wetCount(sheet, touched) : 0 };
+    const {cells,wet} = pencilDraw(sheet, [{ points }], k, { amount: pencil.amount, width: pencil.width, pressureReference: 1, usePointWidths: true, seed, trackMask: graphite.reduce((m, j) => m | (1 << j), 0) });
+    return { cells, wet };
   }
   coherent(sheet);
   const D = sheet.D[k], before = new Map();

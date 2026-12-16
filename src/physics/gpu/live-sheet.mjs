@@ -365,6 +365,10 @@ class Link {
   setResist(mask) { this.live.setResist(mask); }
   liftResist(sheet, keep, top) { this.live.liftResist(keep, top); }
   blot(sheet, contact, values) { return this.live.blot(contact, values); }
+  graphite(sheet, k, plan) {
+    const live = this.live; live.wetBits |= 1 << k; live.run({ op: 'act', mask: (live.wetBits | live.topBits) >>> 0 });
+    live.run({ op: 'graphite', k, plan });
+  }
   addDeposit(sheet, k, cells, values, max = false) {
     if (!cells.length) return;
     let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
