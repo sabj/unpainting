@@ -2,15 +2,21 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runDoctor } from "../src/planner/config/doctor.mjs";
-import { getAuxGpuDevice, destroyAuxGpuDevice } from "../src/physics/gpu/aux-device.mjs";
+import { openGpu } from "../src/physics/gpu/stepfull.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const strictModels = process.argv.includes("--strict");
-const report = runDoctor({ root, strictModels });
-const gpu = await getAuxGpuDevice("auto");
-report.checks.webgpu = { ok: Boolean(gpu), adapter: gpu?.adapter.info?.description || gpu?.adapter.info?.vendor || null };
-destroyAuxGpuDevice();
-if (!gpu) (report.warnings ??= []).push("no WebGPU adapter: paint with --gpu off (CPU, slow), or see docs/running.md");
+const report = runDoctor({ root });
+try {
+  const { create, globals } = await import("webgpu");
+  Object.assign(globalThis, globals);
+  const { device, name } = await openGpu(create(process.env.DAWN_FLAGS?.split(" ") ?? []), { hardware: true });
+  report.checks.webgpu = { ok: true, adapter: name };
+  device.destroy();
+} catch (error) {
+  report.checks.webgpu = { ok: false, adapter: null };
+  report.failures.push(`hardware WebGPU required: ${error.message}`);
+  report.ok = false;
+}
 console.log(JSON.stringify(report, null, 2));
 for (const w of report.warnings ?? []) console.error(`doctor warning: ${w}`);
 if (!report.ok) {

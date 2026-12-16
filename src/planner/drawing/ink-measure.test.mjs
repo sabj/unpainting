@@ -54,7 +54,7 @@ test('a shorter probe stops at its reach, so a wash beside a line does not widen
   assert.ok(short.width[mid] <= 2 * 1.5 + 0.25 + 1e-6, `short probe ${short.width[mid]}`);
 });
 
-test('a lineart map contour is held to the map width, the pen range and the detail width, and is never soft', () => {
+test('a contour is held to its own width, the pen range and the detail width, and is never soft', () => {
   const w = 120, h = 80, L = new Float32Array(w * h).fill(90);
   for (let x = 0; x < w; x++) for (let y = 14; y <= 17; y++) L[y * w + x] = 40; // a 4 px line
   for (let x = 20; x < 30; x++) for (let y = 54; y <= 57; y++) L[y * w + x] = 40; // a 4 px mark, short

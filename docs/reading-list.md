@@ -37,7 +37,6 @@ What I read and borrowed from. Third-party code ships only where [THIRD_PARTY_NO
 
 - **Qwen-Image-Edit 2511** ([technical report](https://arxiv.org/abs/2508.02324)) + [Lightning 8-step LoRA](https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning), block-in colour studies and line extraction before painting starts.
 - **Kirillov et al.**, “[Segment Anything](https://arxiv.org/abs/2304.02643)”, *ICCV* 2023 (SAM ViT-B), named forms and regions (`prepare/vision/`).
-- **Chan, Durand & Isola**, “[Learning to generate line drawings that convey geometry and semantics](https://arxiv.org/abs/2203.12691)”, *CVPR* 2022 (Informative Drawings), optional line model (`prepare/vision/lines.py`).
 - **Li, Lin, Měch, Yumer & Ramanan**, “[Photo-Sketching](https://doi.org/10.1109/WACV.2019.00154)”, *WACV* 2019.
 - **He et al.**, “[Mask R-CNN](https://arxiv.org/abs/1703.06870)”, *ICCV* 2017; **Qin et al.**, “[U²-Net](https://arxiv.org/abs/2005.09007)”, *Pattern Recognition* 2020.
 

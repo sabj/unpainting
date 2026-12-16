@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Plan continuous, hierarchical pen strokes BEFORE painting. No simulator or feedback.
 
-python sketch-lines.py IMAGE --out STEM [--model MODEL.onnx] [--map MAP.png]
+python sketch-lines.py IMAGE --out STEM
 Optional --segments STEM consumes the painter's region labels (sky interiors stay empty).
-Only numpy and OpenCV are required. A learned map is optional, never silently downloaded.
+Only numpy and OpenCV are required.
 The output is the ordinary --drawingfile format, with physical width/pressure cues.
 """
 import argparse
@@ -14,7 +14,168 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from lines import arc_length, thin, model_line_map
+# Skeleton thinning and walking (trace-drawing.py and residual_lines.py use them too).
+def zhang_suen(mask):
+    """One-pixel skeleton, for boxes without cv2.ximgproc or skimage. Both sub-iterations test the whole field at once,
+    as published.
+    """
+    img = (mask > 0).astype(np.uint8)
+    while True:
+        removed = 0
+        for step in (0, 1):
+            p = np.pad(img, 1)
+            p2, p3, p4 = p[:-2, 1:-1], p[:-2, 2:], p[1:-1, 2:]
+            p5, p6, p7 = p[2:, 2:], p[2:, 1:-1], p[2:, :-2]
+            p8, p9 = p[1:-1, :-2], p[:-2, :-2]
+            neighbours = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
+            ring = (p2, p3, p4, p5, p6, p7, p8, p9, p2)
+            transitions = sum(((ring[i] == 0) & (ring[i + 1] == 1)).astype(np.uint8) for i in range(8))
+            keep = (img == 1) & (neighbours >= 2) & (neighbours <= 6) & (transitions == 1)
+            if step == 0:
+                cond = keep & ((p2 * p4 * p6) == 0) & ((p4 * p6 * p8) == 0)
+            else:
+                cond = keep & ((p2 * p4 * p8) == 0) & ((p2 * p6 * p8) == 0)
+            count = int(cond.sum())
+            if count:
+                img[cond] = 0
+                removed += count
+        if not removed:
+            return img
+
+
+def thin(mask):
+    """cv2.ximgproc if opencv-contrib is installed, else skimage, else the one above. Returns (skeleton, note)."""
+    if hasattr(cv2, 'ximgproc'):
+        try:
+            return (cv2.ximgproc.thinning(mask * 255, thinningType=cv2.ximgproc.THINNING_ZHANGSUEN) > 0).astype(np.uint8), 'cv2.ximgproc'
+        except Exception:
+            pass
+    try:
+        from skimage.morphology import skeletonize
+        return skeletonize(mask > 0).astype(np.uint8), 'skimage'
+    except ImportError:
+        pass
+    return zhang_suen(mask), 'zhang-suen'
+
+
+NEIGHBOURS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+
+
+def degrees(skel):
+    p = np.pad(skel, 1)
+    total = np.zeros(skel.shape, np.uint8)
+    for dy, dx in NEIGHBOURS:
+        total += p[1 + dy:1 + dy + skel.shape[0], 1 + dx:1 + dx + skel.shape[1]]
+    return total * skel
+
+
+def walk_skeleton(skel):
+    """The skeleton as ordered pixel paths: one path per branch, cut at every junction, closed loops last.
+
+    8-connected. A pixel with two neighbours is inside a branch; anything else is a node, and a node belongs to
+    every branch that meets it, so the paths of a fork all reach the fork rather than stopping a pixel short.
+    """
+    h, w = skel.shape
+    deg = degrees(skel)
+    on = skel > 0
+    spent = np.zeros(skel.shape, bool)                        # branch interiors, which belong to one path only
+    started = set()                                           # (node, first step), so a branch is not walked twice
+    paths = []
+
+    def neighbours(y, x):
+        for dy, dx in NEIGHBOURS:
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < h and 0 <= nx < w and on[ny, nx]:
+                yield ny, nx
+
+    def walk(node, first):
+        path = [node, first]
+        prev, cur = node, first
+        if deg[first] == 2:
+            spent[first] = True
+        while deg[cur] == 2:
+            nxt = None
+            for ny, nx in neighbours(*cur):
+                if (ny, nx) != prev and not spent[ny, nx]:
+                    nxt = (ny, nx)
+                    break
+            if nxt is None:
+                break
+            path.append(nxt)
+            if deg[nxt] == 2:
+                spent[nxt] = True
+            prev, cur = cur, nxt
+        started.add((node, first))
+        started.add((path[-1], path[-2]))                     # and not again from the far end
+        return path
+
+    for y, x in zip(*np.nonzero((deg != 2) & on)):
+        node = (int(y), int(x))
+        for nb in list(neighbours(*node)):
+            if (node, nb) in started or spent[nb]:
+                continue
+            paths.append(walk(node, nb))
+    # What is left is closed: every pixel has two neighbours and no end to start from.
+    for y, x in zip(*np.nonzero((deg == 2) & on & ~spent)):
+        start = (int(y), int(x))
+        if spent[start]:
+            continue
+        spent[start] = True
+        path = [start]
+        prev, cur = None, start
+        while True:
+            nxt = None
+            for nb in neighbours(*cur):
+                if nb != prev and not spent[nb]:
+                    nxt = nb
+                    break
+            if nxt is None:
+                break
+            spent[nxt] = True
+            path.append(nxt)
+            prev, cur = cur, nxt
+        if len(path) > 2:
+            path.append(start)                                # close it
+            paths.append(path)
+    return paths
+
+
+def arc_length(points):
+    if len(points) < 2:
+        return 0.0
+    p = np.asarray(points, np.float64)
+    return float(np.hypot(*(p[1:] - p[:-1]).T).sum())
+
+
+def prune_spurs(skel, spur):
+    """Rub out the dead-end stubs a thinning leaves.
+
+    A short stub off a line is a junction that cuts the line in two. Only a branch with a fork at one end and
+    nothing at the other is removed, so a short standalone line survives. The thinning reruns after each pass:
+    an 8-connected stub's base pixel stays a fork until thinned again.
+    """
+    if spur <= 0:
+        return skel, 0
+    gone = 0
+    for _ in range(4):
+        deg = degrees(skel)
+        cut = 0
+        nxt = skel.copy()
+        for path in walk_skeleton(skel):
+            if len(path) < 2 or path[0] == path[-1]:
+                continue
+            ends = (deg[path[0]], deg[path[-1]])
+            if arc_length([(x, y) for y, x in path]) > spur:
+                continue
+            if 1 in ends and max(ends) >= 3:                  # a stub off a fork, and not a line of its own
+                for y, x in (path[1:] if deg[path[0]] >= 3 else path[:-1]):
+                    nxt[y, x] = 0
+                cut += 1
+        gone += cut
+        if not cut:
+            break
+        skel = thin(nxt)[0]
+    return skel, gone
 
 
 def samples(points, step=1.0):
@@ -459,7 +620,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('image'); ap.add_argument('--out', required=True)
     ap.add_argument('--width', type=int, default=1080)
-    ap.add_argument('--model'); ap.add_argument('--map'); ap.add_argument('--segments')
+    ap.add_argument('--segments')
     # The painter's planned wash (paint-plate.mjs --valuepreviewonly writes planned-wash.png): lines are made to
     # agree with what that wash leaves for the pen (residual_lines.py). Planning only.
     ap.add_argument('--wash')
@@ -472,19 +633,6 @@ def main():
     H, W = bgr.shape[:2]; w = args.width; h = round(H*w/W)
     bgr = cv2.resize(bgr, (w, h), interpolation=cv2.INTER_AREA if w < W else cv2.INTER_CUBIC)
     dark = None; model = 'geometric/ridge fallback (no learned model)'
-    if args.model:
-        import onnxruntime as ort
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2; options.inter_op_num_threads = 1
-        session = ort.InferenceSession(args.model, sess_options=options, providers=['CPUExecutionProvider'])
-        dark = 1-model_line_map(session, bgr)
-        model = 'Informative Drawings contour ONNX sha256:'+hashlib.sha256(Path(args.model).read_bytes()).hexdigest()
-    if args.map:
-        m = cv2.imread(args.map, cv2.IMREAD_GRAYSCALE)
-        if m is None:
-            ap.error('cannot read --map')
-        dark = 1-cv2.resize(m, (w, h)).astype(np.float32)/255
-        model = 'supplied dark-on-white line map sha256:'+hashlib.sha256(Path(args.map).read_bytes()).hexdigest()
     sky = None
     if args.segments:
         meta = json.loads(Path(args.segments+'.json').read_text())
@@ -515,7 +663,7 @@ def main():
     for g in lines:
         cv2.polylines(preview, [np.rint(g['points']).astype('int32')], False, (40, 40, 40), 1, cv2.LINE_AA)
     cv2.imwrite(str(stem)+'-geometry.png', preview)
-    # which skeleton thinning ran (lines.py thin: cv2.ximgproc, skimage or zhang-suen); traced paths depend on it
+    # which skeleton thinning ran (thin: cv2.ximgproc, skimage or zhang-suen); traced paths depend on it
     print(json.dumps({**stats, 'thinning': thin(np.zeros((3, 3), np.uint8))[1]}))
 
 

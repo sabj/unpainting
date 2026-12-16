@@ -22,11 +22,11 @@ import json
 from pathlib import Path
 import cv2
 import numpy as np
-from lines import thin, arc_length, prune_spurs
 
 spec = importlib.util.spec_from_file_location('sketch', Path(__file__).with_name('sketch-lines.py'))
 sketch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sketch)
+thin, arc_length, prune_spurs = sketch.thin, sketch.arc_length, sketch.prune_spurs
 
 
 def resample(p, step):

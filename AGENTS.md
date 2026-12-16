@@ -21,7 +21,7 @@ Two skills in `.agents/skills/` cover painting work (`.claude/skills` links to t
 
 Before a release tear sheet, A/B comparison or benchmark evaluation (`verifyComparisonRun`, `verifyTearsheetContract` in `bench/scripts/preflight.mjs`):
 
-1. Run `npm run doctor -- --strict` first. Never render comparison plates with `--segments off`, missing SAM (`sam_vit_b_01ec64.pth`, `.venv-seg`) or missing lineart models (`.venv-lines`, `work/line-models/hf`), unless reproducing an archived plan's exact command.
+1. Run `npm run doctor -- --strict` first. Never render comparison plates with `--segments off` or missing SAM (`sam_vit_b_01ec64.pth`, `.venv-seg`), unless reproducing an archived plan's exact command.
 2. Both runs record `backend: "gpu"` and `fallback: false` in `paint-speed-summary.json` or `run-card.json`. Never compare GPU times with CPU fallback times.
 3. Paint at source scale: never wider than the source, unless `--sourcescale` states the enlargement (`src/painter/stages/source-scale.mjs`). `verifyComparisonRun` refuses a run with no recorded source width, one painted wider than its source, or one not at its subject's width. Compare `painting.png` or `painting.jpg`, not `.webp` thumbnails.
 4. Include the best runs of Argon (`argon`, `argon-m`), Astra (`astra`) and Opus (`opus`), with stage playbacks at 10%, 25%, 50%, 75%, 100% and dried-band checkpoints.

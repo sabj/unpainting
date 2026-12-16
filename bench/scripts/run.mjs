@@ -77,7 +77,7 @@ for (const c of crops) for (const f of [targetOf(c), coarseOf(c)]) if (!fs.exist
 const python = scorePython(opt('python'));
 if (!DRY) {
   try { preflight({ root: REPO, python }); } catch (e) { fail(e.message); }
-  const doc = runDoctor({ root: REPO, strictModels: true });
+  const doc = runDoctor({ root: REPO });
   if (!doc.ok) fail(`doctor --strict failed: ${doc.failures.join('; ')}`);
   const k = KEYS[model.runner];
   try { execFileSync('which', [k.cli], { stdio: 'ignore' }); } catch { fail(`${model.runner} runner needs \`${k.cli}\` on PATH`); }

@@ -39,7 +39,6 @@ None of these is committed. Check each model's licence before redistributing its
 | Segment Anything ViT-B (Kirillov et al. 2023) | `prepare/vision/segments.py`, `sam-points.py`, `subject-regions.py`, `select-drawing.py` | Apache-2.0 |
 | torchvision keypointrcnn_resnet50_fpn, COCO weights | `prepare/vision/face-mask.py` | BSD-3-Clause |
 | U2-Net ONNX | `prepare/vision/segment.py` | Apache-2.0 |
-| Informative Drawings contour ONNX (Chan, Durand and Isola 2022) | `prepare/vision/lines.py` | MIT |
 | torchvision Mask R-CNN v2, COCO weights | `prepare/vision/subject-regions.py` (via `pp/models.py`) | BSD-3-Clause |
 
 ## Ideas, constants and data credited in the code
@@ -65,6 +64,6 @@ These projects and sources informed the code. No code from them is included.
 - Sousa and Buchanan, "Observational models of graphite pencil materials", Computer Graphics Forum 2000 (`src/physics/pencil.mjs`).
 - Chen et al., "Inverse Painting: Reconstructing the Painting Process", SIGGRAPH Asia 2024 (`src/planner/tuned/mass-plan.mjs`).
 - Kirillov et al., "Segment Anything", ICCV 2023 (`prepare/vision/`).
-- Ramer-Douglas-Peucker line simplification (`src/palette/simplify.mjs`), and Otsu's threshold (`prepare/vision/lines.py`).
+- Ramer-Douglas-Peucker line simplification (`src/palette/simplify.mjs`).
 
 The technique guide's own reading list is `.agents/skills/watercolor-technique/references/SOURCES.md`. The full literature review is in Part 1 of "What's a painting, anyway?": https://samjackson.org/writing/whats-a-painting-anyway-part-1/#reference-literature-review

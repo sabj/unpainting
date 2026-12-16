@@ -15,9 +15,9 @@ function fixture(t) {
   fs.writeFileSync(path.join(dir, 'paint.log'), 'subject medium pencil: graphite drawing\nsmall marks: 0 small lights reserved, 12 small darks laid once, last\n');
   return { dir, write };
 }
-test('finished run reports all 23 rows with evidence and explicit remaining paths', t => {
+test('finished run reports all 22 rows with evidence and explicit remaining paths', t => {
   const { dir } = fixture(t), r = reportDesignedPaths(dir);
-  assert.equal(r.ok, true); assert.equal(r.rows.length, 23);
+  assert.equal(r.ok, true); assert.equal(r.rows.length, 22);
   assert.match(r.text, /4\. small-marks-wash-join: RAN.*paint.log:2/);
   assert.match(r.text, /2\. sam-regions-as-shapes: DID NOT RUN.*not yet on/);
 });
@@ -58,12 +58,12 @@ test('a graphite drawing the painter decided itself satisfies the medium contrac
   assert.equal(checkDesignedPaths(dir).rows.find(r => r.row === 3).status, 'DID NOT RUN', 'Trumbull is none, not pencil');
 });
 
-test('an aborted run still writes all 23 results and fails its contract', t => {
+test('an aborted run still writes all 22 results and fails its contract', t => {
   const { dir } = fixture(t);
   const aborted = path.join(dir, 'aborted');
   const report = reportDesignedPaths(aborted);
   assert.equal(report.ok, false);
-  assert.equal(report.rows.length, 23);
+  assert.equal(report.rows.length, 22);
   assert.ok(report.rows.every(r => r.status === 'DID NOT RUN'));
   assert.match(fs.readFileSync(path.join(aborted, 'designed-paths-check.txt'), 'utf8'), /run-card.json missing or invalid/);
 });
@@ -106,4 +106,9 @@ test('malformed paper-check switches fail before painting, including the legacy 
     assert.match(result.stderr, /--(?:strict|wetgate) expects 0 or 1/);
     assert.equal(fs.existsSync(path.join(out,'painting.png')), false);
   }
+});
+
+test('the registry has no model-lines row (removed in 0.6.1)', () => {
+  const registry = JSON.parse(fs.readFileSync(new URL('../../bench/designed-paths.json', import.meta.url)));
+  assert.ok(!registry.paths.some(r => r.row === 1 || r.id === 'ink-model-lines' || r.check === 'ink-model-lines'));
 });

@@ -14,8 +14,6 @@ Nothing here knows what the picture is of; every rule is local and measured on t
 import cv2
 import numpy as np
 
-from lines import arc_length, thin
-
 INK_T = .70        # residual transmittance below this is ink (as in the judge)
 STRONG_T = .55     # an added path must be at least this dark on average
 TOLERANCE = 2      # cells a line may sit off its evidence
@@ -87,6 +85,7 @@ def add_missing(lines, T, planner, short_side):
     ink, _, mass_zone, _ = _fields(T)
     missing = (ink & (1-mass_zone) & (1-_covered(lines, T.shape))).astype('uint8')
     missing[:2] = 0; missing[-2:] = 0; missing[:, :2] = 0; missing[:, -2:] = 0
+    thin, arc_length = planner.thin, planner.arc_length
     skeleton, _ = thin(missing)
     support = np.clip((INK_T-T)/INK_T, 0, 1)
     paths = planner.join(planner.trace(skeleton), cv2.dilate(support, np.ones((3, 3), 'uint8')))

@@ -1,5 +1,5 @@
 // The plan's drawing section: whether the painter draws, in what medium, how much, which lines and how heavily.
-// Line models (prepare/vision/lines.py) and prepare/vision/ink-lines.mjs only extract candidate lines; this section chooses among
+// prepare/vision/ink-lines.mjs only extracts candidate lines; this section chooses among
 // them. Each field becomes painter flags. An omitted field, or "auto", adds no flag, so the painter's own defaults
 // apply: --outlinemedium graphite (a pencil drawing), with the default caps and pressure.
 // docs/plan-format.md describes the fields.

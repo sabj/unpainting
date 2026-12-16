@@ -17,10 +17,6 @@ torch
 torchvision
 segment-anything
 
-# Optional: ONNX lineart helpers (`prepare/vision/lines.py`, `prepare/vision/sketch-lines.py`)
-# onnxruntime
-# controlnet-aux
-
 # Optional: Local Apple Silicon study generation (`prepare/studies.sh`, Qwen-Image-Edit 2511)
 # mflux
 # mlx

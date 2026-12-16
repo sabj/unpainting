@@ -63,8 +63,8 @@ function planKeyTree({ pipeline }) {
   };
 }
 
-// Text for people, kept by the plan format and read by no painter code: never reported. drawingNote and run are the
-// notes examples/plans/white-ships.json keeps on how its lines and painting were made.
+// Text for people, kept by the plan format and read by no painter code: never reported. drawingNote and run are a
+// plan's notes on how its lines and painting were made.
 const NOTES = Object.freeze(['rationale', 'drawingNote', 'run', 'subjectOrder[].reason', 'order.subjects[].reason']);
 
 const isObject = v => v != null && typeof v === 'object' && !Array.isArray(v);

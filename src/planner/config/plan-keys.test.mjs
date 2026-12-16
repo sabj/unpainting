@@ -46,8 +46,11 @@ test('the bundled value plans use only keys the painter reads', () => {
   const dir = path.join(root, 'examples/plans');
   const plans = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => [f, JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])
     .filter(([, p]) => !p.commands && !p.parts); // stroke plans (src/painter/run-plan.mjs) and the subject-regions spec are other formats
-  assert(plans.some(([f]) => f === 'white-ships.json'));
   for (const [f, p] of plans) assert.deepEqual(unusedPlanKeys(p, { pipeline: true }), [], f);
+  // a plan's notes for people (drawingNote, run) are never reported
+  const noted = { subject: 'x', name: 'x', drawing: { medium: 'graphite', inkColor: 'sepia', amount: 0.4, lines: 'all', weight: 0.45, closingLines: 1 },
+    drawingNote: 'a note', run: { painter: 'a command' } };
+  assert.deepEqual(unusedPlanKeys(noted, { pipeline: true }), []);
 });
 
 // (time limit: a hang is still caught; on a busy machine the same run takes five times its idle time)

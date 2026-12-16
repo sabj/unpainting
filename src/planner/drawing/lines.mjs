@@ -1,4 +1,4 @@
-// Reads the line file from prepare/vision/lines.py (work/lines/<base>-lines.json, polylines in source pixels) and puts
+// Reads a line file (work/lines/<base>-lines.json, polylines in source pixels) and puts
 // the points on the plan's grid. Selection only: the pen draws each line with its own pressure and nib.
 // Each axis scales on its own, since grids round differently (540 x 442 cells for a 304 x 249 target); lengths are
 // re-measured in plan cells. Once the painter binds the target it paints (bindLineTarget), a file made for another

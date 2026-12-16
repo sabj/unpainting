@@ -66,4 +66,4 @@ A drawing file is `STEM-lines.json` (or `.json.gz`), given to the painter as `--
 
 ## Value plans
 
-`--valueplan FILE` sets the sheet, the drawing steps, the paints and the order of the parts for `src/painter/paint-plate.mjs`. The washes still come from the studies. `src/planner/config/plan-keys.mjs` lists every key it reads, and [examples/plans/white-ships.json](../examples/plans/white-ships.json) is one.
+`--valueplan FILE` sets the sheet, the drawing steps, the paints and the order of the parts for `src/painter/paint-plate.mjs`. The washes still come from the studies. `src/planner/config/plan-keys.mjs` lists every key it reads.

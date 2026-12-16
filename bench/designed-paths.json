@@ -6,45 +6,6 @@
   },
   "paths": [
     {
-      "row": 1,
-      "id": "ink-model-lines",
-      "stage": "8 lines",
-      "designed": "docs/ink.md:35,92,101,108",
-      "applies": {
-        "routes": [
-          "bench",
-          "default"
-        ],
-        "subjects": "pen subjects (dog-ink, h36a, rembrandt)"
-      },
-      "ran_if": [
-        {
-          "file": "linework.json",
-          "test": "extractor names the lineart model, not the pen tracer"
-        },
-        {
-          "file": "ink-labels.json",
-          "test": "exists (written by --inkdecide)"
-        }
-      ],
-      "not_ran_if": [
-        {
-          "log": "^line source pen trace:"
-        },
-        {
-          "file": "linework.json",
-          "test": "source == 'file' and requested == 'none'"
-        }
-      ],
-      "signal": "from docs (not_ran_if lines seen)",
-      "today": "fail",
-      "owner": "lines (LEAD 22:14)",
-      "required": false,
-      "status": "not yet on",
-      "reason": "Owned by cxink",
-      "check": "ink-model-lines"
-    },
-    {
       "row": 2,
       "id": "sam-regions-as-shapes",
       "stage": "2 segmentation, 3 shapes",

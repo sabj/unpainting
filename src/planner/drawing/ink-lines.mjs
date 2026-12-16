@@ -213,7 +213,7 @@ const Y = Lstar => (Lstar > 8 ? ((Lstar + 16) / 116) ** 3 : Lstar / 903.3);
  * A line file's lines smoothed and filtered against the target's L* plane (on the file's image grid).
  * `sigma` smoothing in pixels (0 off); `threshold` support in L* (0: measure only, keep every line; above 0: a line is kept
  * whole when at least half of it reaches it, and dropped whole otherwise); `contour`: the lines
- * are a lineart map's contours, none is marked soft.
+ * are contours that carry their own width and weight, none is marked soft.
  * @returns { lines, stats } with stats { lines, kept, pieces, lengthPx, keptPx, turnBefore, turnAfter,
  *   supportedShare, lineL, sideL, absorbance } where absorbance is the median -ln(Y on-path / Y sides) over supported points
  */
@@ -254,10 +254,10 @@ export function holdLinesToTarget(lines, L, w, h, { sigma = 0, cornerDeg = 50, t
  * Measured pieces as line-file lines with per-point `widths` (pixels) and `weights` (0.45..1, each point's absorbance
  * over the 85th percentile of the file's, from a floor of 0.45). A point with no width reading takes its piece's median, else the file's.
  * A width is held to 1.6 times its piece's median, so a line crossing a dark wash does not swell into a blot.
- * `widthPx` { min, max, detail, shortPx, curvedDegPerPx } (a lineart map's contours): a width is also held to the map's own
+ * `widthPx` { min, max, detail, shortPx, curvedDegPerPx } (contours): a width is also held to the line's own
  * width (`mapWidth`, at most twice it) and to min..max; a short or tightly curved piece is scaled by `detail` (a ratio).
  * A piece spread wide and pale is marked `soft` (--inkbleed draws it on damp paper), unless `soft` is off: a contour
- * line of a lineart map is always drawn dry.
+ * line is always drawn dry.
  */
 function measuredLines(measured, { soft: allowSoft = true, widthPx = null } = {}) {
   const r = v => Math.round(v * 100) / 100, all = [], allW = [];
@@ -269,7 +269,7 @@ function measuredLines(measured, { soft: allowSoft = true, widthPx = null } = {}
   const inkL = quantile(onLs, 0.1), paperL = widthPx?.paperL;
   return measured.map(([g, pts]) => {
     const own = pts.map(q => q.width).filter(Number.isFinite), pieceW = quantile(own, 0.5) ?? fileW;
-    // a contour of a lineart map may fade lighter than a line of the source's own tracing: its pressure floor is lower
+    // a contour may fade lighter than a line of the source's own tracing: its pressure floor is lower
     const weights = weightsFrom(pts.map(q => q.absorb ?? 0), ref, widthPx ? { floor: 0.4 } : undefined);
     // soft: spread at least half again as wide as the file's typical line and no darker than 60% of its strong line,
     // as a line drawn into a wet wash
@@ -277,7 +277,7 @@ function measuredLines(measured, { soft: allowSoft = true, widthPx = null } = {}
     const { widths: _w, weights: _g, soft: _s, ...rest } = g;
     let widths = pts.map(q => (Number.isFinite(q.width) ? Math.min(q.width, 1.6 * pieceW) : pieceW)), kept = weights;
     if (widthPx) {
-      // a lineart map's contour: the source's width, held to the map's own width where the map gives one, and to the
+      // a contour: the source's width, held to the line's own width where it gives one, and to the
       // pen's range; a short or tightly curved piece (an eye, a pupil, a nostril) is held to the detail width
       const detail = pathLen(pts) < widthPx.shortPx || turning(pts) > widthPx.curvedDegPerPx;
       // a detail piece (an eye, a pupil, a short mark) is drawn finer by the same ratio, not held to one width, so its own

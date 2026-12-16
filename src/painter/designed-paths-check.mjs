@@ -9,7 +9,8 @@ const read = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 const options = args => { const m = new Map(); for (let i = 0; i < (args?.length ?? 0); i++) if (String(args[i]).startsWith('--')) m.set(args[i].slice(2), args[i + 1]); return m; };
 
 export function checkDesignedPaths(folder, { registry = read(registryFile), logFiles = [] } = {}) {
-  if (!registry || registry.paths?.length !== 23 || registry.paths.map(r => r.row).sort((a,b) => a-b).some((row,i) => row !== i+1)) throw Error('designed-paths registry must name all 23 rows exactly once');
+  // row 1 (model lines) was removed in 0.6.1
+  if (!registry || registry.paths?.length !== 22 || registry.paths.map(r => r.row).sort((a,b) => a-b).some((row,i) => row !== i+2)) throw Error('designed-paths registry must name rows 2 to 23 exactly once');
   const card = read(path.join(folder, 'run-card.json'));
   const logs = [...new Set([path.join(folder, 'paint.log'), `${folder}.log`, path.join(folder, 'remote/paint.log'), ...logFiles])];
   const lines = logs.flatMap(f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((text, i) => ({ text, evidence: `${f}:${i + 1}: ${text}` })) : []);
@@ -36,7 +37,6 @@ export function checkDesignedPaths(folder, { registry = read(registryFile), logF
     'dry-brush-laid': () => line(/^techniques:.*dry brush [1-9]\d*/),
     'drawing-hand-joins': () => line(/^drawing hand: \d+ reviewed lines, [1-9]\d* joins/),
     'final-darks': () => jsonEvidence('step-backs.json', d => d.taken?.some?.(x => x.id === 'accents')),
-    'ink-model-lines': () => jsonEvidence('linework.json', d => /model|lineart/.test(d.extractor ?? '')) && jsonEvidence('ink-labels.json', () => true),
   };
   const rows = registry.paths.map(r => {
     let applicable = true;
