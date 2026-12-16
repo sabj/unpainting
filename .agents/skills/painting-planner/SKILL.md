@@ -53,6 +53,10 @@ A closing pen is an exception. It needs its own line file (`--drawinglast`) or a
 
 In a stroke plan, choose contact, direction, pressure change, reload and lift for each mark's job. Use broad contact for broad passages. Do not rebuild a wash from many small dabs. Run the [stroke-size gate](../../../docs/judging.md#stroke-sizes) on explicit stroke plans before painting and on recorded runs afterward. Its default warning concerns only tiny paint carrying broad low-detail wash interiors: at most 30% of each interior's carried area or visible paint contribution. Declare broadAreas and exempt detail features on explicit stroke plans. Counts are secondary; keep pen detail separate. The limits are provisional; a pass still needs visual review.
 
+For a narrow unbranched shape, try one pull along its length. Press into the wide part and ease off at the ends. Check where the tuft actually lands. A paper light across the path calls for a lift. A distant light can share the same planning box without interrupting the stroke.
+
 ## Review
 
 Judge each checkpoint (drawing, first washes, dried layers, final accents) by its job, at whole-picture and close-up scale. A final score cannot show the sequence was plausible. When comparing attempts, keep target and settings fixed and name what changed. Fix the earliest stage at fault before adding detail.
+
+Check for clutter at the intended viewing size. Find the first dried stage where a broad plane breaks into unrelated marks. Compare it with the preceding pause. Keep accents that explain an edge or turn a form. Try leaving an entire secondary passage out on a fresh sheet. Check for lost structure before accepting the simpler plan.
