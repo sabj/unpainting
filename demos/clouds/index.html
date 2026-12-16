@@ -7,6 +7,16 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%235f7f9e' d='M10 34a8 8 0 0 1 2-15.7A11 11 0 0 1 33 15a9 9 0 0 1 5 19Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../site-head.css">
   <link rel="stylesheet" href="./style.css">
+  <link rel="modulepreload" href="./clouds.mjs"><link rel="modulepreload" href="./sky.mjs"><link rel="modulepreload" href="./palette.js">
+  <script>
+    // Start the painting worker and the opening film's download before the page's own modules arrive (clouds.mjs takes both).
+    (() => {
+      const q = new URLSearchParams(location.search);
+      if (q.get('physics') !== 'cpu') window.cloudWorker = new Worker('./worker.js', { type: 'module' });
+      const plain = !q.has('regime') && !q.has('land') && !q.has('mode') && (q.get('seed') ?? '7') === '7';
+      if (plain) for (const f of ['film.json', 'frames.mp4']) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: `./films/seed-7/${f}` }));
+    })();
+  </script>
 </head>
 <body data-state="idle" data-backend="" data-sheet="blank">
   <header class="site-head">

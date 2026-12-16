@@ -149,3 +149,20 @@ test('a sky painted on the GPU: every planned stroke, lift, blot and dry, a dry 
   t.diagnostic(`second run: ${differ} of ${rgba.length} channels differ`);
   assert.equal(differ, 0, 'the same seed paints the same picture');
 });
+
+test('engine-files.js lists every file the worker\'s engine imports (and nothing else)', async () => {
+  const { ENGINE_FILES } = await import('./engine-files.js');
+  const seen = new Set(), skip = new Set(['worker.js', 'sky.mjs', 'palette.js', 'engine-files.js'].map(f => path.join(HERE, f)));
+  const walk = f => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    const code = fs.readFileSync(f, 'utf8');
+    for (const m of code.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+'([^']+)'|^\s*import\s+'([^']+)'|import\('([^']+)'\)|new URL\('([^']+\.wgsl)'/gm)) {
+      const s = m[1] ?? m[2] ?? m[3] ?? m[4];
+      if (s.startsWith('.') && !s.includes('sheet-par')) walk(path.resolve(path.dirname(f), s));
+    }
+  };
+  walk(path.join(HERE, 'worker.js'));
+  const want = [...seen].filter(f => !skip.has(f)).map(f => path.relative(HERE, f)).map(f => f.startsWith('.') ? f : `./${f}`).sort();
+  assert.deepEqual([...ENGINE_FILES].sort(), want);
+});

@@ -339,10 +339,11 @@ export class Engine {
   async dryWatched({ max = 40000, params = {}, budgetMs = Infinity, onProgress = null }) {
     const g = this.gpu;
     if (g.knownDry) return 0;
-    const { level = 60, levelMax = 4000, levelTol = 0.02, dt = 2, allowWet = false } = params;
+    const { level = 60, levelMax = 4000, levelTol = 0.02, dt = 2, allowWet = false, analyticTail = false } = params;
     const started = performance.now(), original = { dt: g.o.dt ?? 1, evap: g.o.evap, edgeEvap: g.o.edgeEvap, paperDry: g.o.paperDry };
     let hurried = false, lastProgress = started, chunk = 2, t = 0;
-    g.dryBegin(max, g.o, { level, levelMax, levelTol, dt, analyticTail: false, allowWet });
+    // the analytic tail only for a dry taken in one go (no budget, no progress), where it closes the dry as gpu.dry does
+    g.dryBegin(max, g.o, { level, levelMax, levelTol, dt, analyticTail: analyticTail && !Number.isFinite(budgetMs) && !onProgress, allowWet });
     try {
       while (g.dryS && !g.dryS.done && g.dryS.t < max) {
         if (!hurried && performance.now() - started >= budgetMs) {

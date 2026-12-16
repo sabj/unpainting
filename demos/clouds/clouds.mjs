@@ -7,6 +7,10 @@
 // the page plays the shipped films only.
 import { REGIME_NAMES, LAND_NAMES, seedOf } from './sky.mjs';
 
+// timing marks for headless checks (performance.getEntriesByType('mark'))
+const mark = (name, detail) => { try { performance.mark(name, detail === undefined ? undefined : { detail }); } catch {} };
+mark('p:module');
+
 const $ = id => document.getElementById(id);
 const canvas = $('painting'), ctx = canvas.getContext('2d', { alpha: false });
 const cursorCanvas = $('cursor'), cctx = cursorCanvas.getContext('2d');
@@ -37,7 +41,7 @@ let shippedAt = 0;              // the next shipped film to show
 // the sheet is blank paper until the first frame
 ctx.fillStyle = '#f9f6ef'; ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-const worker = state.gpu === false ? null : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const worker = state.gpu === false ? null : window.cloudWorker ?? new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 if (worker) {
   worker.onerror = e => { setStage(`The painting worker failed: ${e.message || 'unknown error'}`); document.body.dataset.state = 'error'; console.error(e); };
   worker.onmessage = e => handle(e.data);
@@ -171,6 +175,9 @@ async function tick() {
 function drawFrame(bitmap, fr) {
   for (const c of [canvas, cursorCanvas]) if (c.width !== bitmap.width || c.height !== bitmap.height) { c.width = bitmap.width; c.height = bitmap.height; }
   delete document.body.dataset.sheet;
+  const kind = view.film.shipped ? 'film' : 'live';
+  if (!view.marked?.[0]) { (view.marked ??= {})[0] = 1; mark(`p:${kind}0`); }
+  if (fr?.strokes > 0 && !view.marked[1]) { view.marked[1] = 1; mark(`p:${kind}1`); }
   ctx.drawImage(bitmap, 0, 0);
   drawCursor(fr?.cursor);
   if (!fr) return;
@@ -183,6 +190,7 @@ function drawFrame(bitmap, fr) {
 
 function showDone(film) {
   document.body.dataset.state = 'done';
+  mark(`p:${film.shipped ? 'film' : 'live'}Done`);
   drawCursor(null);
   $('progress').value = 1;
   $('download').disabled = false;

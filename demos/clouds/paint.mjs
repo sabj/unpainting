@@ -230,10 +230,10 @@ export async function paintPlan(painter, ops, { onFrame = null, onStage = null, 
 /**
  * Paint a whole sky on `device`: the washes ('base' operations), then, once they are dry, the fine brushwork ('detail'
  * operations) on the same sheet. `paperFor(cell)` makes the paper (paper-gpu.js). Returns the painter that holds the
- * finished sheet; `onPass(name, painter)` is told when it starts.
+ * finished sheet; `onPass(name, painter)` is told when it starts. `painter` (a promise of one) is a fresh sheet made ahead.
  */
-export async function paintSky(ops, { device, cell, paperFor, onPass = null, ...opts }) {
-  const painter = await Painter.create({ cell, paper: await paperFor(cell), device });
+export async function paintSky(ops, { device, cell, paperFor, painter: ready = null, onPass = null, ...opts }) {
+  const painter = (await ready?.catch(() => null)) ?? await Painter.create({ cell, paper: await paperFor(cell), device });
   try { await onPass?.('base', painter); await paintPlan(painter, ops, opts); }
   catch (err) { painter.close(); throw err; }
   return painter;
