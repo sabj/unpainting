@@ -303,6 +303,24 @@ function planFace(masks, read = null) {
 const widest = q => Math.max(...q.strokes.map(s => 2 * s.radiusMm));
 const inForm = (p, kind) => p.instructions.filter(q => q.forms?.[0]?.kind === kind && q.forms[0].share > 0.9);
 
+test('the brush ceiling applies when set, including an explicit 17 mm, regardless of form kind', () => {
+  const plain = planFace(null), named = planFace('face');
+  // without masks the 100 x 70 mm face is laid with a wide brush, as before
+  assert.ok(Math.max(...plain.instructions.filter(q => q.colour[0] > q.colour[2]).map(widest)) > 17);
+  const face = inForm(named, 'face'), sky = inForm(named, 'sky');
+  assert.ok(face.length >= 1 && sky.length >= 1);
+  assert.ok(Math.max(...face.map(widest)) > 17, face.map(widest).join(' '));
+  assert.ok(Math.max(...sky.map(widest)) > 17, sky.map(widest).join(' '));
+  for (const limit of [17, 10]) {
+    const capped = planFace('face', { formbrush: limit });
+    for (const kind of ['face', 'sky']) {
+      const widths = inForm(capped, kind).map(widest);
+      assert.ok(widths.length && Math.max(...widths) <= limit + 1e-6, `${kind}: ${widths} at ${limit} mm`);
+    }
+  }
+  assert.ok(Math.max(...inForm(planFace('ground'), 'ground').map(widest)) > 17);
+});
+
 test('a soft named form is begun with one pale base wash laid into clean water; its shapes go over it; R3 interior lights downgrade to dry guard; none without masks or with @formbase=0', () => {
   // Hole-free soft form: no narrow interior reserved light -> base wash goes wet-on-wet into clean water.
   const st = patchStudy();

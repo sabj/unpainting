@@ -4,7 +4,7 @@ import { kmeans } from './study-shapes.mjs';
 import { GLAZE_STEP_L, RIGGER_FOOTPRINT_MM2 } from '../washes/touch-layer.mjs';
 import { PAPER_L, PAPER_CHROMA } from './study-whites.mjs';
 
-export const READ = Object.freeze({ clusters: 0, join: GLAZE_STEP_L, shapes: 0, leastMm2: null, formbrush: 17, formbase: 1, whites: 0.7 });
+export const READ = Object.freeze({ clusters: 0, join: GLAZE_STEP_L, shapes: 0, leastMm2: null, formbrush: null, formbase: 1, whites: 0.7 });
 
 const FIRST_L = 55, BASE_DARKEST_L = 60;
 const CLUSTERS = 0, CLUSTER_JOIN = GLAZE_STEP_L;
