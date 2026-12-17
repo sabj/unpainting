@@ -56,6 +56,8 @@ A feature F mm wide on a sheet W mm wide sampled by N cells spans F x N / W cell
 
 Check the inside of a dried wash at the same physical scale as the reference. For a broken blue or grey wash, try a granulating blue such as ultramarine in the mix. Keep a smooth passage beside it for contrast. A dark drying rim tells you where water stopped. More granulating pigment will not make that rim. Check the load and the wet edge first.
 
+Before laying a broad wash, identify pale shapes that must read against it. Allow for the wet brush spreading beyond its path. Turn the stroke or switch to a narrower brush at the gap. Check the first dry pause. Later transparent strokes can tint the saved paper, but cannot bring its light back.
+
 ## Review
 
 Save the drawing, first washes, dried layers and final accents. Review whole-picture values and landmarks, then close-ups at simulation resolution. Image metrics are supporting evidence only.
