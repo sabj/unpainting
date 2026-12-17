@@ -6,7 +6,7 @@ import { paperRelief, reliefFieldData, HEIGHT_SPAN_UM } from '../paper-relief.mj
 import { reliefFieldGpu, reliefWordsGpu } from './relief-gpu.mjs';
 import { rngStart, xorshift } from '../paper-relief.mjs';
 import { makePaper } from '../paper.mjs';
-import { grainField, gaussianField, grainUnit } from '../grain-field.mjs';
+import { finishGrainSigma, gaussianField, grainUnit } from '../grain-field.mjs';
 
 test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match CPU tightly with zero Dawn warnings', async t => {
   const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
@@ -55,16 +55,18 @@ test('paper-gpu paperReliefGpu, makePaperGpu, and finishReliefAndGrainGpu match 
 
   // 3. finishReliefAndGrainGpu parity
   const N = 2, FW = w * N, FH = h * N;
-  const fg = await finishReliefAndGrainGpu(device, FW, FH, mm / N, N, { seed: 9, relief: 'cold' });
-  const rfFine = paperRelief(FW, FH, mm / N, { seed: 9, relief: 'cold' });
-  const zCpu = grainField(rfFine.zUm, FW, FH, mm / N);
-  const zrefCpu = gaussianField(zCpu, FW, FH, N);
-  const unit = grainUnit({ seed: 9, relief: 'cold' }) * HEIGHT_SPAN_UM;
-  let maxDZ = 0;
-  for (let i = 0; i < FW * FH; i++) {
-    maxDZ = Math.max(maxDZ, Math.abs(fg.deltaZ[i] - (zrefCpu[i] - zCpu[i]) / unit));
+  for (const pixelMm of [mm / N, 0.5]) {
+    const fg = await finishReliefAndGrainGpu(device, FW, FH, pixelMm, N, { seed: 9, relief: 'cold' });
+    const rfFine = paperRelief(FW, FH, pixelMm, { seed: 9, relief: 'cold' });
+    const zCpu = gaussianField(rfFine.zUm, FW, FH, finishGrainSigma(pixelMm));
+    const zrefCpu = gaussianField(zCpu, FW, FH, N);
+    const unit = grainUnit({ seed: 9, relief: 'cold' }) * HEIGHT_SPAN_UM;
+    let maxDZ = 0;
+    for (let i = 0; i < FW * FH; i++) {
+      maxDZ = Math.max(maxDZ, Math.abs(fg.deltaZ[i] - (zrefCpu[i] - zCpu[i]) / unit));
+    }
+    assert.ok(maxDZ < 1e-4, `finishReliefAndGrainGpu deltaZ max diff=${maxDZ}`);
   }
-  assert.ok(maxDZ < 1e-4, `finishReliefAndGrainGpu deltaZ max diff=${maxDZ}`);
 
   // 4. fineDeltaZFromHeightGpu smoke check (non-physical papers)
   const dzNp = await fineDeltaZFromHeightGpu(device, pCpu.height, w, h, N, pCpu.hollowUnit);

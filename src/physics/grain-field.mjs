@@ -71,3 +71,24 @@ const SLIDE_REF_MM = 0.26;
 export const slideRate = (slide, mmPerCell) => (mmPerCell > 0 ? slide * (SLIDE_REF_MM / mmPerCell) ** 2 : slide);
 /** The height step between neighbours a grain rests on (repose, a slope) on a sheet of `mmPerCell`: it grows with the cell. */
 export const reposeStep = (repose, mmPerCell) => (mmPerCell > 0 ? repose * (mmPerCell / SLIDE_REF_MM) : repose);
+
+// A Gaussian sampled at pixel centres loses most of its variance on a coarse grid.
+// At sigma 0.4 px the taps have variance 0.081 instead of 0.16. Match the second
+// moment of the discrete filter when the finish undersamples the paper tooth.
+export function finishGrainSigma(pixelMm) {
+  const s = GRAIN_MM / pixelMm;
+  if (s >= 2 / 3) return s;
+  let lo = s, hi = 1;
+  for (let step = 0; step < 24; step++) {
+    const mid = (lo + hi) / 2;
+    let weight = 1, moment = 0;
+    for (let i = 1; i <= Math.ceil(3 * mid); i++) {
+      const pair = 2 * Math.exp(-i * i / (2 * mid * mid));
+      weight += pair;
+      moment += pair * i * i;
+    }
+    if (moment < s * s * weight) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}

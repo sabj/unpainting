@@ -4,7 +4,7 @@ import { dispatch1D } from './dispatch-1d.mjs';
 import { PAPER_GPU_WGSL } from './paper-gpu-wgsl.mjs';
 import { HEIGHT_SPAN_UM } from '../paper-relief.mjs';
 import { reliefFieldGpu, runRelief } from './relief-gpu.mjs';
-import { GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
+import { finishGrainSigma, GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
 import { SURFACE_MM } from '../paper.mjs';
 import { fibreThroat } from '../fibre-throat.mjs';
 
@@ -273,7 +273,7 @@ export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed 
   const bZref = mkBuf(device, bytes);
   const bDeltaZ = mkBuf(device, bytes);
 
-  const g1 = gaussKernel(GRAIN_MM / fineMm);
+  const g1 = gaussKernel(finishGrainSigma(fineMm));
   const g2 = gaussKernel(N);
   const bK1 = mkBuf(device, g1.k.byteLength);
   const bK2 = mkBuf(device, g2.k.byteLength);

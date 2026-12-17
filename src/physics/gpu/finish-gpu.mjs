@@ -3,7 +3,7 @@
 import { dispatch1D } from './dispatch-1d.mjs';
 import { FINISH_GPU_WGSL } from './finish-gpu-wgsl.mjs';
 import { paperRelief, HEIGHT_SPAN_UM } from '../paper-relief.mjs';
-import { gaussianField, grainField, grainUnit } from '../grain-field.mjs';
+import { gaussianField, finishGrainSigma, grainUnit } from '../grain-field.mjs';
 import { SUBCELL_GAIN } from '../subcell-grain.mjs';
 
 const PIPELINES = new WeakMap();
@@ -172,7 +172,7 @@ export async function renderSubgridLayersGpu({
   if (!deltaZ && !deltaZBuffer) {
     const { seed, relief } = paper.reliefOf;
     const zUm = zUmFine ?? paperRelief(FW, FH, paper.mmPerCell / N, { seed, relief }).zUm;
-    const z = grainField(zUm, FW, FH, paper.mmPerCell / N);
+    const z = gaussianField(zUm, FW, FH, finishGrainSigma(paper.mmPerCell / N));
     const zref = gaussianField(z, FW, FH, N);
     const unit = grainUnit({ seed, relief }) * HEIGHT_SPAN_UM;
     deltaZ = new Float32Array(FN);

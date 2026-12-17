@@ -173,3 +173,20 @@ for (const [N, edges, expected] of [
   }
   assert.equal(hash.digest('hex'), expected);
 });
+
+test('coarse granulation approaches the same wash resolved at 8x, with no texture in a stain', () => {
+  const w = 32, flat = new Float32Array(w * w).fill(1);
+  const rms = a => Math.sqrt(a.reduce((s, v) => s + (v - 1) ** 2, 0) / a.length);
+  for (const seed of [3, 23]) {
+    const sheet = { w, h: w, mmPerCell: 1, reliefOf: { seed, relief: 'cold' } };
+    const [coarse, stain] = subcellSpread([U, P], sheet, 2)([flat, flat]);
+    assert.equal(rms(stain), 0);
+    const [fine] = subcellSpread([U], sheet, 8)([flat]);
+    const ref = new Float32Array(coarse.length);
+    for (let y = 0; y < w * 8; y++) for (let x = 0; x < w * 8; x++) {
+      ref[(y >> 2) * w * 2 + (x >> 2)] += fine[y * w * 8 + x] / 16;
+    }
+    const ratio = rms(coarse) / rms(ref);
+    assert.ok(Math.abs(ratio - 1) < 0.25, 'relative grain contrast ' + ratio);
+  }
+});

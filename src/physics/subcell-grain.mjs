@@ -12,7 +12,7 @@
 // is then put right by a factor interpolated between cells (no steps at the cells' edges), and exactly in the cell.
 // DOM free.
 import { paperRelief, HEIGHT_SPAN_UM } from './paper-relief.mjs';
-import { gaussianField, grainField, grainUnit } from './grain-field.mjs';
+import { gaussianField, finishGrainSigma, grainUnit } from './grain-field.mjs';
 import { edgeRaster } from './subcell-edge.mjs';
 
 // how strongly a granulating pigment follows the relief inside a cell, per unit of gamma: calibrated so a 40 mm ultramarine
@@ -41,7 +41,7 @@ export function subcellSpread(pigments, paper, N, { gain = SUBCELL_GAIN, edges =
   // the paper as granulating paint answers to it (grain-field.mjs): the relief low-passed at GRAIN_MM, in its own unit, as
   // the sheet's settling and slide read it; the full relief here added a pepper finer than the sheet's own physics
   const FW = w * N, FH = h * N, R = paperRelief(FW, FH, mmPerCell / N, { seed, relief });
-  const z = grainField(R.zUm, FW, FH, mmPerCell / N), unit = grainUnit({ seed, relief }) * HEIGHT_SPAN_UM;
+  const z = gaussianField(R.zUm, FW, FH, finishGrainSigma(mmPerCell / N)), unit = grainUnit({ seed, relief }) * HEIGHT_SPAN_UM;
   // the level a pit is measured against: the relief smoothed over about a cell, not each cell's own mean (a mean per
   // cell stepped at every cell's edge, and the steps showed as squares at zoom)
   const zref = gaussianField(z, FW, FH, N);
