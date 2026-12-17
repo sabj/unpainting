@@ -105,6 +105,8 @@ test('Auto command builder accepts a 4-study stack and delivers the planted four
 
 test('study planning measures brush contact on the GPU; paint is the painting; the rest is the record', () => {
   const plan = buildCommand(spec(), { mode: 'plan', out: '/o', known }), paint = buildCommand(spec(), { mode: 'paint', out: '/o', known });
+  const authored = buildCommand(spec(), { mode: 'plan', out: '/o', known, script: {file:'/o/script.json', paints:['ochre']} });
+  assert.equal(value(authored, 'gpu'), 'off');
   assert.equal(value(plan, 'gpu'), 'on'); assert.equal(value(plan, 'valuepreviewonly'), '1');
   assert.equal(value(paint, 'gpu'), 'on'); assert.ok(!paint.argv.includes('--valuepreviewonly'));
   for (const c of [plan, paint]) {

@@ -278,8 +278,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
  const PLAN_FROM=opt('planfile','own');
  if(PLAN_FROM!=='own'){
   if(SCRIPT)throw Error('--planfile: a painting script is its own plan at any size; no plan file is read for it');
-  const kept=readPlanFile(path.resolve(root,PLAN_FROM)),note=kept.note,names=PIGS.map(p=>p.name??p.key??null);
-  if (note.admission?.backend !== 'gpu') throw Error('--planfile: missing GPU wash admission record. Recompile the study plan with --gpu on.');
+  const kept=readPlanFile(path.resolve(root,PLAN_FROM),{requireGpu:true}),note=kept.note,names=PIGS.map(p=>p.name??p.key??null);
   if(note.w!==FINAL_W||FINAL_W===w)throw Error(`--planfile: the plan was made on ${note.w} cells across; this sheet is ${w} cells and says its final is ${FINAL_W} (--finalwidth). A look names its final, and the plan is the final's`);
   if(Math.abs(note.h/note.w-h/w)>2/w)throw Error(`--planfile: the plan's sheet is ${note.w} x ${note.h} cells, not the shape of this one (${w} x ${h})`);
   if(Math.abs(note.sheetWidthMm-valueOptions.sheetWidthMm)>0.5)throw Error(`--planfile: the plan is for a sheet ${note.sheetWidthMm} mm wide, this one is ${valueOptions.sheetWidthMm} mm`);

@@ -202,7 +202,7 @@ if (req.dryRun) { console.log('\ndry run: nothing was started'); process.exit(0)
 console.log('');
 
 // Several runs go on together: model replies in parallel (agy one at a time: its sessions interrupt one another),
-// CPU plans three at a time, GPU paintings --jobs at a time (queue.mjs). A session's look is a small GPU painting:
+// study plans and paintings share GPU places (queue.mjs). A session's look is a small GPU painting:
 // LOOK_JOBS of them at once in this command, each waiting for a place among the machine's GPU paintings (--jobs).
 // a queue's places can be changed while it runs: write the number into <out>/jobs
 const readJobs = () => { try { return jobsNow(jobs, fs.readFileSync(path.join(outRoot, 'jobs'), 'utf8')); } catch { return jobs; } };
@@ -237,7 +237,7 @@ async function paintTry(r, commandFor, plate, logFile, tick) {
       const going = await startGate(async () => {
         let release = () => {};
         try {
-          if (req.mode === 'paint' && !render.pool) {
+          if (!render.pool) {
             // a queue, or a session's final, waits for a place; one painting asked for by itself is refused when they are taken
             if (many || tick) ({ running: record.gpuPaintsAtStart, release } = await machinePlace({ most: readJobs, running: gpuPaintCount, onWait: n => say(r, `waiting: ${n} GPU paintings are running and --jobs is ${readJobs()}${tick ? `; the final waits up to ${FINAL_WAIT_HOURS} h` : ''}`), tick: tick ?? undefined })), record.jobsAtStart = readJobs();
             else { release = await machineGate(); record.gpuPaintsAtStart = refuseExtraGpuPaint(jobs); }
@@ -313,7 +313,7 @@ async function toolFiles(r, choice) {
   return out;
 }
 /**
- * One choice planned on the CPU into `plate`, for a session: {ok, error, summary, rows, numbersText, picture, marked,
+ * One choice planned into `plate`, for a session: {ok, error, summary, rows, numbersText, picture, marked,
  * planPreview}. A choice the planner refuses is a result. Nothing of this machine's paths is in what the model reads.
  */
 const planned = new Map();
@@ -331,7 +331,13 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
     if (script) fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
     if (edit) fs.writeFileSync(editFile, JSON.stringify(edit, null, 1) + '\n');
     const command = buildCommand(mine, { mode: 'plan', out: plate, known, dirty: codeState(ROOT).dirty, segEnv, script: script ? { file: scriptFile, paints: script.palette } : null, edit: edit ? { file: editFile } : null });
-    const done = await planSlot(() => render.plan(command, { cwd: ROOT, logFile: `${plate}.log` })), results = collectResults(plate, 'plan');
+    const done = await planSlot(async () => {
+      const start = () => render.plan(command, { cwd: ROOT, logFile: `${plate}.log` });
+      if (script || render.pool) return start();
+      const place = await machinePlace({ most: readJobs, running: gpuPaintCount });
+      try { return start(); } finally { place.release(); }
+    });
+    const results = collectResults(plate, 'plan');
     if ((done.exit !== 0 && done.exit !== 3) || !results.planPreview || !fs.existsSync(path.join(plate, 'value-plan.json'))) {
       // an edited plan that cannot be laid as asked: every fault of it, as the painter wrote them out, not the first alone
       let faults = null; try { faults = JSON.parse(fs.readFileSync(path.join(plate, 'plan-edit-faults.json'), 'utf8')).message; } catch { /* another failure */ }

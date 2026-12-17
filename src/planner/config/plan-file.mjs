@@ -34,11 +34,15 @@ export function writePlanFile(dir, { plan, admission, w, h, sheetWidthMm, pigmen
 }
 
 /** Read a plan file: { note, plan }. A file that is not one, or whose plan is not the one its note describes, is an error. */
-export function readPlanFile(file) {
+export function readPlanFile(file, { requireGpu = false } = {}) {
   if (!fs.existsSync(file)) throw new Error(`plan file: ${file} is not there (a look is painted from the plan its final was planned with: plan the choice first)`);
   const { note, plan } = readEntry(file).value ?? {};
   if (!note || !plan?.instructions || !plan.layers) throw new Error(`plan file: ${file} holds no wash plan`);
   if (planHash(plan) !== note.hash || plan.instructions.length !== note.washes) throw new Error(`plan file: ${file} does not hold the plan its note describes`);
+  if (requireGpu && (note.admission?.backend !== 'gpu' ||
+      ![note.admission.calls, note.admission.strokes].every(v => Number.isSafeInteger(v) && v >= 0))) {
+    throw Error('--planfile: missing GPU wash admission record. Recompile the study plan with --gpu on.');
+  }
   return { note, plan };
 }
 

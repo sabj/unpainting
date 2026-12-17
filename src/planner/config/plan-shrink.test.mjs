@@ -73,7 +73,13 @@ test('a plan is kept as a file with its note and read back whole; a file that is
     const note = writePlanFile(dir, { plan: full, w: W, h: H, sheetWidthMm: 80, pigments });
     assert.deepEqual([note.w, note.h, note.washes, note.paints, note.pigments, note.hash], [W, H, 1, ['ochre'], ['yellow ochre'], planHash(full)]);
     assert.deepEqual(readPlanNote(dir), note);
-    const back = readPlanFile(path.join(dir, PLAN_FILE));
+    const file = path.join(dir, PLAN_FILE);
+    const admission = {backend:'gpu', calls:2, strokes:3};
+    fs.writeFileSync(path.join(dir,'final-plan.json'),JSON.stringify({...note,admission}));
+    assert.throws(() => readPlanFile(file,{requireGpu:true}), /missing GPU wash admission/);
+    writePlanFile(dir, {plan:full,w:W,h:H,sheetWidthMm:80,pigments,admission});
+    const back = readPlanFile(file,{requireGpu:true});
+    assert.deepEqual(back.note.admission, admission);
     assert.equal(planHash(back.plan), note.hash); assert.equal(back.plan.layers[0].shapes[0].mask.reduce((a, v) => a + v, 0), 24, 'a wash comes back as a wash, its mask its own');
     assert.equal(shrinkPlan(back.plan, { w: W, h: H }, { w: 4, h: 3, sheetWidthMm: 80 }).layers[0].shapes[0].area, 6);
     assert.equal(paintKeys([{ name: 'a fitted pigment' }]), null);

@@ -10,7 +10,8 @@ export function admissionSheet(paper) {
   const info = attachGpu(sheet, DEFAULTS, {mode:'on'});
   const link = sheet._gpu;
   const film = new Float32Array(sheet.n);
-  let calls = 0;
+  let calls = 0, previous;
+  // The film is borrowed until the next measurement. Only the previous footprint needs clearing.
   function measure(commands) {
     if (link.closed) throw Error('closed wash admission sheet');
     link.cleanZeroBase = true;
@@ -19,7 +20,11 @@ export function admissionSheet(paper) {
     assertDeviceHealthy(sheet);
     calls++;
     const rect = link.gpuDirtyRect;
-    film.fill(0);
+    if (previous) {
+      const [x,y,w,h] = previous;
+      for (let row=y; row<y+h; row++) film.fill(0,row*sheet.w+x,row*sheet.w+x+w);
+    }
+    previous = rect;
     if (!rect) return film;
     link.ensureFresh(sheet, rect);
     const [x,y,w,h] = rect;

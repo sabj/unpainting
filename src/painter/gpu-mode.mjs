@@ -1,8 +1,8 @@
 // The painter's --gpu option. A painting runs on the GPU only: 'on' (the default) and 'auto' both mean the GPU, and a
-// missing GPU stops the run. 'off' (or 'cpu') is taken only by a run that paints nothing: --valuepreviewonly 1, the
-// plan alone (`paint ... plan`), which stops before the sheet exists. Anything else asking for the CPU is refused.
+// missing GPU stops the run. 'off' (or 'cpu') is taken only by a preview without deposits. Study plans check
+// actual deposits on a GPU scrap sheet. Authored scripts can preview without one. Anything else asking for the CPU is refused.
 export const GPU_ONLY_GUIDANCE = 'Unpainting paints on the GPU only (WebGPU through the `webgpu` package; Metal on a Mac). ' +
-  'Leave out --gpu, or pass --gpu on. --gpu off is only for --valuepreviewonly 1, the plan alone, which paints nothing';
+  'Leave out --gpu, or pass --gpu on. --gpu off is only for previews without brush deposits';
 
 /** 'on' or 'off' for `value` (the option as given, or undefined); throws when a painting asks for the CPU. */
 export function painterGpuMode(value, { valuePreviewOnly = false, phaseExit = '' } = {}) {

@@ -125,7 +125,7 @@ if (![0,1].includes(OUTPUT_VIDEO)) throw Error('--video takes 0 or 1');
 // Both construct the same active tile set and retain the same cell arithmetic.
 process.env.GPU_SPARSE_ALL = String(num('speedfrontier', 1));
 process.env.GPU_SKIP_ZERO_LAYER = String(num('speedemptylayers', 1));
-// --gpu on|auto: the GPU (both); off only for --valuepreviewonly 1, which paints nothing (src/painter/gpu-mode.mjs)
+// --gpu on|auto: the GPU (both); off only for previews without brush deposits (src/painter/gpu-mode.mjs)
 const GPU_MODE = painterGpuMode(opt('gpu', 'on'), { valuePreviewOnly: num('valuepreviewonly', 0) > 0, phaseExit: process.env.PHASE_EXIT ?? '' });
 ctx.GPU_MODE = GPU_MODE;
 // Parallel optics improved the 540-cell runs; native-size trials showed no gain.
