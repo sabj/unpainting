@@ -14,7 +14,7 @@ function paperCommands(strokes,paper,water,technique) {
 }
 
 function projectedDeposit(strokes,paper,w,h,mm,origin,water,technique) {
-  const pm=paper.mmPerCell,deposited=measureStrokeDeposits(paperCommands(strokes,paper,water,technique),paper),out=new Float32Array(w*h);
+  const pm=paper.mmPerCell,deposited=(paper.measureDeposits ?? measureStrokeDeposits)(paperCommands(strokes,paper,water,technique),paper),out=new Float32Array(w*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++) {
     const ax=(origin[0]+x*mm)/pm,bx=(origin[0]+(x+1)*mm)/pm,ay=(origin[1]+y*mm)/pm,by=(origin[1]+(y+1)*mm)/pm;
     const sx0=Math.max(0,Math.floor(ax+1e-9)),sx1=Math.min(paper.w,Math.ceil(bx-1e-9)),sy0=Math.max(0,Math.floor(ay+1e-9)),sy1=Math.min(paper.h,Math.ceil(by-1e-9));
@@ -147,6 +147,20 @@ export function depositedContactCells(strokes,paper,{water=.76,technique=null,fi
   for(const s of strokes){radius=Math.max(radius,s.radiusMm);for(const p of s.points){ax=Math.min(ax,p[0]/mm);ay=Math.min(ay,p[1]/mm);bx=Math.max(bx,p[0]/mm);by=Math.max(by,p[1]/mm);}}
   const pad=4*radius/mm+4,x0=Math.max(0,Math.floor(ax-pad)),y0=Math.max(0,Math.floor(ay-pad));
   const w=Math.max(1,Math.min(paper.w,Math.ceil(bx+pad))-x0),h=Math.max(1,Math.min(paper.h,Math.ceil(by+pad))-y0);
+  if (paper.measureDeposits) {
+    // The GPU keeps the full paper resident. Read only the same padded crop.
+    const commands = paperCommands(strokes,paper,water,technique);
+    for (const [i,c] of commands.entries()) {
+      c.settings.seed = strokes[i].seed ?? 3;
+      c.spacing = .7 * Math.max(1,finalWidth/540);
+    }
+    const film = paper.measureDeposits(commands), cells = [];
+    for (let y=y0; y<y0+h; y++) for (let x=x0; x<x0+w; x++) {
+      const q = y*paper.w+x;
+      if (film[q]>1e-12) cells.push(q);
+    }
+    return cells;
+  }
   const crop={...paper,w,h,n:w*h};
   for(const [key,v] of Object.entries(paper))if(ArrayBuffer.isView(v)&&v.length===paper.w*paper.h){const a=new v.constructor(w*h);for(let y=0;y<h;y++)a.set(v.subarray((y+y0)*paper.w+x0,(y+y0)*paper.w+x0+w),y*w);crop[key]=a;}
   const commands=paperCommands(strokes.map(s=>({...s,points:s.points.map(p=>[p[0]-x0*mm,p[1]-y0*mm,...p.slice(2)])})),crop,water,technique);

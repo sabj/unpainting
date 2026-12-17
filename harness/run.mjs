@@ -82,7 +82,7 @@ function dirs(d) { try { return fs.readdirSync(d, { withFileTypes: true }).filte
 /** Run the painter; its output goes to logFile and, line by line, to onLine. Resolves {exit, signal, seconds}. */
 export function runPainter(command, { cwd, logFile, onLine = () => {} }) {
   const vmId = process.env.UNPAINT_VM_ID;
-  if (vmId && command.args.some(a => String(a).includes('paint-plate.mjs')) && !command.args.includes('--valuepreviewonly')) {
+  if (vmId && command.args.some(a => String(a).includes('paint-plate.mjs')) && (!command.args.includes('--valuepreviewonly') || command.args[command.args.lastIndexOf('--gpu') + 1] === 'on')) {
     return runPainterOnVm(command, { cwd, logFile, onLine }, vmId);
   }
   return new Promise((resolve, reject) => {

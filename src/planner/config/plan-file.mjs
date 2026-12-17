@@ -1,4 +1,4 @@
-// The final painting's wash plan, kept as a file so that a look can be painted from it. A plan-only run (the CPU plan a
+// The final painting's wash plan, kept as a file so that a look can be painted from it. A plan-only run (the plan a
 // session makes of every choice, at the final sheet's size) writes it beside its other files; a look, painted on fewer
 // cells, reads it and brings it onto its own grid (plan-shrink.mjs) instead of planning again. Beside it a small note
 // in plain JSON: the grid, the paints, how many washes, and the plan's hash.
@@ -25,8 +25,8 @@ export function planHash(plan) {
 export const paintKeys = pigments => (pigments.every(p => typeof p.key === 'string' && p.key) ? pigments.map(p => p.key) : null);
 
 /** Write a plan made on a grid of w x h cells into `dir`. Returns the note. */
-export function writePlanFile(dir, { plan, w, h, sheetWidthMm, pigments }) {
-  const note = { kind: 'the final painting\'s wash plan, for looks painted on fewer cells (src/planner/config/plan-file.mjs)', w, h, sheetWidthMm, paints: paintKeys(pigments), pigments: pigments.map(p => p.name ?? p.key ?? null), washes: plan.instructions.length, hash: planHash(plan) };
+export function writePlanFile(dir, { plan, admission, w, h, sheetWidthMm, pigments }) {
+  const note = { ...(admission ? {admission} : {}), kind: 'the final painting\'s wash plan, for looks painted on fewer cells (src/planner/config/plan-file.mjs)', w, h, sheetWidthMm, paints: paintKeys(pigments), pigments: pigments.map(p => p.name ?? p.key ?? null), washes: plan.instructions.length, hash: planHash(plan) };
   const file = path.join(dir, PLAN_FILE), tmp = `${file}.${process.pid}.tmp`;
   writeEntry(tmp, { reads: [], logs: [], value: { note, plan } }); fs.renameSync(tmp, file);
   fs.writeFileSync(path.join(dir, PLAN_NOTE), JSON.stringify(note, null, 1) + '\n');

@@ -28,6 +28,7 @@ import {studyShapesDoc} from '../../planner/coarse/study-shapes-out.mjs';
 import {planScriptWashes} from '../../planner/script/script-washes.mjs';
 import {monoPaints} from '../../planner/config/mono-mix.mjs';
 import {splitPlanEdit,planEditStep} from '../script-exec.mjs';
+import {admissionSheet} from '../../physics/gpu/admission.mjs';
 import {readPlanFile,writePlanFile,planHash} from '../../planner/config/plan-file.mjs';
 import {shrinkPlan} from '../../planner/config/plan-shrink.mjs';
 import {studyThingMasks} from '../study-intake.mjs';
@@ -258,7 +259,18 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
   // a near-monochrome subject is mixed from its own one or two paints, read from it at a coarse scale as the palette is (mono-mix.mjs)
   valueOptions.mono=valueOptions.flat?null:monoPaints(valueOptions.studies.at(-1).rgb,w,h,PIGS,paperRGB);if(valueOptions.mono)console.log(valueOptions.mono.note);
  const paper=estimatePaper(valueOptions.rgb,w,h,valueOptions.density);valueOptions.inkValue=targetValueMap(paper?aboveDensity(valueOptions.density,paper.density):valueOptions.density);}
- const planValues=SCRIPT?planScriptWashes:planStudyWashes;
+ const planValues = () => {
+   if (SCRIPT) return {plan:planScriptWashes(valueOptions)};
+   if (!WASH_PLAN) return {plan:planStudyWashes(valueOptions)};
+   if (!AUX_GPU) throw Error('Planning from studies measures pigment deposits. Use --gpu on.');
+   const tracer = admissionSheet(paper);
+   try {
+     const executionPaper = {...paper, measureDeposits:tracer.measure};
+     const plan = planStudyWashes({...valueOptions,executionPaper});
+     return {plan, admission:tracer.report()};
+   } finally { tracer.close(); }
+ };
+ let admission;
  const valueStarted=performance.now();
  // --planfile own|FILE: a look (--finalwidth) is painted from the final painting's own plan, kept by its plan-only run
  // (src/planner/config/plan-file.mjs), brought onto this sheet's cells (plan-shrink.mjs): the code planner reads its shapes
@@ -267,6 +279,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
  if(PLAN_FROM!=='own'){
   if(SCRIPT)throw Error('--planfile: a painting script is its own plan at any size; no plan file is read for it');
   const kept=readPlanFile(path.resolve(root,PLAN_FROM)),note=kept.note,names=PIGS.map(p=>p.name??p.key??null);
+  if (note.admission?.backend !== 'gpu') throw Error('--planfile: missing GPU wash admission record. Recompile the study plan with --gpu on.');
   if(note.w!==FINAL_W||FINAL_W===w)throw Error(`--planfile: the plan was made on ${note.w} cells across; this sheet is ${w} cells and says its final is ${FINAL_W} (--finalwidth). A look names its final, and the plan is the final's`);
   if(Math.abs(note.h/note.w-h/w)>2/w)throw Error(`--planfile: the plan's sheet is ${note.w} x ${note.h} cells, not the shape of this one (${w} x ${h})`);
   if(Math.abs(note.sheetWidthMm-valueOptions.sheetWidthMm)>0.5)throw Error(`--planfile: the plan is for a sheet ${note.sheetWidthMm} mm wide, this one is ${valueOptions.sheetWidthMm} mm`);
@@ -275,10 +288,11 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
   console.log(`wash plan: the final painting's own plan (${note.washes} washes planned on ${note.w} x ${note.h} cells, plan hash ${note.hash}) brought onto this look's ${w} x ${h} cells; plan hash here ${planHash(ctx.VALUE_PLAN)}`);
   fs.writeFileSync(path.join(out,'plan-of-final.json'),JSON.stringify({from:note,here:{w,h,washes:ctx.VALUE_PLAN.instructions.length,hash:planHash(ctx.VALUE_PLAN)},washesWithNoCellHere:ctx.VALUE_PLAN.instructions.filter(q=>!(q.area>0)).map(q=>q.id)},null,1)+'\n');
  }else if(SPEED_VALUE_CACHE){
-  const cacheInputs={...valueOptions,structuralVectors:ctx.STRUCTURAL_VECTORS_SHA??null};
-  const saved=await cachedStep({...RUN_CACHE,name:'value-plan',code:CODE_HASH,track:optTrack,inputs:cacheInputs},async()=>({plan:planValues(valueOptions)}));
-  ctx.VALUE_PLAN=saved.value.plan;
- }else ctx.VALUE_PLAN=planValues(valueOptions);
+  const cacheInputs={...valueOptions,admissionBackend:PAPER_BACKEND,structuralVectors:ctx.STRUCTURAL_VECTORS_SHA??null};
+  const saved=await cachedStep({...RUN_CACHE,name:'value-plan',code:CODE_HASH,track:optTrack,inputs:cacheInputs},async()=>planValues());
+  ({plan:ctx.VALUE_PLAN,admission}=saved.value);
+ }else ({plan:ctx.VALUE_PLAN,admission}=planValues());
+ if (admission) console.log('wash admission',JSON.stringify(admission));
  if(WASH_PLAN&&!SCRIPT&&PLAN_FROM==='own')ctx.VALUE_PLAN=planEditStep({plan:ctx.VALUE_PLAN,file:PLAN_EDIT?path.resolve(root,PLAN_EDIT):null,out,ctx:{w,h,k:PIGS.length,pigments:PIGS,paperRGB,sheetWidthMm:valueOptions.sheetWidthMm,kitMm:valueOptions.washKitMm,mono:valueOptions.mono,seed:num('seed',0)}});
  ctx.VALUE_PLAN.protectedCells = studyReserve(ctx.VALUE_PLAN, w, h);
  if (SMALL) for (let i=0;i<n;i++) if (SMALL[i]) ctx.VALUE_PLAN.protectedCells[i]=1;
@@ -310,7 +324,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
  // (PHASE_EXIT=drawing-phases-dry: the CPU plan run goes on to the drawing's phases, drawing.mjs)
  if(num('valuepreviewonly',0)&&process.env.PHASE_EXIT!=='drawing-phases-dry'){
   // the plan itself is kept for looks (plan-file.mjs): a look is this plan painted on fewer cells
-  if(PLAN_FROM==='own'&&!SCRIPT){const kept=writePlanFile(out,{plan:ctx.VALUE_PLAN,w,h,sheetWidthMm:valueOptions.sheetWidthMm,pigments:PIGS});console.log(`plan kept for looks: ${kept.washes} washes, plan hash ${kept.hash}`);}
+  if(PLAN_FROM==='own'&&!SCRIPT){const kept=writePlanFile(out,{plan:ctx.VALUE_PLAN,admission,w,h,sheetWidthMm:valueOptions.sheetWidthMm,pigments:PIGS});console.log(`plan kept for looks: ${kept.washes} washes, plan hash ${kept.hash}`);}
   const preview=await writeValuePreview({plan:ctx.VALUE_PLAN,out,w,h,pigments:PIGS,paperRGB,target:path.resolve(root,opt('image')),photo:VALUE_CONFIG?.photo,subject:VALUE_CONFIG?.subject??'subject',name:VALUE_CONFIG?.name,root,opening:opt('drawing','first')==='none'?'':opt('drawingfile',''),closing:opt('drawing','first')==='none'?'':opt('drawinglast',''),variant:opt('valuevariant','lighttodark'),version:opt('valueversion','W4'),sheetMm:num('sheetmm', DEFAULT_SHEET_MM)});
   fs.writeFileSync(path.join(out,'compile-result.json'),JSON.stringify(preview,null,2));console.log('CPU preview',preview.board,preview.seconds);
   const values=await writePlanValueCheck({plan:ctx.VALUE_PLAN,out,w,h,pigments:PIGS,paperRGB,rgb:ctx.px});

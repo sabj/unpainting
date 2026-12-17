@@ -49,7 +49,7 @@ export function buildCommand(spec, { mode, out, known, script = null, edit = nul
   // cells is painted enlarged, and the run states by how much (the painter stops on an unstated enlargement)
   const enlarged = spec.sheet.rule === SHEET_RULE && spec.source.px?.[0] > 0 ? spec.sheet.cells / spec.source.px[0] : 0;
   if (enlarged > 1 && !opts.has('sourcescale')) set('sourcescale', String(Math.ceil(enlarged * 100) / 100), `the standard sheet is ${spec.sheet.cells} cells across and the file ${spec.source.px[0]} px: the file is enlarged, as the one-area rule allows`);
-  if (mode === 'plan') { opts.set('gpu', 'off'); opts.set('valuepreviewonly', '1'); } else opts.set('gpu', 'on');
+  if (mode === 'plan') { opts.set('gpu', script ? 'off' : 'on'); opts.set('valuepreviewonly', '1'); } else opts.set('gpu', 'on');
   if (script) { opts.set('paints', script.paints.join(',')); opts.set('paintsextend', '0'); }
   // a script's first washes are broad and wet: over a pen drawing they lift ink that still rewets (the painter stops: "the
   // first wash moved N% of the pen's ink"), so a script is laid over ink that was set first, as pen and wash is done

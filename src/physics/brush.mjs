@@ -33,6 +33,13 @@ function makeBrush({ loadWater = 0, depositDepth = 0, bristles = 22, radius = 6,
   return { loadWater, depositDepth, hairs, clumps, radius, capacity, give, feed, wetness, flat, belly, free, film, breakup, bridge, bridgeSoft, bridgeStreak, fine, streak, streakLength, coarse, splay, travel: 0, wetMix, grainTable, grainPeriod: 9, stiffness: stiffness ?? Math.max(4, Math.round(radius * 0.5)), rnd, rs, resW: 0, resP: null, K: 0, carry: 0, model, lag, tip: null, bend: 0, seed, dips: 0, sinceDip: 0, variety, merge, speed, bladeAngle };
 }
 
+// The admission instrument must stay outside the recorded painting.
+export function layTracer({settings,path,water=.62,concentration=1,spacing=.7,upright=false}, sheet) {
+  const brush = makeBrush(settings);
+  dip(brush, {water, conc:[concentration]});
+  stroke(brush, sheet, path, {spacing,upright});
+}
+
 /** A fresh loaded instrument on the declared paper, without recording a mark
  * or changing the real sheet. Unlike candidateContact's admission bound, this
  * measures pigment after tooth contact, finite feed and pore intake. */

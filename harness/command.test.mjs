@@ -103,9 +103,9 @@ test('Auto command builder accepts a 4-study stack and delivers the planted four
   assert.equal(darkHitsAtPlanted(withoutPlanted).length, 0, 'removing the planted accent must remove the dark 4th-study stroke');
 });
 
-test('plan makes the plan alone, on no GPU; paint is the painting; the rest is the record', () => {
+test('study planning measures brush contact on the GPU; paint is the painting; the rest is the record', () => {
   const plan = buildCommand(spec(), { mode: 'plan', out: '/o', known }), paint = buildCommand(spec(), { mode: 'paint', out: '/o', known });
-  assert.equal(value(plan, 'gpu'), 'off'); assert.equal(value(plan, 'valuepreviewonly'), '1');
+  assert.equal(value(plan, 'gpu'), 'on'); assert.equal(value(plan, 'valuepreviewonly'), '1');
   assert.equal(value(paint, 'gpu'), 'on'); assert.ok(!paint.argv.includes('--valuepreviewonly'));
   for (const c of [plan, paint]) {
     assert.equal(value(c, 'targetguard'), 'gentle'); assert.equal(value(c, 'image'), '/r/src/dune.png');
