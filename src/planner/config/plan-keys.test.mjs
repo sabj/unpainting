@@ -60,10 +60,14 @@ test('the painter exits 3 on a plan key it never reads, unless --allowunusedplan
     const study = await independentStudy(path.join(dir, 'study.png'), path.join(root, 'examples/targets/trumbull.jpg'));
     const plan = path.join(dir, 'plan.json');
     fs.writeFileSync(plan, JSON.stringify({ subject: 'x', families: [{ id: 'a', bounds: [0, 0, 1, 1], looseness: 1 }] }));
-    const run = (out, extra = []) => spawnSync(process.execPath, ['src/painter/paint-plate.mjs', '--image', 'examples/targets/trumbull.jpg', '--washplan', study, '--width', '48',
+    const run = (out, extra = [], gpu = 'on') => spawnSync(process.execPath, ['src/painter/paint-plate.mjs', '--image', 'examples/targets/trumbull.jpg', '--washplan', study, '--width', '48',
       // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
-      '--mode', 'fast', '--video', '0', '--drawing', 'none', '--gpu', 'off', '--segments', 'off', '--thingmasks', 'none', '--valueplan', plan, '--valuepreviewonly', '1', '--allowdirty', '1', '--out', path.join(dir, out), ...extra],
+      '--mode', 'fast', '--video', '0', '--drawing', 'none', '--gpu', gpu, '--segments', 'off', '--thingmasks', 'none', '--valueplan', plan, '--valuepreviewonly', '1', '--allowdirty', '1', '--out', path.join(dir, out), ...extra],
     { cwd: root, encoding: 'utf8', timeout: 600000 });
+    const noDevice = run('no-device', [], 'off');
+    assert.equal(noDevice.status, 1, noDevice.stderr);
+    assert.match(noDevice.stderr, /Planning from studies measures pigment deposits/);
+    assert.equal(fs.existsSync(path.join(dir, 'no-device', 'final-plan.bin')), false);
     const strict = run('strict');
     assert.equal(strict.status, 3, strict.stderr);
     assert.match(strict.stdout, /UNUSED PLAN KEYS .*families\[\]\.looseness/);
