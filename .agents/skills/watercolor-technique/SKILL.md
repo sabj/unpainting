@@ -54,6 +54,8 @@ Sheet dimensions are physical; native density is the cell count that represents 
 
 A feature F mm wide on a sheet W mm wide sampled by N cells spans F x N / W cells. Test a representative narrow feature at the planned native density before trusting it to survive edge spread. Higher density cannot fix wrong geometry, order or moisture.
 
+Check the inside of a dried wash at the same physical scale as the reference. For a broken blue or grey wash, try a granulating blue such as ultramarine in the mix. Keep a smooth passage beside it for contrast. A dark drying rim tells you where water stopped. More granulating pigment will not make that rim. Check the load and the wet edge first.
+
 ## Review
 
 Save the drawing, first washes, dried layers and final accents. Review whole-picture values and landmarks, then close-ups at simulation resolution. Image metrics are supporting evidence only.

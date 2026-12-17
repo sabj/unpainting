@@ -174,13 +174,21 @@ const renderSub = async () => {
   return res;
 };
 const FINAL = await renderSub();
-if (FINAL.fine && !INKRES) imageQueue.enqueue(() => sharp(FINAL.fine, { raw: { width: FINAL.fineW ?? W2 * SUBGRID, height: FINAL.fineH ?? H2 * SUBGRID, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'painting-fine.jpg')));
-if (LOOK_RES > 1 && !INKRES) { const F = renderFine(); imageQueue.enqueue(() => sharp(F.buf, { raw: { width: F.FW, height: F.FH, channels: 3 } }).jpeg({ quality: 92 }).toFile(path.join(out, 'painting-fine.jpg'))); }
+// Keep pigment colour at the same resolution as luminance, including along fine edges.
+const paintingJpeg = { quality: 92, chromaSubsampling: '4:4:4' };
+if (!INKRES && (LOOK_RES > 1 || FINAL.fine)) {
+  // An explicit render size wins. Only one encoder may write painting-fine.jpg.
+  const { buf, FW, FH } = LOOK_RES > 1 ? renderFine() : {
+    buf: FINAL.fine, FW: FINAL.fineW ?? W2 * SUBGRID, FH: FINAL.fineH ?? H2 * SUBGRID,
+  };
+  imageQueue.enqueue(() => sharp(buf, { raw: { width: FW, height: FH, channels: 3 } })
+    .jpeg(paintingJpeg).toFile(path.join(out, 'painting-fine.jpg')));
+}
 // on the GPU the finish composes the pen over its fine picture itself (finish-engine.mjs inkRatio)
 const FINAL_PIXELS = !INKRES ? FINAL.coarse : FINAL.fine ? (ctx.sheet._gpu ? FINAL.fine : INKRES.composeFine(FINAL.fine)) : picture();
 assertDeviceHealthy(ctx.sheet); // a broken GPU device never writes a painting (src/physics/gpu/device-health.mjs)
 const paintingPngP = imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).png().toFile(path.join(out,'painting.png')));
-imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).jpeg({quality:92}).toFile(path.join(out,'painting.jpg')));
+imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).jpeg(paintingJpeg).toFile(path.join(out,'painting.jpg')));
 if(ctx.NATIVE_RECORDER){
  try{
   if(ctx.NATIVE_RECORDING_FAILURE)throw Error(ctx.NATIVE_RECORDING_FAILURE);

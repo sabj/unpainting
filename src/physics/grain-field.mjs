@@ -57,7 +57,7 @@ export function grainSurface(height, w, h, mmPerCell, reliefOf, { grainMm = GRAI
   return { grainH: grainField(height, w, h, mmPerCell, grainMm), unit: grainUnit(reliefOf, grainMm) };
 }
 /** A field of cell means on cells of `mmPerCell` low-passed at `grainMm`: what grainH is, on any grid. */
-export const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, grainMm / mmPerCell);
+const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, grainMm / mmPerCell);
 
 // the cell the legacy slide control was fitted on: 0.26 mm (1086 cells on 282 mm).
 // The sheet also applies grainDrag(v), converting that control to Stokes mobility.
