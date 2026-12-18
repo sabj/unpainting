@@ -14,6 +14,7 @@ export const MARK_SETTINGS = Object.freeze({
   taper: 0.55,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
+  washShareMost: 0.72,                // the washes take at most this share of the stroke budget
   mixesPerSitting: 16,                // colours mixed in one sitting of marks
   spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
   edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
@@ -114,8 +115,27 @@ const along = (m, step = 0.5) => {
   out.push(m.path.at(-1)); return out;
 };
 
-export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null }) {
-  const S = settings, room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
+/**
+ * The washes left out when the wash plan alone would take more than its share of the stroke budget, least seen first:
+ * wet charges from the subtlest colour shift up, then scattered touches, then glazes from the smallest. Returns
+ * {drop: wash numbers, strokes: the wash strokes kept}.
+ */
+export function washCap(listing, washStrokes, budget, S = MARK_SETTINGS) {
+  const most = Math.floor(S.washShareMost * budget.maxPaintStrokes); let strokes = washStrokes; const drop = [];
+  if (strokes <= most) return { drop, strokes };
+  const what = w => w.about?.what ?? '', dE = w => Number(/charge \d+ \(dE ([\d.]+)/.exec(what(w))?.[1] ?? NaN);
+  const order = [
+    ...listing.washes.filter(w => Number.isFinite(dE(w))).sort((a, b) => dE(a) - dE(b)),
+    ...listing.washes.filter(w => /^touches/.test(what(w))).sort((a, b) => a.about.areaMm2 - b.about.areaMm2),
+    ...listing.washes.filter(w => /glaze \d+ of \d+/.test(what(w))).sort((a, b) => a.about.areaMm2 - b.about.areaMm2),
+  ];
+  for (const w of order) { if (strokes <= most) break; drop.push(w.wash); strokes -= w.about.strokes ?? 0; }
+  return { drop, strokes };
+}
+
+export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null }) {
+  const S = settings, cap = washCap(listing, planned, budget, S), washStrokes = cap.strokes, dropped = new Set(cap.drop);
+  const room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
   if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
   const SS = { ...S, kitMm: kit };
@@ -158,9 +178,9 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
     return { sitting, L, n, own: { id: '', kind: 'strokes', stage: L < 38 ? 5 : 4, what: `${S.sessions[sitting][1]} marks on the original's ridges, edges and spots`, colour, brushMm: widest, strokes: list.flatMap(t => t.strokes) } };
   }).sort((a, b) => a.sitting - b.sitting || b.L - a.L);
   passages.forEach((p, i) => { p.own.id = `mk${i + 1}`; });
-  const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(corrections?.washes ?? []).map(({ errL, moved, ...c }) => c), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
+  const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(cap.drop.length ? [{ drop: cap.drop }] : []), ...(corrections?.washes ?? []).filter(c => !dropped.has(c.wash)).map(({ errL, moved, ...c }) => c), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
   const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
-  const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
+  const counts = { washStrokesPlanned: planned, washesLeftOut: cap.drop.length, washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
     marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, passages: passages.length, byBrush,
     leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
   return { edit, counts };
