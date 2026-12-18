@@ -9,7 +9,7 @@ import sharp from 'sharp';
 export const CORRECT_SETTINGS = Object.freeze({
   rounds: 1,
   washLeastMm2: 12,        // washes smaller than this keep their strength
-  washDeadbandL: 1.5,      // value errors under this (L*) are left
+  washDeadbandDE: 2, washMostL: 25, washMostAB: 18,      // value errors under this (L*) are left
   washGain: 0.8,           // share of the measured density error corrected
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
@@ -84,7 +84,7 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, sheet, paperL, settings = CORRECT_SETTINGS }) {
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, listing = null, sheet, paperL, settings = CORRECT_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
@@ -96,14 +96,24 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     if (!q.outline?.length) return;
     for (const [y, x0, x1] of spans(q.outline.map(o => o.points.map(([x, y]) => [x * k, y * k])), w, h)) owner.fill(i, y * w + x0, y * w + x1 + 1);
   });
-  const n = new Int32Array(passes.length), dP = new Float64Array(passes.length), dT = new Float64Array(passes.length), eL = new Float64Array(passes.length);
-  for (let i = 0; i < w * h; i++) { const o = owner[i]; if (o < 0) continue; n[o]++; dP[o] += depth(P.L[i]); dT[o] += depth(T.L[i]); eL[o] += P.L[i] - T.L[i]; }
+  // a wash's correction is its aim moved by what the proof missed where the wash shows (Lab), damped: the painter mixes
+  // again for the new aim, so hue is corrected with value. A wash without an aim of its own takes more or less paint.
+  const aims = listing?.washes ? new Map(listing.washes.map(v => [v.wash, v.colour])) : new Map();
+  const n = new Int32Array(passes.length), sum = Array.from({ length: 8 }, () => new Float64Array(passes.length));
+  for (let i = 0; i < w * h; i++) { const o = owner[i]; if (o < 0) continue; n[o]++; sum[0][o] += depth(P.L[i]); sum[1][o] += depth(T.L[i]); sum[2][o] += P.L[i]; sum[3][o] += P.A[i]; sum[4][o] += P.B[i]; sum[5][o] += T.L[i]; sum[6][o] += T.A[i]; sum[7][o] += T.B[i]; }
+  const lim = (v, m) => Math.max(-m, Math.min(m, v));
   passes.forEach((q, i) => {
     if (!(q.areaMm2 >= S.washLeastMm2) || n[i] < S.washLeastCells) return;
-    const err = eL[i] / n[i]; seen.push(err);
-    if (Math.abs(err) < S.washDeadbandL) return;
-    const strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * ((dT[i] / n[i]) / Math.max(0.03, dP[i] / n[i]) - 1)));
-    if (Math.abs(strength - 1) >= 0.03) washes.push({ wash: i + 1, strength: +strength.toFixed(3), errL: +err.toFixed(1) });
+    const m = sum.map(v => v[i] / n[i]), d = [m[5] - m[2], m[6] - m[3], m[7] - m[4]], err = -d[0]; seen.push(err);
+    if (Math.hypot(...d) < S.washDeadbandDE) return;
+    const aim = aims.get(i + 1);
+    if (aim) {
+      const c = rgb2lab(...aim), to = lab2rgb([Math.max(3, Math.min(98, c[0] + lim(S.washGain * d[0], S.washMostL))), c[1] + lim(S.washGain * d[1], S.washMostAB), c[2] + lim(S.washGain * d[2], S.washMostAB)]);
+      washes.push({ wash: i + 1, colour: to, errL: +err.toFixed(1), moved: +Math.hypot(...d).toFixed(1) });
+    } else {
+      const strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * (m[1] / Math.max(0.03, m[0]) - 1)));
+      if (Math.abs(strength - 1) >= 0.03) washes.push({ wash: i + 1, strength: +strength.toFixed(3), errL: +err.toFixed(1) });
+    }
   });
   const markAim = new Map(); let moved = 0, markErr = 0, markN = 0;
   const at = (pl, x, y) => { let s = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { s += pl[Y * w + X]; c++; } } return c ? s / c : 0; };

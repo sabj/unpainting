@@ -10,18 +10,18 @@ export const MARK_SETTINGS = Object.freeze({
   thinnestKeptMm: 0.12,               // marks measured thinner than this are grain, not drawing
   mostWidthMm: 8,                     // wider than this belongs to the washes
   leastContrast: 5,                   // a mark this close to its surround (delta E) is left to the washes
-  bellyShare: 0.8,                    // a brush lays a mark up to this share of its width; wider takes the next brush
+  bellyShare: 1,                    // a brush lays a mark up to this share of its width; wider takes the next brush
   taper: 0.55,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
-  groupSurroundDE: 10, groupColourDE: 8, // marks share a passage (one mix) when their colour and ground are this close
+  mixesPerSitting: 16,                // colours mixed in one sitting of marks
   spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
   edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
+  contours: false,                    // region contours written as strokes read as wire outlines; off
   drawInsideMm: 0.8,                  // a contour takes its colour this far inside its dark side
-  edgeDarken: 0.85,                   // in the dark side's colour, a little deeper (a share of its RGB)
+  edgeDarken: 1,                   // in the dark side's colour, a little deeper (a share of its RGB)
   textureSalience: 0.12,              // marks under this salience are the original's broken texture
   textureShare: 0.25,                 // and take at most this share of the painted strokes
-  regionMarkMostMm: 1.5,              // a mark that restates a fine region is kept only when thinner than this (the wash lays the rest)
   sessions: [[4.0, 'broad'], [1.6, 'medium'], [0, 'fine']], // largest first; each a sitting, dried before the next
 });
 
@@ -119,12 +119,12 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
   if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
   const SS = { ...S, kitMm: kit };
-  const own = [...(catalogue.marks ?? []), ...(colourAt ? drawingMarks(catalogue, colourAt, S) : [])];
+  const own = [...(catalogue.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
   // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
   const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
   const missing = (corrections?.missing ?? []).filter(m => { const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });
-  const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && !(m.found_in === 'region' && m.width_mm > S.regionMarkMostMm) && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
+  const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
     .sort((a, b) => (b.salience ?? 0) - (a.salience ?? 0));
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
@@ -136,12 +136,20 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
     spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.surround_rgb ?? m.rgb) });
   }
   // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
+  // each sitting mixes at most S.mixesPerSitting colours: its marks are gathered round that many colours (k-means in
+  // Lab from an even spread along lightness), since every passage is a mix of its own and a pause of the hand
   const sittingOf = w => S.sessions.findIndex(([least]) => w >= least), groups = new Map();
-  const bin = (v, step) => Math.round(v / step);
-  for (const t of taken) {
-    const key = [sittingOf(t.m.width_mm), ...t.sLab.map(v => bin(v, S.groupSurroundDE)), ...t.mLab.map(v => bin(v, S.groupColourDE))].join(',');
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(t);
+  for (let sitting = 0; sitting < S.sessions.length; sitting++) {
+    const mine = taken.filter(t => sittingOf(t.m.width_mm) === sitting); if (!mine.length) continue;
+    const byL = [...mine].sort((p, q) => p.mLab[0] - q.mLab[0]), k = Math.min(S.mixesPerSitting, mine.length);
+    let centres = Array.from({ length: k }, (_, i) => [...byL[Math.floor((i + 0.5) * byL.length / k)].mLab]);
+    const nearest = c => { let best = 0, bd = Infinity; centres.forEach((q, i) => { const d = (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2; if (d < bd) { bd = d; best = i; } }); return best; };
+    for (let round = 0; round < 12; round++) {
+      const sums = centres.map(() => [0, 0, 0, 0]);
+      for (const t of mine) { const i = nearest(t.mLab), w = t.strokes.length; sums[i][0] += t.mLab[0] * w; sums[i][1] += t.mLab[1] * w; sums[i][2] += t.mLab[2] * w; sums[i][3] += w; }
+      centres = centres.map((c, i) => (sums[i][3] ? [sums[i][0] / sums[i][3], sums[i][1] / sums[i][3], sums[i][2] / sums[i][3]] : c));
+    }
+    for (const t of mine) { const key = `${sitting},${nearest(t.mLab)}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t); }
   }
   const passages = [...groups.entries()].map(([key, list]) => {
     const sitting = Number(key.split(',')[0]), n = list.reduce((a, t) => a + t.strokes.length, 0);
@@ -150,7 +158,7 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
     return { sitting, L, n, own: { id: '', kind: 'strokes', stage: L < 38 ? 5 : 4, what: `${S.sessions[sitting][1]} marks on the original's ridges, edges and spots`, colour, brushMm: widest, strokes: list.flatMap(t => t.strokes) } };
   }).sort((a, b) => a.sitting - b.sitting || b.L - a.L);
   passages.forEach((p, i) => { p.own.id = `mk${i + 1}`; });
-  const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(corrections?.washes ?? []).map(c => ({ wash: c.wash, strength: c.strength })), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
+  const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(corrections?.washes ?? []).map(({ errL, moved, ...c }) => c), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
   const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
   const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
     marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, passages: passages.length, byBrush,
