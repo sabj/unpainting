@@ -52,7 +52,10 @@ if (!args.catalogue) {
   say('reading the original (catalogue)');
   execFileSync(python, [path.join(ROOT, 'harness/open-book/catalogue/build.py'), '--subject', spec.id, '--out', catDir], { cwd: ROOT, stdio: 'inherit' });
 }
-let flats = [1, 2, 3].map(i => path.join(catDir, `flat_${i}.png`));
+// The studies: the original smoothed at three scales (default), or the catalogue's flat-filled regions (--studies flat).
+const softStudies = (args.studies ?? 'soft') !== 'flat';
+let flats = [1, 2, 3].map(i => path.join(softStudies ? path.join(out, 'studies') : catDir, `flat_${i}.png`));
+if (softStudies) execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_studies.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--out', path.join(out, 'studies')], { cwd: ROOT, stdio: 'inherit' });
 for (const f of flats) if (!fs.existsSync(f)) throw Error(`missing ${f}`);
 const catalogueFile = path.join(catDir, 'catalogue.json');
 const catalogue = fs.existsSync(catalogueFile) ? JSON.parse(fs.readFileSync(catalogueFile, 'utf8')) : null;
