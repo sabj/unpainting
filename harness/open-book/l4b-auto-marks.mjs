@@ -1,7 +1,9 @@
+import { deeper, floorL } from './l4b-auto-correct.mjs';
 // L4B Auto's mark layer: the catalogue's dark ridges, edges and spots written as kit-brush strokes, as passages of a
 // plan edit laid after Auto's washes have dried. One fixed setting for every subject. Each stroke follows a mark of the
 // original once; the measured width picks the brush and the pressure. A passage names the colour its place should
-// read as, and the painter's own pigment model makes the mix over what is under it. Nothing is rendered or refitted.
+// read as, and the painter's own pigment model makes the mix over what is under it. After a proof the same function
+// writes the corrected edit: wash aims moved, marks deepened, and the forms the proof lacked added as strokes.
 
 /** One parameter set for every subject. */
 export const MARK_SETTINGS = Object.freeze({
@@ -15,6 +17,7 @@ export const MARK_SETTINGS = Object.freeze({
   taper: 0.7,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
+  contrastBoost: 0.6, aimLeastFactor: 0.2, aimLeastL: 8,
   gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
   washShareMost: 0.72,                // the washes take at most this share of the stroke budget
   mixesPerSitting: 24,                // colours mixed in one sitting of marks
@@ -37,6 +40,7 @@ const lab = ([r, g, b]) => {
   const g3 = t => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116), fx = g3(X), fy = g3(Y), fz = g3(Z);
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 };
+const lumOf = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const lengthOf = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
 const r2 = v => +v.toFixed(2);
 
@@ -169,7 +173,12 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
     let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
-    const aim = corrections?.markAim?.get(m0.id); if (aim) m = { ...m, rgb: aim };
+    // a written mark dries paler and softer than it is mixed, so one of the original is aimed deeper than it reads, by a
+    // share of its own contrast with its ground; a proof then says how much deeper still
+    if (m0.found_in !== 'proof') {
+      const ym = lumOf(m.rgb), ys = lumOf(m.surround_rgb ?? m.rgb), open = ys > ym && !m0.dark_side ? (ym / ys) ** S.contrastBoost : 1;   // an edge restates its dark side as it is
+      m = { ...m, rgb: floorL(deeper(m.rgb, open * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
+    }
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
     if (rank(m0) === 2) { if (texture + strokes.length > S.textureShare * (washStrokes + spent + strokes.length)) continue; texture += strokes.length; }

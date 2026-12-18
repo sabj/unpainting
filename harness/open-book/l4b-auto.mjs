@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// L4B Auto: an open-book planner with no author model. It reads the original once (the catalogue), feeds Auto's wash
-// planner registered flats cut from the original in place of the studies, and adds one pass of marks placed on the
-// original's ridges, edges and spots. Colour comes open-loop from the painter's pigment model. Nothing is rendered,
-// compared and refitted.
+// L4B Auto: an open-book planner with no author model. It reads the original (the catalogue: regions, paper reserves,
+// marks), feeds Auto's wash planner studies cut from the original in place of the model's studies, and adds a layer of
+// marks written on the original's ridges, edges and spots. It then paints a proof, compares it with the original and
+// corrects the plan once (wash aims, mark depth, forms the proof lacked) before the final. The number of rounds is
+// fixed and the same for every subject; nothing is keyed to a subject.
 //
-//   node harness/open-book/l4b-auto.mjs --subject ID --out DIR [--cells full|half] [--marks 1|0] [--auto N]
-//        [--catalogue DIR] [--frames N]
+//   node harness/open-book/l4b-auto.mjs --subject ID --out DIR [--control DIR | --auto N] [--cells full|half]
+//        [--marks 1|0] [--rounds N] [--studies flat] [--catalogue DIR] [--resume 1] [--planonly 1] [--frames N]
 //
-// --auto N       the control Auto's planned strokes on this sheet (the budget is 2 x N). Without it the planner's own
-//                wash plan from the flats stands in and the receipt says so.
+// --control DIR  the control Auto's run folder: its receipt.json gives the planned strokes (the budget is twice that).
+// --auto N       the same number given directly. Without either the planner's own wash plan stands in and the
+//                receipt says so.
 // --catalogue    a folder holding catalogue.json and flat_1..3.png, already built. Without it build.py runs.
-// --marks 0      the ablation: source-fed washes alone.
+// --marks 0      the ablation: source-fed washes alone (no reserves, no marks, no correction).
 // --rounds 0     the ablation: no proof and no correction (open loop).
+// --studies flat the ablation: the catalogue's three flat-filled studies in place of the smoothed finer two.
+// --resume 1     take up a stopped run: a wash plan and a proof already in the folder are kept.
 // Every simulator call takes the shared GPU lane itself when L4B_GPU_LOCK names the lock file.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +37,7 @@ import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-co
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, t, i, all) => (t.startsWith('--') ? [...a, [t.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '1']] : a), []));
-if (!args.subject || !args.out) { console.error('usage: l4b-auto.mjs --subject ID --out DIR [--cells full|half] [--marks 1|0] [--auto N] [--catalogue DIR]'); process.exit(2); }
+if (!args.subject || !args.out) { console.error('usage: l4b-auto.mjs --subject ID --out DIR [--control DIR | --auto N] [--marks 1|0] [--rounds N] [--resume 1]'); process.exit(2); }
 if (args.control && !args.auto) { const c = JSON.parse(fs.readFileSync(path.join(path.resolve(args.control), 'receipt.json'), 'utf8')); args.auto = String(c.plannedStrokes ?? c.planned?.strokes ?? c.strokes?.planned ?? ''); if (!(Number(args.auto) > 0)) throw Error('--control: no planned stroke count in its receipt.json; give --auto N'); }
 const rounds = args.rounds != null ? Number(args.rounds) : CORRECT_SETTINGS.rounds;
 const out = path.resolve(args.out), withMarks = (args.marks ?? '1') !== '0', half = args.cells === 'half';
