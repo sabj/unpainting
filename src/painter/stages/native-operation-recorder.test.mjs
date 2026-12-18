@@ -18,6 +18,17 @@ import {renderLayers} from '../../physics/km.mjs';
 import {materialProfile,drawMaterial} from '../../planner/drawing/material-profiles.mjs';
 import {makeInkRes} from '../../planner/drawing/ink-res.mjs';
 import {drawFineMaterial} from '../../planner/config/fine-material.mjs';
+import {tapeSheet} from '../../physics/sheet.mjs';
+import {EpochCells} from '../../planner/config/epoch-cells.mjs';
+import {frameFormat,encodeFrame} from '../../physics/frame-file.mjs';
+import {framePolicy} from '../speed/frame-policy.mjs';
+import {recordingPolicy} from './recording.mjs';
+import {installDrawingExecution} from './drawing-execution.mjs';
+import {installNativeRecording} from './sheet.mjs';
+import {createFilmShooter} from './pen.mjs';
+import {drawing} from './drawing.mjs';
+import {paint} from './paint.mjs';
+import {finalizeNativeRecording} from './finish.mjs';
 // CPU-current observations can leave asynchronous pigment uploads queued. Drain
 // them before terminating the worker, so Dawn is not torn down in shader creation.
 function closeGpu(sheet){const link=sheet._gpu;if(!link)return;try{link.call({op:'idle'});}finally{link.close();}}
@@ -290,4 +301,318 @@ test('GPU-compared captures write the same recording as whole GPU pictures', {sk
  const ra=await reconstruct(whole),rb=await reconstruct(boxed),strip=({elapsedMs,...e})=>e;
  assert.deepEqual(rb.manifest.events.map(strip),ra.manifest.events.map(strip));assert.deepEqual(Buffer.from(rb.rgb),Buffer.from(ra.rgb));
  assert.equal(ra.manifest.events[1].rectangle,null);
+});
+
+function vectorStrip(seq,y,medium,dark){
+ return {seq,dark,fitDark:dark,part:'outline',medium,path:[[4,y],[28,y]],outline:[[[4,y-.5],[28,y-.5],[28,y+.5],[4,y+.5]]]};
+}
+
+function makeVectorStageFixture(inputsDir,outDir,{recording='medium',resumestate='',resumeAt=null,closingStrokes=null,makeRecordLink=null}={}){
+ fs.mkdirSync(inputsDir,{recursive:true});fs.mkdirSync(outDir,{recursive:true});
+ const w=32,h=24,n=w*h,paperOpts={seed:23},stem=path.join(inputsDir,'opening'),closingStem=path.join(inputsDir,'closing'),imgFile=path.join(inputsDir,'src.png');
+ const openingDoc={medium:'ink',sheetMm:w,heightMm:h,chosen:'lines edit',strokes:[vectorStrip(1,5,'graphite',.35),vectorStrip(2,9,'graphite',.35),vectorStrip(3,13,'ink',.6),vectorStrip(4,17,'ink',.6),vectorStrip(5,21,'ink',.6)]};
+ fs.writeFileSync(`${stem}-vectors.json`,JSON.stringify(openingDoc));
+ fs.writeFileSync(`${stem}-lines.json`,JSON.stringify({medium:'ink',lines:[]}));
+ if(closingStrokes){
+  fs.writeFileSync(`${closingStem}-vectors.json`,JSON.stringify({medium:'ink',sheetMm:w,heightMm:h,chosen:'lines edit',strokes:closingStrokes}));
+  fs.writeFileSync(`${closingStem}-lines.json`,JSON.stringify({medium:'ink',lines:[]}));
+ }
+ fs.writeFileSync(imgFile,Buffer.from('stub'));
+ const washPig={name:'wash-grey',K:Float64Array.of(.25,.22,.2),S:Float64Array.of(0,0,0)},inkPig=materialProfile('black-ink').pigment,graphitePig=materialProfile('graphite-HB').pigment;
+ const PIGS=[washPig],SHEET_PIGS=[washPig,inkPig,graphitePig],GRAPHITE_AT=2;
+ const sheet=createSheet(makePaper(w,h,paperOpts),SHEET_PIGS);
+ const MARKTAPE=recordMarks(true);sheet._tape=true;tapeSheet(MARKTAPE);
+ const INKRES=makeInkRes({N:2,W2:w,H2:h,paperOpts,pigments:SHEET_PIGS,main:sheet,inkAt:1,graphiteAt:GRAPHITE_AT});
+ const OUT_W=INKRES.width,OUT_H=INKRES.height,base=Buffer.alloc(n*3,248),PENDING_IO=[],FRAMES=[];
+ const opts={marks:'1',recording,draw:'1',drawing:closingStrokes?'both':'first',drawingfile:stem,...(closingStrokes?{drawinglast:closingStem}:{}),drawingorder:'file',frames:'25',drawingfilm:'.2',sheetmm:String(w),image:imgFile,inkprofile:'black-ink',outlinemedium:'ink',mode:'fast',...(resumestate?{resumestate}:{})};
+ const opt=(k,d='')=>(k in opts?String(opts[k]):d),num=(k,d=0)=>(k in opts?Number(opts[k]):d);
+ const FORMAT=frameFormat(true,Boolean(sharp.format.webp?.output?.file));
+ let pictureCalls=0;
+ const view=()=>Buffer.from(renderLayers(layersOf(ctx.sheet),SHEET_PIGS,base,n,1));
+ const picture=()=>{pictureCalls++;return INKRES.compose(renderLayers(layersOf(ctx.sheet),SHEET_PIGS,base,n,1));};
+ const writeFrame=async(rgb,name)=>{PENDING_IO.push(encodeFrame(sharp(Buffer.from(rgb),{raw:{width:OUT_W,height:OUT_H,channels:3}}),name).toFile(path.join(outDir,name)));};
+ const ctx={
+  JSONL:{append(){},flush(){}},argv:['--recording',recording,'--drawing',opts.drawing],OPTS_READ:new Set(),opt,num,optTrack:null,
+  NATIVE_PAINT_MODE:{mode:'fast'},SPEED_COVERAGE:true,measurePaper:()=>({dry:true,waterMax:0,saturationMax:0}),liftResist:()=>{},
+  FRAME_POLICY:framePolicy({video:1}),RECORDING:recordingPolicy(recording),SPEED_PROFILE:null,root:inputsDir,out:outDir,RUN_CACHE:{enabled:false},
+  FAST_BODY_ENABLED:true,FAST_BODY_SPACING:1.4,BODY_CADENCE_RECORD:{},VALUE_CONFIG:null,VALUE_COUNTS:Array.from({length:5},(_,i)=>({band:i+1,strokes:0,contacts:0})),
+  VALUE_OWN_CONTACT:new EpochCells(n),VALUE_PIGMENT_CONTACT:new EpochCells(n),VALUE_ACTIVE:null,VALUE_COMMAND:0,
+  SOFT_WET_MM:0,WASH_SESSION:0,phaseMark(){},PX_RAW:new Uint8Array(n*3).fill(248),
+  TARGET_GUARD:{mode:'off',beginPaint(){},assertCleanContext(){},exportState:()=>({looks:{count:0}}),importState(){}},
+  paintingLook:()=>null,STEP_BACKS:null,w,h,n,createBrush,candidateContact:()=>null,ANCHORS:null,paperRGB:[248,248,248],
+  planContentHashes:()=>({}),CODE_HASH:'test-code',PIGS,COLOUR_BUDGET:null,GOUACHE_LIGHTS:false,LIGHT_CELLS:0,SMALL:null,setClip(){},
+  COLOUR_TRACE:false,maskBox:null,FULLBOX:null,FINISH:null,SEP:{ink:new Uint8Array(n)},PREP_ERASE:null,STAGE_PLAN:null,
+  STYLE_ON:()=>false,INKLOAD:()=>1,OUTLINE_MEDIUM:'ink',INK:inkPig,PENCIL:false,PENCIL_STAGE:false,GRAPHITE:true,SHEET_PIGS,GRAPHITE_AT,
+  dry:(sh,...rest)=>{const r=dry(sh,...rest);if(sh===ctx.sheet)ctx.NATIVE_CAPTURE?.('dry');return r;},
+  dip,dipLoad:(_,l)=>l,productionDip:()=>null,
+  stroke:(b,sh,p,o)=>{const r=stroke(b,sh,p,o);if(sh===ctx.sheet)ctx.NATIVE_CAPTURE?.('brush');return r;},
+  pencilDraw(){},SC:1,W2:w,H2:h,N2:n,PB:{mm:w},CP_MM:null,SHADE:0,GFLOOR:0,GCHUNK:0,PAPER_OPTS:paperOpts,PROBE:null,
+  INKRES,PEN_STATE_AUDIT:null,drawingCapsFor:()=>({pressure:.5}),penDraw:()=>({drawn:0}),OUT_W,OUT_H,O:DEFAULTS,
+  GPU_INFO:{backend:'cpu'},base,render:view,view,picture,
+  colourTrace:[],traceCells:null,colourMass(){},BRUSH:null,UPRIGHT:'sweep',highlights:new Uint8Array(n),
+  expected:new Float32Array(n*PIGS.length),DCAL:null,TCAL:null,sheetDensity:null,marks:[],PENDING_IO,
+  FRAMER:null,framer:()=>ctx.FRAMER,
+  drainFrames:async()=>{if(PENDING_IO.length)await Promise.all(PENDING_IO.splice(0));},
+  mark(){},WET:false,MIX:null,washBridge:null,CAL:null,instrumentOf:()=>null,
+  FRAMES,MARKTAPE,FULL_TAPE:true,AWARE_DIR:'',RESUME_DIR:resumestate,RESUME_AT:resumeAt,RESUMING:Boolean(resumestate),
+  WETFRAMES:0,PASSFRAMES:0,WET_STEPS:new Set(),FILM_BY_PAINT:true,PEN_FRAMES:1,SOURCE_INK:0,planPen:async()=>null,
+  STAGE:{stage:'paper',pass:0,value:0},LAST_FRAME_STAGE:null,frame:0,filmLaid:0,filmNext:1,drawnCount:0,prepDrawn:0,masked:0,
+  layers:[],sheet,getPictureCalls:()=>pictureCalls,
+ };
+ installDrawingExecution(ctx,{geometry:()=>({w,h,mm:1}),out:outDir});
+ const {snap,shoot}=createFilmShooter(ctx,{frameFormat:FORMAT,writeFrame,markTape:MARKTAPE,frames:FRAMES});
+ ctx.snap=snap;ctx.shoot=shoot;
+ const recordLink=makeRecordLink?.(ctx)??null;
+ installNativeRecording(ctx,{recorderOptions:{diskFloor:0},...(recordLink?{recordLink}:{})});
+ return ctx;
+}
+
+function paintWash(ctx){
+ const brush=createBrush({radius:2,flat:true,capacity:10,seed:9});
+ dip(brush,{water:.7,conc:[.35,0,0]});
+ ctx.stroke(brush,ctx.sheet,[{x:4,y:12,p:.7},{x:28,y:12,p:.7}],{upright:'sweep'});
+ ctx.dry(ctx.sheet,30000,DEFAULTS,{levelMax:90,dt:14,analyticTail:true});
+}
+
+async function finishFixture(ctx){
+ await ctx.drainFrames();
+ const finalPixels=ctx.picture();
+ const paintingPngP=sharp(finalPixels,{raw:{width:ctx.OUT_W,height:ctx.OUT_H,channels:3}}).png().toFile(path.join(ctx.out,'painting.png'));
+ await finalizeNativeRecording(ctx,{markTape:ctx.MARKTAPE,finalPixels,paintingPngP,out:ctx.out});
+ await paintingPngP.catch(()=>{});
+ return finalPixels;
+}
+
+test('medium --inkres 2 vector ink, graphite lay-in and brush wash keep marks.ink zero, report cumulative vectors across film and final, and exit 4 on mismatch',async t=>{
+ const work=dir(t),inputs=path.join(work,'in'),out=path.join(work,'out');
+ let finalPixels;
+ const ctx=makeVectorStageFixture(inputs,out,{recording:'medium'});
+ try{
+  await ctx.shoot();
+  await drawing(ctx);
+  paintWash(ctx);
+  ctx.STAGE={stage:'paint',pass:1,of:1,value:1};await ctx.shoot();
+  ctx.STAGE={stage:'finished'};await ctx.shoot();
+  finalPixels=await finishFixture(ctx);
+ }finally{recordMarks(false);tapeSheet(null);}
+ assert.equal(ctx.MARKTAPE.filter(m=>m.k==='P'||m.k==='g').length,0);
+ assert.equal(ctx.MARKTAPE.filter(m=>m.k==='s').length,1);
+ assert.deepEqual(ctx.NATIVE_MARK_COUNTS,{brush:1,ink:0,graphite:0});
+ assert.deepEqual(ctx.NATIVE_VECTOR_COUNTS,{ink:3,graphite:2});
+ assert.deepEqual(ctx.NATIVE_VECTOR_EXPECTED,{ink:3,graphite:2});
+ const recDir=path.join(out,'native-operations'),{manifest,rgb}=await reconstruct(recDir);
+ assert.deepEqual(Buffer.from(rgb),finalPixels);
+ const jsonl=fs.readFileSync(path.join(recDir,'events.jsonl'),'utf8').trim().split('\n').map(l=>JSON.parse(l));
+ assert.deepEqual(jsonl,manifest.events);
+ for(const e of manifest.events){assert.equal(e.marks.ink,0);assert.equal(e.marks.graphite,0);}
+ const filmEvents=manifest.events.filter(e=>e.operation==='film');
+ assert.deepEqual(filmEvents.map(e=>e.vectors),[
+  {ink:0,graphite:0},
+  {ink:0,graphite:1},{ink:0,graphite:2},
+  {ink:1,graphite:2},{ink:2,graphite:2},{ink:3,graphite:2},
+  {ink:3,graphite:2},{ink:3,graphite:2},
+ ]);
+ assert.deepEqual(filmEvents.map(e=>e.marks.brush),[0,0,0,0,0,0,1,1]);
+ const finalEvent=manifest.events.at(-1);
+ assert.equal(finalEvent.operation,'final');
+ assert.deepEqual(finalEvent.marks,{brush:1,ink:0,graphite:0});
+ assert.deepEqual(finalEvent.vectors,{ink:3,graphite:2});
+ assert.equal((finalEvent.marks?.ink??0)+(finalEvent.vectors?.ink??0),3);
+ assert.equal((finalEvent.marks?.graphite??0)+(finalEvent.vectors?.graphite??0),2);
+
+ // Optical framer path in pen.mjs snapshots vectors synchronously when queuing a film frame.
+ const opticalEvents=[];
+ const opticalCtx={
+  frame:0,STAGE:{stage:'paint',pass:1,value:1},LAST_FRAME_STAGE:null,RESUMING:false,
+  FRAME_POLICY:framePolicy({video:1}),NATIVE_PAINT_MODE:{mode:'fast'},RECORDING:recordingPolicy('medium'),
+  NATIVE_MARK_COUNTS:{brush:2,ink:0,graphite:0},NATIVE_VECTOR_COUNTS:{ink:3,graphite:2},
+  NATIVE_FILM_CAPTURE:()=>{},picture:()=>Buffer.alloc(12,255),drainFrames:async()=>{},
+  FRAMER:{optical:true,capture:()=>1,name:(_id,_name,ev)=>opticalEvents.push(ev)},framer:()=>opticalCtx.FRAMER,
+ };
+ const {shoot:opticalShoot}=createFilmShooter(opticalCtx,{frameFormat:'png',writeFrame:async()=>{},markTape:[],frames:[]});
+ await opticalShoot();
+ opticalCtx.NATIVE_VECTOR_COUNTS.ink=99;
+ assert.deepEqual(opticalEvents,[{operation:'film',stage:{stage:'paint',pass:1,value:1},marks:{brush:2,ink:0,graphite:0},vectors:{ink:3,graphite:2}}]);
+
+ // Vector expected mismatch fails the run with exit code 4 and retains failure evidence.
+ const badOut=path.join(work,'bad'),savedExit=process.exitCode;
+ let observedExit;
+ const badCtx=makeVectorStageFixture(path.join(work,'in-bad'),badOut,{recording:'medium'});
+ try{
+  await badCtx.shoot();
+  await drawing(badCtx);
+  badCtx.NATIVE_VECTOR_EXPECTED.ink=4;
+  process.exitCode=0;
+  await finishFixture(badCtx);
+  observedExit=process.exitCode;
+ }finally{recordMarks(false);tapeSheet(null);process.exitCode=savedExit;}
+ assert.equal(observedExit,4);
+ const failure=JSON.parse(fs.readFileSync(path.join(badOut,'native-recording-failure.json'),'utf8'));
+ assert.equal(failure.complete,false);assert.equal(failure.paintingRetained,true);
+ assert.match(failure.error,/Incomplete native vector recording: ink submitted=4 captured=3/);
+ const aborted=JSON.parse(fs.readFileSync(path.join(badOut,'native-operations','operations.json'),'utf8'));
+ assert.equal(aborted.complete,false);assert.match(aborted.error,/Incomplete native vector recording/);
+});
+
+test('full and medium --inkres 2 produce bit-identical pixels with zero per-stroke recordSnap calls in medium',async t=>{
+ const tmp=dir(t);
+ async function runLevel(level){
+  const out=path.join(tmp,level);let port=null,snaps=0;
+  const mirror=Buffer.alloc(64*48*3);
+  const ctx=makeVectorStageFixture(path.join(tmp,'in-'+level),out,{
+   recording:level,
+   makeRecordLink:c=>({
+    recordPort(p){port=p;},
+    initOptical(){},
+    recordSnap(_sh,id){snaps++;const d=fakeEngineDelta(mirror,c.picture(),c.OUT_W,c.OUT_H);port.postMessage({id,...d},[d.rgb.buffer]);},
+   }),
+  });
+  const snapsAfterInitial=snaps;
+  try{
+   await ctx.shoot();
+   await drawing(ctx);
+   paintWash(ctx);
+   ctx.STAGE={stage:'paint',pass:1,of:1,value:1};await ctx.shoot();
+   ctx.STAGE={stage:'finished'};await ctx.shoot();
+   const beforeFinishCalls=ctx.getPictureCalls(),framesWritten=ctx.FRAMES.length;
+   const finalPixels=await finishFixture(ctx);
+   const {manifest,rgb}=await reconstruct(path.join(out,'native-operations'));
+   return {
+    snaps,snapsAfterInitial,perStrokeSnaps:snaps-snapsAfterInitial,beforeFinishCalls,framesWritten,finalPixels,rgb:Buffer.from(rgb),manifest,
+    sheetFields:Object.fromEntries(['W','s','G','P','D','layers'].map(k=>[k,structuredClone(ctx.sheet[k])])),
+    fineFields:ctx.INKRES.exportState().fields,
+   };
+  }finally{recordMarks(false);tapeSheet(null);port?.close();}
+ }
+ const medium=await runLevel('medium'),full=await runLevel('full'),light=await runLevel('light');
+ assert.equal(medium.snapsAfterInitial,1,'initial keyframe uses one snapshot');
+ assert.equal(medium.perStrokeSnaps,0,'zero per-stroke recordSnap calls in medium');
+ assert.equal(light.perStrokeSnaps,0,'zero per-stroke recordSnap calls in light');
+ assert.equal(medium.beforeFinishCalls,light.beforeFinishCalls,'medium film capture reuses shoot rgb with zero extra frame renders');
+ assert.ok(full.perStrokeSnaps>=8,'full snapshots each vector, inkres step, brush stroke and dry');
+ assert.equal(full.manifest.events.filter(e=>e.operation==='film').length,0);
+ assert.deepEqual(medium.finalPixels,full.finalPixels);
+ assert.deepEqual(light.finalPixels,full.finalPixels);
+ assert.deepEqual(medium.rgb,full.rgb);
+ assert.deepEqual(light.rgb,full.rgb);
+ assert.deepEqual(medium.sheetFields,full.sheetFields);
+ assert.deepEqual(medium.fineFields,full.fineFields);
+ assert.deepEqual(medium.manifest.events.at(-1).marks,full.manifest.events.at(-1).marks);
+ assert.deepEqual(medium.manifest.events.at(-1).vectors,full.manifest.events.at(-1).vectors);
+ assert.deepEqual(light.manifest.events.at(-1).vectors,{ink:3,graphite:2});
+ assert.deepEqual(medium.manifest.events.at(-1).vectors,{ink:3,graphite:2});
+});
+
+test('checkpoint plus awareSave and awareRestore preserves vectors and NATIVE_VECTOR_EXPECTED across resume',async t=>{
+ const work=dir(t),inputs=path.join(work,'inputs'),closing=[vectorStrip(6,15,'ink',.75)];
+ // Reference uninterrupted run
+ const wholeOut=path.join(work,'whole');let wholePixels;
+ const wholeCtx=makeVectorStageFixture(inputs,wholeOut,{recording:'medium',closingStrokes:closing});
+ try{
+  await wholeCtx.shoot();
+  await drawing(wholeCtx);
+  await paint(wholeCtx);
+  paintWash(wholeCtx);
+  wholeCtx.STAGE={stage:'paint',pass:1,of:1,value:1};await wholeCtx.shoot();
+  await wholeCtx.drawPass(null);
+  wholeCtx.STAGE={stage:'finished'};await wholeCtx.shoot();
+  wholePixels=await finishFixture(wholeCtx);
+ }finally{recordMarks(false);tapeSheet(null);}
+
+ // Run 1: opening vectors -> awareSave + NATIVE_RECORDER.checkpoint at start boundary
+ const part1Out=path.join(work,'part1'),checkpointDir=path.join(work,'saved-start');
+ const ctx1=makeVectorStageFixture(inputs,part1Out,{recording:'medium',closingStrokes:closing});
+ try{
+  await ctx1.shoot();
+  await drawing(ctx1);
+  await paint(ctx1);
+  assert.deepEqual(ctx1.NATIVE_VECTOR_COUNTS,{ink:3,graphite:2});
+  assert.deepEqual(ctx1.NATIVE_VECTOR_EXPECTED,{ink:3,graphite:2});
+  await ctx1.awareSave(checkpointDir,{kind:'start'});
+  ctx1.NATIVE_RECORDER.abort('saved boundary');
+ }finally{recordMarks(false);tapeSheet(null);}
+
+ // Run 2: fresh context takes over from checkpointDir via awareRestore, paints wash + closing vector, and finishes
+ const part2Out=path.join(work,'part2');let resumedPixels;
+ const ctx2=makeVectorStageFixture(inputs,part2Out,{recording:'medium',resumestate:checkpointDir,resumeAt:{kind:'start'},closingStrokes:closing});
+ try{
+  assert.deepEqual(ctx2.NATIVE_VECTOR_COUNTS,{ink:0,graphite:0});
+  assert.equal(ctx2.NATIVE_VECTOR_EXPECTED,undefined);
+  await ctx2.shoot();
+  await drawing(ctx2);
+  assert.deepEqual(ctx2.NATIVE_VECTOR_COUNTS,{ink:0,graphite:0},'resuming skips opening drawPass');
+  assert.equal(ctx2.NATIVE_VECTOR_EXPECTED,undefined);
+  await paint(ctx2);
+  assert.equal(ctx2.RESUMING,false);
+  assert.deepEqual(ctx2.NATIVE_VECTOR_COUNTS,{ink:3,graphite:2});
+  assert.deepEqual(ctx2.NATIVE_VECTOR_EXPECTED,{ink:3,graphite:2});
+  assert.deepEqual(ctx2.NATIVE_MARK_COUNTS,{brush:0,ink:0,graphite:0});
+  paintWash(ctx2);
+  ctx2.STAGE={stage:'paint',pass:1,of:1,value:1};await ctx2.shoot();
+  await ctx2.drawPass(null);
+  assert.deepEqual(ctx2.NATIVE_VECTOR_COUNTS,{ink:4,graphite:2});
+  assert.deepEqual(ctx2.NATIVE_VECTOR_EXPECTED,{ink:4,graphite:2});
+  ctx2.STAGE={stage:'finished'};await ctx2.shoot();
+  resumedPixels=await finishFixture(ctx2);
+ }finally{recordMarks(false);tapeSheet(null);}
+
+ assert.deepEqual(resumedPixels,wholePixels);
+ const {manifest,rgb}=await reconstruct(path.join(part2Out,'native-operations'));
+ assert.deepEqual(Buffer.from(rgb),wholePixels);
+ const washFilm=manifest.events.find(e=>e.operation==='film'&&e.stage?.stage==='paint');
+ assert.deepEqual(washFilm.marks,{brush:1,ink:0,graphite:0});
+ assert.deepEqual(washFilm.vectors,{ink:3,graphite:2});
+ const closingFilm=manifest.events.find(e=>e.operation==='film'&&e.stage?.stage==='ink');
+ assert.deepEqual(closingFilm.vectors,{ink:4,graphite:2});
+ const finalEvent=manifest.events.at(-1);
+ assert.equal(finalEvent.operation,'final');
+ assert.deepEqual(finalEvent.marks,{brush:1,ink:0,graphite:0});
+ assert.deepEqual(finalEvent.vectors,{ink:4,graphite:2});
+});
+
+test('playFilm plays back legacy operations.json recordings lacking vectors',async t=>{
+ const width=8,height=4,saved=new Map(['fetch','OffscreenCanvas','ImageData','createImageBitmap'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+ t.after(()=>{for(const [k,d]of saved)if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];});
+ class Canvas{
+  constructor(w,h){this.width=w;this.height=h;this.pixels=new Uint8ClampedArray(w*h*4);}
+  getContext(){const c=this;return {putImageData(image){c.pixels=new Uint8ClampedArray(image.data);},getImageData(){return {data:new Uint8ClampedArray(c.pixels)};},fillRect(){},drawImage(image){c.pixels=new Uint8ClampedArray(image.pixels??image.data);}};}
+ }
+ globalThis.OffscreenCanvas=Canvas;globalThis.ImageData=class{constructor(data,w,h){this.data=data;this.width=w;this.height=h;}};
+ globalThis.createImageBitmap=async blob=>{const d=await sharp(Buffer.from(await blob.arrayBuffer())).ensureAlpha().raw().toBuffer({resolveWithObject:true});return {width:d.info.width,height:d.info.height,data:d.data,close(){}};};
+ const surfaceRGB=surface=>{const a=surface.getContext('2d').getImageData().data,b=Buffer.alloc(a.length/4*3);for(let i=0,j=0;i<a.length;i+=4,j+=3){b[j]=a[i];b[j+1]=a[i+1];b[j+2]=a[i+2];}return b;};
+
+ for(const style of ['pre-vector','legacy-0.6-medium']){
+  const directory=dir(t),rgb=Buffer.alloc(width*height*3,242),expectedFrames=[],writer=createNativeOperationRecorder({directory,width,height,diskFloor:0});
+  writer.capture(rgb,style==='pre-vector'?{operation:'initial',marks:{brush:0,ink:0,graphite:0}}:{operation:'initial',marks:{brush:0,ink:0,graphite:0},vectors:{ink:0,graphite:0}});
+  expectedFrames.push(Buffer.from(rgb));
+  writer.capture(rgb,{operation:style==='pre-vector'?'drawing-dry':'film',marks:{brush:0,ink:0,graphite:0}});
+  expectedFrames.push(Buffer.from(rgb));
+  rgb[6]=18;rgb[7]=22;
+  writer.capture(rgb,{operation:style==='pre-vector'?'ink':'film',marks:{brush:0,ink:style==='pre-vector'?2:0,graphite:0}});
+  expectedFrames.push(Buffer.from(rgb));
+  rgb[33]=90;
+  writer.capture(rgb,{operation:style==='pre-vector'?'brush':'film',marks:{brush:1,ink:style==='pre-vector'?2:0,graphite:0}});
+  expectedFrames.push(Buffer.from(rgb));
+  writer.finish(rgb,{stage:{stage:'finished'}});
+  expectedFrames.push(Buffer.from(rgb));
+
+  const manifest=JSON.parse(fs.readFileSync(path.join(directory,'operations.json'),'utf8'));
+  assert.equal(manifest.events.at(-1).vectors,undefined);
+  if(style==='pre-vector')assert.ok(manifest.events.every(e=>!('vectors' in e)));
+  else{assert.deepEqual(manifest.events[0].vectors,{ink:0,graphite:0});assert.ok(manifest.events.slice(1).every(e=>!('vectors' in e)));}
+
+  globalThis.fetch=async url=>{const name=path.basename(new URL(url).pathname);if(name==='operations.json')return {ok:true,json:async()=>manifest};const b=fs.readFileSync(path.join(directory,name));return {ok:true,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)};};
+  const film={operations:'https://fixture.invalid/operations.json'},options={progress:()=>{},skipped:()=>true,alive:()=>true};
+  const seen=[];
+  const played=await playFilm(film,new Canvas(32,16),32,16,{...options,onFrame:(surface,e)=>{seen.push({index:e.index,rgb:surfaceRGB(surface),ink:(e.marks?.ink??0)+(e.vectors?.ink??0)});}});
+  assert.deepEqual(seen.map(s=>s.index),[0,1,2,3,4]);
+  for(let i=0;i<expectedFrames.length;i++)assert.deepEqual(seen[i].rgb,expectedFrames[i]);
+  assert.deepEqual(surfaceRGB(played.final),rgb);
+  if(style==='pre-vector')assert.deepEqual(seen.map(s=>s.ink),[0,0,2,2,0]);
+
+  const seeked=[];
+  await playFilm(film,new Canvas(32,16),32,16,{...options,seek:.5,onFrame:(surface,e)=>seeked.push({index:e.index,rgb:surfaceRGB(surface)})});
+  assert.deepEqual(seeked.map(s=>s.index),[2,3,4]);
+  for(const s of seeked)assert.deepEqual(s.rgb,expectedFrames[s.index]);
+ }
 });

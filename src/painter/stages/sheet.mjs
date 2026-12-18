@@ -75,6 +75,34 @@ import {createWetTrace} from './wet-trace.mjs';
 import {wetOnDryGate, passageReach, pathsReach} from '../wet-steps.mjs';
 import {kappaOf,REF_MM} from '../../physics/tuft-section.mjs';
 
+export function installNativeRecording(ctx, { opticalUnder = () => null, gpuPost = () => null, recorderOptions = {}, recordLink = ctx.sheet._gpu ?? null } = {}) {
+ const { opt, out, OUT_W, OUT_H, CODE_HASH, GPU_INFO, INKRES, picture } = ctx;
+ if(opt('marks','0')==='0')return;
+ ctx.NATIVE_UNOBSERVED_ROUTES=[];
+ // On a GPU sheet each operation's picture is composed there as picture() is, compared there with the last one, and only
+ // the box that changed goes to the recorder (GpuLink.recordSnap): the painter does not wait for it.
+ const ownsGpu=ctx.sheet._gpu===recordLink,recordChannel=recordLink?new MessageChannel():null;let recordSeq=0;
+ if(recordLink)recordLink.recordPort(recordChannel.port1);
+ ctx.NATIVE_RECORDER=createNativeOperationRecorder({directory:path.join(out,'native-operations'),width:OUT_W,height:OUT_H,provenance:{code:CODE_HASH,backend:GPU_INFO,recording:ctx.RECORDING.level},resumeFrom:opt('resumestate','')?path.join(opt('resumestate',''),'native-operations'):null,gpuPort:recordChannel?.port2??null,...recorderOptions});
+ const recordPicture=event=>{
+  if(!recordLink||(ownsGpu&&ctx.sheet._gpu!==recordLink)){ctx.NATIVE_RECORDER.capture(picture(),event);return;}
+  recordLink.initOptical(ctx.sheet,null);const id=++recordSeq;
+  recordLink.recordSnap(ctx.sheet,id,opticalUnder(),gpuPost());ctx.NATIVE_RECORDER.captureGpu(id,event);
+ };
+ ctx.NATIVE_MARK_COUNTS={brush:0,ink:0,graphite:0};
+ ctx.NATIVE_VECTOR_COUNTS={ink:0,graphite:0};
+ const recordingFailed=error=>{ctx.NATIVE_RECORDING_FAILURE=error.message;console.error('NATIVE RECORDING FAILED: '+error.message+'; capture stopped, painting continues to retain its final image, and this run will fail.');};
+ // the recorder copies the frame into its own slot before capture returns, so the pen sheet's kept composition is handed
+ // over as it is (composeKept), not a copy of it. Every operation is counted; under --recording full each is also
+ // photographed, otherwise only the first (and the film's frames under medium, NATIVE_FILM_CAPTURE). Each event names
+ // the marks laid so far, so a sparse record still accounts for every mark.
+ ctx.NATIVE_CAPTURE=(operation,details={})=>{if(ctx.NATIVE_RECORDING_FAILURE)return;try{if(Object.hasOwn(ctx.NATIVE_MARK_COUNTS,operation))ctx.NATIVE_MARK_COUNTS[operation]++;const vector=operation.replace(/^vector-/,'');if(operation.startsWith('vector-')&&Object.hasOwn(ctx.NATIVE_VECTOR_COUNTS,vector))ctx.NATIVE_VECTOR_COUNTS[vector]++;if(!ctx.RECORDING.everyOperation&&operation!=='initial')return;recordPicture({operation,stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS},...details});}catch(error){recordingFailed(error);}};
+ // a film frame already rendered (rgb), or rendered here when the film's frame worker drew it
+ ctx.NATIVE_FILM_CAPTURE=(rgb,event)=>{if(ctx.NATIVE_RECORDING_FAILURE||!ctx.RECORDING.onFilm)return;try{ctx.NATIVE_RECORDER.capture(rgb??picture(),event??{operation:'film',stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS}});}catch(error){recordingFailed(error);}};
+ if(INKRES)for(const name of ['wet','carry','settle']){const original=INKRES[name];INKRES[name]=(...args)=>{const value=original(...args);ctx.NATIVE_CAPTURE('ink-'+name);return value;};}
+ if(!opt('resumestate',''))ctx.NATIVE_CAPTURE('initial');
+}
+
 export async function sheetAndBrushes(ctx) {
 const { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, opt, num, optTrack, NATIVE_PAINT_MODE,
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, VALUE_CONTACT_WORK,
@@ -847,30 +875,6 @@ Object.assign(ctx, { dry, dip, dipLoad, productionDip, stroke, pencilDraw, SC, H
   colourTrace, traceBox, traceCells, BRUSH, UPRIGHT, highlights, expected, DCAL, TCAL,
   sheetDensity, marks, PENDING_IO, framer, drainFrames, mark, WET, MIX,
   washBridge, CAL, instrumentOf });
-if(opt('marks','0')!=='0'){
- ctx.NATIVE_UNOBSERVED_ROUTES=[];
- // On a GPU sheet each operation's picture is composed there as picture() is, compared there with the last one, and only
- // the box that changed goes to the recorder (GpuLink.recordSnap): the painter does not wait for it.
- const recordLink=ctx.sheet._gpu??null,recordChannel=recordLink?new MessageChannel():null;let recordSeq=0;
- if(recordLink)recordLink.recordPort(recordChannel.port1);
- ctx.NATIVE_RECORDER=createNativeOperationRecorder({directory:path.join(out,'native-operations'),width:OUT_W,height:OUT_H,provenance:{code:CODE_HASH,backend:GPU_INFO,recording:ctx.RECORDING.level},resumeFrom:opt('resumestate','')?path.join(opt('resumestate',''),'native-operations'):null,gpuPort:recordChannel?.port2??null});
- const recordPicture=event=>{
-  if(!recordLink||ctx.sheet._gpu!==recordLink){ctx.NATIVE_RECORDER.capture(picture(),event);return;}
-  recordLink.initOptical(ctx.sheet,null);const id=++recordSeq;
-  recordLink.recordSnap(ctx.sheet,id,getOpticalUnder(LOOK?lookOf().base:base),gpuPost(true));ctx.NATIVE_RECORDER.captureGpu(id,event);
- };
- ctx.NATIVE_MARK_COUNTS={brush:0,ink:0,graphite:0};
- ctx.NATIVE_VECTOR_COUNTS={ink:0,graphite:0};
- const recordingFailed=error=>{ctx.NATIVE_RECORDING_FAILURE=error.message;console.error('NATIVE RECORDING FAILED: '+error.message+'; capture stopped, painting continues to retain its final image, and this run will fail.');};
- // the recorder copies the frame into its own slot before capture returns, so the pen sheet's kept composition is handed
- // over as it is (composeKept), not a copy of it. Every operation is counted; under --recording full each is also
- // photographed, otherwise only the first (and the film's frames under medium, NATIVE_FILM_CAPTURE). Each event names
- // the marks laid so far, so a sparse record still accounts for every mark.
- ctx.NATIVE_CAPTURE=(operation,details={})=>{if(ctx.NATIVE_RECORDING_FAILURE)return;try{if(Object.hasOwn(ctx.NATIVE_MARK_COUNTS,operation))ctx.NATIVE_MARK_COUNTS[operation]++;const vector=operation.replace(/^vector-/,'');if(operation.startsWith('vector-')&&Object.hasOwn(ctx.NATIVE_VECTOR_COUNTS,vector))ctx.NATIVE_VECTOR_COUNTS[vector]++;if(!ctx.RECORDING.everyOperation&&operation!=='initial')return;recordPicture({operation,stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS},...details});}catch(error){recordingFailed(error);}};
- // a film frame already rendered (rgb), or rendered here when the film's frame worker drew it
- ctx.NATIVE_FILM_CAPTURE=(rgb,event)=>{if(ctx.NATIVE_RECORDING_FAILURE||!ctx.RECORDING.onFilm)return;try{ctx.NATIVE_RECORDER.capture(rgb??picture(),event??{operation:'film',stage:ctx.STAGE??{stage:'paper'},marks:{...ctx.NATIVE_MARK_COUNTS}});}catch(error){recordingFailed(error);}};
- if(INKRES)for(const name of ['wet','carry','settle']){const original=INKRES[name];INKRES[name]=(...args)=>{const value=original(...args);ctx.NATIVE_CAPTURE('ink-'+name);return value;};}
- if(!opt('resumestate',''))ctx.NATIVE_CAPTURE('initial');
-}
+installNativeRecording(ctx, { opticalUnder: () => getOpticalUnder(LOOK ? lookOf().base : base), gpuPost: () => gpuPost(true) });
 
 }

@@ -56,7 +56,7 @@ export function createFilmShooter(ctx, { frameFormat: FRAME_FORMAT, writeFrame, 
     }
     const name = frameName(ctx.frame, FRAME_FORMAT);
     const F = framer();
-    if (F) { drainedFramer = null; await F.ready?.();F.name(F.capture(),name,F.optical&&ctx.RECORDING.onFilm&&ctx.NATIVE_FILM_CAPTURE?{operation:'film',stage:{...ctx.STAGE},marks:{...ctx.NATIVE_MARK_COUNTS}}:undefined);if(!F.optical)ctx.NATIVE_FILM_CAPTURE?.(); }
+    if (F) { drainedFramer = null; await F.ready?.();F.name(F.capture(),name,F.optical&&ctx.RECORDING.onFilm&&ctx.NATIVE_FILM_CAPTURE?{operation:'film',stage:{...ctx.STAGE},marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS}}:undefined);if(!F.optical)ctx.NATIVE_FILM_CAPTURE?.(); }
     else { await drainBeforeSync(); const rgb = picture(); await writeFrame(rgb, name); ctx.NATIVE_FILM_CAPTURE?.(rgb); }
     FRAMES.push({ src: name, ...ctx.STAGE });
     ctx.frame++;

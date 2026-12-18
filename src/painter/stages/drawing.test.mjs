@@ -119,11 +119,13 @@ test('full recording observes every exact ink and graphite vector even with film
    const frames=[];let off;
    for(const full of [false,true]) {
     const where=path.join(dir,medium+full);fs.mkdirSync(where);
-    const ctx=makeFixture(where,doc);ctx.RECORDING.everyOperation=full;
-    ctx.NATIVE_CAPTURE=(operation,details)=>frames.push({operation,...details,pixels:Buffer.from(ctx.view())});
+    const ctx=makeFixture(where,doc),counts={ink:0,graphite:0};ctx.RECORDING.everyOperation=full;
+    ctx.NATIVE_CAPTURE=(operation,details)=>{counts[operation.replace(/^vector-/,'')]++;if(ctx.RECORDING.everyOperation)frames.push({operation,...details,pixels:Buffer.from(ctx.view())});};
     await drawing(ctx);
+    assert.deepEqual(ctx.NATIVE_VECTOR_EXPECTED,medium==='pencil'?{ink:0,graphite:8}:{ink:4,graphite:4});
+    assert.deepEqual(counts,ctx.NATIVE_VECTOR_EXPECTED);
     if(!full)off=ctx.sheet.D.map(a=>a.slice());
-    else {assert.deepEqual(ctx.sheet.D,off,'recording changes no pigment');assert.deepEqual(ctx.NATIVE_VECTOR_EXPECTED,medium==='pencil'?{ink:0,graphite:8}:{ink:4,graphite:4});}
+    else assert.deepEqual(ctx.sheet.D,off,'recording changes no pigment');
    }
    assert.equal(frames.length,8,'one actual native observation per vector');
    assert.equal(frames.filter(f=>f.operation==='vector-graphite').length,medium==='pencil'?8:4);

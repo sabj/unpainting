@@ -295,7 +295,7 @@ function vectorHand(V, { closing = false } = {}) {
   // what the drawing has laid so far over all its calls (the opening and each phase): the check that a drawing inked
   // something is of the whole drawing, never of one phase (a phase may hold one stroke finer than the sheet samples)
   const whole = { strokes: 0, cells: 0 };
-  const full = Boolean(ctx.RECORDING?.everyOperation && ctx.NATIVE_CAPTURE);
+  const track = Boolean(ctx.NATIVE_CAPTURE), full = Boolean(ctx.RECORDING?.everyOperation && track);
   const captureVector = (s, cells, medium) => {
     ctx.STAGE = { stage: closing ? 'ink' : 'drawing', step: medium, vector: s.seq, laying: true };
     ctx.NATIVE_CAPTURE(`vector-${medium}`, { vector: { seq: s.seq, cells } });
@@ -308,7 +308,7 @@ function vectorHand(V, { closing = false } = {}) {
     // Submit every path and dot; zero optical strength deposits no ink.
     const submitted = strokes;
     const layin = withLayin ? submitted.filter(q => q.medium === 'graphite' && !q.wash) : [];
-    if (full) {
+    if (track) {
       const expected=ctx.NATIVE_VECTOR_EXPECTED??={ink:0,graphite:0};
       expected.graphite+=layin.length;
       expected[pencil?'graphite':'ink']+=graphiteMarked?submitted.filter(q=>q.medium!=='graphite').length:submitted.length;
@@ -319,8 +319,10 @@ function vectorHand(V, { closing = false } = {}) {
       // on the fine sheet beside the ink when there is one, as the pencil drawing is
       const gFine = onFine(GRAPHITE_AT);
       const g = await inBatches(layin, sub => {
-        if (gFine) { const q = INKRES.layVectors(INKRES.channel(GRAPHITE_AT), { ...doc, strokes: sub }, sheetMm / INKRES.width, inkForDarkness(gDark), { observe: full, each: full ? (s,n)=>{INKRES.changed();captureVector(s,n,'graphite');} : null }); INKRES.changed(); INKRES.carry(); return q; }
-        return layVectorsOnSheet(ctx.sheet, GRAPHITE_AT, { ...doc, strokes: sub }, W2, H2, sheetMm / W2, inkForDarkness(gDark), { afterStroke: full ? (s,n)=>captureVector(s,n,'graphite') : null });
+        if (gFine) { const q = INKRES.layVectors(INKRES.channel(GRAPHITE_AT), { ...doc, strokes: sub }, sheetMm / INKRES.width, inkForDarkness(gDark), { observe: full, each: full ? (s,n)=>{INKRES.changed();captureVector(s,n,'graphite');} : null }); if (track && !full) for (const _ of sub) ctx.NATIVE_CAPTURE('vector-graphite'); INKRES.changed(); INKRES.carry(); return q; }
+        const q = layVectorsOnSheet(ctx.sheet, GRAPHITE_AT, { ...doc, strokes: sub }, W2, H2, sheetMm / W2, inkForDarkness(gDark), { afterStroke: full ? (s,n)=>captureVector(s,n,'graphite') : null });
+        if (track && !full) for (const _ of sub) ctx.NATIVE_CAPTURE('vector-graphite');
+        return q;
       }, phase ? `pencil lay-in, ${phase}` : 'pencil lay-in');
       ctx.drawnCount += g.strokes;
       console.log(`pencil lay-in${phase ? `, ${phase}` : ''}: ${g.strokes} graphite strokes laid ${pencilOver ? 'over the dry washes' : 'before the ink'}, ${g.cells} cells${gFine ? ` on the fine sheet (--inkres ${INKRES.N})` : ''}`);
@@ -328,17 +330,17 @@ function vectorHand(V, { closing = false } = {}) {
     const rest = graphiteMarked ? submitted.filter(q => q.medium !== 'graphite') : submitted;
     // (a whole drawing is laid and told even with no line of its own medium; a phase only when it has some)
     if (phase && !rest.length) return { graphite: layin.length > 0, ink: false };
-    const sheet = sheetOf();
+    const sheet = sheetOf(), restMedium = pencil ? 'graphite' : 'ink';
     // the strokes that add no cell: finer than the sheet's sampling (a white-ships phase held one stroke 0.03 mm long,
     // 0.0001 mm2), or wholly under a darker line laid with them; counted and told, never a stop
-    let nothing = 0; const each = (s, n, indices) => { if (!n) nothing++; ctx.recordInkExecution(s,n,pencil?'graphite':'ink',{width:w,height:h,mm:sheetMm/w,indices}); };
+    let nothing = 0; const each = (s, n, indices) => { if (!n) nothing++; ctx.recordInkExecution(s,n,restMedium,{width:w,height:h,mm:sheetMm/w,indices}); if (track && !full) ctx.NATIVE_CAPTURE(`vector-${restMedium}`); };
     const r = rest.length ? await inBatches(rest, sub => {
       if (fineSheet) {
-        const q = INKRES.layVectors(at, { ...doc, strokes: sub }, sheetMm / w, inkForDarkness(darkOf), { observe: full, each: full ? (s,n,indices)=>{each(s,n,indices);INKRES.changed();captureVector(s,n,pencil?'graphite':'ink');} : each, fill:num('inkfill',1) });
+        const q = INKRES.layVectors(at, { ...doc, strokes: sub }, sheetMm / w, inkForDarkness(darkOf), { observe: full, each: full ? (s,n,indices)=>{each(s,n,indices);INKRES.changed();captureVector(s,n,restMedium);} : each, fill:num('inkfill',1) });
         INKRES.changed(); INKRES.carry();
         return q;
       }
-      return layVectorsOnSheet(sheet, at, { ...doc, strokes: sub }, w, h, sheetMm / w, inkForDarkness(darkOf), { each, afterStroke: full ? (s,n)=>captureVector(s,n,pencil?'graphite':'ink') : null, fill:num('inkfill',1) });
+      return layVectorsOnSheet(sheet, at, { ...doc, strokes: sub }, w, h, sheetMm / w, inkForDarkness(darkOf), { each, afterStroke: full ? (s,n)=>captureVector(s,n,restMedium) : null, fill:num('inkfill',1) });
     }, phase ? `${pencil ? 'pencil' : 'pen'}, ${phase}` : pencil ? 'pencil' : 'pen') : { strokes: 0, cells: 0, fills: 0, widened: 0 };
     whole.strokes += rest.reduce((n,s)=>n+Number(s.dark>0),0); whole.cells += r.cells;
     // a whole drawing (not one of its phases) that inked nothing is a sheet too coarse for its lines

@@ -154,7 +154,7 @@ const awareSave = async (dir, at) => {
       phase: PHASE_HELD && { k: PHASE_HELD.k, hold: saveReading(PHASE_HELD.hold) },
     },
     at, provenanceHistory: ctx.PROVENANCE_HISTORY, inkres: INKRES?.exportState()??null, prepf: PREPF, sheet: sheetFields, layersLength: ctx.layers.length, tailFrom: null, tail: null,
-    js: { nativeMarkCounts:ctx.NATIVE_MARK_COUNTS, designedExecution: ctx.DESIGNED_EXECUTION, framePolicy: FRAME_POLICY.state(), laid: ctx.laid, dropped: ctx.dropped, droppedMass: ctx.droppedMass, filmLaid: ctx.filmLaid, filmNext: ctx.filmNext, filmPass: ctx.filmPass, drawnCount: ctx.drawnCount, STAGE: ctx.STAGE, LAST_FRAME_STAGE: ctx.LAST_FRAME_STAGE, frame: ctx.frame, FRAMES, marks, lastPainted: ctx.lastPainted, expected, used, TECHS, LAST, ONSHEET, FEEDBACK_BASE, FEEDBACK_FRESH, feedbackStats, VALUE_ACTIVE: ctx.VALUE_ACTIVE, VALUE_OWN_CONTACT: new Set(ctx.VALUE_OWN_CONTACT), VALUE_PIGMENT_CONTACT: new Set(ctx.VALUE_PIGMENT_CONTACT), VALUE_COMMAND: ctx.VALUE_COMMAND, VALUE_COUNTS, BODY_CADENCE_RECORD, INK_THK: exportKept(ctx.sheet, ctx.INK_THK), WASH_THK: exportKept(ctx.sheet, ctx.WASH_THK), colourTrace, WASH_BASE: ctx.WASH_BASE },
+    js: { nativeMarkCounts:ctx.NATIVE_MARK_COUNTS, nativeVectorCounts:ctx.NATIVE_VECTOR_COUNTS, nativeVectorExpected:ctx.NATIVE_VECTOR_EXPECTED, designedExecution: ctx.DESIGNED_EXECUTION, framePolicy: FRAME_POLICY.state(), laid: ctx.laid, dropped: ctx.dropped, droppedMass: ctx.droppedMass, filmLaid: ctx.filmLaid, filmNext: ctx.filmNext, filmPass: ctx.filmPass, drawnCount: ctx.drawnCount, STAGE: ctx.STAGE, LAST_FRAME_STAGE: ctx.LAST_FRAME_STAGE, frame: ctx.frame, FRAMES, marks, lastPainted: ctx.lastPainted, expected, used, TECHS, LAST, ONSHEET, FEEDBACK_BASE, FEEDBACK_FRESH, feedbackStats, VALUE_ACTIVE: ctx.VALUE_ACTIVE, VALUE_OWN_CONTACT: new Set(ctx.VALUE_OWN_CONTACT), VALUE_PIGMENT_CONTACT: new Set(ctx.VALUE_PIGMENT_CONTACT), VALUE_COMMAND: ctx.VALUE_COMMAND, VALUE_COUNTS, BODY_CADENCE_RECORD, INK_THK: exportKept(ctx.sheet, ctx.INK_THK), WASH_THK: exportKept(ctx.sheet, ctx.WASH_THK), colourTrace, WASH_BASE: ctx.WASH_BASE },
     tape: MARKTAPE ? { marks: MARKTAPE, ...tapeState() } : null, guard: TARGET_GUARD.exportState(),
   };
   const r = writeState(dir, state, awareProvenance(state.guard.looks.count));
@@ -196,7 +196,7 @@ const awareRestore = () => {
   }
   const j = st.js;
   ctx.DESIGNED_EXECUTION = j.designedExecution;
-  if(ctx.NATIVE_RECORDER){if(!j.nativeMarkCounts)throw Error('Missing native recording prefix counts');ctx.NATIVE_MARK_COUNTS={...j.nativeMarkCounts};}
+  if(ctx.NATIVE_RECORDER){if(!j.nativeMarkCounts||!j.nativeVectorCounts)throw Error('Missing native recording prefix counts');ctx.NATIVE_MARK_COUNTS={...j.nativeMarkCounts};ctx.NATIVE_VECTOR_COUNTS={...j.nativeVectorCounts};ctx.NATIVE_VECTOR_EXPECTED=j.nativeVectorExpected?{...j.nativeVectorExpected}:undefined;}
   FRAME_POLICY.restore(j.framePolicy);
   ({ laid: ctx.laid, dropped: ctx.dropped, droppedMass: ctx.droppedMass, filmLaid: ctx.filmLaid, filmNext: ctx.filmNext, filmPass: ctx.filmPass, drawnCount: ctx.drawnCount, STAGE: ctx.STAGE, LAST_FRAME_STAGE: ctx.LAST_FRAME_STAGE, frame: ctx.frame, lastPainted: ctx.lastPainted, ONSHEET, FEEDBACK_BASE, FEEDBACK_FRESH, VALUE_ACTIVE: ctx.VALUE_ACTIVE, VALUE_OWN_CONTACT: ctx.VALUE_OWN_CONTACT, VALUE_PIGMENT_CONTACT: ctx.VALUE_PIGMENT_CONTACT, VALUE_COMMAND: ctx.VALUE_COMMAND, INK_THK: ctx.INK_THK, WASH_THK: ctx.WASH_THK, WASH_BASE: ctx.WASH_BASE } = j);
   // a saved ink or wash snapshot goes back onto the GPU once (kept-thickness.mjs)
@@ -993,5 +993,5 @@ if (FEEDBACK_LAG) console.log(`feedback: ${feedbackStats.read} passes read the s
 if (SCRIPT_CHECK) { if (SCRIPT_CHECK.pending) { clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 })); SCRIPT_CHECK.measure(render(), 'end, dried', inkedCells()); } SCRIPT_CHECK.finish(); }
 colourMass('ladder-finished');
 if (COLOUR_TRACE) await sharp(render(), {raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,'colour-before-dry.png'));
-Object.assign(ctx, { awareProvenance, awareBoundary });
+Object.assign(ctx, { awareProvenance, awareBoundary, awareSave, awareRestore });
 }

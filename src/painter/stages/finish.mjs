@@ -36,6 +36,25 @@ import {cheatRisk} from '../../../bench/guard/cheat-risk.mjs';
 import {createImageWriteQueue} from './image-write-queue.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
 
+export async function finalizeNativeRecording(ctx, { markTape = ctx.MARKTAPE, finalPixels, paintingPngP, out = ctx.out }) {
+ if(!ctx.NATIVE_RECORDER)return;
+ try{
+  if(ctx.NATIVE_RECORDING_FAILURE)throw Error(ctx.NATIVE_RECORDING_FAILURE);
+  if(ctx.NATIVE_UNOBSERVED_ROUTES?.length)throw Error('Incomplete native recording: direct marks in '+ctx.NATIVE_UNOBSERVED_ROUTES.join(', '));
+  verifyNativeMarkCoverage(markTape,ctx.NATIVE_MARK_COUNTS);
+  for(const [medium,expected] of Object.entries(ctx.NATIVE_VECTOR_EXPECTED??{}))if(ctx.NATIVE_VECTOR_COUNTS[medium]!==expected)throw Error(`Incomplete native vector recording: ${medium} submitted=${expected} captured=${ctx.NATIVE_VECTOR_COUNTS[medium]}`);
+  await paintingPngP;
+  const decoded=await sharp(path.join(out,'painting.png')).removeAlpha().raw().toBuffer();
+  if(!decoded.equals(Buffer.from(finalPixels)))throw Error('Native recording final PNG pixel mismatch');
+  ctx.NATIVE_RECORDER.finish(decoded,{stage:ctx.STAGE,marks:{...ctx.NATIVE_MARK_COUNTS},vectors:{...ctx.NATIVE_VECTOR_COUNTS}});
+ }catch(error){
+  ctx.NATIVE_RECORDER.abort(error.message);
+  fs.writeFileSync(path.join(out,'native-recording-failure.json'),JSON.stringify({complete:false,error:error.message,paintingRetained:true}));
+  console.error('NATIVE RECORDING INCOMPLETE: '+error.message+'; painting and physical tape retained; run FAILED');
+  process.exitCode=4;
+ }
+}
+
 export async function finish(ctx) {
 const { JSONL, argv0, argv, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num, 
   NATIVE_PAINT_MODE, measurePaper, liftResist, OUTPUT_VIDEO, FRAME_POLICY, SPEED_PROFILE,
@@ -189,23 +208,7 @@ const FINAL_PIXELS = !INKRES ? FINAL.coarse : FINAL.fine ? (ctx.sheet._gpu ? FIN
 assertDeviceHealthy(ctx.sheet); // a broken GPU device never writes a painting (src/physics/gpu/device-health.mjs)
 const paintingPngP = imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).png().toFile(path.join(out,'painting.png')));
 imageQueue.enqueue(() => sharp(FINAL_PIXELS,{raw:{width:OUT_W,height:OUT_H,channels:3}}).jpeg(paintingJpeg).toFile(path.join(out,'painting.jpg')));
-if(ctx.NATIVE_RECORDER){
- try{
-  if(ctx.NATIVE_RECORDING_FAILURE)throw Error(ctx.NATIVE_RECORDING_FAILURE);
-  if(ctx.NATIVE_UNOBSERVED_ROUTES?.length)throw Error('Incomplete native recording: direct marks in '+ctx.NATIVE_UNOBSERVED_ROUTES.join(', '));
-  verifyNativeMarkCoverage(MARKTAPE,ctx.NATIVE_MARK_COUNTS);
-  for(const [medium,expected] of Object.entries(ctx.NATIVE_VECTOR_EXPECTED??{}))if(ctx.NATIVE_VECTOR_COUNTS[medium]!==expected)throw Error(`Incomplete native vector recording: ${medium} submitted=${expected} captured=${ctx.NATIVE_VECTOR_COUNTS[medium]}`);
-  await paintingPngP;
-  const decoded=await sharp(path.join(out,'painting.png')).removeAlpha().raw().toBuffer();
-  if(!decoded.equals(Buffer.from(FINAL_PIXELS)))throw Error('Native recording final PNG pixel mismatch');
-  ctx.NATIVE_RECORDER.finish(decoded,{stage:ctx.STAGE});
- }catch(error){
-  ctx.NATIVE_RECORDER.abort(error.message);
-  fs.writeFileSync(path.join(out,'native-recording-failure.json'),JSON.stringify({complete:false,error:error.message,paintingRetained:true}));
-  console.error('NATIVE RECORDING INCOMPLETE: '+error.message+'; painting and physical tape retained; run FAILED');
-  process.exitCode=4;
- }
-}
+await finalizeNativeRecording(ctx, { markTape: MARKTAPE, finalPixels: FINAL_PIXELS, paintingPngP, out });
 let exportedMarkTape = null;
 if (MARKTAPE) {
   const { BRUSHES, BRUSHOPTS, PENS, PENOPTS } = await import('../../physics/brush.mjs');
