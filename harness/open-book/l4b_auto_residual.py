@@ -59,17 +59,24 @@ def main():
     fine = err - cv2.morphologyEx(err, cv2.MORPH_OPEN, k)
     grain = cv2.GaussianBlur(np.abs(fine), (0, 0), px(P['GRAIN_SIGMA_MM']))
     mask = fine > np.maximum(P['LEAST_ERR_L'], P['GRAIN_K'] * grain)
-    mask = morphology.remove_small_objects(mask, max(4, int(P['LEAST_AREA_MM2'] / (mm * mm))))
+    mask = morphology.remove_small_objects(mask, max_size=max(4, int(P['LEAST_AREA_MM2'] / (mm * mm))))
     dist = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
     osm = cv2.GaussianBlur(orig, (0, 0), s).astype(np.float32); psm = cv2.GaussianBlur(proof, (0, 0), s).astype(np.float32)
     marks = []
-    for path in trace(morphology.skeletonize(mask)):
+    paths = trace(morphology.skeletonize(mask))
+    # a short piece at a junction of a longer shape is part of that shape, not a spot of its own
+    _, comp = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
+    whole = {}
+    for path in paths:
+        pa = np.array(path); c = int(comp[pa[0, 0], pa[0, 1]])
+        whole[c] = whole.get(c, 0.0) + float(np.hypot(np.diff(pa[:, 0]), np.diff(pa[:, 1])).sum()) * mm
+    for path in paths:
         pa = np.array(path)
         width = max(P['LEAST_WIDTH_MM'], 2 * float(np.median(dist[pa[:, 0], pa[:, 1]])) * mm)
         length = float(np.hypot(np.diff(pa[:, 0]), np.diff(pa[:, 1])).sum()) * mm
         e = float(np.median(fine[pa[:, 0], pa[:, 1]])); full = float(np.median(err[pa[:, 0], pa[:, 1]]))
         spot = length < max(1.5 * width, 1.2)
-        if spot and (e < P['SPOT_LEAST_ERR_L'] or width < 0.45): continue
+        if spot and (e < P['SPOT_LEAST_ERR_L'] or width < 0.45 or whole[int(comp[pa[0, 0], pa[0, 1]])] > 2 * max(1.5 * width, 1.2)): continue
         c = np.median(osm[pa[:, 0], pa[:, 1]], 0); under = np.median(psm[pa[:, 0], pa[:, 1]], 0)
         m = dict(kind='spot' if spot else 'ridge', polarity='dark', width_mm=round(width, 2), length_mm=round(length, 2), rgb=[int(v) for v in c[::-1]],
                  surround_rgb=[int(v) for v in under[::-1]], contrast_de=round(e, 1), err_l=round(max(e, full), 1), found_in='proof', _s=e * math.sqrt(max(length, width) * width))
