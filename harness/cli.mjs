@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
 import { openBookBudget, capPlan, finalUsage } from './l4b-budget.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -588,7 +589,10 @@ async function sessionRun(r) {
         if (crypto.createHash('sha256').update(original).digest('hex') !== record.subject.sourceSha256) throw new Error('L4b source changed');
         await sharp(original).png().toFile(path.join(book, 'original.png'));
         fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
-        for (const file of ['revise.py', 'strength.py', 'structure.py']) fs.copyFileSync(path.join(HERE, 'open-book', file), path.join(book, file));
+        const autoImage = ['painting.png', 'painting.jpg'].map(file => path.join(prepared.painting.run, 'plate', file)).find(file => fs.existsSync(file));
+        await sharp(autoImage).png().toFile(path.join(book, 'auto.png'));
+        writeOpenBookAutoSource({ planFile: path.join(prepared.plan, PLAN_FILE), listingFile: path.join(prepared.plan, 'plan-to-edit.json'), outFile: path.join(book, 'auto-source.json'), level });
+        for (const file of ['revise.py', 'strength.py', 'structure.py', 'import-auto.mjs', 'import-auto-core.mjs']) fs.copyFileSync(path.join(HERE, 'open-book', file), path.join(book, file));
       }
       // the brief every level gets (brief.mjs), its level block naming this folder's files
       const formsGiven = Boolean(record.masks.mask), task = await sessionBrief({ level: level.name, packet, handed, medium: record.drawing.medium.split(',')[0], studies: record.studies ?? [], sheet: spec.sheet, realSize: spec.realSize ?? null, sourcePx: spec.source?.px ?? null, preparedDrawing: terms.preparedDrawing,
@@ -602,7 +606,7 @@ async function sessionRun(r) {
         drawing: base.listing ? { listing: base.listing, picture: await drawingPicture(allLinesDoc(base.vectors, base.lines, base.mask ? { ...base.mask, list: base.forms } : null), W) } : null });
       const eyesOnly = terms.openBook ? [] : rawEyesOnly;
       // nothing withheld is in the folder: the code's plan, its washes, anything of Auto's painting (level4.mjs)
-      checkWithheld(cwd);
+      checkWithheld(cwd, { openBook: Boolean(terms.openBook) });
       // the pictures that are for looking at only (eyes-only.mjs), kept outside the folder to be shown again when asked
       const eyesStore = path.join(dir, 'eyes-only');
       for (const f of eyesOnly) { fs.mkdirSync(path.dirname(path.join(eyesStore, f)), { recursive: true }); fs.copyFileSync(path.join(cwd, f), path.join(eyesStore, f)); }
