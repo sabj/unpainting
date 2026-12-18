@@ -10,11 +10,11 @@ export const CORRECT_SETTINGS = Object.freeze({
   rounds: 1,
   washLeastMm2: 12,        // washes smaller than this keep their strength
   washDeadbandL: 1.5,      // value errors under this (L*) are left
-  washGain: 0.9,           // share of the measured density error corrected
+  washGain: 0.8,           // share of the measured density error corrected
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
   markGain: 0.8,           // share of a mark's value error added to its aim
-  markMostL: 25, missingGain: 0.8,           // an aim is moved at most this far (L*)
+  markLeast: 0.25, missingGain: 0.8, missingLeast: 0.12, washLeastCells: 40,           // an aim is moved at most this far (L*)
 });
 
 const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -36,6 +36,31 @@ async function labImage(file, w, h) {
   const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
   for (let i = 0; i < n; i++) { const c = rgb2lab(data[3 * i], data[3 * i + 1], data[3 * i + 2]); L[i] = c[0]; A[i] = c[1]; B[i] = c[2]; }
   return { w, h, L, A, B };
+}
+
+/** The sheet's bare paper as the proof shows it: the lightness only one cell in 200 passes. */
+const topOf = L => { const hist = new Uint32Array(101); for (let i = 0; i < L.length; i++) hist[Math.max(0, Math.min(100, Math.round(L[i])))]++; let left = L.length / 200; for (let v = 100; v >= 0; v--) { left -= hist[v]; if (left <= 0) return v; } return 100; };
+
+/** A colour made deeper by a factor on its light (linear), its hue kept. */
+export function deeper(rgb, factor, least = 0.2) {
+  const k = Math.max(least, Math.min(1, factor)), lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, un = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+  return rgb.map(v => un(lin(v) * k));
+}
+
+/** The cells inside polygons (even-odd), as spans [y, x0, x1]. */
+function spans(polys, w, h) {
+  let y0 = Infinity, y1 = -Infinity; for (const P of polys) for (const q of P) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  const out = [];
+  for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(h - 1, Math.floor(y1)); y++) {
+    const xs = [];
+    for (const P of polys) for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [xi, yi] = P[i], [xj, yj] = P[j];
+      if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi);
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) { const a = Math.max(0, Math.ceil(xs[k])), b = Math.min(w - 1, Math.floor(xs[k + 1])); if (b >= a) out.push([y, a, b]); }
+  }
+  return out;
 }
 
 /** Mean of planes over polygons (even-odd), in cell coordinates. Returns [count, ...means]. */
@@ -63,15 +88,21 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
-  const top = Math.max(paperL, 60), washes = [], seen = [];
+  // depth under the paper (optical density from luminance): about linear in paint, where L* is not
+  const yOf = L => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3), yPaper = yOf(Math.max(paperL, topOf(P.L))), depth = L => Math.max(0, -Math.log(Math.max(1e-3, yOf(L)) / yPaper));
+  // each cell is judged for the wash laid last over it, so a wash under others is corrected from where it shows
+  const owner = new Int32Array(w * h).fill(-1), washes = [], seen = [];
   passes.forEach((q, i) => {
-    if (!q.outline?.length || !(q.areaMm2 >= S.washLeastMm2)) return;
-    const polys = q.outline.map(o => o.points.map(([x, y]) => [x * k, y * k]));
-    const [n, pL, tL] = meanIn(polys, w, h, [P.L, T.L]); if (n < 20) return;
-    const err = pL - tL; seen.push(err);
+    if (!q.outline?.length) return;
+    for (const [y, x0, x1] of spans(q.outline.map(o => o.points.map(([x, y]) => [x * k, y * k])), w, h)) owner.fill(i, y * w + x0, y * w + x1 + 1);
+  });
+  const n = new Int32Array(passes.length), dP = new Float64Array(passes.length), dT = new Float64Array(passes.length), eL = new Float64Array(passes.length);
+  for (let i = 0; i < w * h; i++) { const o = owner[i]; if (o < 0) continue; n[o]++; dP[o] += depth(P.L[i]); dT[o] += depth(T.L[i]); eL[o] += P.L[i] - T.L[i]; }
+  passes.forEach((q, i) => {
+    if (!(q.areaMm2 >= S.washLeastMm2) || n[i] < S.washLeastCells) return;
+    const err = eL[i] / n[i]; seen.push(err);
     if (Math.abs(err) < S.washDeadbandL) return;
-    // density is about linear in paint: scale by the ratio of the depths under paper, damped
-    const want = Math.max(1, top - tL), got = Math.max(1, top - pL), strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * (want / got - 1)));
+    const strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * ((dT[i] / n[i]) / Math.max(0.03, dP[i] / n[i]) - 1)));
     if (Math.abs(strength - 1) >= 0.03) washes.push({ wash: i + 1, strength: +strength.toFixed(3), errL: +err.toFixed(1) });
   });
   const markAim = new Map(); let moved = 0, markErr = 0, markN = 0;
@@ -82,8 +113,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     const pL = pts.reduce((a, q) => a + at(P.L, q[0], q[1]), 0) / pts.length, tL = pts.reduce((a, q) => a + at(T.L, q[0], q[1]), 0) / pts.length;
     const err = pL - tL; markErr += err; markN++;
     if (err < S.markDeadbandL) continue;   // marks are only deepened: one that came out dark enough is left
-    const c = rgb2lab(...m.rgb); c[0] = Math.max(4, c[0] - Math.min(S.markMostL, S.markGain * err));
-    markAim.set(m.id, lab2rgb(c)); moved++;
+    markAim.set(m.id, deeper(m.rgb, (yOf(tL) / Math.max(1e-3, yOf(pL))) ** S.markGain, S.markLeast)); moved++;
   }
   const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   let sheetErr = 0; for (let i = 0; i < w * h; i++) sheetErr += P.L[i] - T.L[i];

@@ -28,7 +28,7 @@ import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
-import { correctionsFrom, originalReader, rgb2lab, lab2rgb, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
+import { correctionsFrom, originalReader, deeper, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -95,6 +95,7 @@ function run(command, log) {
   fs.closeSync(fd);
   return { exit: r.status, seconds: Math.round((Date.now() - started) / 1000), line };
 }
+const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const read = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 const strokesOf = dir => read(dir, 'value-plan.json').passes.reduce((n, p) => n + (p.strokes?.length ?? 0), 0);
 
@@ -146,7 +147,7 @@ if (withMarks) {
     if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
     // the plan believes the place already holds the original's colour, so the stroke's aim is set darker by what the
     // proof lacked there: laid over the lighter paint that is really there, it lands near the original
-    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => { const [L, a, b] = rgb2lab(...m.rgb); return { ...m, rgb: lab2rgb([Math.max(4, L - CORRECT_SETTINGS.missingGain * m.err_l), a, b]).map(Math.round) }; });
+    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => ({ ...m, rgb: deeper(m.rgb, (lum(m.rgb) / Math.max(1e-3, lum(m.surround_rgb))) ** CORRECT_SETTINGS.missingGain, CORRECT_SETTINGS.missingLeast) }));
     corrections.record.missingForms = JSON.parse(found.stdout.trim().split('\n').at(-1));
     record.correction = { ...corrections.record, washes: corrections.washes };
     say(`correction: ${JSON.stringify(corrections.record)}`);
