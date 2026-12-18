@@ -145,7 +145,7 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
   const missing = (corrections?.missing ?? []).filter(m => { const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });
   const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
-    .sort((a, b) => (b.salience ?? 0) - (a.salience ?? 0));
+    .sort((a, b) => (a.found_in === 'proof') - (b.found_in === 'proof') || (b.salience ?? 0) - (a.salience ?? 0));   // the marks of the proof stay; what it lacked takes the room left
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
     let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
