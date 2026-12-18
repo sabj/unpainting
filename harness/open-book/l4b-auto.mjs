@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // L4B Auto: an open-book planner with no author model. It reads the original (the catalogue: regions, paper reserves,
-// marks), feeds Auto's wash planner studies cut from the original in place of the model's studies, and adds a layer of
+// marks), runs Auto's wash planner on Auto's prepared studies corrected from the original, and adds a layer of
 // marks written on the original's ridges, edges and spots. It then paints a proof, compares it with the original and
 // corrects the plan once (wash aims, mark depth, forms the proof lacked) before the final. The number of rounds is
 // fixed and the same for every subject; nothing is keyed to a subject.
@@ -12,9 +12,9 @@
 // --auto N       the same number given directly. Without either the planner's own wash plan stands in and the
 //                receipt says so.
 // --catalogue    a folder holding catalogue.json and flat_1..3.png, already built. Without it build.py runs.
-// --marks 0      the ablation: source-fed washes alone (no reserves, no marks, no correction).
+// --marks 0      the ablation: washes alone (no reserves, no marks, no correction).
 // --rounds 0     the ablation: no proof and no correction (open loop).
-// --studies flat the ablation: the catalogue's three flat-filled studies in place of the smoothed finer two.
+// --studies source  the ablation: studies cut from the original in place of Auto's prepared studies.
 // --resume 1     take up a stopped run: a wash plan and a proof already in the folder are kept.
 // Every simulator call takes the shared GPU lane itself when L4B_GPU_LOCK names the lock file.
 import fs from 'node:fs';
@@ -56,12 +56,16 @@ if (!args.catalogue) {
   say('reading the original (catalogue)');
   execFileSync(python, [path.join(ROOT, 'harness/open-book/catalogue/build.py'), '--subject', spec.id, '--out', catDir], { cwd: ROOT, stdio: 'inherit' });
 }
-// The studies: the catalogue's broad flat regions with the original smoothed at two finer scales (default), or the
-// catalogue's three flats (--studies flat).
-const softStudies = (args.studies ?? 'soft') !== 'flat';
-// the broad study is the catalogue's flat-filled regions: it gives the planner separate shapes on a sheet whose
-// passages melt into one another, where a smoothed study gives it one sheet-wide wet wash
-let flats = [1, 2, 3].map(i => path.join(softStudies && i > 1 ? path.join(out, 'studies') : catDir, `flat_${i}.png`));
+// The studies the wash planner reads. Default (auto): the prepared studies Auto itself is fed, the control's own when
+// --control names its run, so the washes start where the control's do. The original then corrects them: its pale
+// passages a study left white are tinted below, and the proof round moves each wash toward the original.
+// --studies source: the catalogue's broad flat regions with the original smoothed at two finer scales (the ablation
+// "source-fed washes"). --studies flat: the catalogue's three flats.
+const studyMode = args.studies ?? 'auto', softStudies = studyMode === 'source' || studyMode === 'soft';
+if (!['auto', 'source', 'soft', 'flat'].includes(studyMode)) throw Error('--studies is auto, source or flat');
+const controlStudies = args.control ? (JSON.parse(fs.readFileSync(path.join(path.resolve(args.control), 'receipt.json'), 'utf8')).studies ?? []).map(x => x.path) : [];
+let flats = studyMode === 'auto' ? (controlStudies.length === 3 ? controlStudies : spec.studies.map(x => x.abs))
+  : [1, 2, 3].map(i => path.join(softStudies && i > 1 ? path.join(out, 'studies') : catDir, `flat_${i}.png`));
 if (softStudies) execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_studies.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--out', path.join(out, 'studies')], { cwd: ROOT, stdio: 'inherit' });
 for (const f of flats) if (!fs.existsSync(f)) throw Error(`missing ${f}`);
 const catalogueFile = path.join(catDir, 'catalogue.json');
@@ -108,7 +112,7 @@ function run(command, log) {
 const read = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 const strokesOf = dir => read(dir, 'value-plan.json').passes.reduce((n, p) => n + (p.strokes?.length ?? 0), 0);
 
-const record = { format: 'l4b-auto receipt 1', subject: spec.id, build: { commit: code.commit, dirty: code.dirty, diffSha256: code.diffSha256 ?? null }, mode: withMarks ? 'washes, reserves and marks' : 'source-fed washes only',
+const record = { format: 'l4b-auto receipt 1', subject: spec.id, build: { commit: code.commit, dirty: code.dirty, diffSha256: code.diffSha256 ?? null }, mode: withMarks ? 'washes, reserves and marks' : 'washes only', studies: studyMode,
   author: 'none (code planner, open book)', sheet: { widthMm: spec.sheet.widthMm, cells: spec.sheet.cells, proof: half },
   inputs: { source: spec.source.abs, sourceSha256: sha(spec.source.abs), flats: flats.map(f => ({ file: f, sha256: sha(f) })), catalogue: catalogue ? { file: catalogueFile, sha256: sha(catalogueFile), regions: catalogue.regions?.length ?? 0, reserves: catalogue.reserves?.length ?? 0, marks: catalogue.marks?.length ?? 0 } : null,
     drawing: spec.drawing.files.map(f => ({ file: f.abs, sha256: f.sha256 ?? null })) },
