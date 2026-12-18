@@ -14,7 +14,7 @@ export const CORRECT_SETTINGS = Object.freeze({
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
   markGain: 0.8,           // share of a mark's value error added to its aim
-  markLeast: 0.25, missingGain: 0.8, missingLeast: 0.12, washLeastCells: 40,           // an aim is moved at most this far (L*)
+  markLeast: 0.25, missingGain: 0.8, missingLeast: 0.12, washLeastCells: 40, aimLeastL: 8,           // an aim is moved at most this far (L*)
 });
 
 const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -46,6 +46,9 @@ export function deeper(rgb, factor, least = 0.2) {
   const k = Math.max(least, Math.min(1, factor)), lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, un = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
   return rgb.map(v => un(lin(v) * k));
 }
+
+/** A colour no darker than a lightness the paints can reach (an aim under it stops the painter). */
+const floorL = (rgb, least) => { const c = rgb2lab(...rgb); return c[0] >= least ? rgb : lab2rgb([least, c[1], c[2]]); };
 
 /** The cells inside polygons (even-odd), as spans [y, x0, x1]. */
 function spans(polys, w, h) {
@@ -108,7 +111,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     if (Math.hypot(...d) < S.washDeadbandDE) return;
     const aim = aims.get(i + 1);
     if (aim) {
-      const c = rgb2lab(...aim), to = lab2rgb([Math.max(3, Math.min(98, c[0] + lim(S.washGain * d[0], S.washMostL))), c[1] + lim(S.washGain * d[1], S.washMostAB), c[2] + lim(S.washGain * d[2], S.washMostAB)]);
+      const c = rgb2lab(...aim), to = lab2rgb([Math.max(S.aimLeastL, Math.min(98, c[0] + lim(S.washGain * d[0], S.washMostL))), c[1] + lim(S.washGain * d[1], S.washMostAB), c[2] + lim(S.washGain * d[2], S.washMostAB)]);
       washes.push({ wash: i + 1, colour: to, errL: +err.toFixed(1), moved: +Math.hypot(...d).toFixed(1) });
     } else {
       const strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * (m[1] / Math.max(0.03, m[0]) - 1)));
@@ -123,7 +126,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     const pL = pts.reduce((a, q) => a + at(P.L, q[0], q[1]), 0) / pts.length, tL = pts.reduce((a, q) => a + at(T.L, q[0], q[1]), 0) / pts.length;
     const err = pL - tL; markErr += err; markN++;
     if (err < S.markDeadbandL) continue;   // marks are only deepened: one that came out dark enough is left
-    markAim.set(m.id, deeper(m.rgb, (yOf(tL) / Math.max(1e-3, yOf(pL))) ** S.markGain, S.markLeast)); moved++;
+    markAim.set(m.id, floorL(deeper(m.rgb, (yOf(tL) / Math.max(1e-3, yOf(pL))) ** S.markGain, S.markLeast), S.aimLeastL)); moved++;
   }
   // forms the proof lacks: the stroke is solved over what the plan believes is there (its top wash's aim), so its aim
   // is set from that belief, darker by the ratio the proof missed: over the paint really there it lands on the original
@@ -133,7 +136,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     for (const q of pts) { const X = Math.round(q[0] * k), Y = Math.round(q[1] * k); if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const aim = aims.get(owner[Y * w + X] + 1); ys.push(aim ? lumOf(aim) : yPaper); }
     ys.sort((p, q) => p - q);
     const believed = ys.length ? ys[ys.length >> 1] : yPaper, yO = Math.max(1e-3, lumOf(m.rgb)), yP = Math.max(1e-3, lumOf(m.surround_rgb));
-    return { ...m, rgb: deeper(m.rgb, (believed / yO) * (yO / yP) ** S.missingGain, S.missingLeast) };
+    return { ...m, rgb: floorL(deeper(m.rgb, (believed / yO) * (yO / yP) ** S.missingGain, S.missingLeast), S.aimLeastL) };
   });
   const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   let sheetErr = 0; for (let i = 0; i < w * h; i++) sheetErr += P.L[i] - T.L[i];
