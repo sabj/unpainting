@@ -32,7 +32,7 @@ export const MARK_SETTINGS = Object.freeze({
 });
 
 /** Paper lights smaller than this (mm2) are left to the washes: the wash planner works on 0.75 mm cells. */
-export const RESERVE_SETTINGS = Object.freeze({ leastMm2: 3, paperWithinL: 1.5 });
+export const RESERVE_SETTINGS = Object.freeze({ studyWhiteLeast: 225, leastMm2: 3, paperWithinL: 1.5 });
 
 const lab = ([r, g, b]) => {
   const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };

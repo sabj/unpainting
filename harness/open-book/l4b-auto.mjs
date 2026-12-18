@@ -82,9 +82,17 @@ if (withMarks && (args.reserves ?? '1') !== '0') {
     const dir = path.join(out, 'flats'); fs.mkdirSync(dir, { recursive: true });
     flats = await Promise.all(flats.map(async (f, i) => {
       const meta = await sharp(f).metadata(), k = meta.width / spec.sheet.widthMm, d = P => 'M' + P.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join('L') + 'Z';
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}">${polys.map(r => `<path fill="${bare(r) ? '#fff' : `rgb(${r.mean_rgb.join(',')})`}" fill-rule="evenodd" d="${[r.polygon, ...(r.holes ?? [])].map(d).join('')}"/>`).join('')}</svg>`;
+      const svgOf = (rs, fill) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}">${rs.map(r => `<path fill="${fill(r)}" fill-rule="evenodd" d="${[r.polygon, ...(r.holes ?? [])].map(d).join('')}"/>`).join('')}</svg>`);
       const to = path.join(dir, `flat_${i + 1}.png`);
-      await sharp(f).composite([{ input: Buffer.from(svg) }]).png().toFile(to);
+      // bare paper of the original is white in the study; a pale passage takes its own colour only where the study
+      // left the sheet white, so a form the study drew there stays
+      const { data: base, info } = await sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const tint = await sharp({ create: { width: meta.width, height: meta.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: svgOf(polys.filter(r => !bare(r)), r => `rgb(${r.mean_rgb.join(',')})`) }]).raw().toBuffer();
+      for (let q = 0, n = info.width * info.height; q < n; q++) {
+        if (tint[q * 4 + 3] < 128 || Math.min(base[q * 3], base[q * 3 + 1], base[q * 3 + 2]) < RESERVE_SETTINGS.studyWhiteLeast) continue;
+        base[q * 3] = tint[q * 4]; base[q * 3 + 1] = tint[q * 4 + 1]; base[q * 3 + 2] = tint[q * 4 + 2];
+      }
+      await sharp(base, { raw: { width: info.width, height: info.height, channels: 3 } }).composite([{ input: svgOf(polys.filter(bare), () => '#fff') }]).png().toFile(to);
       return to;
     }));
     reserved = { barePaper: polys.filter(bare).length, barePaperMm2: Math.round(polys.filter(bare).reduce((a, r) => a + r.area_mm2, 0)), tintedPale: polys.filter(r => !bare(r)).length, tintedPaleMm2: Math.round(polys.filter(r => !bare(r)).reduce((a, r) => a + r.area_mm2, 0)) };
