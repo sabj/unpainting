@@ -67,3 +67,49 @@ test('a plan check warns an author when paint.swatch overrides paint.dilution, t
   assert.match(wm, /p8 \(swatch L\* 27 vs dilution L\* 66\) and 2 more\./);
   assert.doesNotMatch(wm, /\bp9\b/);
 });
+
+test('L4b numbers name the original as the measure; the default text and rows are the study\'s, unchanged', async () => {
+  const { formsTable, formsTableDried } = await import('./step-back.mjs');
+  const summary = { washes: 2, strokes: 10, widestBrushMm: 17 }, study = [{ id: 1, name: 'hair', kind: 'hair', meanL: 25, darkL: 20 }], pale = [{ id: 1, meanL: 60, darkL: 50 }];
+  const std = numbersText({ summary, table: ['row'], formTable: formsTableDried(study, pale, pale), dried: true }, { script: true, painted: 'half size' });
+  assert.match(std, /MEASURED ON THE DRIED SHEET: the middle study's mean lightness/);
+  assert.match(std, /it should MATCH the study, both\nways: a form paler than the study is as wrong/);
+  assert.match(std, /hair \(hair\) \| study: mean L\* 25, darks L\* 20 \| your plan: [^|]+\| DRIED SHEET: mean L\* 60, darks L\* 50 \| !! TOO PALE: paler than the study by 35; TOO PALE IN ITS DARKS: they do not reach the study's \(short by 30\)/);
+  assert.doesNotMatch(std, /original/);
+  assert.equal(std, numbersText({ summary, table: ['row'], formTable: formsTableDried(study, pale, pale, 'study'), dried: true, reference: 'study' }, { script: true, painted: 'half size' }));
+  const open = numbersText({ summary, table: ['row'], formTable: formsTableDried(study, pale, pale, 'original'), dried: true, reference: 'original' }, { script: true, painted: 'half size' });
+  assert.match(open, /MEASURED ON THE DRIED SHEET: the original's mean lightness/);
+  assert.match(open, /it should MATCH the original, both\nways: a form paler than the original is as wrong/);
+  assert.match(open, /hair \(hair\) \| original: mean L\* 25, darks L\* 20 .*!! TOO PALE: paler than the original by 35; TOO PALE IN ITS DARKS: they do not reach the original's \(short by 30\)/);
+  assert.doesNotMatch(open, /study/);
+  assert.equal(open, std.replaceAll('the middle study\'s', 'the original\'s').replaceAll('study', 'original'));
+  // a plan check (nothing painted yet) and a form that is close
+  const plan = numbersText({ summary, table: ['row'], formTable: formsTable(study, pale, 'original'), reference: 'original' });
+  assert.match(plan, /EACH NAMED FORM, MEASURED: the original's mean lightness/);
+  assert.match(plan, /!! PALER THAN THE ORIGINAL BY 35; ITS DARKS DO NOT REACH THE ORIGINAL'S \(short by 30\)/);
+  assert.match(formsTable(study, pale)[0], /\| study: .*!! PALER THAN THE STUDY BY 35/);
+  assert.match(formsTableDried(study, null, study, 'original')[0], /\| close to the original$/);
+  assert.match(formsTableDried(study, null, study)[0], /\| close to the study$/);
+});
+
+test('planNumbers reads the original for L4b and the middle study otherwise', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { default: sharp } = await import('sharp');
+  const { planNumbers } = await import('./plan-data.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-numbers-'));
+  try {
+    const flat = (name, v) => sharp({ create: { width: 40, height: 30, channels: 3, background: { r: v, g: v, b: v } } }).png().toFile(path.join(dir, name)).then(() => path.join(dir, name));
+    const mask = path.join(dir, 'mask.png'); await sharp(Buffer.alloc(40 * 30, 1), { raw: { width: 40, height: 30, channels: 1 } }).png().toFile(mask);
+    const run = { sheet: { widthMm: 40, heightMm: 30 }, subject: { sourceAbs: await flat('source.png', 40) }, studies: [{ abs: await flat('s1.png', 250) }, { abs: await flat('s2.png', 128) }, { abs: await flat('s3.png', 250) }], masks: { mask, forms: [{ id: 1, name: 'wall', kind: 'wall' }] } };
+    fs.writeFileSync(path.join(dir, 'value-plan.json'), JSON.stringify({ passes: [], summary: {} }));
+    const preview = await flat('plan.png', 128), args = { plate: dir, planPreview: preview, run, painting: preview };
+    const std = await planNumbers(args), open = await planNumbers({ ...args, reference: 'original' });
+    // the middle study is mid grey like the sheet: close. The original is dark: the same sheet is far too pale against it
+    assert.match(std.formTable[0], /^wall \(wall\) \| study: mean L\* 54, .*\| close to the study$/);
+    assert.equal(std.reference, undefined);
+    assert.deepEqual(std.marked, { washes: 0, forms: 0 });
+    assert.match(open.formTable[0], /^wall \(wall\) \| original: mean L\* 16, .*!! TOO PALE: paler than the original by 38/);
+    assert.equal(open.reference, 'original');
+    assert.equal(open.marked.forms, 1);
+    await assert.rejects(planNumbers({ ...args, reference: 'auto' }), /reference is "study" or "original"/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

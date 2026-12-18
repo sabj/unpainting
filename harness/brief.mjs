@@ -11,6 +11,8 @@ import { seenAsk } from './seen.mjs';
 import { sheetScaleNotes } from './real-size.mjs';
 
 export const BRIEF_VERSION = 'brief 13';
+/** The open-book side track's own version (L4b alone): the L1 to L4 brief with its eyes-only rule replaced and the L4b level block. */
+export const L4B_BRIEF_VERSION = 'brief 13 L4b 2';
 export const BRIEF_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'BRIEF.md');
 /** The marks round the level block and the level data: everything outside them is the same text at every level. */
 export const LEVEL_START = '<!-- LEVEL BLOCK -->', LEVEL_END = '<!-- END LEVEL BLOCK -->';
@@ -87,17 +89,24 @@ Edits, applied in order to the present script:
 /** The open session's way of answering (L4, or L4b open-book). `v` {steps, reverts, wallMinutes, showCost, seen, openBook, autoBudget}. */
 function sessionAnswer(v) {
   const unitVal = v.autoBudget ? (typeof v.autoBudget.autoUnit === 'object' ? v.autoBudget.autoUnit?.look : v.autoBudget.autoUnit) : null;
+  const scatterPct = Math.round(100 * (v.autoBudget?.maxScatterShare ?? 0.25));
+  // what a look's numbers measure each named form against: the middle study at L1 to L4, the original at L4b
+  const measure = v.openBook ? 'the original' : 'the study';
   const openBookRule = v.openBook
-    ? `- **OPEN-BOOK OPTIMIZATION MODE (Level L4b):** The eyes-only rule is OFF. Your scripts and code (Python, NumPy, PIL, SciPy, Node, etc.) have **full unrestricted read access** to \`inputs/source.png\`, every study, \`auto-result/auto-painting.png\`, and every rendered look. Pictures are never put away.
+    ? `- **OPEN-BOOK OPTIMIZATION MODE (Level L4b):** Code may read the original. Your scripts and code (Python, NumPy, PIL, SciPy, Node, etc.) have **full unrestricted read access** to \`open-book/original.png\`, \`inputs/source.png\`, every study, \`auto-result/auto-painting.png\`, and every rendered look. Pictures are never put away, and no read by code is refused or penalised.
 - Use the original in \`open-book/original.png\` as the sole target. It has the full image without the rulers and grid on inputs/source.png. After a whole-sheet look N, run \`python3 open-book/revise.py N strength structure\` to compare the dried sheet to the source. The tool can propose adjusted washes (strength.json), then add missing forms and directional brushwork (structure.json). It writes changed proposals under looks/N/. Inspect each change. Keep only marks that help the subject. Check the compiled plan and paint a complete proof before submission. Decide which shapes carry the subject before looking at Auto. Compare the dried sheet with the original at the same scale. Use broad value and colour differences to guide washes, and native crops to check edges and lost forms. Auto supplies a comparison and a budget. Its omissions and outlines carry no authority.
 - Auto is optional. For a grid-free comparison use open-book/auto.png. To inspect brush groups, run \`node open-book/import-auto.mjs inspect --auto open-book/auto-source.json --limit 12\`. Select only passages that match the original. In request.json put a selections array of objects. Give each a wash number from the listing, a unique id and optionally a brushGroup. simplifyTolMm sets the allowable path error in millimetres.
 - Run \`node open-book/import-auto.mjs import --auto open-book/auto-source.json --base script.json --spec request.json --out draft.json --report changes.json\`. The draft is editable. Review changes.json for lost edges, reserves and paint handling. Delete unwanted passages and remove unused pigments with deletePigments if needed. Check the draft with ./unpaint plan before a look.
-- Optimize the finished sheet for fidelity to the original. There is no reward here for using fewer strokes. Be economical by removing redundant marks and spending the saved work on unresolved forms and texture. Do not fill a quota.
-- Start with the prepared drawing when supplied. Compare drawing/all-lines.png and the source at native size. Inspect drawing/lines.json by form and part. Keep supported outlines, internal turns and fine structure. Thin distracting hatching and tone separately. Edit individual groups or weights where the source disagrees. A blanket drop followed by a few accent lines loses the construction. Check that your choice actually lays the lines you selected.
-- Map light, middle and dark masses across the entire source. Test proposed paper reserves against the original. Model turning planes with connected transparent washes, changes of pigment and pressure, and groups of directed, tapered strokes at several widths. Vary wetness to keep soft transitions beside sharp accents. Follow the local material and direction of each form. Use real brush paths and do not tile the sheet with patches. Avoid tracing pixels, repeated speckles, uniform stripes and repainting.
+- Optimize the finished sheet for fidelity to the original. There is no reward here for using fewer strokes. Be economical by removing redundant marks. Do not fill a quota.
+- Start with the prepared drawing when supplied. Compare drawing/all-lines.png and the source at native size. Inspect drawing/lines.json by form and part. Keep supported outlines, internal turns and fine structure. Edit individual groups or weights where the source disagrees. A blanket drop followed by a few accent lines loses the construction. Check that your choice actually lays the lines you selected.
+- Plan the reserves first. Find the original's lights (bare paper, small highlights, light edges) and write them in the top-level \`lights\` array before any wash, so no later passage covers them. Test proposed paper reserves against the original.
+- Map light, middle and dark masses across the entire source. Model turning planes with connected transparent washes, changes of pigment and pressure, and groups of directed, tapered strokes at several widths. Vary wetness to keep soft transitions beside sharp accents. Follow the local material and direction of each form. Use real brush paths and do not tile the sheet with patches. Avoid tracing pixels, repeated speckles, uniform stripes and repainting.
 - Make a complete first design before using most of your look budget. Compare its dried sheet to the source at whole-sheet and native scales. Check each major form for missing colour, lost edges, simplified texture and unwanted marks. Use your code to find gaps in broad coverage and local contrast. Inspect those places visually and revise the physical plan. Save enough effort to verify the revised whole sheet.
 - How it is judged in benchmark matches. Elo matches weigh craft and process equally. A missing hand-in loses its matches.
-- The stroke ceiling is twice this study's Auto count${v.autoBudget ? `: **at most ${v.autoBudget.maxStrokes} strokes** (Auto used ${v.autoBudget.autoStrokes} strokes across ${v.autoBudget.autoWashes} washes${unitVal != null ? `; rendering unit ${unitVal}` : ''}). The separate script size guard allows **at most ${v.autoBudget.maxGzipBytes} gzipped bytes** for \`script.json\`` : ''}. Both the compiled plan and final paint strokes must fit. Water and drawing lines are recorded separately. The session budget is unchanged.`
+- The stroke ceiling is twice this study's Auto count${v.autoBudget ? `: **at most ${v.autoBudget.maxStrokes} strokes** (Auto used ${v.autoBudget.autoStrokes} strokes across ${v.autoBudget.autoWashes} washes${unitVal != null ? `; rendering unit ${unitVal}` : ''}). The separate script size guard allows **at most ${v.autoBudget.maxGzipBytes} gzipped bytes** for \`script.json\`` : ''}. Both the compiled plan and final paint strokes must fit. Water and drawing lines are recorded separately. The session budget is unchanged.
+- The size guard measures \`script.json\` as you wrote it. The drawing's lines (the lines file \`choice.json\` names) and shape references by number (\`"shapes"\`, \`"reserve"\`, a stroke's \`"along"\`; numbers from \`resources/shapes.json\`) sit outside it: a reference costs a few bytes and is turned into millimetres after the check. Strokes laid through references count toward the stroke ceiling once compiled.
+- Scattered strokes (a \`strokes\` or \`touches\` passage with a region and no written strokes, or a \`lift\` with a \`count\`) may be **at most ${scatterPct}% of the plan's paint strokes**. \`./unpaint plan\` refuses a script over that share and gives the counts of written, referenced and scattered strokes. Use scatter only where the original has broken texture.
+- Each whole-sheet look's \`numbers.txt\` measures every named form of your dried sheet against the original.`
     : `- Pictures (\`inputs/source.png\`, native source tiles \`inputs/source-tile-*.png\`, studies, and \`sees/N.png\`) are for your eyes only: input pictures are put away when you plan or look; \`./unpaint show inputs/source.png\` brings the subject back for ${v.showCost} of a look unit, a study for nothing, and \`./unpaint see x0,y0,x1,y1\` (or \`./unpaint see FORM NAME\`) writes a free native source zoom to \`sees/N.png\` (0 look units, up to 12 per try, image only). A program that reads a picture is refused, and that disqualifies the try. Data files may be read by code.${v.seen?.length ? `\n- ${seenAsk(v.seen)}` : ''}`;
   return `### How you answer: an open session
 
@@ -110,7 +119,7 @@ You have this folder and a shell. \`README.md\` lists the commands, the files an
   \`./unpaint cost\` prices one and paints nothing; \`./unpaint see x0,y0,x1,y1\` (or \`./unpaint see FORM NAME\`) writes
   a free native source crop to \`sees/N.png\` (0 units, up to 12 per try, image only); \`./unpaint status\` shows what is
   used. A whole look paints at half size and shows the dried sheet beside the subject and the middle study, the sheet at
-  10, 25, 50, 75 and 100% of the strokes, and each named form measured against the study and against your script. A
+  10, 25, 50, 75 and 100% of the strokes, and each named form measured against ${measure} and against your script. A
   region look (\`./unpaint look --region x0,y0,x1,y1\` or \`--region FORM NAME\`) paints the touching passages at native
   size, is priced by the box's share of the sheet area (\`boxArea / sheetArea\`), and writes \`looks/N/beside.png\` with
   zoomed native crops of your dried sheet, the full-resolution source, and the middle study side by side on a fine
@@ -152,10 +161,12 @@ export function levelData(parts, heading = 'Level data') {
  * `paints` the box [{key, name}]; `paintsMost`; `looksMost`; `wallMinutes` (the clock, stated at every level); `given` levelBlock();
  * `data` levelData().
  */
-export function briefFor({ sheet, brushes, paints, paintsMost, looksMost, lookWhole = 0.3, wallMinutes, given, data = '', template = fs.readFileSync(BRIEF_FILE, 'utf8') }) {
+export function briefFor({ sheet, brushes, paints, paintsMost, looksMost, lookWhole = 0.3, wallMinutes, given, data = '', template = fs.readFileSync(BRIEF_FILE, 'utf8'), openBook = false }) {
   if (!(wallMinutes > 0)) throw new Error('brief: every level states its clock; no wallMinutes given');
+  const version = openBook ? L4B_BRIEF_VERSION : BRIEF_VERSION;
+  if (openBook) template = openBookTemplate(template);
   const text = fill(template, {
-    BRIEF_VERSION, LEVEL_GIVEN: given, LEVEL_DATA: data, SHEET_W: sheet.widthMm, SHEET_H: sheet.heightMm, PAINTS_MOST: paintsMost,
+    BRIEF_VERSION: version, LEVEL_GIVEN: given, LEVEL_DATA: data, SHEET_W: sheet.widthMm, SHEET_H: sheet.heightMm, PAINTS_MOST: paintsMost,
     KIT_LIST: Object.entries(brushes).filter(([k]) => !NOT_WASH.has(k)).map(([k, b]) => `${k}: ${b.width_mm}`).join(', '),
     PAINT_LIST: paints.filter(p => !NOT_OFFERED.has(p.key)).map(p => `- \`${p.key}\`: ${p.name}`).join('\n'),
     LOOKS_MOST: looksMost, LOOKS_WHOLE: Math.floor(looksMost / lookWhole + 1e-9),
@@ -163,7 +174,35 @@ export function briefFor({ sheet, brushes, paints, paintsMost, looksMost, lookWh
   });
   const left = text.match(/\b[A-Z]{2,}_[A-Z_]{2,}\b/g)?.filter(w => !['FORM_NAME'].includes(w));
   if (left?.length) throw new Error(`brief: ${[...new Set(left)].join(', ')} left unfilled`);
-  return { text, version: BRIEF_VERSION, templateSha256: sha(template), sha256: sha(text) };
+  return { text, version, templateSha256: sha(template), sha256: sha(text) };
+}
+
+/** The rule of the brief that holds pictures to looking (BRIEF.md), and what L4b is told in its place. */
+const EYES_ONLY_RULE = /- Pictures are for your eyes only: no code may read their pixels\. No score, judgment or measurement against the\n  subject or a study is shown to you at any point\./;
+const OPEN_BOOK_RULE = `- This level is open book: code may read the pixels of the original, the studies and every look. No score or judgment
+  is shown to you; a look's numbers measure each named form of your sheet against the original.`;
+/** BRIEF.md for the open-book side track: the eyes-only rule replaced. Throws when the rule is not found, so a changed template cannot leave both said. */
+export function openBookTemplate(template) {
+  if (!EYES_ONLY_RULE.test(template)) throw new Error('brief: the eyes-only rule was not found in BRIEF.md, so the open-book brief cannot replace it');
+  return template.replace(EYES_ONLY_RULE, () => OPEN_BOOK_RULE);
+}
+
+/** The parts of SESSION-README.md that hold pictures to looking, and what an L4b folder's README.md says in their place. */
+const README_EYES_ONLY = [
+  [/\*\*No program may read a picture\.\*\*[\s\S]*?Do\nnot name a picture in a script\./, `**This level is open book: your code may read every picture.** The pictures are the subject (\`inputs/source.png\`,
+and \`open-book/original.png\`, the same picture without rulers or grid), any native source tiles, source zooms
+(\`sees/N.png\`), the studies, Auto's painting and each look's \`beside.png\`, \`stages.png\` and \`sheet.png\`. Open them
+with your image viewer or read them with code. No read is refused.`],
+  [/The subject, the studies and a handed painting lie in the folder when you start\. They are put away each time you\nplan or look\.[\s\S]*?every showing is counted\./, 'The pictures stay in the folder for the whole session: nothing is put away and `./unpaint show` is not needed.'],
+  [/The\npictures are for your eyes only \(see the top of this page\): colour and place are judged by looking, and by the\nmillimetre grid every picture carries\./, 'Your\ncode may read the pictures too (see the top of this page); the millimetre grid every picture carries places things.'],
+];
+/** A session folder's README.md for L4b: every eyes-only passage replaced. Throws when one is not found. */
+export function openBookReadme(text) {
+  for (const [was, now] of README_EYES_ONLY) {
+    if (!was.test(text)) throw new Error(`session: an eyes-only passage of README.md was not found (${String(was).slice(1, 40)}...), so the open-book README cannot replace it`);
+    text = text.replace(was, () => now);
+  }
+  return text;
 }
 
 /** The brief with its level block and level data taken out: the same text at every level (a test and a record check). */
@@ -198,5 +237,5 @@ export async function sessionBrief({ level, packet, handed, data = [], medium, s
   if (preparedDrawing === 'opt-in') notes.push('The prepared drawing is optional and OFF by default (blank paper). Set `"medium"` to `"pencil"` or `"pen"` in `choice.json` (or select prepared lines in `"lines"`) only if you choose to lay it.');
   if (handed.some(h => h.folder === 'auto-result')) notes.push('Auto\'s plan and Auto\'s painting are given to read. What you hand in is your own script: Auto\'s plan is not a script and cannot be handed in.');
   notes.push(...sheetScaleNotes({ realSize, sheet, sourcePx }));
-  return briefFor({ ...rest, sheet, given: levelBlock({ level, pictures, files, notes, session: { ...v, seen } }) });
+  return briefFor({ ...rest, sheet, given: levelBlock({ level, pictures, files, notes, session: { ...v, seen } }), ...(v?.openBook ? { openBook: true } : {}) });
 }

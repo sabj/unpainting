@@ -65,13 +65,14 @@ export function formValues(rgb, mask, forms) {
 }
 
 /** The table of forms: the study's and the plan's mean and darks for each, marked both ways (too dark, too pale). */
-export function formsTable(study, plan) {
+export function formsTable(study, plan, ref = 'study') {
+  const REF = ref.toUpperCase();
   return study.map(s => {
     const p = plan.find(x => x.id === s.id); if (!p) return null;
     const dm = Math.round(p.meanL - s.meanL), dd = Math.round(p.darkL - s.darkL), flags = [];
-    if (dm >= MEAN_L_OFF) flags.push(`PALER THAN THE STUDY BY ${dm}`); else if (dm <= -MEAN_L_OFF) flags.push(`DARKER THAN THE STUDY BY ${-dm}`);
-    if (dd >= DARK_L_OFF) flags.push(`ITS DARKS DO NOT REACH THE STUDY'S (short by ${dd})`); else if (dd <= -DARK_L_OFF) flags.push(`ITS DARKS PASS THE STUDY'S BY ${-dd}`);
-    return `${s.name} (${s.kind}) | study: mean L* ${Math.round(s.meanL)}, darks L* ${Math.round(s.darkL)} | your plan, all layers down: mean L* ${Math.round(p.meanL)}, darks L* ${Math.round(p.darkL)}${flags.length ? ` | !! ${flags.join('; ')}` : ' | close'}`;
+    if (dm >= MEAN_L_OFF) flags.push(`PALER THAN THE ${REF} BY ${dm}`); else if (dm <= -MEAN_L_OFF) flags.push(`DARKER THAN THE ${REF} BY ${-dm}`);
+    if (dd >= DARK_L_OFF) flags.push(`ITS DARKS DO NOT REACH THE ${REF}'S (short by ${dd})`); else if (dd <= -DARK_L_OFF) flags.push(`ITS DARKS PASS THE ${REF}'S BY ${-dd}`);
+    return `${s.name} (${s.kind}) | ${ref}: mean L* ${Math.round(s.meanL)}, darks L* ${Math.round(s.darkL)} | your plan, all layers down: mean L* ${Math.round(p.meanL)}, darks L* ${Math.round(p.darkL)}${flags.length ? ` | !! ${flags.join('; ')}` : ' | close'}`;
   }).filter(Boolean);
 }
 
@@ -81,14 +82,14 @@ export function formsTable(study, plan) {
  * study's or past them); where the paint dried away from the plan by as much, that is said too (no fault mark: the
  * plan is not the measure).
  */
-export function formsTableDried(study, plan, dried) {
+export function formsTableDried(study, plan, dried, ref = 'study') {
   return study.map(s => {
     const d = dried.find(x => x.id === s.id), p = plan?.find(x => x.id === s.id) ?? null; if (!d) return null;
     const dm = Math.round(d.meanL - s.meanL), dd = Math.round(d.darkL - s.darkL), flags = [];
-    if (dm >= MEAN_L_OFF) flags.push(`TOO PALE: paler than the study by ${dm}`); else if (dm <= -MEAN_L_OFF) flags.push(`TOO DARK: darker than the study by ${-dm}`);
-    if (dd >= DARK_L_OFF) flags.push(`TOO PALE IN ITS DARKS: they do not reach the study's (short by ${dd})`); else if (dd <= -DARK_L_OFF) flags.push(`TOO DARK IN ITS DARKS: they pass the study's by ${-dd}`);
+    if (dm >= MEAN_L_OFF) flags.push(`TOO PALE: paler than the ${ref} by ${dm}`); else if (dm <= -MEAN_L_OFF) flags.push(`TOO DARK: darker than the ${ref} by ${-dm}`);
+    if (dd >= DARK_L_OFF) flags.push(`TOO PALE IN ITS DARKS: they do not reach the ${ref}'s (short by ${dd})`); else if (dd <= -DARK_L_OFF) flags.push(`TOO DARK IN ITS DARKS: they pass the ${ref}'s by ${-dd}`);
     const off = p ? Math.round(d.meanL - p.meanL) : 0, drift = p && Math.abs(off) >= MEAN_L_OFF ? ` | the paint dried ${Math.abs(off)} ${off > 0 ? 'paler' : 'darker'} than your plan` : '';
-    return `${s.name} (${s.kind}) | study: mean L* ${Math.round(s.meanL)}, darks L* ${Math.round(s.darkL)}${p ? ` | your plan: mean L* ${Math.round(p.meanL)}, darks L* ${Math.round(p.darkL)}` : ''} | DRIED SHEET: mean L* ${Math.round(d.meanL)}, darks L* ${Math.round(d.darkL)}${drift}${flags.length ? ` | !! ${flags.join('; ')}` : ' | close to the study'}`;
+    return `${s.name} (${s.kind}) | ${ref}: mean L* ${Math.round(s.meanL)}, darks L* ${Math.round(s.darkL)}${p ? ` | your plan: mean L* ${Math.round(p.meanL)}, darks L* ${Math.round(p.darkL)}` : ''} | DRIED SHEET: mean L* ${Math.round(d.meanL)}, darks L* ${Math.round(d.darkL)}${drift}${flags.length ? ` | !! ${flags.join('; ')}` : ` | close to the ${ref}`}`;
   }).filter(Boolean);
 }
 

@@ -8,6 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
 import { openBookBudget, capPlan, finalUsage } from './l4b-budget.mjs';
+import { candidateKeeper } from './l4b-candidates.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, USAGE } from './args.mjs';
@@ -58,7 +59,7 @@ import { handedOverRecord, checkHandedOver, checkChoice } from './parity.mjs';
 import { qwenRoute, studyRequestPrompt, parseStudyRequests, writeStudyRequest, makeStudies, withAuthorStudies } from './studies.mjs';
 import { readSelfReview } from './self-review.mjs';
 import { checkSessionFolder, drawingOfKept } from './kept-session.mjs';
-import { sessionBrief, briefRecord } from './brief.mjs';
+import { sessionBrief, briefRecord, openBookReadme } from './brief.mjs';
 import { keepSessionFiles } from './kept-files.mjs';
 import { backendWork, cellsOf, autoWaterSteps, guardStopOf, WATER_GUARD_TIMES } from './paint-work.mjs';
 import { codeState } from '../src/planner/config/code-state.mjs';
@@ -319,6 +320,8 @@ async function toolFiles(r, choice) {
  * planPreview}. A choice the planner refuses is a result. Nothing of this machine's paths is in what the model reads.
  */
 const planned = new Map();
+/** What a look's numbers measure each named form against: the middle study, or at L4b (open book) the original. */
+const numbersReference = () => (terms?.openBook ? 'original' : 'study');
 function compileChoice(r, choice, script, plate, edit = null, opts = {}) {
   // the same choice of the same subject is planned once in a run, whoever asks (every session starts from the code planner's plan)
   const key = `${r.spec.id}:${r.spec.variant ?? ''}:${opts.hideForms ? 'nf:' : ''}${choiceKey(choice, script ? JSON.stringify(script) : edit ? JSON.stringify(edit) : '')}`;
@@ -347,7 +350,7 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
       return { ok: false, error: tidy(faults ? faults.slice(0, 12000) : why ?? `the planner ended with exit ${done.exit ?? done.signal} and no plan`), seconds: done.seconds };
     }
     const baseRun = runOf(record, mine);
-    const numbers = await planNumbers({ plate, planPreview: results.planPreview, run: opts.hideForms ? { ...baseRun, masks: null } : baseRun, script, hideForms: Boolean(opts.hideForms) });
+    const numbers = await planNumbers({ plate, planPreview: results.planPreview, run: opts.hideForms ? { ...baseRun, masks: null } : baseRun, script, hideForms: Boolean(opts.hideForms), reference: numbersReference() });
     // the painter's own count of an edit it applied, with its notes (a colour laid as the nearest that can be, a smaller brush)
     let editRecord = null; if (edit) { try { editRecord = JSON.parse(fs.readFileSync(path.join(plate, 'plan-edit-record.json'), 'utf8')); } catch { /* the session's own count stands */ } }
     const tools = await toolsOf(r, choice);
@@ -431,7 +434,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       return { ok: false, error: tidy(`${fault}${why ? `: ${why}` : ''}`) };
     }
     // a rounds look sends back the sheet only (ask.sheetOnly): nothing is measured against a study and no picture beside the subject is made
-    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting });
+    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting, reference: numbersReference() });
     // the work it really did, by the painter's own counts (look-cost.mjs): what it is charged
     let work = null, workFault = null;
     try { work = paintedWork({ sweeps: stoppedAt ? stoppedAt.strokes : sweepsInLog(fs.readFileSync(`${plate}.log`, 'utf8')), passes: passesOf(path.join(plate, 'value-plan.json')), passesDone: stoppedAt?.passesDone ?? null }); } catch (e) { workFault = e.message; say(r, `look ${at.look}: ${e.message}`); }
@@ -513,6 +516,8 @@ async function sessionRun(r) {
   const toEdit = folder => JSON.parse(fs.readFileSync(path.join(folder, 'plan-to-edit.json'), 'utf8'));
   const checkEdit = (obj, listing) => { try { return { edit: obj, record: checkPlanEdit(obj, listing).record }; } catch (e) { throw new Error(tidy(e.message)); } };
   let fin, session, routes = null;
+  // L4b: each checked script's text as its author wrote it (shape numbers unresolved), for the stroke split (l4b-budget.mjs)
+  const rawOf = new WeakMap(); let finalRaw = null;
   if (record.author.from) {
     let earlier; try { earlier = JSON.parse(fs.readFileSync(path.join(record.author.from, 'run.json'), 'utf8')); } catch { throw new Error(`--from: no finished run at ${record.author.from}`); }
     const sub = earlier.author?.session?.submitted;
@@ -545,6 +550,8 @@ async function sessionRun(r) {
     if (earlier.author.level === 'L4b') {
       const prepared = readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) });
       record.author.openBookBudget = openBookBudget(prepared);
+      // the script as the session wrote it: kept beside the resolved one when they differ
+      if (fin.script && choice.kind === 'script') { const folder = path.join(from, 'author', 'folder'), rawFile = path.join(folder, 'raw-script.json'); finalRaw = JSON.parse(fs.readFileSync(fs.existsSync(rawFile) ? rawFile : path.join(folder, choice.script), 'utf8')); }
     }
     // the same water-step guard as its session's own paintings, from the prepared folder that session started from
     if (record.author.prepared?.from) guardFrom(r, record.author.prepared.from, readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) }).record.unit);
@@ -605,6 +612,8 @@ async function sessionRun(r) {
         forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : null, formsIds: record.masks.mask ?? null, looks: looksMost, wallMinutes: wallMost, graceMinutes: graceMost, steps: stepsMost, reverts: revertsMost, briefFile: path.join(HERE, 'SESSION-BRIEF.md'), readmeFile: path.join(HERE, 'SESSION-README.md'), handed,
         drawing: base.listing ? { listing: base.listing, picture: await drawingPicture(allLinesDoc(base.vectors, base.lines, base.mask ? { ...base.mask, list: base.forms } : null), W) } : null });
       const eyesOnly = terms.openBook ? [] : rawEyesOnly;
+      // L4b: the folder's README says what the brief says, that code may read the pictures (brief.mjs openBookReadme)
+      if (terms.openBook) fs.writeFileSync(path.join(cwd, 'README.md'), openBookReadme(fs.readFileSync(path.join(cwd, 'README.md'), 'utf8')));
       // nothing withheld is in the folder: the code's plan, its washes, anything of Auto's painting (level4.mjs)
       checkWithheld(cwd, { openBook: Boolean(terms.openBook) });
       // the pictures that are for looking at only (eyes-only.mjs), kept outside the folder to be shown again when asked
@@ -629,12 +638,25 @@ async function sessionRun(r) {
         ? raw => {
             const gz = zlib.gzipSync(Buffer.from(JSON.stringify(raw))).length;
             if (gz > autoBudget.maxGzipBytes) throw new Error(`L4b complexity cap: script.json gzipped size is ${gz} bytes (separate size limit ${autoBudget.maxGzipBytes} bytes)`);
-            return check(raw);
+            const script = check(raw); rawOf.set(script, raw);
+            return script;
           }
         : check;
+      // L4b keeps every script that compiled within its budget, with its whole-sheet proof (l4b-candidates.mjs)
+      const candidates = autoBudget ? candidateKeeper(path.join(dir, 'candidates'), { budget: autoBudget }) : null;
       const compileWithBudget = async (choice, script, n, edit) => {
         const res = await compileChoice(r, choice, script, path.join(dir, 'plans', String(n)), edit);
-        return capPlan(res, autoBudget);
+        if (!autoBudget) return capPlan(res, autoBudget);
+        const raw = script ? rawOf.get(script) ?? script : null, capped = capPlan(res, autoBudget, raw);
+        if (script && capped?.ok) candidates.add({ choice, script, raw, result: capped, plan: n });
+        return capped;
+      };
+      const lookOf = (choice, script, at, edit, compiled, ask) => paintLook(r, choice, script, path.join(dir, 'look-paints', `${at.plan}-${at.look}`), at, edit, compiled, ask);
+      // a whole-sheet look that ran to the end is the proof of the choice it painted
+      const lookWithProof = async (choice, script, at, edit, compiled, ask) => {
+        const got = await lookOf(choice, script, at, edit, compiled, ask);
+        if (got?.ok && got.sheet && script && !ask?.region && ask?.until == null && !got.stoppedText && !got.painted?.stopped) candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted });
+        return got;
       };
       const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
         see: async ({ region }) => {
@@ -644,7 +666,7 @@ async function sessionRun(r) {
             return { ok: true, buffer: crop.buffer, ...(study ? { studyBuffer: study.buffer, studyRegistered: study.registered } : {}), cropBox: crop.cropBox, px: crop.px, pxPerMm: crop.pxPerMm, stepMm: crop.stepMm };
           } catch (e) { return { ok: false, error: tidy(e.message) }; }
         },
-        look: (choice, script, at, edit, compiled, ask) => paintLook(r, choice, script, path.join(dir, 'look-paints', `${at.plan}-${at.look}`), at, edit, compiled, ask) });
+        look: candidates ? lookWithProof : lookOf });
       // what nothing of the session may read: this checkout, the checkout it is a worktree of (with every worktree, cache
       // and earlier run under it), the subject list with its inputs, and whatever UNPAINT_SESSION_DENY adds (a:b:c)
       const deny = [...sessionDeny(spec), ...runs.filter(o => o !== r && o.sessionDir).map(o => o.sessionDir)];
@@ -715,6 +737,7 @@ async function sessionRun(r) {
       await server.tick(); const kept = await server.stop(); const network = await routes.done(); routes = null;
       const seen = transcriptOf(author, call, dir);
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
+      if (candidates) { record.author.openBookCandidates = candidates.finish(fin.failure ? {} : { choice: fin.choice, script: fin.script }); finalRaw = fin.script ? rawOf.get(fin.script) ?? null : null; }
       const outside = reachedOutside(seen.commands, deny, [cwd, real]), pictures = ownPictures(cwd);
       // agy is handed its starting pictures only by reading them: how often its log shows each read is written beside what it was asked to open
       if (author.cli === 'agy' && handedPics.length) {
@@ -788,9 +811,10 @@ async function sessionRun(r) {
   await paintChoice(r, fin);
   const budgetUsed = record.author.openBookBudget;
   if (budgetUsed && !record.failure && req.mode === 'paint') {
-    const usage = finalUsage(record.plate, budgetUsed);
+    const usage = finalUsage(record.plate, budgetUsed, finalRaw);
     record.author.openBookUsage = usage;
-    if (!usage.ok) record.failure = `L4b final exceeds ${budgetUsed.maxStrokes} strokes (${usage.compiled} compiled, ${usage.paint} painted)`;
+    if (usage.scatterOk === false) record.failure = `L4b final exceeds the scatter share: ${usage.split.scattered} of ${usage.split.paint} paint strokes are scattered (limit ${Math.round(100 * usage.maxScatterShare)}%)`;
+    else if (!usage.ok) record.failure = `L4b final exceeds ${budgetUsed.maxStrokes} strokes (${usage.compiled} compiled, ${usage.paint} painted)`;
   }
   // a session that handed in is never thrown away: a final that was not painted leaves it kept, and says how to paint it
   if (record.failure && record.guardStop) record.failure = `the final was stopped: ${record.failure}`;
