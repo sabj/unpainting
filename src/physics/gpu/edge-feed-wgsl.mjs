@@ -25,7 +25,7 @@ export const edgeFeedWgsl = ({ channel = 'klAt', count = 'u.nAct', parallel = fa
 // Scalar struct members are separate memory locations; apply writes z/w while neighbours read x/y.
 // Keep the existing 16-byte state/readback layout and storage-binding count in the painter and Lab.
 struct EfState { x: f32, y: f32, z: f32, w: f32 }
-@group(0) @binding(47) var<storage, read_write> EFS: array<EfState>;   // W0, rho, unmet demand, evaporated by the feed
+@group(0) @binding(47) var<storage, read_write> EFS: array<EfState>;   // W0, donor time scaled by available water, unmet demand, evaporated by the feed
 @group(0) @binding(48) var<storage, read_write> EFC: array<f32>;         // each pigment's concentration at the substep's start
 @group(0) @binding(49) var<storage, read_write> EFB: array<atomic<u32>>;
 @group(0) @binding(50) var<storage, read_write> EFP: array<u32>;         // what the host reads to make the geometry: 4 bits a cell
@@ -84,7 +84,9 @@ fn efPrep(i: u32, sub: f32) {
   let sd = sub * dem;
   var rho = 1.0;
   if (sd > 0.0) { rho = min(1.0, 0.5 * w0 / sd); }
-  EFS[i].x = w0; EFS[i].y = rho;
+  // Both endpoints must charge the same volume to the donor, including
+  // when its remaining film is too thin to fund the full substep.
+  EFS[i].x = w0; EFS[i].y = sub * rho;
   // Only outgoing donors can supply pigment. Tiny-water donors retain zero concentration,
   // guarded below, so their stale EFC entries are never read.
   if (w0 > 1e-12 && dem > 0.0) {
@@ -120,7 +122,7 @@ fn efApply(i: u32, sub: f32) -> f32 {
   for (var e = 0u; e < 4u; e++) {
     let f = flux[e]; if (f == 0.0) { continue; }
     let donor = select(nbr[e], i, f > 0.0);
-    let v = sub * abs(f) * EFS[donor].y;
+    let v = abs(f) * EFS[donor].y;
     if (!(v > 0.0)) { continue; }
     src[e] = donor; vol[e] = select(v, -v, f > 0.0);
     inner = inner + vol[e];

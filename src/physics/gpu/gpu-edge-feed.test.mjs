@@ -161,3 +161,30 @@ test('large-list edge smoke keeps CPU parity through stroke, level and fast dt c
     t.diagnostic(JSON.stringify({ cells: g.ef.count, dW, dG, stats: g.levelStats() }));
   } finally { g.destroy(); }
 });
+
+test('edge feed charges both ends of a face the volume prepared by its donor', async t => {
+  const d = await gpu(t); if (!d) return;
+  const g = await GpuSheet.create(d, wash('square'), { ...DEFAULTS, mmPerCell: MM, edgeEvap: .004, dt: 1 });
+  try {
+    // Stress a single round. Give the endpoints independent time limits
+    // to expose any receiver-side recomputation of the donor's volume.
+    const write = (name, values) => d.queue.writeBuffer(g.b[name], 0, values);
+    write('EFL', new Uint32Array([2, 0, 0, 1, 1]));
+    write('EFB', new Uint32Array([2, 32]));
+    write('EFG', new Float32Array([0, 1, 0, 1, 0, 0, 0, 0]));
+    write('W', new Float32Array([.125, .25]));
+    write('G', new Float32Array([1, 0]));
+    const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
+    for (const name of ['ef_reset', 'ef_begin_parallel', 'ef_prep_parallel', 'ef_apply_parallel']) {
+      pass.setPipeline(name.startsWith('ef_prep') || name.startsWith('ef_apply') ? g.efPipe(name, 0) : g.p[name]);
+      pass.setBindGroup(0, g.bg[name]);
+      pass.dispatchWorkgroups(1);
+    }
+    pass.end(); d.queue.submit([enc.finish()]);
+    const water = new Float32Array(await g.readWords('W', 8), 0, 2);
+    const pigment = new Float32Array(await g.readWords('G', 8), 0, 2);
+    t.diagnostic(JSON.stringify({ water: [...water], pigment: [...pigment] }));
+    assert.deepEqual([...water], [.0625, .3125]);
+    assert.deepEqual([...pigment], [.5, .5]);
+  } finally { g.destroy(); }
+});
