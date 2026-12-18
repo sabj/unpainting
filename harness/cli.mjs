@@ -30,7 +30,7 @@ import { readChoice, choiceKey, choiceKind, withChoice, settingsList } from './c
 import { checkPlanEdit, editLine } from '../src/planner/script/plan-edit.mjs';
 import { planNumbers, planSummary, numbersText, washesText, planPicture, lookPicture, stagesPicture } from './plan-data.mjs';
 import { lookSets, lookCells, lookFromPlan, lookFault, stoppedLookFault, lookSizeNote, LOOK_JOBS, HEAVY_JOBS } from './look.mjs';
-import { readPlanNote, PLAN_FILE } from '../src/planner/config/plan-file.mjs';
+import { compileCacheKey, createCompileCache, outputDirOccupied, readKeptPlanNote, hasCompiledPlanFiles, lookPlanFor, prepareSubject } from './prepare-plan.mjs';
 import { toolUseOf, listFiles } from './tool-use.mjs';
 import { PROVIDER_HOSTS, startGate as startNetGate, makeToolbox, toolsText } from './session-net.mjs';
 import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession } from './session.mjs';
@@ -40,10 +40,10 @@ import { ROUNDS_CLIS, ROUNDS_AT_ONCE } from './rounds-call.mjs';
 import { levelOf, handedAt, OWN_SCRIPT_ONLY, LEVEL_MINUTES } from './levels.mjs';
 import { shapesHanded, checkWithheld, autoHanded, AUTO_GIVEN_FOLDER, SHAPES_FOLDER } from './level4.mjs';
 import { usageOf, usageLine } from './usage.mjs';
-import { shapesData, namesShapes, resolveNumbered } from './study-shapes.mjs';
+import { namesShapes, resolveNumbered } from './study-shapes.mjs';
 import { stoppedText } from './stage-look.mjs';
-import { lookCost, regionBox, scriptInRegion, paintedWork, planWork, sweepsInLog, lookSizeOf, LOOK_PRICE, SHOW_ORIGINAL_COST } from './look-cost.mjs';
-import { preparedRoot, preparedKey, prepareCommand, preparedStudyPins, sameStudyPins, readPrepared, writePrepared, preparedFilm, srcTreeOf, SHAPES_FILE, WASHES_FILE } from './prepared.mjs';
+import { lookCost, regionBox, scriptInRegion, paintedWork, sweepsInLog, lookSizeOf, LOOK_PRICE, SHOW_ORIGINAL_COST } from './look-cost.mjs';
+import { preparedRoot, preparedKey, prepareCommand, preparedStudyPins, readPrepared, preparedFilm, srcTreeOf, SHAPES_FILE } from './prepared.mjs';
 import crypto from 'node:crypto';
 import { writeWorkSheets } from './work-sheets.mjs';
 import { logReads, logReadCounts } from './seen.mjs';
@@ -316,16 +316,20 @@ async function toolFiles(r, choice) {
  * One choice planned into `plate`, for a session: {ok, error, summary, rows, numbersText, picture, marked,
  * planPreview}. A choice the planner refuses is a result. Nothing of this machine's paths is in what the model reads.
  */
-const planned = new Map();
+const planned = createCompileCache();
 function compileChoice(r, choice, script, plate, edit = null, opts = {}) {
   // the same choice of the same subject is planned once in a run, whoever asks (every session starts from the code planner's plan)
-  const key = `${r.spec.id}:${r.spec.variant ?? ''}:${opts.hideForms ? 'nf:' : ''}${choiceKey(choice, script ? JSON.stringify(script) : edit ? JSON.stringify(edit) : '')}`;
-  if (!planned.has(key)) planned.set(key, compileOnce(r, choice, script, plate, edit, opts));
-  return planned.get(key);
+  const key = compileCacheKey(r.spec, choice, script, edit, opts);
+  const requireKeptPlan = lookFromPlan(choice.kind);
+  return planned.getOrCompile(key, () => compileOnce(r, choice, script, plate, edit, opts), {
+    validate: got => hasCompiledPlanFiles(got, { requireKeptPlan }),
+  });
 }
 async function compileOnce(r, choice, script, plate, edit, opts = {}) {
   const { spec, record } = r, scriptFile = `${plate}.script.json`, editFile = `${plate}.plan-edit.json`;
   try {
+    const occupied = outputDirOccupied(plate);
+    if (occupied) return { ok: false, error: tidy(occupied) };
     const mine = await specWith(r, choice);
     fs.mkdirSync(path.dirname(plate), { recursive: true });
     if (script) fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
@@ -341,8 +345,13 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
     if ((done.exit !== 0 && done.exit !== 3) || !results.planPreview || !fs.existsSync(path.join(plate, 'value-plan.json'))) {
       // an edited plan that cannot be laid as asked: every fault of it, as the painter wrote them out, not the first alone
       let faults = null; try { faults = JSON.parse(fs.readFileSync(path.join(plate, 'plan-edit-faults.json'), 'utf8')).message; } catch { /* another failure */ }
-      const why = fs.readFileSync(`${plate}.log`, 'utf8').split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400);
+      const logText = fs.existsSync(`${plate}.log`) ? fs.readFileSync(`${plate}.log`, 'utf8') : '';
+      const why = logText.split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400);
       return { ok: false, error: tidy(faults ? faults.slice(0, 12000) : why ?? `the planner ended with exit ${done.exit ?? done.signal} and no plan`), seconds: done.seconds };
+    }
+    if (lookFromPlan(choice.kind)) {
+      const kept = readKeptPlanNote(plate);
+      if (!kept.ok) return { ok: false, error: tidy(`the planner ended without a kept plan (${kept.reason})`), seconds: done.seconds };
     }
     const baseRun = runOf(record, mine);
     const numbers = await planNumbers({ plate, planPreview: results.planPreview, run: opts.hideForms ? { ...baseRun, masks: null } : baseRun, script, hideForms: Boolean(opts.hideForms) });
@@ -363,10 +372,11 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
 const lookedAt = new Map();
 function paintLook(r, choice, script, plate, at, edit, compiled, ask = {}) {
   const key = `${r.spec.id}:${r.spec.variant ?? ''}:${choiceKey(choice, script ? JSON.stringify(script) : edit ? JSON.stringify(edit) : '')}:${ask.until ?? ''}:${ask.region ? ask.region.box.join(',') : ''}`;
-  if (!lookedAt.has(key)) lookedAt.set(key, paintLookOnce(r, choice, script, plate, at, edit, compiled, ask).then(got => { if (!got.ok) lookedAt.delete(key); return got; }));
+  if (!lookedAt.has(key)) lookedAt.set(key, paintLookOnce(r, choice, script, plate, at, edit, compiled, ask).then(got => { if (!got.ok) lookedAt.delete(key); return got; }, err => { lookedAt.delete(key); throw err; }));
   return lookedAt.get(key);
 }
 async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask = {}) {
+  if (!compiled?.ok) return { ok: false, error: tidy(compiled?.error ? `the plan did not compile: ${compiled.error}` : 'the choice did not compile') };
   // a look of a region: the script's passages that touch the box, painted by themselves (look-cost.mjs)
   const inRegion = ask.region ? scriptInRegion(script, ask.region.box) : null;
   if (ask.region && !script) return { ok: false, error: 'a look of a region is painted for an own script only' };
@@ -374,18 +384,16 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
   if (inRegion) script = inRegion.script;
   const { spec, record } = r, scriptFile = `${plate}.script.json`, editFile = `${plate}.plan-edit.json`;
   try {
+    const occupied = outputDirOccupied(plate);
+    if (occupied) return { ok: false, error: tidy(occupied) };
     const full = await specWith(r, choice);
     // a look records no film, a session's or a round's (look.mjs LOOK_RECORDING): the final alone is filmed
     const small = await specWith(r, choice, lookSets(withChoice(req.sets, choice), full.sheet.cells, { full: Boolean(ask.region) }));
     // the code planner's plan is never planned again for the small sheet: the look is painted from the plan this
     // choice was planned with at the final size (plan-file.mjs), with that plan's paints
-    let planOf = null;
-    if (lookFromPlan(choice.kind) && small.sheet.cells < full.sheet.cells) {
-      const note = compiled?.plate ? readPlanNote(compiled.plate) : null;
-      if (!note) return { ok: false, error: 'this choice has no kept plan to paint a look from (its plan did not compile, or was made before plans were kept)' };
-      if (!note.paints) return { ok: false, error: 'the plan\'s paints are not box paints, so a look cannot be mixed as the final will be' };
-      planOf = { file: path.join(compiled.plate, PLAN_FILE), paints: note.paints };
-    }
+    const keptPlan = lookPlanFor(compiled, { kind: choice.kind, smallCells: small.sheet.cells, fullCells: full.sheet.cells });
+    if (!keptPlan.ok) return { ok: false, error: tidy(keptPlan.error) };
+    const planOf = keptPlan.planOf;
     fs.mkdirSync(path.dirname(plate), { recursive: true });
     if (script) fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
     if (edit) fs.writeFileSync(editFile, JSON.stringify(edit, null, 1) + '\n');
@@ -393,6 +401,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     // the machine's GPU failing to start (unavailable, its worker not booting in time) or the painter crashing on a signal
     // under load is the machine's fault, never
     // the author's: the same look is painted again after a minute, up to 3 times, and only a painted look is counted
+    const readLog = () => (fs.existsSync(`${plate}.log`) ? fs.readFileSync(`${plate}.log`, 'utf8') : '');
     let done, results, fault;
     for (let tries = 1; ; tries++) {
       done = await lookSlot(async () => {
@@ -411,8 +420,9 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       });
       // a look that stopped partway has no finished painting: the sheet as it stood, dried, is the look
       results = collectResults(plate, 'paint'); if (stoppedAt) Object.assign(results, { state: 'finished', painting: stoppedAt.sheet });
-      fault = stoppedAt ? stoppedLookFault(fs.readFileSync(`${plate}.log`, 'utf8')) : lookFault(done, results);
-      const gpuDown = fault && !stoppedAt && /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(ABRT|SEGV|BUS|KILL)|napi_throw/.test(`${fault}\n${fs.existsSync(`${plate}.log`) ? fs.readFileSync(`${plate}.log`, 'utf8') : ''}`);
+      const logText = readLog();
+      fault = stoppedAt ? stoppedLookFault(logText) : lookFault(done, results);
+      const gpuDown = fault && !stoppedAt && /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(ABRT|SEGV|BUS|KILL)|napi_throw/.test(`${fault}\n${logText}`);
       if (!gpuDown || tries > 3) break;
       say(r, `look ${at.look}: the machine's GPU did not start (try ${tries} of 3); painted again in 60 s, nothing counted`);
       // the painter paints only into an empty folder: the failed attempt's files go, with its log
@@ -420,11 +430,12 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       await new Promise(res => setTimeout(res, 60000));
     }
     if (stoppedAt && !fault) results.backend = { backend: 'gpu', fallback: false, from: 'the painter\'s log at its start: a look stopped at a stage writes no backend.json' };
+    const logText = readLog();
     // the water-step guard stopped it: a stop, said plainly, never a look
-    const guarded = fault ? guardStopOf(fs.readFileSync(`${plate}.log`, 'utf8')) : null;
+    const guarded = fault ? guardStopOf(logText) : null;
     if (guarded) { say(r, `look ${at.look} STOPPED: ${guarded}`); return { ok: false, error: guarded, guardStop: true }; }
     if (fault) {
-      const why = fs.readFileSync(`${plate}.log`, 'utf8').split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400);
+      const why = logText.split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400);
       say(r, `look ${at.look} NOT PAINTED: ${fault}${why ? ` (${why})` : ''}`);
       return { ok: false, error: tidy(`${fault}${why ? `: ${why}` : ''}`) };
     }
@@ -432,7 +443,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting });
     // the work it really did, by the painter's own counts (look-cost.mjs): what it is charged
     let work = null, workFault = null;
-    try { work = paintedWork({ sweeps: stoppedAt ? stoppedAt.strokes : sweepsInLog(fs.readFileSync(`${plate}.log`, 'utf8')), passes: passesOf(path.join(plate, 'value-plan.json')), passesDone: stoppedAt?.passesDone ?? null }); } catch (e) { workFault = e.message; say(r, `look ${at.look}: ${e.message}`); }
+    try { work = paintedWork({ sweeps: stoppedAt ? stoppedAt.strokes : sweepsInLog(logText), passes: passesOf(path.join(plate, 'value-plan.json')), passesDone: stoppedAt?.passesDone ?? null }); } catch (e) { workFault = e.message; say(r, `look ${at.look}: ${e.message}`); }
     // and what the painter's backend record says of it (water steps, cell-steps): recorded, never charged
     if (work) Object.assign(work, backendWork(plate, cellsOf(small.sheet.cells, spec.sheet)) ?? { waterSteps: null, waterStepsWhy: 'no backend record (a look stopped at a stage writes none)' });
     say(r, `look ${at.look} painted and dried in ${Math.round(done.seconds / 60)} min (${results.backend.backend}, no fallback)${numbers ? `; ${numbers.marked.forms} named forms marked` : ''}`);
@@ -478,17 +489,21 @@ function shapesOf(r, prepared) {
   return shapesMade.get(r);
 }
 
+/** Load an already-compiled automatic plan from `plate` on disk in the same shape as `compileChoice`. */
+async function loadCompiledPlan(r, plate) {
+  const results = collectResults(plate, 'plan');
+  if (!results.planPreview) throw new Error(`the prepared plan in ${plate} has no picture; make it again:\n  ${prepareLine(r.spec)}`);
+  return { ok: true, ...await planNumbers({ plate, planPreview: results.planPreview, run: r.record, script: null }), passes: passesOf(path.join(plate, 'value-plan.json')), planPreview: results.planPreview, seconds: 0, plate, editRecord: null, toolFiles: [], prepared: true };
+}
 /**
  * The code planner's plan of this run's subject, taken prepared (prepared.mjs): never made on a session's clock. The
  * same answer a plan of "nothing changed" gives. Throws, naming the prepare command, when it is not there.
  */
 async function preparedPlan(r) {
   const folder = preparedAt(r.spec), prepared = readPrepared(folder, { painting: Boolean(terms?.auto), command: prepareLine(r.spec), studyPins: preparedStudyPins(r.spec), srcTree: srcTreeOf(ROOT) });
-  const results = collectResults(prepared.plan, 'plan');
-  if (!results.planPreview) throw new Error(`the prepared plan in ${prepared.plan} has no picture; make it again:\n  ${prepareLine(r.spec)}`);
-  const auto = { ok: true, ...await planNumbers({ plate: prepared.plan, planPreview: results.planPreview, run: r.record, script: null }), passes: passesOf(path.join(prepared.plan, 'value-plan.json')), planPreview: results.planPreview, seconds: 0, plate: prepared.plan, editRecord: null, toolFiles: [], prepared: true };
+  const auto = await loadCompiledPlan(r, prepared.plan);
   // a plan of the choice that changes nothing is answered from the prepared plan, whoever asks
-  planned.set(`${r.spec.id}:${r.spec.variant ?? ''}:${choiceKey(readChoice({ kind: 'settings', settings: {} }), '')}`, Promise.resolve(auto));
+  planned.seed(compileCacheKey(r.spec, readChoice({ kind: 'settings', settings: {} })), auto);
   return { auto, prepared, folder };
 }
 
@@ -1042,53 +1057,26 @@ async function oneRun(r) {
  * is kept and said; nothing is made twice.
  */
 async function prepareRun(r) {
-  const { spec, record } = r, folder = preparedAt(spec), plan = path.join(folder, 'plan'), read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-  const stored = read(path.join(folder, 'prepared.json')), studyPins = preparedStudyPins(spec);
-  const was = sameStudyPins(stored?.studyPins, studyPins) ? stored : {};
-  const out = { subject: { id: spec.id, variant: spec.variant ?? null, sourceSha256: spec.source.sha256 }, studyPins, commit: code.commit, srcTree: srcTreeOf(ROOT), dirty: Boolean(code.dirty), diffSha256: code.dirty ? code.diffSha256 : null, sets: req.sets, plan: was.plan ?? null, unit: was.unit ?? null, painting: was.painting ?? null };
+  const { spec, record } = r, folder = preparedAt(spec);
   try {
-    if (stored && was !== stored) writePrepared(folder, out);
-    if (out.plan && fs.existsSync(path.join(plan, 'value-plan.json'))) say(r, `the plan is already prepared (${plan})`);
-    else {
-      fs.rmSync(plan, { recursive: true, force: true });
-      say(r, 'preparing the code planner\'s plan');
-      const got = await compileChoice(r, readChoice({ kind: 'settings', settings: {} }), null, plan);
-      if (!got.ok) throw new Error(`the code planner's plan did not compile: ${got.error}`);
-      out.plan = { seconds: got.seconds, made: new Date().toISOString(), washes: got.summary.washes, strokes: got.summary.strokes };
-    }
-    // the block-in study's flat shapes as the planner read them, before they become washes: the painter writes them beside
-    // its plan (study-shapes.json), and they are kept here as a prepared input; the washes are a second set of their own
-    const raw = path.join(plan, 'study-shapes.json'); if (!fs.existsSync(raw)) throw new Error(`the planner wrote no study-shapes.json beside its plan (${plan}); remove that folder and prepare again`);
-    fs.copyFileSync(raw, path.join(folder, SHAPES_FILE)); const shapes = JSON.parse(fs.readFileSync(raw, 'utf8'));
-    const washes = shapesData(JSON.parse(fs.readFileSync(path.join(plan, 'value-plan.json'), 'utf8')), { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm });
-    fs.writeFileSync(path.join(folder, WASHES_FILE), JSON.stringify(washes) + '\n');
-    out.shapes = { file: SHAPES_FILE, shapes: shapes.shapes.length, withOutline: shapes.shapes.filter(x => x.polygons.length).length, washesFile: WASHES_FILE, washes: washes.shapes.length };
-    out.made = out.plan.made; writePrepared(folder, out);
-    // the subject's rendering unit (look-cost.mjs): one full look of the automatic plan, painted at look size, counted
-    if (!out.unit) {
-      say(r, 'painting one look of the automatic plan at look size: the subject\'s rendering unit');
-      const choice = readChoice({ kind: 'settings', settings: {} }), compiled = await compileChoice(r, choice, null, plan);
-      const got = await paintLookOnce(r, choice, null, path.join(folder, 'unit-look', 'plate'), { plan: 0, look: 0 }, null, compiled, {});
-      if (!got.ok || !got.painted.work) throw new Error(`the unit look was not painted or not counted: ${got.error ?? got.painted?.workFault}`);
-      const w = got.painted.work, pw = planWork(compiled.passes);
-      const water = backendWork(path.join(folder, 'unit-look', 'plate'));
-      if (!water?.waterSteps) throw new Error('the unit look\'s backend record has no water-step count (backend.json gpuStats.steps): the water-step guard would have no ceiling');
-      out.unit = { look: w.sweeps + w.dryings, lookWork: w, waterSteps: water.waterSteps, plan: pw.sweeps + pw.dryings, planWork: pw, cells: got.painted.cells, seconds: got.painted.seconds, backend: got.painted.backend?.backend ?? null, made: new Date().toISOString() };
-      writePrepared(folder, out); say(r, `rendering unit: ${out.unit.look} (${w.sweeps} brush sweeps and ${w.dryings} dryings in one full look of the automatic plan at ${out.unit.cells} cells across; ${out.unit.seconds} s)`);
-    }
-    if (level.autoPainting) {
-      if (out.painting && fs.existsSync(path.join(record.out, 'run.json'))) say(r, `the automatic painting is already prepared (${record.out})`);
-      else {
-        fs.rmSync(record.out, { recursive: true, force: true });
-        say(r, 'preparing the automatic painter\'s full-size painting');
-        await oneRun(r);
-        if (record.failure) throw new Error(`the automatic painting failed: ${record.failure}`);
-        out.painting = { seconds: record.seconds, made: new Date().toISOString(), backend: record.results.backend?.backend ?? null };
-      }
-      const sheets = await writeWorkSheets(record.out, path.join(folder, 'sheets'), { whose: 'the automatic painter\'s' });
-      out.painting.sheets = sheets.map(f => f.name); writePrepared(folder, out);
-    }
-    say(r, `prepared: ${folder} (the plan${level.autoPainting ? ', the painting and its sheets' : ''}). Sessions of this subject at this commit${req.sets.length ? ' and these settings' : ''} now start from it`);
+    await prepareSubject({
+      r,
+      folder,
+      level,
+      code,
+      srcTree: srcTreeOf(ROOT),
+      sets: req.sets,
+      deps: {
+        compileChoice,
+        loadCompiledPlan,
+        seedPlanCache: (run, choice, compiled) => planned.seed(compileCacheKey(run.spec, choice), compiled),
+        invalidatePlanCache: (run, choice) => planned.invalidate(compileCacheKey(run.spec, choice)),
+        paintLookOnce,
+        oneRun,
+        writeWorkSheets,
+        say,
+      },
+    });
   } catch (e) { record.failure = e.message; say(r, `NOT PREPARED: ${e.message}`); }
 }
 /**
