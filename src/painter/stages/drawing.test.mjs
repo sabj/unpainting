@@ -121,7 +121,15 @@ test('full recording observes every exact ink and graphite vector even with film
     const where=path.join(dir,medium+full);fs.mkdirSync(where);
     const ctx=makeFixture(where,doc),counts={ink:0,graphite:0};ctx.RECORDING.everyOperation=full;
     ctx.NATIVE_CAPTURE=(operation,details)=>{counts[operation.replace(/^vector-/,'')]++;if(ctx.RECORDING.everyOperation)frames.push({operation,...details,pixels:Buffer.from(ctx.view())});};
+    const checkpoints=[];
+    ctx.shoot=async()=>{if(ctx.STAGE.stage==='drawing') checkpoints.push({...ctx.STAGE,pixels:Buffer.from(ctx.view())});};
+    const blank=Buffer.from(ctx.view());
     await drawing(ctx);
+    assert.deepEqual(checkpoints.flatMap(f=>f.ids),strokes.map(s=>s.seq));
+    assert.equal(checkpoints.length,medium==='pencil'?1:2);
+    assert.ok(checkpoints.every(f=>!f.laying));
+    assert.notDeepEqual(checkpoints[0].pixels,blank);
+    assert.deepEqual(checkpoints.at(-1).pixels,Buffer.from(ctx.view()));
     assert.deepEqual(ctx.NATIVE_VECTOR_EXPECTED,medium==='pencil'?{ink:0,graphite:8}:{ink:4,graphite:4});
     assert.deepEqual(counts,ctx.NATIVE_VECTOR_EXPECTED);
     if(!full)off=ctx.sheet.D.map(a=>a.slice());

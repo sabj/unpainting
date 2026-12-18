@@ -136,7 +136,7 @@ export function codeForImage(manifest, image) {
 }
 
 /**
- * The last frame of the opening pen (a 'pen' frame before any paint), or null. Thick pen lines read as a little wash,
+ * The last opening drawing frame before any paint, or null. Thick pen lines read as a little wash,
  * so washStart is held to after this frame.
  */
 export function openingPenUntil(frames) {
@@ -144,7 +144,7 @@ export function openingPenUntil(frames) {
   for (let i = 0; i < frames.length; i++) {
     const s = frames[i].stage;
     if (s === 'paint' || s === 'wash') break;
-    if (s === 'pen') last = i;
+    if (s === 'pen' || s === 'drawing' || s === 'prep' || s === 'construction') last = i;
   }
   return last;
 }

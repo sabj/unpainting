@@ -67,6 +67,10 @@ test('the wash starts after the opening pen, whatever the pen measures as wash',
   const { openingPenUntil, milestones: ms } = await import('./film-timeline.mjs');
   const frames = [{ stage: 'paper' }, { stage: 'pen' }, { stage: 'pen' }, { stage: 'paint' }, { stage: 'ink' }];
   assert.equal(openingPenUntil(frames), 2);
+  const mixed = ['paper', 'construction', 'prep', 'drawing', 'paint', 'drawing', 'ink'].map(stage => ({ stage }));
+  assert.equal(openingPenUntil(mixed), 3);
+  assert.equal(openingPenUntil(mixed.slice(0, 3)), 2);
+  assert.equal(openingPenUntil(mixed.slice(0, 2)), 1);
   const curve = [0, 0.06, 0.05, 0.3, 1].map(v => ({ washDen: v, washCov: v, dark: v, paint: v }));
   assert.equal(ms(curve, [0, 1, 2, 3, 4]).washStart < 1, true);
   assert.equal(ms(curve, [0, 1, 2, 3, 4], { washFrom: 2 }).washStart, 2);

@@ -279,7 +279,10 @@ function vectorHand(V, { closing = false } = {}) {
     const batches = FRAME_POLICY.film ? drawingBatches(DRAWING_ORDER === 'forms' ? bigFormsFirst(strokes) : strokes, pace * drawingTimeMm(strokes), { given: DRAWING_ORDER === 'forms' }) : [{ strokes, done: 1 }];
     for (const b of batches) {
       const q = lay(b.strokes); for (const k of Object.keys(sum)) sum[k] += q[k] ?? 0;
-      if (FRAME_POLICY.film) { ctx.STAGE = { stage: closing ? 'ink' : 'drawing', step, batch: ++filmed, of: filmedOf, strokes: sum.strokes, laying: true, ids: b.strokes.map(q => q.seq) }; await shoot(); }
+      // With the film off, the single completed batch is the checkpoint before the next wash.
+      ctx.STAGE = { stage: closing ? 'ink' : 'drawing', step, batch: ++filmed,
+        ...(FRAME_POLICY.film ? { of: filmedOf, laying: true } : {}), strokes: sum.strokes, ids: b.strokes.map(q => q.seq) };
+      await shoot();
     }
     return sum;
   };
