@@ -163,15 +163,16 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
   const missing = (corrections?.missing ?? []).filter(m => { if ((m.err_l ?? 0) >= S.gapErrL) return true; const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });   // a bare gap is closed wherever it lies
+  const rank = m => (m.found_in === 'proof' ? 1 : (m.salience ?? 0) < S.textureSalience ? 2 : 0);
   const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
-    .sort((a, b) => (a.found_in === 'proof') - (b.found_in === 'proof') || (b.salience ?? 0) - (a.salience ?? 0));   // the marks of the proof stay; what it lacked takes the room left
+    .sort((a, b) => rank(a) - rank(b) || (b.salience ?? 0) - (a.salience ?? 0));   // the original's marks first, then what a proof lacked, then broken texture
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
     let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
     const aim = corrections?.markAim?.get(m0.id); if (aim) m = { ...m, rgb: aim };
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
-    if ((m.salience ?? 0) < S.textureSalience) { if (texture + strokes.length > S.textureShare * (washStrokes + spent + strokes.length)) continue; texture += strokes.length; }
+    if (rank(m0) === 2) { if (texture + strokes.length > S.textureShare * (washStrokes + spent + strokes.length)) continue; texture += strokes.length; }
     spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.surround_rgb ?? m.rgb) });
   }
   // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
