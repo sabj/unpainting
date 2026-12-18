@@ -119,10 +119,15 @@ const paint = (dir, edit, log, step) => {
 if (withMarks) {
   say('planning the washes');
   const planDir = path.join(out, 'plan');
-  const c = buildCommand(spec, { mode: 'plan', out: planDir, known, dirty: code.dirty, segEnv: env });
-  const r = run(c, path.join(out, 'plan.log'));
-  record.steps.push({ step: 'wash plan', ...r });
-  if (r.exit !== 0) { keep(); throw Error(`wash plan failed (exit ${r.exit}); see ${out}/plan.log`); }
+  // --resume 1 takes up a run that stopped: a wash plan and a proof already in the folder are not made again
+  const resume = args.resume === '1';
+  if (resume && fs.existsSync(path.join(planDir, 'plan-to-edit.json'))) record.steps.push({ step: 'wash plan', resumed: true });
+  else {
+    const c = buildCommand(spec, { mode: 'plan', out: planDir, known, dirty: code.dirty, segEnv: env });
+    const r = run(c, path.join(out, 'plan.log'));
+    record.steps.push({ step: 'wash plan', ...r });
+    if (r.exit !== 0) { keep(); throw Error(`wash plan failed (exit ${r.exit}); see ${out}/plan.log`); }
+  }
   washStrokes = strokesOf(planDir);
   const autoStrokes = args.auto ? Number(args.auto) : washStrokes;
   const budget = { controlAutoPlanned: autoStrokes, from: args.auto ? '--auto' : 'the wash plan made from the flats (no control count given)', maxPaintStrokes: 2 * autoStrokes };
@@ -140,8 +145,8 @@ if (withMarks) {
   if (rounds > 0) {
     // the fixed correction round: paint a proof, measure it against the original, correct the plan once
     record.proof = { planned: made.counts, script: made.script };
-    say('painting the proof');
-    paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof');
+    if (resume && fs.existsSync(path.join(out, 'proof', 'painting.png'))) record.steps.push({ step: 'proof', resumed: true });
+    else { say('painting the proof'); paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof'); }
     // forms the proof still lacks, found by comparing it with the original
     const missingFile = path.join(out, 'missing.json');
     const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(out, 'proof', 'painting.png'), '--original', path.join(planDir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
