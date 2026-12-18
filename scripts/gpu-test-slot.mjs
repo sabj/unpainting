@@ -17,7 +17,6 @@ export function gpuUsable() {
   return usable;
 }
 
-const holder = () => { try { return +fs.readFileSync(path.join(LOCK, 'pid'), 'utf8'); } catch { return 0; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 /** Take the GPU test slot for test `t` (released when it ends). Returns false, having skipped `t`, when there is no GPU. */
@@ -27,16 +26,23 @@ export async function gpuSlot(t, { waitMs = 30 * 60000 } = {}) {
     t.skip('no WebGPU adapter on this machine');
     return false;
   }
+  return waitForSlot(t, LOCK, waitMs);
+}
+
+export async function waitForSlot(t, lock, waitMs) {
+  const holder = () => { try { return +fs.readFileSync(path.join(lock, 'pid'), 'utf8'); } catch { return 0; } };
   const until = Date.now() + waitMs;
+  // A timed-out wait can outlive its test. Its cleanup hook would never run.
   for (;;) {
-    try { fs.mkdirSync(LOCK); break; } catch {
+    if (t.signal?.aborted) return false;
+    try { fs.mkdirSync(lock); break; } catch {
       const pid = holder();
-      if (pid && !alive(pid)) { fs.rmSync(LOCK, { recursive: true, force: true }); continue; }
+      if (pid && !alive(pid)) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
       if (Date.now() > until) throw new Error(`the GPU test slot is held by process ${pid}`);
       await sleep(250);
     }
   }
-  fs.writeFileSync(path.join(LOCK, 'pid'), String(process.pid));
-  t.after(() => { if (holder() === process.pid) fs.rmSync(LOCK, { recursive: true, force: true }); });
+  fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
+  t.after(() => { if (holder() === process.pid) fs.rmSync(lock, { recursive: true, force: true }); });
   return true;
 }
