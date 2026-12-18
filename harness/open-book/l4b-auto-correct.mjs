@@ -84,7 +84,7 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, listing = null, leftOut = new Set(), sheet, paperL, settings = CORRECT_SETTINGS }) {
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, settings = CORRECT_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
@@ -125,9 +125,19 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     if (err < S.markDeadbandL) continue;   // marks are only deepened: one that came out dark enough is left
     markAim.set(m.id, deeper(m.rgb, (yOf(tL) / Math.max(1e-3, yOf(pL))) ** S.markGain, S.markLeast)); moved++;
   }
+  // forms the proof lacks: the stroke is solved over what the plan believes is there (its top wash's aim), so its aim
+  // is set from that belief, darker by the ratio the proof missed: over the paint really there it lands on the original
+  const lumOf = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const missingOut = (missing ?? []).map(m => {
+    const pts = m.path ?? (m.center ? [m.center] : []), ys = [];
+    for (const q of pts) { const X = Math.round(q[0] * k), Y = Math.round(q[1] * k); if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const aim = aims.get(owner[Y * w + X] + 1); ys.push(aim ? lumOf(aim) : yPaper); }
+    ys.sort((p, q) => p - q);
+    const believed = ys.length ? ys[ys.length >> 1] : yPaper, yO = Math.max(1e-3, lumOf(m.rgb)), yP = Math.max(1e-3, lumOf(m.surround_rgb));
+    return { ...m, rgb: deeper(m.rgb, (believed / yO) * (yO / yP) ** S.missingGain, S.missingLeast) };
+  });
   const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   let sheetErr = 0; for (let i = 0; i < w * h; i++) sheetErr += P.L[i] - T.L[i];
-  return { washes, markAim, record: { rounds: S.rounds, proofSheetErrL: +(sheetErr / (w * h)).toFixed(2), washesMeasured: seen.length, washErrMeanL: +mean(seen).toFixed(2), washErrMeanAbsL: +mean(seen.map(Math.abs)).toFixed(2), washesChanged: washes.length,
+  return { washes, markAim, missing: missingOut, record: { rounds: S.rounds, proofSheetErrL: +(sheetErr / (w * h)).toFixed(2), washesMeasured: seen.length, washErrMeanL: +mean(seen).toFixed(2), washErrMeanAbsL: +mean(seen.map(Math.abs)).toFixed(2), washesChanged: washes.length,
     marksMeasured: markN, markErrMeanL: +(markErr / Math.max(1, markN)).toFixed(2), marksDeepened: moved } };
 }
 

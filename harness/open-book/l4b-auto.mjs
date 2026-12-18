@@ -28,7 +28,7 @@ import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
-import { correctionsFrom, originalReader, deeper, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
+import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -98,7 +98,6 @@ function run(command, log) {
   fs.closeSync(fd);
   return { exit: r.status, seconds: Math.round((Date.now() - started) / 1000), line };
 }
-const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const read = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 const strokesOf = dir => read(dir, 'value-plan.json').passes.reduce((n, p) => n + (p.strokes?.length ?? 0), 0);
 
@@ -143,14 +142,11 @@ if (withMarks) {
     record.proof = { planned: made.counts, script: made.script };
     say('painting the proof');
     paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof');
-    const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, listing, leftOut: new Set(made.dropped), marks: [...(catalogue.marks ?? []), ...drawn], sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
     // forms the proof still lacks, found by comparing it with the original
     const missingFile = path.join(out, 'missing.json');
     const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(out, 'proof', 'painting.png'), '--original', path.join(planDir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
     if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-    // the plan believes the place already holds the original's colour, so the stroke's aim is set darker by what the
-    // proof lacked there: laid over the lighter paint that is really there, it lands near the original
-    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => ({ ...m, rgb: deeper(m.rgb, (lum(m.rgb) / Math.max(1e-3, lum(m.surround_rgb))) ** CORRECT_SETTINGS.missingGain, CORRECT_SETTINGS.missingLeast) }));
+    const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, listing, leftOut: new Set(made.dropped), marks: [...(catalogue.marks ?? []), ...drawn], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
     corrections.record.missingForms = JSON.parse(found.stdout.trim().split('\n').at(-1));
     record.correction = { ...corrections.record, washes: corrections.washes };
     say(`correction: ${JSON.stringify(corrections.record)}`);
