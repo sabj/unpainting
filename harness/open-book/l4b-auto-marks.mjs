@@ -183,5 +183,5 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const counts = { washStrokesPlanned: planned, washesLeftOut: cap.drop.length, washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
     marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, passages: passages.length, byBrush,
     leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
-  return { edit, counts };
+  return { edit, counts, dropped: cap.drop };
 }

@@ -84,7 +84,7 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, listing = null, sheet, paperL, settings = CORRECT_SETTINGS }) {
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, listing = null, leftOut = new Set(), sheet, paperL, settings = CORRECT_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
@@ -93,7 +93,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
   // each cell is judged for the wash laid last over it, so a wash under others is corrected from where it shows
   const owner = new Int32Array(w * h).fill(-1), washes = [], seen = [];
   passes.forEach((q, i) => {
-    if (!q.outline?.length) return;
+    if (!q.outline?.length || leftOut.has(i + 1)) return;
     for (const [y, x0, x1] of spans(q.outline.map(o => o.points.map(([x, y]) => [x * k, y * k])), w, h)) owner.fill(i, y * w + x0, y * w + x1 + 1);
   });
   // a wash's correction is its aim moved by what the proof missed where the wash shows (Lab), damped: the painter mixes

@@ -133,7 +133,7 @@ if (withMarks) {
     const made = marksEdit({ catalogue, listing, washStrokes, budget, sheet, corrections, colourAt }), file = path.join(out, name);
     checkPlanEdit(made.edit, listing);   // faults stop here, before the GPU lane is taken
     fs.writeFileSync(file, JSON.stringify(made.edit));
-    return { file, counts: made.counts, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
+    return { file, counts: made.counts, dropped: made.dropped, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
   };
   let made = write('edit-proof.json', null);
   record.budget = budget;
@@ -143,7 +143,7 @@ if (withMarks) {
     record.proof = { planned: made.counts, script: made.script };
     say('painting the proof');
     paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof');
-    const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, listing, marks: [...(catalogue.marks ?? []), ...drawn], sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
+    const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, listing, leftOut: new Set(made.dropped), marks: [...(catalogue.marks ?? []), ...drawn], sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
     // forms the proof still lacks, found by comparing it with the original
     const missingFile = path.join(out, 'missing.json');
     const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(out, 'proof', 'painting.png'), '--original', path.join(planDir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
