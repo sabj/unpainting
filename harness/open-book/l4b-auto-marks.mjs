@@ -1,0 +1,120 @@
+// L4B Auto's mark layer: the catalogue's dark ridges, edges and spots written as kit-brush strokes, as passages of a
+// plan edit laid after Auto's washes have dried. One fixed setting for every subject. Each stroke follows a mark of the
+// original once; the measured width picks the brush and the pressure. A passage names the colour its place should
+// read as, and the painter's own pigment model makes the mix over what is under it. Nothing is rendered or refitted.
+
+/** One parameter set for every subject. */
+export const MARK_SETTINGS = Object.freeze({
+  kitMm: [1.2, 3, 5, 7, 10],          // rigger, then rounds: the brushes a mark may be laid with
+  leastWidthMm: 0.3,                  // about the rigger's tip: a thinner mark is laid at this width or left out
+  thinnestKeptMm: 0.12,               // marks measured thinner than this are grain, not drawing
+  mostWidthMm: 8,                     // wider than this belongs to the washes
+  leastContrast: 5,                   // a mark this close to its surround (delta E) is left to the washes
+  bellyShare: 0.8,                    // a brush lays a mark up to this share of its width; wider takes the next brush
+  taper: 0.55,                        // pressure at a stroke's ends, as a share of its middle
+  mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
+  leastStrokeMm: 0.5,
+  groupSurroundDE: 10, groupColourDE: 8, // marks share a passage (one mix) when their colour and ground are this close
+  spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
+  edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
+  edgeDarken: 0.85,                   // in the dark side's colour, a little deeper (a share of its RGB)
+  sessions: [[4.0, 'broad'], [1.6, 'medium'], [0, 'fine']], // largest first; each a sitting, dried before the next
+});
+
+/** Paper lights smaller than this (mm2) are left to the washes: the wash planner works on 0.75 mm cells. */
+export const RESERVE_SETTINGS = Object.freeze({ leastMm2: 3 });
+
+const lab = ([r, g, b]) => {
+  const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const R = f(r), G = f(g), B = f(b), X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
+  const g3 = t => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116), fx = g3(X), fy = g3(Y), fz = g3(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+};
+const lengthOf = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
+const r2 = v => +v.toFixed(2);
+
+/** The kit brush for a mark of this width and the pressure that lays it (a round lays width W (0.25 + 0.75 p)). */
+export function brushFor(widthMm, S = MARK_SETTINGS) {
+  const w = Math.max(S.leastWidthMm, widthMm), W = S.kitMm.find(k => w <= S.bellyShare * k) ?? S.kitMm.at(-1);
+  return { brushMm: W, pressure: Math.max(0.05, Math.min(1, (w / W - 0.25) / 0.75)) };
+}
+
+/** A polyline cut into pieces no longer than `most` mm. */
+function pieces(P, most) {
+  const total = lengthOf(P), n = Math.max(1, Math.ceil(total / most));
+  if (n === 1) return [P];
+  const each = total / n, out = [[P[0]]]; let run = 0;
+  for (let i = 1; i < P.length; i++) {
+    let a = P[i - 1]; const b = P[i]; let seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    while (run + seg > each && out.length < n) {
+      const t = (each - run) / seg, c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      out.at(-1).push(c); out.push([c]); a = c; seg = Math.hypot(b[0] - a[0], b[1] - a[1]); run = 0;
+    }
+    out.at(-1).push(b); run += seg;
+  }
+  return out.filter(q => q.length >= 2);
+}
+
+/** One mark as brush strokes: [{brush, points: [[x, y, pressure], ...]}]. */
+/** An edge mark as the stroke that restates it: moved half its width onto the dark side (left of travel is (dy, -dx)), in the dark side's colour deepened. */
+export function edgeAsRidge(mark, S = MARK_SETTINGS) {
+  const w = Math.max(S.edgeWidthMm[0], Math.min(S.edgeWidthMm[1], mark.width_mm)), sgn = mark.dark_side === 'right' ? -1 : 1, P = mark.path, k = 3;
+  const path = P.map((q, i) => {
+    const a = P[Math.max(0, i - k)], b = P[Math.min(P.length - 1, i + k)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    return [q[0] + sgn * dy / l * w * 0.6, q[1] - sgn * dx / l * w * 0.6];
+  });
+  return { ...mark, kind: 'ridge', width_mm: w, path, rgb: mark.rgb.map(v => Math.round(v * S.edgeDarken)) };
+}
+
+export function strokesOf(mark, sheet, S = MARK_SETTINGS) {
+  const { brushMm, pressure } = brushFor(mark.width_mm, S), brush = `b${brushMm}`, inSheet = ([x, y]) => [Math.max(0.2, Math.min(sheet.widthMm - 0.2, x)), Math.max(0.2, Math.min(sheet.heightMm - 0.2, y))];
+  if (mark.kind === 'spot' || !mark.path || mark.path.length < 2 || lengthOf(mark.path) < S.leastStrokeMm) {
+    // a touch: the brush set down and drawn its own width at most, along the mark's lean when it has one
+    const c = mark.center ?? mark.path[Math.floor(mark.path.length / 2)], len = Math.max(S.leastStrokeMm, Math.min(mark.length_mm ?? 0, 2 * mark.width_mm)) / 2;
+    const a = mark.path?.length >= 2 ? Math.atan2(mark.path.at(-1)[1] - mark.path[0][1], mark.path.at(-1)[0] - mark.path[0][0]) : ((mark.id ?? 0) * 2.399963) % Math.PI;
+    const p0 = inSheet([c[0] - Math.cos(a) * len, c[1] - Math.sin(a) * len]), p1 = inSheet([c[0] + Math.cos(a) * len, c[1] + Math.sin(a) * len]);
+    return [{ brush, points: [[r2(p0[0]), r2(p0[1]), r2(pressure)], [r2(p1[0]), r2(p1[1]), r2(pressure * 0.8)]] }];
+  }
+  return pieces(mark.path.map(inSheet), S.mostStrokeMm).map(P => ({ brush, points: P.map((q, i) => [r2(q[0]), r2(q[1]), r2(Math.max(0.05, pressure * (i === 0 || i === P.length - 1 ? S.taper : 1)))]) }));
+}
+
+/**
+ * The plan edit that adds the mark layer. `listing` is the wash plan's plan-to-edit.json; `budget.maxPaintStrokes` caps
+ * wash strokes plus mark strokes. Returns {edit, counts}.
+ */
+export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, settings = MARK_SETTINGS }) {
+  const S = settings, room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
+  const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
+  if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
+  const SS = { ...S, kitMm: kit };
+  const usable = (catalogue.marks ?? []).filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
+    .sort((a, b) => (b.salience ?? 0) - (a.salience ?? 0));
+  const taken = []; let spent = 0;
+  for (const m0 of usable) {
+    const m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
+    const strokes = strokesOf(m, sheet, SS);
+    if (spent + strokes.length > room) break;
+    spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.surround_rgb ?? m.rgb) });
+  }
+  // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
+  const sittingOf = w => S.sessions.findIndex(([least]) => w >= least), groups = new Map();
+  const bin = (v, step) => Math.round(v / step);
+  for (const t of taken) {
+    const key = [sittingOf(t.m.width_mm), ...t.sLab.map(v => bin(v, S.groupSurroundDE)), ...t.mLab.map(v => bin(v, S.groupColourDE))].join(',');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+  const passages = [...groups.entries()].map(([key, list]) => {
+    const sitting = Number(key.split(',')[0]), n = list.reduce((a, t) => a + t.strokes.length, 0);
+    const colour = [0, 1, 2].map(c => Math.round(list.reduce((a, t) => a + t.m.rgb[c] * t.strokes.length, 0) / n));
+    const L = lab(colour)[0], widest = Math.max(...list.flatMap(t => t.strokes.map(s => Number(s.brush.slice(1)))));
+    return { sitting, L, n, own: { id: '', kind: 'strokes', stage: L < 38 ? 5 : 4, what: `${S.sessions[sitting][1]} marks on the original's ridges, edges and spots`, colour, brushMm: widest, strokes: list.flatMap(t => t.strokes) } };
+  }).sort((a, b) => a.sitting - b.sitting || b.L - a.L);
+  passages.forEach((p, i) => { p.own.id = `mk${i + 1}`; });
+  const edit = { format: 'plan-edit 1', of: listing.of, patch: passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` })) };
+  const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
+  const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, scatterShare: 0, plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
+    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge'].map(k => [k, taken.filter(t => (t.m.dark_side ? 'edge' : t.m.kind) === k).length])), passages: passages.length, byBrush,
+    leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
+  return { edit, counts };
+}
