@@ -144,9 +144,9 @@ test('the open-book brief uses the original for fidelity and Auto for complexity
   } };
   const render = openBook => levelBlock({ level: openBook ? 'L4b' : 'L4', pictures: [], session: { ...session, openBook } });
   const text = render(true);
-  assert.match(text, /inputs\/source.png. as the sole target/);
+  assert.match(text, /open-book\/original.png. as the sole target/);
   assert.match(text, /at most 260 strokes/);
   assert.match(text, /at most 9012 gzipped bytes/);
   assert.match(text, /rendering unit 217/);
-  assert.doesNotMatch(render(false), /sole target|OPEN-BOOK OPTIMIZATION|9012 gzipped/);
+  assert.doesNotMatch(render(false), /open-book\/|sole target|OPEN-BOOK OPTIMIZATION|9012 gzipped/);
 });

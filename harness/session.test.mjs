@@ -1041,3 +1041,38 @@ test('agy gets a home of its own: its earlier conversations, summaries and memor
     assert.ok(!writes.includes(`(subpath "${path.join(home, '.gemini')}")`), 'the shared ~/.gemini is not written');
   } finally { for (const d of [cwd, iso, home]) fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+test('only a complete open-book sheet supplies a matching script for source comparison', async () => {
+  for (const [enabled, stopped] of [[true,false],[false,false],[true,true]]) {
+    const {dir,ledger}=folder({level:'L4'});
+    const script={palette:['ochre'],passages:[1]};
+    fs.writeFileSync(path.join(dir,'draft.json'),JSON.stringify(script));
+    put(dir,{kind:'script',script:'draft.json',why:'test'});
+    const server=sessionServer({dir,ledger,codePlan:false,openBook:enabled,lookSize:'full',
+      checkScript:s=>s,compile:async()=>compiled(1),
+      look:async()=>({...await looked(),sheet:PNG,stoppedText:stopped?'partial':null})});
+    const result=await ask(dir,server,'look');
+    assert.match(result,/^LOOK 1 /);
+    const file=path.join(dir,'looks/1/script.json');
+    assert.equal(fs.existsSync(file),enabled&&!stopped);
+    if(enabled&&!stopped)assert.deepEqual(JSON.parse(fs.readFileSync(file)),script);
+  }
+});
+
+test('a crop does not establish a whole-sheet proof, and changing the script invalidates the match', async () => {
+  const { dir, ledger } = folder({level:'L4'});
+  const draft = x => fs.writeFileSync(path.join(dir,'draft.json'),JSON.stringify({
+    passages:[{id:'form',region:[[x,10],[90,10],[90,40]]}]}));
+  draft(60);
+  put(dir,{kind:'script',script:'draft.json',why:'test'});
+  const server=sessionServer({dir,ledger,codePlan:false,openBook:true,lookSize:'full',
+    sheet:{widthMm:200,heightMm:100},checkScript:s=>s,compile:async()=>compiled(1),
+    look:async()=>({...await looked(),sheet:PNG})});
+  assert.match(await ask(dir,server,'look --region 0,0,100,100'),/No whole-sheet proof/);
+  assert.equal(fs.existsSync(path.join(dir,'looks/1/script.json')),false);
+  assert.match(await ask(dir,server,'look'),/complete look/);
+  assert.match(await ask(dir,server,'plan'),/Whole-sheet proof at look 2/);
+  draft(65);
+  assert.match(await ask(dir,server,'plan'),/No whole-sheet proof/);
+  assert.equal(ledgerLooks(ledger).length,2);
+});

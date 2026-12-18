@@ -599,6 +599,13 @@ async function sessionRun(r) {
           maxGzipBytes: Math.max(8192, Math.round((autoGzipBytes ?? 16384) * 1.5)),
         };
         record.author.openBookBudget = autoBudget;
+        const book = path.join(cwd, 'open-book');
+        fs.mkdirSync(book);
+        const original = fs.readFileSync(record.subject.sourceAbs);
+        if (crypto.createHash('sha256').update(original).digest('hex') !== record.subject.sourceSha256) throw new Error('L4b source changed');
+        await sharp(original).png().toFile(path.join(book, 'original.png'));
+        fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
+        for (const file of ['revise.py', 'strength.py', 'structure.py']) fs.copyFileSync(path.join(HERE, 'open-book', file), path.join(book, file));
       }
       // the brief every level gets (brief.mjs), its level block naming this folder's files
       const formsGiven = Boolean(record.masks.mask), task = await sessionBrief({ level: level.name, packet, handed, medium: record.drawing.medium.split(',')[0], studies: record.studies ?? [], sheet: spec.sheet, realSize: spec.realSize ?? null, sourcePx: spec.source?.px ?? null, preparedDrawing: terms.preparedDrawing,
@@ -645,7 +652,7 @@ async function sessionRun(r) {
         }
         return res;
       };
-      const server = sessionServer({ dir: cwd, sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
+      const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
         see: async ({ region }) => {
           try {
             const crop = await nativeGridCrop(record.subject.sourceAbs, { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, region.box, { marginMm: null, outline: true, label: `SOURCE: x ${region.box[0]}–${region.box[2]}, y ${region.box[1]}–${region.box[3]} mm` });
