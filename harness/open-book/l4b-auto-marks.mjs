@@ -6,12 +6,13 @@
 /** One parameter set for every subject. */
 export const MARK_SETTINGS = Object.freeze({
   kitMm: [1.2, 3, 5, 7, 10],          // rigger, then rounds: the brushes a mark may be laid with
-  leastWidthMm: 0.3,                  // about the rigger's tip: a thinner mark is laid at this width or left out
+  leastWidthMm: 0.57,                  // about the rigger's tip: a thinner mark is laid at this width or left out
   thinnestKeptMm: 0.12,               // marks measured thinner than this are grain, not drawing
   mostWidthMm: 8,                     // wider than this belongs to the washes
   leastContrast: 5,                   // a mark this close to its surround (delta E) is left to the washes
-  bellyShare: 1,                    // a brush lays a mark up to this share of its width; wider takes the next brush
-  taper: 0.55,                        // pressure at a stroke's ends, as a share of its middle
+  firmPressure: 0.6,                  // the least pressure a brush is written with when the mark is as wide as that lays
+  mostPasses: 3,                      // strokes side by side for one mark, at most
+  taper: 0.7,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
   gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
@@ -39,11 +40,21 @@ const lab = ([r, g, b]) => {
 const lengthOf = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
 const r2 = v => +v.toFixed(2);
 
-/** The kit brush for a mark of this width and the pressure that lays it (a round lays width W (0.25 + 0.75 p)). */
+/**
+ * The kit brush for a mark of this width, how many strokes side by side lay it, and their pressure (a round lays
+ * width W (0.25 + 0.75 p)). The brush is pressed firmly: a light touch of a larger brush drags nearly dry and leaves
+ * hardly any paint, so a width between two brushes is laid by the smaller one in strokes side by side. Only a line
+ * thinner than the smallest brush pressed firmly is laid with a light touch.
+ */
 export function brushFor(widthMm, S = MARK_SETTINGS) {
-  const w = Math.max(S.leastWidthMm, widthMm), W = S.kitMm.find(k => w <= S.bellyShare * k) ?? S.kitMm.at(-1);
-  return { brushMm: W, pressure: Math.max(0.05, Math.min(1, (w / W - 0.25) / 0.75)) };
+  const w = Math.max(S.leastWidthMm, widthMm), firm = 0.25 + 0.75 * S.firmPressure;
+  const W = [...S.kitMm].reverse().find(k => k * firm <= w) ?? S.kitMm[0];
+  const passes = Math.max(1, Math.min(S.mostPasses, Math.ceil((w - 1e-6) / W))), each = w / passes;
+  return { brushMm: W, passes, pressure: Math.max(passes > 1 || W * firm <= w ? S.firmPressure : 0.05, Math.min(1, (each / W - 0.25) / 0.75)), eachMm: Math.max(each, W * firm) };
 }
+
+/** A path moved sideways by `off` mm (left of travel positive). */
+const aside = (P, off) => (off ? P.map((q, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [q[0] + dy / l * off, q[1] - dx / l * off]; }) : P);
 
 /** A polyline cut into pieces no longer than `most` mm. */
 function pieces(P, most) {
@@ -73,15 +84,22 @@ export function edgeAsRidge(mark, S = MARK_SETTINGS) {
 }
 
 export function strokesOf(mark, sheet, S = MARK_SETTINGS) {
-  const { brushMm, pressure } = brushFor(mark.width_mm, S), brush = `b${brushMm}`, inSheet = ([x, y]) => [Math.max(0.2, Math.min(sheet.widthMm - 0.2, x)), Math.max(0.2, Math.min(sheet.heightMm - 0.2, y))];
+  const { brushMm, pressure, passes, eachMm } = brushFor(mark.width_mm, S), brush = `b${brushMm}`, inSheet = ([x, y]) => [Math.max(0.2, Math.min(sheet.widthMm - 0.2, x)), Math.max(0.2, Math.min(sheet.heightMm - 0.2, y))];
+  const offsets = Array.from({ length: passes }, (_, i) => (i - (passes - 1) / 2) * eachMm * 0.85);
   if (mark.kind === 'spot' || !mark.path || mark.path.length < 2 || lengthOf(mark.path) < S.leastStrokeMm) {
     // a touch: the brush set down and drawn its own width at most, along the mark's lean when it has one
     const c = mark.center ?? mark.path[Math.floor(mark.path.length / 2)], len = Math.max(S.leastStrokeMm, Math.min(mark.length_mm ?? 0, 2 * mark.width_mm)) / 2;
     const a = mark.path?.length >= 2 ? Math.atan2(mark.path.at(-1)[1] - mark.path[0][1], mark.path.at(-1)[0] - mark.path[0][0]) : ((c[0] * 7.31 + c[1] * 3.17) * 2.399963) % Math.PI;
-    const p0 = inSheet([c[0] - Math.cos(a) * len, c[1] - Math.sin(a) * len]), p1 = inSheet([c[0] + Math.cos(a) * len, c[1] + Math.sin(a) * len]);
-    return [{ brush, points: [[r2(p0[0]), r2(p0[1]), r2(pressure)], [r2(p1[0]), r2(p1[1]), r2(pressure * 0.8)]] }];
+    return offsets.map(off => {
+      const cx = c[0] - Math.sin(a) * off, cy = c[1] + Math.cos(a) * off, p0 = inSheet([cx - Math.cos(a) * len, cy - Math.sin(a) * len]), p1 = inSheet([cx + Math.cos(a) * len, cy + Math.sin(a) * len]);
+      return { brush, points: [[r2(p0[0]), r2(p0[1]), r2(pressure)], [r2(p1[0]), r2(p1[1]), r2(pressure * 0.9)]] };
+    });
   }
-  return pieces(mark.path.map(inSheet), S.mostStrokeMm).map(P => ({ brush, points: P.map((q, i) => [r2(q[0]), r2(q[1]), r2(Math.max(0.05, pressure * (i === 0 || i === P.length - 1 ? S.taper : 1)))]) }));
+  // a written stroke: pressed along its length, eased at its ends when it is long enough to have ends
+  return offsets.flatMap(off => pieces(aside(mark.path, off).map(inSheet), S.mostStrokeMm).map(P => {
+    const long = P.length >= 4 && lengthOf(P) >= 4 * mark.width_mm;
+    return { brush, points: P.map((q, i) => [r2(q[0]), r2(q[1]), r2(Math.max(0.05, pressure * (long && (i === 0 || i === P.length - 1) ? S.taper : 1)))]) };
+  }));
 }
 
 /**
