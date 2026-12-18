@@ -7,6 +7,7 @@
 // The functions below repeat sheet.mjs wetBoxes and the geometry half of edge-feed.mjs edgeFeed line for line (both are
 // private there), as of edge-feed.mjs clearing its footprint by box and contactDistance working on the box's lattice; the shared parts (dryingPressure, contactDistance, cellEdgeFlux) are imported, not copied. The GPU
 // edge parity tests (gpu-edge-feed.test.mjs) fail if the copies drift.
+import { mergeWetBoxes } from '../merge-wet-boxes.mjs';
 import { dryingPressure } from '../drying-pressure.mjs';
 import { contactDistance, applyEdgeFlux } from '../contact-distance.mjs';
 
@@ -49,14 +50,7 @@ export function wetBoxes({ w, h, M, s, capacity }, margin = 2, bounds = null) {
     if (bx < 0) continue;
     boxes.push([Math.max(0, ax - margin), Math.max(0, ay - margin), Math.min(w - 1, bx + margin), Math.min(h - 1, by + margin)]);
   }
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const A = boxes[i], B = boxes[j];
-    if (A[0] <= B[2] && B[0] <= A[2] && A[1] <= B[3] && B[1] <= A[3]) {
-      boxes[i] = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[2], B[2]), Math.max(A[3], B[3])];
-      boxes.splice(j, 1); i--; break;
-    }
-  }
-  return boxes;
+  return mergeWetBoxes(boxes);
 }
 
 /**

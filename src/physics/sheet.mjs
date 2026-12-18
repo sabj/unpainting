@@ -1,3 +1,4 @@
+import { mergeWetBoxes } from './merge-wet-boxes.mjs';
 import { grainSlide, grainMobility, grainDrag } from './grain-water.mjs';
 import { slideRate, reposeStep } from './grain-field.mjs';
 import { certifyDryFixed, validDryFixedCertificate, invalidatePaperCertificate, recordWetCell, recordWetStep, syncWetReachVersion } from './paper-certificate.mjs';
@@ -542,14 +543,7 @@ function wetBoxes(sheet, margin = 2) {
     boxes.push([Math.max(0, ax - margin), Math.max(0, ay - margin), Math.min(w - 1, bx + margin), Math.min(h - 1, by + margin)]);
   }
   // merge boxes that overlap once grown by the margin, so a cell is never stepped twice
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const A = boxes[i], B = boxes[j];
-    if (A[0] <= B[2] && B[0] <= A[2] && A[1] <= B[3] && B[1] <= A[3]) {
-      boxes[i] = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[2], B[2]), Math.max(A[3], B[3])];
-      boxes.splice(j, 1); i--; break;
-    }
-  }
-  T.boxes = boxes;
+  T.boxes = mergeWetBoxes(boxes);
   return boxes;
 }
 

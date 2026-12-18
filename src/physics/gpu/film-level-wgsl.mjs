@@ -211,22 +211,27 @@ fn lv_boxes(@builtin(local_invocation_index) li: u32) {
       LVI[0] = 0u; LVI[1] = 1u; LVI[2] = 1u; LVI[3] = 0u; LVI[4] = 1u; LVI[5] = 1u;
     } else {
       let nc = nb;
-      // boxes that overlap once grown are merged, in the CPU's order
+      // boxes that overlap once grown are merged until pairwise disjoint, in the CPU's order
       var i = 0u;
-      loop {
-        if (i >= nb) { break; }
-        var merged = false;
-        for (var j = i + 1u; j < nb; j++) {
-          if (!lvOverlap(i, j)) { continue; }
-          let A = lvBX(i); let Bj = lvBX(j);
-          LVX[A] = min(LVX[A], LVX[Bj]); LVX[A + 1u] = min(LVX[A + 1u], LVX[Bj + 1u]);
-          LVX[A + 2u] = max(LVX[A + 2u], LVX[Bj + 2u]); LVX[A + 3u] = max(LVX[A + 3u], LVX[Bj + 3u]);
-          LVX[A + 4u] = bitcast<u32>(bitcast<f32>(LVX[A + 4u]) + bitcast<f32>(LVX[Bj + 4u])); LVX[A + 5u] += LVX[Bj + 5u];
-          for (var k = j; k + 1u < nb; k++) { for (var e = 0u; e < 6u; e++) { LVX[lvBX(k) + e] = LVX[lvBX(k + 1u) + e]; } }
-          for (var c = 0u; c < nc; c++) { let v = LVX[lvRM() + c]; if (v == j) { LVX[lvRM() + c] = i; } else if (v > j) { LVX[lvRM() + c] = v - 1u; } }
-          nb -= 1u; merged = true; break;
+      while (i < nb) {
+        var cur = i;
+        loop {
+          var hit = LV_NONE;
+          for (var j = 0u; j < nb; j++) {
+            if (j != cur && lvOverlap(cur, j)) { hit = j; break; }
+          }
+          if (hit == LV_NONE) { break; }
+          let a = min(cur, hit); let b = max(cur, hit);
+          let A = lvBX(a); let Bb = lvBX(b);
+          LVX[A] = min(LVX[A], LVX[Bb]); LVX[A + 1u] = min(LVX[A + 1u], LVX[Bb + 1u]);
+          LVX[A + 2u] = max(LVX[A + 2u], LVX[Bb + 2u]); LVX[A + 3u] = max(LVX[A + 3u], LVX[Bb + 3u]);
+          LVX[A + 4u] = bitcast<u32>(bitcast<f32>(LVX[A + 4u]) + bitcast<f32>(LVX[Bb + 4u])); LVX[A + 5u] += LVX[Bb + 5u];
+          for (var k = b; k + 1u < nb; k++) { for (var e = 0u; e < 6u; e++) { LVX[lvBX(k) + e] = LVX[lvBX(k + 1u) + e]; } }
+          for (var c = 0u; c < nc; c++) { let v = LVX[lvRM() + c]; if (v == b) { LVX[lvRM() + c] = a; } else if (v > b) { LVX[lvRM() + c] = v - 1u; } }
+          nb -= 1u;
+          if (b <= i) { i -= 1u; }
+          cur = a;
         }
-        if (merged) { if (i > 0u) { i -= 1u; } continue; }
         i += 1u;
       }
       // Each box's level tiles, grouped by box in tile order.

@@ -59,10 +59,10 @@ test('meniscus distance matches CPU relaxation exactly across tiles on every pin
   } finally { g.destroy(); }
 });
 
-test('more than 1024 disconnected wet components stop before remapping and report overflow', async t => {
+async function discoverBoxes(t, side, fill, verify) {
   const d = await gpu(t); if (!d) return;
   // Only box-discovery buffers: this exercises a large tile topology without allocating or painting a large sheet.
-  const w = 65 * 32, h = w, tw = w / 16, ntiles = tw * tw;
+  const w = side * 32, h = w, tw = w / 16, ntiles = tw * tw;
   const sizes = levelBuffers(w, h, w * h, ntiles, false), buffers = {};
   try {
     d.pushErrorScope('validation');
@@ -74,13 +74,7 @@ test('more than 1024 disconnected wet components stop before remapping and repor
     UF.forEach(([key, type], i) => { (type === 'u' ? uint : float)[i] = values[key] ?? 0; });
     d.queue.writeBuffer(buffers.u, 0, u);
     const tiles = new Uint32Array(sizes.LVT / 4);
-    let components = 0;
-    for (let y = 0; y < 65; y += 2) for (let x = 0; x < 65; x += 2) {
-      if (components === LV_BMAX + 1) break;
-      const at = 8 * ((2 * y) * tw + 2 * x), cx = x * 32 + 8, cy = y * 32 + 8;
-      tiles.set([1, cx, cy, cx, cy, 0, 1, 1], at); components++;
-    }
-    assert.equal(components, 1025);
+    fill(tiles, tw);
     d.queue.writeBuffer(buffers.LVT, 0, tiles);
     const info = analyse(SRC), use = info.uses('lv_boxes');
     const layout = d.createBindGroupLayout({ entries: use.map(binding => ({ binding,
@@ -100,11 +94,36 @@ test('more than 1024 disconnected wet components stop before remapping and repor
         return new Uint32Array(rb.getMappedRange()).slice();
       } finally { rb.destroy(); }
     };
+    await verify(read);
+    assert.equal(await d.popErrorScope(), null);
+  } finally { for (const b of Object.values(buffers)) b.destroy(); }
+}
+
+test('a union reaching two slots back leaves the isolated cluster intact', t =>
+  discoverBoxes(t, 8, (tiles, tw) => {
+    // The last two L-shaped clusters have overlapping bounds. Their union includes (0,1).
+    for (const [x, y] of [[0,0], [0,1], [6,0], [2,1], [2,2], [3,2], [4,2], [4,3], [4,4],
+                         [0,3], [0,4], [0,5], [1,5], [2,5]]) {
+      const cx = x * 32 + 8, cy = y * 32 + 8;
+      tiles.set([1, cx, cy, cx, cy, 0, 1, 1], 8 * (2 * y * tw + 2 * x));
+    }
+  }, async read => {
+    assert.deepEqual([...(await read('LVX', 12))], [2, 14, 0]);
+  }));
+
+test('more than 1024 disconnected wet components stop before remapping and report overflow', t =>
+  discoverBoxes(t, 65, (tiles, tw) => {
+    let components = 0;
+    for (let y = 0; y < 65; y += 2) for (let x = 0; x < 65; x += 2) {
+      if (components === LV_BMAX + 1) break;
+      const at = 8 * ((2 * y) * tw + 2 * x), cx = x * 32 + 8, cy = y * 32 + 8;
+      tiles.set([1, cx, cy, cx, cy, 0, 1, 1], at); components++;
+    }
+    assert.equal(components, 1025);
+  }, async read => {
     assert.deepEqual([...(await read('LVX', 12))], [0, 0, 1]);
     assert.deepEqual([...(await read('LVI', 24))], [0, 1, 1, 0, 1, 1]);
     const status = await read('LVS', 48);
     assert.equal(status[2], 1);
     assert.throws(() => adaptLevel(levelBudget(), status), /exceeded 1024/);
-    assert.equal(await d.popErrorScope(), null);
-  } finally { for (const b of Object.values(buffers)) b.destroy(); }
-});
+  }));
