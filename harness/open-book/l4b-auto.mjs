@@ -142,6 +142,7 @@ if (withMarks) {
   let made = write('edit-proof.json', null);
   record.budget = budget;
   say(`marks: ${JSON.stringify(made.counts)}`);
+  if (args.planonly === '1') { record.planned = made.counts; keep(); say('plan only: stopped before painting'); process.exit(0); }
   if (rounds > 0) {
     // the fixed correction round: paint a proof, measure it against the original, correct the plan once
     record.proof = { planned: made.counts, script: made.script };
