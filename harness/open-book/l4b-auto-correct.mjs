@@ -14,7 +14,7 @@ export const CORRECT_SETTINGS = Object.freeze({
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
   markGain: 0.8,           // share of a mark's value error added to its aim
-  markMostL: 25,           // an aim is moved at most this far (L*)
+  markMostL: 25, missingGain: 0.8,           // an aim is moved at most this far (L*)
 });
 
 const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };

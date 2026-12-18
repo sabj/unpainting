@@ -28,7 +28,7 @@ import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
-import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
+import { correctionsFrom, originalReader, rgb2lab, lab2rgb, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -144,7 +144,9 @@ if (withMarks) {
     const missingFile = path.join(out, 'missing.json');
     const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(out, 'proof', 'painting.png'), '--original', path.join(planDir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
     if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks;
+    // the plan believes the place already holds the original's colour, so the stroke's aim is set darker by what the
+    // proof lacked there: laid over the lighter paint that is really there, it lands near the original
+    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => { const [L, a, b] = rgb2lab(...m.rgb); return { ...m, rgb: lab2rgb([Math.max(4, L - CORRECT_SETTINGS.missingGain * m.err_l), a, b]).map(Math.round) }; });
     corrections.record.missingForms = JSON.parse(found.stdout.trim().split('\n').at(-1));
     record.correction = { ...corrections.record, washes: corrections.washes };
     say(`correction: ${JSON.stringify(corrections.record)}`);
