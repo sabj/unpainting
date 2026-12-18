@@ -52,6 +52,8 @@ test('nothing here guesses where the preparation folder is, and no script carrie
     assert.equal(lora.status, 2); assert.match(lora.stderr, /UNPAINT_STUDY_LORA is not set/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   for (const f of fs.readdirSync(HERE, { recursive: true })) {
+    // Python embeds the absolute source path in its local bytecode cache.
+    if (f.endsWith('.pyc') && f.split(path.sep).includes('__pycache__')) continue;
     const p = path.join(HERE, f); if (!fs.statSync(p).isFile() || f === 'prepare.test.mjs') continue;
     assert.doesNotMatch(fs.readFileSync(p, 'utf8'), /\/Users\/|~\/Scratch|expanduser\(|\/home\/[a-z]/, `${f} names a home folder`);
   }
