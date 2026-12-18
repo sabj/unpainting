@@ -1,0 +1,98 @@
+// L4B Auto's one correction round. A proof is painted from the first plan and compared with the original, and the
+// plan is corrected once: each wash's strength by the value error measured over its own outline, each mark's colour
+// by the error measured along its own path. The final is then painted from scratch with the corrected plan. The
+// number of rounds is fixed and the same for every subject.
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+
+export const CORRECT_SETTINGS = Object.freeze({
+  rounds: 1,
+  washLeastMm2: 12,        // washes smaller than this keep their strength
+  washDeadbandL: 1.5,      // value errors under this (L*) are left
+  washGain: 0.9,           // share of the measured density error corrected
+  washStrength: [0.45, 2.5],
+  markDeadbandL: 3,
+  markGain: 0.8,           // share of a mark's value error added to its aim
+  markMostL: 25,           // an aim is moved at most this far (L*)
+});
+
+const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const g3 = t => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+export const rgb2lab = (r, g, b) => {
+  const R = f(r), G = f(g), B = f(b), fx = g3((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047), fy = g3(0.2126 * R + 0.7152 * G + 0.0722 * B), fz = g3((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+};
+export const lab2rgb = ([L, a, b]) => {
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200, inv = t => (t ** 3 > 216 / 24389 ? t ** 3 : (116 * t - 16) / (24389 / 27));
+  const X = inv(fx) * 0.95047, Y = inv(fy), Z = inv(fz) * 1.08883;
+  const lin = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
+  return lin.map(v => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))));
+};
+
+/** An image as Lab planes at w x h. */
+async function labImage(file, w, h) {
+  const { data } = await sharp(file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+  const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const c = rgb2lab(data[3 * i], data[3 * i + 1], data[3 * i + 2]); L[i] = c[0]; A[i] = c[1]; B[i] = c[2]; }
+  return { w, h, L, A, B };
+}
+
+/** Mean of planes over polygons (even-odd), in cell coordinates. Returns [count, ...means]. */
+function meanIn(polys, w, h, planes) {
+  let y0 = Infinity, y1 = -Infinity; for (const P of polys) for (const q of P) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  const sums = planes.map(() => 0); let n = 0;
+  for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(h - 1, Math.floor(y1)); y++) {
+    const xs = [];
+    for (const P of polys) for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [xi, yi] = P[i], [xj, yj] = P[j];
+      if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi);
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k])); x <= Math.min(w - 1, Math.floor(xs[k + 1])); x++) { n++; planes.forEach((pl, c) => { sums[c] += pl[y * w + x]; }); }
+  }
+  return [n, ...sums.map(s => s / Math.max(1, n))];
+}
+
+/**
+ * Compare a proof with the original. Returns {washes: [{wash, strength}], markAim: Map(mark id -> rgb), record}.
+ * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
+ * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
+ */
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, sheet, paperL, settings = CORRECT_SETTINGS }) {
+  const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
+  const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
+  const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
+  const top = Math.max(paperL, 60), washes = [], seen = [];
+  passes.forEach((q, i) => {
+    if (!q.outline?.length || !(q.areaMm2 >= S.washLeastMm2)) return;
+    const polys = q.outline.map(o => o.points.map(([x, y]) => [x * k, y * k]));
+    const [n, pL, tL] = meanIn(polys, w, h, [P.L, T.L]); if (n < 20) return;
+    const err = pL - tL; seen.push(err);
+    if (Math.abs(err) < S.washDeadbandL) return;
+    // density is about linear in paint: scale by the ratio of the depths under paper, damped
+    const want = Math.max(1, top - tL), got = Math.max(1, top - pL), strength = Math.max(S.washStrength[0], Math.min(S.washStrength[1], 1 + S.washGain * (want / got - 1)));
+    if (Math.abs(strength - 1) >= 0.03) washes.push({ wash: i + 1, strength: +strength.toFixed(3), errL: +err.toFixed(1) });
+  });
+  const markAim = new Map(); let moved = 0, markErr = 0, markN = 0;
+  const at = (pl, x, y) => { let s = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { s += pl[Y * w + X]; c++; } } return c ? s / c : 0; };
+  for (const m of marks ?? catalogue.marks ?? []) {
+    if (m.polarity !== 'dark' || !Array.isArray(m.rgb)) continue;
+    const pts = m.path ?? (m.center ? [m.center] : []); if (!pts.length) continue;
+    const pL = pts.reduce((a, q) => a + at(P.L, q[0], q[1]), 0) / pts.length, tL = pts.reduce((a, q) => a + at(T.L, q[0], q[1]), 0) / pts.length;
+    const err = pL - tL; markErr += err; markN++;
+    if (err < S.markDeadbandL) continue;   // marks are only deepened: one that came out dark enough is left
+    const c = rgb2lab(...m.rgb); c[0] = Math.max(4, c[0] - Math.min(S.markMostL, S.markGain * err));
+    markAim.set(m.id, lab2rgb(c)); moved++;
+  }
+  const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+  let sheetErr = 0; for (let i = 0; i < w * h; i++) sheetErr += P.L[i] - T.L[i];
+  return { washes, markAim, record: { rounds: S.rounds, proofSheetErrL: +(sheetErr / (w * h)).toFixed(2), washesMeasured: seen.length, washErrMeanL: +mean(seen).toFixed(2), washErrMeanAbsL: +mean(seen.map(Math.abs)).toFixed(2), washesChanged: washes.length,
+    marksMeasured: markN, markErrMeanL: +(markErr / Math.max(1, markN)).toFixed(2), marksDeepened: moved } };
+}
+
+/** A reader of the original in sheet millimetres: (x, y) -> [r, g, b], a 3 x 3 mean of the cells there. */
+export async function originalReader(file, widthMm) {
+  const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true }), w = info.width, h = info.height, k = w / widthMm;
+  return (x, y) => { const s = [0, 0, 0]; let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { for (let j = 0; j < 3; j++) s[j] += data[3 * (Y * w + X) + j]; c++; } } return s.map(v => Math.round(v / Math.max(1, c))); };
+}

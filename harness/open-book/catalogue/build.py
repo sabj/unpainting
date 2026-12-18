@@ -45,7 +45,7 @@ from skimage import measure, morphology, segmentation
 from skimage.feature import peak_local_max
 
 SCHEMA = "l4b-catalogue 1"
-VERSION = "v1"
+VERSION = "v2"
 
 PARAMS = {
     # working grid
@@ -90,6 +90,8 @@ PARAMS = {
     "RIDGE_MIN_ASPECT": 2.5,
     "RIDGE_MAX_WIDTH_MM": 5.0,
     "RIDGE_MIN_DE": 5.0,
+    "RIDGE_GRAIN_K": 2.6,         # and at least this many times the grain (robust sigma of L* lost to the denoise)
+    "SPOT_GRAIN_K": 4.0,
     "RIDGE_MIN_Z": 1.6,
     "SPOT_MIN_RESP": 1.6,
     "SPOT_ISO": 0.4,
@@ -106,12 +108,20 @@ PARAMS = {
     "EDGE_MIN_DE": 10.0,
     "EDGE_WEIGHT": 0.5,           # an edge is partly carried by the region borders
     "FORM_MAX_AREA_MM2": 150.0,   # a fine region no larger, no wider and this distinct is also listed as a mark
-    "FORM_MAX_WIDTH_MM": 8.0,
+    "FORM_MAX_WIDTH_MM": 6.5,
     "FORM_MIN_DE": 12.0,
     "PROFILE_HALF_MM": 5.0,
     "STANDOUT_WINDOW_MM": 10.0,   # a dark mark is darker than the local lower quartile, a light one lighter than the upper
     "STANDOUT_MIN": 0.15,
     "PROFILE_STEP_MM": 0.125,
+    "DRAW_MIN_DE": 9.0,           # times the picture's contrast gain (floor 0.5), so a pale picture still gets its lines
+    "DRAW_MAX_SOFT_MM": 2.0,
+    "DRAW_MIN_LEN_MM": 3.0,
+    "DRAW_LINK_DEG": 40.0,
+    "DRAW_SMOOTH_MM": 0.8,
+    "DRAW_EPS_MM": 0.1,
+    "DRAW_LINE_MAX_WIDTH_MM": 1.5,
+    "MAX_DRAWING": 4000,
     "SAL_REF": 60.0,
     "MAX_MARKS": 8000,
 }
@@ -405,7 +415,7 @@ def build_partitions(den: np.ndarray, ppm: float, P: dict):
         par = np.zeros(nf, np.int64)
         par[f.ravel()] = c.ravel()  # exact nesting: any pixel gives the parent
         parents[fine] = par
-    return maps, parents
+    return maps, parents, roots["gain"], roots["local_contrast_de"]
 
 
 def contour_polys(mask: np.ndarray, x0: int, y0: int, ppm: float, sigma_mm: float, eps_mm: float,
@@ -854,6 +864,11 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
     marks = []
     ridge_cover = np.zeros((h, w), np.uint8)      # every accepted ridge, with a margin (edges defer to it)
     taken = np.zeros((h, w), np.uint8)            # accepted ridges and spots at their own width
+    # the picture's own grain: a mark must clear it as well as the fixed floor
+    resid = work_lab[:, :, 0] - den[:, :, 0]
+    grain = 1.4826 * float(np.median(np.abs(resid - np.median(resid))))
+    ridge_min_de = max(P["RIDGE_MIN_DE"], P["RIDGE_GRAIN_K"] * grain)
+    spot_min_de = max(P["SPOT_MIN_DE"], P["SPOT_GRAIN_K"] * grain)
     dbg = [tuple(float(v) for v in s.split(",")) for s in os.environ.get("CAT_DEBUG", "").split(";") if s]
 
     def debug(x_px, y_px, *msg):
@@ -918,6 +933,15 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
             if len(c) < 4:
                 continue
             p = smooth_path(resample_path(c, 1.0), 1.5)
+            # the stroke ends where its colour ends: trim ends that already look like the surround
+            gx_ = np.clip(np.round(p[:, 0] + x0).astype(int), 0, w - 1); gy_ = np.clip(np.round(p[:, 1] + y0).astype(int), 0, h - 1)
+            own = np.linalg.norm(den[gy_, gx_] - centre[None], axis=1) <= np.linalg.norm(den[gy_, gx_] - sur[None], axis=1)
+            if not own.any():
+                continue
+            keep = np.nonzero(own)[0]
+            p = p[keep[0]:keep[-1] + 1]
+            if len(p) < 4:
+                continue
             ln_mm = float(np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1])).sum()) / ppm
             xi = np.clip(np.round(p[:, 0]).astype(int), 0, mp.shape[1] - 1); yi = np.clip(np.round(p[:, 1]).astype(int), 0, mp.shape[0] - 1)
             width = 2.0 * float(np.median(dt[yi, xi])) / ppm
@@ -925,6 +949,11 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
             if width <= 0 or ln_full < P["RIDGE_MIN_ASPECT"] * width or ln_full < P["RIDGE_MIN_LEN_MM"]:
                 continue
             pg = p + np.array([x0, y0], np.float32)
+            # a region drawn round a thin line is fatter than the line: prefer the width measured across it
+            pr = np.median(sample_profiles(light_lab, pg, path_normals(pg), offs_px), axis=0)
+            mb = measure_bar(pr, offs_mm, 1.0 if centre[0] <= sur[0] else -1.0, 0)
+            if width <= P["DRAW_LINE_MAX_WIDTH_MM"] and mb is not None and 0.2 <= mb[0] < width:
+                width = mb[0]
             mid = pg[len(pg) // 2]
             marks.append({"kind": "ridge", "polarity": "dark" if centre[0] <= sur[0] else "light", "path": path_mm(pg),
                           "width_mm": r2(width), "length_mm": r1(ln_full), "rgb": rgb_of(centre), "surround_rgb": rgb_of(sur),
@@ -994,7 +1023,7 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
                     if ws.max() > P["SPOT_MAX_DIAM_MM"]: why = "too wide"
                     elif ws.max() / max(ws.min(), 0.125) > P["SPOT_MAX_ELONG"]: why = "elongated"
                     elif diam < P["SPOT_MIN_DIAM_MM"]: why = "too small"
-                    elif contrast < P["SPOT_MIN_DE"]: why = "weak"
+                    elif contrast < spot_min_de: why = "weak"
                     elif depths.min() < 0.35 * depths.max(): why = "open on one side"
                     elif contrast * math.sqrt(diam) < P["SPOT_MIN_DE_ROOT_MM"]: why = "weak for its size"
                     elif so < P["STANDOUT_MIN"]: why = "does not stand out"
@@ -1041,7 +1070,7 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
                     if width > P["RIDGE_MAX_WIDTH_MM"] or ln_mm < max(P["RIDGE_MIN_LEN_MM"], P["RIDGE_MIN_ASPECT"] * width):
                         continue
                     contrast = de(centre, sur)
-                    if contrast < P["RIDGE_MIN_DE"] or asym > 2.5:
+                    if contrast < ridge_min_de or asym > 2.5:
                         continue
                     xi = np.clip(np.round(p[:, 0]).astype(int), 0, w - 1); yi = np.clip(np.round(p[:, 1]).astype(int), 0, h - 1)
                     zval = float(np.median(resp[yi, xi] / bg[yi, xi]))
@@ -1139,7 +1168,106 @@ def find_marks(work_lab, den, maps, regions, rid, ppm, P, sheet_w_mm, sheet_h_mm
         m["salience"] = round(m["salience"], 4)
         m["rank"] = i + 1
     out = [{"id": f"m{i + 1}", **m} for i, m in enumerate(marks)]
-    return out
+    return out, grain
+
+
+# ----------------------------------------------------------------------------- drawing
+
+def find_drawing(den, maps, regions, marks, ppm, P, gain):
+    """Contour lines a draughtsman would pencil in before painting: the borders of the fine partition that are
+    distinct and not soft, as smooth open polylines, each tagged with the coarsest level it still divides
+    (1 = outline of a main mass), plus the thin dark lines among the marks. Kept apart from the paint marks."""
+    h, w = den.shape[:2]
+    l1, l2, l3 = maps[1], maps[2], maps[3]
+    b = np.zeros((h, w), bool)
+    b[:, :-1] |= l3[:, :-1] != l3[:, 1:]
+    b[:-1, :] |= l3[:-1, :] != l3[1:, :]
+    chains = link_chains(trace_skeleton(morphology.skeletonize(b)), P["LINK_GAP_MM"] * ppm, P["DRAW_LINK_DEG"])
+    min_len_px = P["DRAW_MIN_LEN_MM"] * ppm
+    paths = []
+    for c in chains:
+        if len(c) < 0.6 * min_len_px:
+            continue
+        p = smooth_path(resample_path(c, 1.0), P["DRAW_SMOOTH_MM"] * ppm)
+        if float(np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1])).sum()) >= min_len_px:
+            paths.append(p)
+    # thin dark lines already measured as marks: one pencil line each, and no double contour beside them
+    thin = np.zeros((h, w), np.uint8)
+    lines = []
+    min_de = P["DRAW_MIN_DE"] * min(1.0, max(0.5, gain))
+    for m in marks:
+        if (m["kind"] == "ridge" and m["polarity"] == "dark" and m["width_mm"] <= P["DRAW_LINE_MAX_WIDTH_MM"]
+                and m["length_mm"] >= P["DRAW_MIN_LEN_MM"] and m["contrast_de"] >= min_de and m["coherence"] >= 0.3):
+            pts = np.round(np.asarray(m["path"]) * ppm - 0.5).astype(np.int32).reshape(-1, 1, 2)
+            cv2.polylines(thin, [pts], False, 1, thickness=max(1, int(round((m["width_mm"] + 0.8) * ppm))))
+            lines.append({"path": m["path"], "source": "line", "level": 3, "contrast_de": m["contrast_de"],
+                          "softness_mm": 0.0, "length_mm": m["length_mm"], "mark": m["id"], "dark_side": None,
+                          "_c": m["contrast_de"], "_soft": 0.0, "_lvl": 0.8})
+    step_mm = P["PROFILE_STEP_MM"]
+    offs_mm = np.arange(-3.0, 3.0 + 1e-6, step_mm)
+    offs_px = (offs_mm * ppm).astype(np.float32)
+    i_a = np.nonzero((offs_mm >= -1.5) & (offs_mm <= -0.9))[0]
+    i_b = np.nonzero((offs_mm >= 0.9) & (offs_mm <= 1.5))[0]
+    i_c = np.nonzero(np.abs(offs_mm) <= 1.5)[0]
+    if paths:
+        allp = np.concatenate(paths); alln = np.concatenate([path_normals(p) for p in paths])
+        prof = sample_profiles(den, allp, alln, offs_px)
+        pos = 0
+        for p in paths:
+            n = len(p)
+            nr = alln[pos:pos + n]
+            pr = np.median(prof[pos:pos + n], axis=0); pos += n
+            xi = np.clip(np.round(p[:, 0]).astype(int), 0, w - 1); yi = np.clip(np.round(p[:, 1]).astype(int), 0, h - 1)
+            if float(thin[yi, xi].mean()) > 0.5:
+                continue
+            A = pr[i_a].mean(axis=0); B = pr[i_b].mean(axis=0)
+            contrast = float(np.linalg.norm(A - B))
+            if contrast < min_de:
+                continue
+            axis = (B - A) / max(contrast, 1e-6)
+            t = (pr[i_c] - A[None]) @ axis / contrast
+            soft = max(step_mm, float(((t > 0.1) & (t < 0.9)).sum()) * step_mm)
+            if soft > P["DRAW_MAX_SOFT_MM"]:
+                continue
+            # which levels does this line divide: labels two working pixels either side
+            xa = np.clip(np.round(p[:, 0] - 2 * nr[:, 0]).astype(int), 0, w - 1); ya = np.clip(np.round(p[:, 1] - 2 * nr[:, 1]).astype(int), 0, h - 1)
+            xb = np.clip(np.round(p[:, 0] + 2 * nr[:, 0]).astype(int), 0, w - 1); yb = np.clip(np.round(p[:, 1] + 2 * nr[:, 1]).astype(int), 0, h - 1)
+            level = 1 if float((l1[ya, xa] != l1[yb, xb]).mean()) > 0.5 else (2 if float((l2[ya, xa] != l2[yb, xb]).mean()) > 0.5 else 3)
+            ln_mm = float(np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1])).sum()) / ppm
+            ap = cv2.approxPolyDP(p.reshape(-1, 1, 2).astype(np.float32), P["DRAW_EPS_MM"] * ppm, False).reshape(-1, 2)
+            lines.append({"path": [[r2((x + 0.5) / ppm), r2((y + 0.5) / ppm)] for x, y in ap], "source": "contour", "level": level,
+                          "contrast_de": r1(contrast), "softness_mm": r2(soft), "length_mm": r1(ln_mm), "mark": None,
+                          "dark_side": "left" if A[0] < B[0] else "right",
+                          "_c": contrast, "_soft": soft, "_lvl": {1: 1.0, 2: 0.8, 3: 0.6}[level]})
+    # small closed forms (a pupil, a nostril, a hawse hole): their outline, unless the contours above already drew it
+    drawn = np.zeros((h, w), np.uint8)
+    for d in lines:
+        if d["source"] == "contour":
+            cv2.polylines(drawn, [np.round(np.asarray(d["path"]) * ppm - 0.5).astype(np.int32).reshape(-1, 1, 2)], False, 1,
+                          thickness=max(1, int(round(0.9 * ppm))))
+    by_id = {r["id"]: r for r in regions}
+    seen = set()
+    for m in marks:
+        if m.get("found_in") != "region" or m["polarity"] != "dark" or m["contrast_de"] < min_de or m["region"] in seen:
+            continue
+        seen.add(m["region"])
+        poly = by_id[m["region"]]["polygon"]
+        ring = resample_path(np.asarray(poly + poly[:1], np.float32) * ppm - 0.5, 1.0)
+        xi = np.clip(np.round(ring[:, 0]).astype(int), 0, w - 1); yi = np.clip(np.round(ring[:, 1]).astype(int), 0, h - 1)
+        if float(drawn[yi, xi].mean()) > 0.5:
+            continue
+        ln_mm = float(np.hypot(np.diff(ring[:, 0]), np.diff(ring[:, 1])).sum()) / ppm
+        lines.append({"path": poly + poly[:1], "source": "form", "level": 3, "contrast_de": m["contrast_de"],
+                      "softness_mm": 0.3, "length_mm": r1(ln_mm), "mark": m["id"], "dark_side": None,
+                      "_c": m["contrast_de"], "_soft": 0.3, "_lvl": 0.8})
+    g = min(1.0, max(0.5, gain))
+    for d in lines:
+        c = d.pop("_c") / g; soft = d.pop("_soft"); lv = d.pop("_lvl")
+        d["weight"] = r2(min(1.0, max(0.15, c / 40.0)) / (1.0 + 0.4 * soft))
+        d["salience"] = round(1.0 - math.exp(-c * math.sqrt(d["length_mm"] * 0.4) * lv / (1.0 + soft) / P["SAL_REF"]), 4)
+    lines.sort(key=lambda d: (-d["salience"], json.dumps(d["path"])))
+    lines = lines[:P["MAX_DRAWING"]]
+    return [{"id": f"d{i + 1}", "rank": i + 1, **d} for i, d in enumerate(lines)]
 
 
 # ----------------------------------------------------------------------------- renders and overlays
@@ -1216,6 +1344,16 @@ def write_overlays(out_dir, rgb, cat, max_w=2400):
                 cv2.polylines(im, [poly_px(m["path"], scale)], False, col, th if m["kind"] == "ridge" else 1, cv2.LINE_AA, shift=4)
         save(name, im)
 
+    # the drawing as pencil on paper, and over the original
+    for name, bgim, ink in (("drawing.jpg", None, None), ("drawing_over.jpg", (base * 0.6 + 255 * 0.4).astype(np.uint8), (200, 0, 30))):
+        im = np.empty_like(base); im[:] = (246, 243, 236)
+        if bgim is not None:
+            im = bgim
+        for d in sorted(cat.get("drawing", []), key=lambda d: d["weight"]):
+            gcol = int(round(215 - 170 * d["weight"]))
+            col = ink if ink else (gcol, gcol, gcol)
+            cv2.polylines(im, [poly_px(d["path"], scale)], False, col, 2 if d["level"] == 1 and d["source"] == "contour" else 1, cv2.LINE_AA, shift=4)
+        save(name, im)
     draw(cat["marks"], "marks_all.jpg")
     for kind in ("ridge", "spot", "edge"):
         draw([m for m in cat["marks"] if m["kind"] == kind], f"marks_{kind}.jpg")
@@ -1266,7 +1404,7 @@ def build(image_path: str, width_mm: float, cells_w: int | None, out_dir: str, o
         den = cv2.bilateralFilter(den, d, P["DENOISE_COLOR_DE"], P["DENOISE_SPACE_MM"] * ppm)
     log(f"  load+denoise {time.time() - t0:.1f}s  work {ww}x{wh} at {ppm:.2f} px/mm")
     t = time.time()
-    maps, parents = build_partitions(den, ppm, P)
+    maps, parents, gain, local_de = build_partitions(den, ppm, P)
     log(f"  partitions {time.time() - t:.1f}s  " + ", ".join(f"L{k}={int(maps[k].max()) + 1}" for k in (1, 2, 3)))
     t = time.time()
     regions, rid = describe_regions(maps, parents, work_lab, den, ppm, P)
@@ -1275,12 +1413,16 @@ def build(image_path: str, width_mm: float, cells_w: int | None, out_dir: str, o
     reserves, paper_rgb, paper_lab, has_paper, _ = find_reserves(den, maps, ppm, P)
     log(f"  reserves {time.time() - t:.1f}s  {len(reserves)}")
     t = time.time()
-    marks = find_marks(work_lab, den, maps, regions, rid, ppm, P, width_mm, height_mm)
+    marks, grain = find_marks(work_lab, den, maps, regions, rid, ppm, P, width_mm, height_mm)
     log(f"  marks {time.time() - t:.1f}s  {len(marks)}")
+    t = time.time()
+    drawing = find_drawing(den, maps, regions, marks, ppm, P, gain)
+    log(f"  drawing {time.time() - t:.1f}s  {len(drawing)}")
     cells_w = int(cells_w) if cells_w else int(round(width_mm / 0.26))
     cat = {
         "schema": SCHEMA,
-        "builder": {"version": VERSION, "params": P, "work_px_per_mm": round(ppm, 4)},
+        "builder": {"version": VERSION, "params": P, "work_px_per_mm": round(ppm, 4),
+                    "local_contrast_de": round(local_de, 2), "contrast_gain": round(gain, 3), "grain_sigma_l": round(grain, 2)},
         "source": {"path": str(image_path), "sha256": sha, "width_px": W, "height_px": H},
         "sheet": {"width_mm": round(width_mm, 3), "height_mm": round(height_mm, 3), "cells_w": cells_w,
                   "cells_h": int(round(cells_w * H / W)), "mm_per_px": round(mm_per_px, 6)},
@@ -1292,8 +1434,11 @@ def build(image_path: str, width_mm: float, cells_w: int | None, out_dir: str, o
                       for k in ("ridge", "spot", "edge") for p in ("dark", "light") if not (k == "edge" and p == "light")},
             "marks_found_in": {k: sum(1 for m in marks if m.get("found_in") == k) for k in ("L", "a", "b", "region", "edge")},
         },
-        "regions": regions, "reserves": reserves, "marks": marks,
+        "regions": regions, "reserves": reserves, "marks": marks, "drawing": drawing,
     }
+    cat["counts"]["drawing"] = {str(k): sum(1 for d in drawing if d["source"] == "contour" and d["level"] == k) for k in (1, 2, 3)}
+    for k in ("line", "form"):
+        cat["counts"]["drawing"][k] = sum(1 for d in drawing if d["source"] == k)
     t = time.time()
     for level in (1, 2, 3):
         img = render_flat(level, regions, reserves, maps, W, H, mm_per_px, paper_rgb, P)

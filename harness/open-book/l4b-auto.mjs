@@ -11,6 +11,7 @@
 //                wash plan from the flats stands in and the receipt says so.
 // --catalogue    a folder holding catalogue.json and flat_1..3.png, already built. Without it build.py runs.
 // --marks 0      the ablation: source-fed washes alone.
+// --rounds 0     the ablation: no proof and no correction (open loop).
 // Every simulator call takes the shared GPU lane itself when L4B_GPU_LOCK names the lock file.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,12 +26,16 @@ import { segEnvFor, segPythonFor } from '../run.mjs';
 import { scanOptions } from '../../src/planner/config/option-ledger.mjs';
 import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
-import { marksEdit, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
+import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
+import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
+import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, t, i, all) => (t.startsWith('--') ? [...a, [t.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '1']] : a), []));
 if (!args.subject || !args.out) { console.error('usage: l4b-auto.mjs --subject ID --out DIR [--cells full|half] [--marks 1|0] [--auto N] [--catalogue DIR]'); process.exit(2); }
+if (args.control && !args.auto) { const c = JSON.parse(fs.readFileSync(path.join(path.resolve(args.control), 'receipt.json'), 'utf8')); args.auto = String(c.plannedStrokes ?? c.planned?.strokes ?? c.strokes?.planned ?? ''); if (!(Number(args.auto) > 0)) throw Error('--control: no planned stroke count in its receipt.json; give --auto N'); }
+const rounds = args.rounds != null ? Number(args.rounds) : CORRECT_SETTINGS.rounds;
 const out = path.resolve(args.out), withMarks = (args.marks ?? '1') !== '0', half = args.cells === 'half';
 if (fs.existsSync(path.join(out, 'plate'))) { console.error(`${out}/plate exists: runs never overwrite a folder`); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
@@ -55,17 +60,20 @@ if (withMarks && !catalogue) throw Error(`missing ${catalogueFile}`);
 // Reserves: the original's paper lights are left white in every flat, so the wash planner keeps them as bare paper.
 let reserved = null;
 if (withMarks && (args.reserves ?? '1') !== '0') {
-  const keepMm2 = RESERVE_SETTINGS.leastMm2, polys = (catalogue.reserves ?? []).filter(r => (r.kind ?? 'paper') === 'paper' && (r.area_mm2 ?? 0) >= keepMm2 && r.polygon?.length >= 3);
+  // a "paper" shape as light as the sheet stays bare paper (white in every flat); one a little under it is a pale
+  // wash in the original and takes its own colour
+  const paperL = catalogue.paper?.lab?.[0] ?? 100, all = (catalogue.reserves ?? []).filter(r => (r.kind ?? 'paper') === 'paper' && (r.area_mm2 ?? 0) >= RESERVE_SETTINGS.leastMm2 && r.polygon?.length >= 3);
+  const bare = r => (r.mean_lab?.[0] ?? 100) >= paperL - RESERVE_SETTINGS.paperWithinL, polys = all;
   if (polys.length) {
     const dir = path.join(out, 'flats'); fs.mkdirSync(dir, { recursive: true });
     flats = await Promise.all(flats.map(async (f, i) => {
       const meta = await sharp(f).metadata(), k = meta.width / spec.sheet.widthMm, d = P => 'M' + P.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join('L') + 'Z';
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}"><path fill="#fff" fill-rule="evenodd" d="${polys.map(r => [r.polygon, ...(r.holes ?? [])].map(d).join('')).join('')}"/></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}">${polys.map(r => `<path fill="${bare(r) ? '#fff' : `rgb(${r.mean_rgb.join(',')})`}" fill-rule="evenodd" d="${[r.polygon, ...(r.holes ?? [])].map(d).join('')}"/>`).join('')}</svg>`;
       const to = path.join(dir, `flat_${i + 1}.png`);
       await sharp(f).composite([{ input: Buffer.from(svg) }]).png().toFile(to);
       return to;
     }));
-    reserved = { polygons: polys.length, areaMm2: Math.round(polys.reduce((a, r) => a + r.area_mm2, 0)), leastMm2: keepMm2 };
+    reserved = { barePaper: polys.filter(bare).length, barePaperMm2: Math.round(polys.filter(bare).reduce((a, r) => a + r.area_mm2, 0)), tintedPale: polys.filter(r => !bare(r)).length, tintedPaleMm2: Math.round(polys.filter(r => !bare(r)).reduce((a, r) => a + r.area_mm2, 0)) };
   }
 }
 
@@ -94,10 +102,17 @@ const record = { format: 'l4b-auto receipt 1', subject: spec.id, build: { commit
   author: 'none (code planner, open book)', sheet: { widthMm: spec.sheet.widthMm, cells: spec.sheet.cells, proof: half },
   inputs: { source: spec.source.abs, sourceSha256: sha(spec.source.abs), flats: flats.map(f => ({ file: f, sha256: sha(f) })), catalogue: catalogue ? { file: catalogueFile, sha256: sha(catalogueFile), regions: catalogue.regions?.length ?? 0, reserves: catalogue.reserves?.length ?? 0, marks: catalogue.marks?.length ?? 0 } : null,
     drawing: spec.drawing.files.map(f => ({ file: f.abs, sha256: f.sha256 ?? null })) },
-  settings: withMarks ? { marks: MARK_SETTINGS, reserves: RESERVE_SETTINGS } : null, reserves: reserved, steps: [] };
+  settings: withMarks ? { marks: MARK_SETTINGS, reserves: RESERVE_SETTINGS, correction: { ...CORRECT_SETTINGS, rounds } } : null, reserves: reserved, steps: [] };
 const keep = () => fs.writeFileSync(path.join(out, 'receipt.json'), JSON.stringify(record, null, 1) + '\n');
 
-let edit = null, editFile = null, washStrokes = null, written = null;
+let editFile = null, washStrokes = null;
+const plate = path.join(out, 'plate');
+const paint = (dir, edit, log, step) => {
+  const c = buildCommand(spec, { mode: 'paint', out: dir, known, dirty: code.dirty, segEnv: env, edit: edit ? { file: edit } : null });
+  const r = run(c, path.join(out, log));
+  record.steps.push({ step, ...r }); keep();
+  if (r.exit !== 0) throw Error(`${step} failed (exit ${r.exit}); see ${out}/${log}`);
+};
 if (withMarks) {
   say('planning the washes');
   const planDir = path.join(out, 'plan');
@@ -108,22 +123,33 @@ if (withMarks) {
   washStrokes = strokesOf(planDir);
   const autoStrokes = args.auto ? Number(args.auto) : washStrokes;
   const budget = { controlAutoPlanned: autoStrokes, from: args.auto ? '--auto' : 'the wash plan made from the flats (no control count given)', maxPaintStrokes: 2 * autoStrokes };
-  const listing = read(planDir, 'plan-to-edit.json');
-  written = marksEdit({ catalogue, listing, washStrokes, budget, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / spec.sheet.cells } });
-  edit = written.edit; editFile = path.join(out, 'edit.json');
-  fs.writeFileSync(editFile, JSON.stringify(edit));
-  record.budget = budget; record.planned = written.counts;
-  record.script = { file: editFile, rawBytes: fs.statSync(editFile).size, gzipBytes: zlib.gzipSync(fs.readFileSync(editFile)).length };
-  say(`marks: ${JSON.stringify(written.counts)}`);
+  const listing = read(planDir, 'plan-to-edit.json'), sheet = { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / spec.sheet.cells };
+  const colourAt = await originalReader(path.join(planDir, 'source.jpg'), spec.sheet.widthMm), drawn = drawingMarks(catalogue, colourAt);
+  const write = (name, corrections) => {
+    const made = marksEdit({ catalogue, listing, washStrokes, budget, sheet, corrections, colourAt }), file = path.join(out, name);
+    checkPlanEdit(made.edit, listing);   // faults stop here, before the GPU lane is taken
+    fs.writeFileSync(file, JSON.stringify(made.edit));
+    return { file, counts: made.counts, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
+  };
+  let made = write('edit-proof.json', null);
+  record.budget = budget;
+  say(`marks: ${JSON.stringify(made.counts)}`);
+  if (rounds > 0) {
+    // the fixed correction round: paint a proof, measure it against the original, correct the plan once
+    record.proof = { planned: made.counts, script: made.script };
+    say('painting the proof');
+    paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof');
+    const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, marks: [...(catalogue.marks ?? []), ...drawn], sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
+    record.correction = { ...corrections.record, washes: corrections.washes };
+    say(`correction: ${JSON.stringify(corrections.record)}`);
+    made = write('edit.json', corrections);
+  }
+  editFile = made.file; record.planned = made.counts; record.script = made.script;
   keep();
 }
 say('painting');
-const plate = path.join(out, 'plate');
-const c = buildCommand(spec, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, edit: editFile ? { file: editFile } : null });
-const r = run(c, path.join(out, 'paint.log'));
-record.steps.push({ step: 'paint', ...r });
+paint(plate, editFile, 'paint.log', 'paint');
 record.seconds = Math.round((Date.now() - t0) / 1000);
-if (r.exit !== 0) { keep(); throw Error(`painting failed (exit ${r.exit}); see ${out}/paint.log`); }
 const compiled = strokesOf(plate), stats = read(plate, 'stroke-stats.json').counts;
 const lines = ['drawing-laid.json', 'drawing-laid-closing.json'].filter(f => fs.existsSync(path.join(plate, f))).reduce((s, f) => s + read(plate, f).laid, 0);
 record.painted = { compiledStrokes: compiled, paint: stats.paint, water: stats.water, pen: stats.pen, drawingLines: lines };

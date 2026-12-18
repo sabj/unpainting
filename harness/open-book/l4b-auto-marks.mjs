@@ -17,12 +17,16 @@ export const MARK_SETTINGS = Object.freeze({
   groupSurroundDE: 10, groupColourDE: 8, // marks share a passage (one mix) when their colour and ground are this close
   spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
   edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
+  drawInsideMm: 0.8,                  // a contour takes its colour this far inside its dark side
   edgeDarken: 0.85,                   // in the dark side's colour, a little deeper (a share of its RGB)
+  textureSalience: 0.12,              // marks under this salience are the original's broken texture
+  textureShare: 0.25,                 // and take at most this share of the painted strokes
+  regionMarkMostMm: 1.5,              // a mark that restates a fine region is kept only when thinner than this (the wash lays the rest)
   sessions: [[4.0, 'broad'], [1.6, 'medium'], [0, 'fine']], // largest first; each a sitting, dried before the next
 });
 
 /** Paper lights smaller than this (mm2) are left to the washes: the wash planner works on 0.75 mm cells. */
-export const RESERVE_SETTINGS = Object.freeze({ leastMm2: 3 });
+export const RESERVE_SETTINGS = Object.freeze({ leastMm2: 3, paperWithinL: 1.5 });
 
 const lab = ([r, g, b]) => {
   const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -71,7 +75,7 @@ export function strokesOf(mark, sheet, S = MARK_SETTINGS) {
   if (mark.kind === 'spot' || !mark.path || mark.path.length < 2 || lengthOf(mark.path) < S.leastStrokeMm) {
     // a touch: the brush set down and drawn its own width at most, along the mark's lean when it has one
     const c = mark.center ?? mark.path[Math.floor(mark.path.length / 2)], len = Math.max(S.leastStrokeMm, Math.min(mark.length_mm ?? 0, 2 * mark.width_mm)) / 2;
-    const a = mark.path?.length >= 2 ? Math.atan2(mark.path.at(-1)[1] - mark.path[0][1], mark.path.at(-1)[0] - mark.path[0][0]) : ((mark.id ?? 0) * 2.399963) % Math.PI;
+    const a = mark.path?.length >= 2 ? Math.atan2(mark.path.at(-1)[1] - mark.path[0][1], mark.path.at(-1)[0] - mark.path[0][0]) : ((c[0] * 7.31 + c[1] * 3.17) * 2.399963) % Math.PI;
     const p0 = inSheet([c[0] - Math.cos(a) * len, c[1] - Math.sin(a) * len]), p1 = inSheet([c[0] + Math.cos(a) * len, c[1] + Math.sin(a) * len]);
     return [{ brush, points: [[r2(p0[0]), r2(p0[1]), r2(pressure)], [r2(p1[0]), r2(p1[1]), r2(pressure * 0.8)]] }];
   }
@@ -82,18 +86,40 @@ export function strokesOf(mark, sheet, S = MARK_SETTINGS) {
  * The plan edit that adds the mark layer. `listing` is the wash plan's plan-to-edit.json; `budget.maxPaintStrokes` caps
  * wash strokes plus mark strokes. Returns {edit, counts}.
  */
-export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, settings = MARK_SETTINGS }) {
+/**
+ * The catalogue's drawing (contours of its regions, lines) as edge marks: each takes the original's colour just inside
+ * its dark side. `colourAt(x, y)` reads the original in sheet mm. Items that restate a catalogued mark are left to it.
+ */
+export function drawingMarks(catalogue, colourAt, S = MARK_SETTINGS) {
+  const out = [];
+  for (const d of catalogue.drawing ?? []) {
+    if (d.mark || !d.dark_side || !(d.path?.length >= 2) || (d.contrast_de ?? 0) < S.leastContrast) continue;
+    const sgn = d.dark_side === 'right' ? -1 : 1, P = d.path, cols = [], lights = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+      cols.push(colourAt(P[i][0] + sgn * dy / l * S.drawInsideMm, P[i][1] - sgn * dx / l * S.drawInsideMm));
+      lights.push(colourAt(P[i][0] - sgn * dy / l * S.drawInsideMm, P[i][1] + sgn * dx / l * S.drawInsideMm));
+    }
+    const med = list => [0, 1, 2].map(c => list.map(v => v[c]).sort((x, y) => x - y)[list.length >> 1]);
+    out.push({ id: d.id, kind: 'edge', polarity: 'dark', path: P, width_mm: d.softness_mm ?? 0.5, length_mm: d.length_mm, rgb: med(cols), surround_rgb: med(lights), contrast_de: d.contrast_de, dark_side: d.dark_side, salience: d.salience ?? 0, drawing: d.source ?? true });
+  }
+  return out;
+}
+
+export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null }) {
   const S = settings, room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
   if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
   const SS = { ...S, kitMm: kit };
-  const usable = (catalogue.marks ?? []).filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
+  const usable = [...(catalogue.marks ?? []), ...(colourAt ? drawingMarks(catalogue, colourAt, S) : [])].filter(m => m.polarity === 'dark' && !(m.found_in === 'region' && m.width_mm > S.regionMarkMostMm) && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
     .sort((a, b) => (b.salience ?? 0) - (a.salience ?? 0));
-  const taken = []; let spent = 0;
+  const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
-    const m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
+    let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
+    const aim = corrections?.markAim?.get(m0.id); if (aim) m = { ...m, rgb: aim };
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
+    if ((m.salience ?? 0) < S.textureSalience) { if (texture + strokes.length > S.textureShare * (washStrokes + spent + strokes.length)) continue; texture += strokes.length; }
     spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.surround_rgb ?? m.rgb) });
   }
   // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
@@ -111,10 +137,10 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
     return { sitting, L, n, own: { id: '', kind: 'strokes', stage: L < 38 ? 5 : 4, what: `${S.sessions[sitting][1]} marks on the original's ridges, edges and spots`, colour, brushMm: widest, strokes: list.flatMap(t => t.strokes) } };
   }).sort((a, b) => a.sitting - b.sitting || b.L - a.L);
   passages.forEach((p, i) => { p.own.id = `mk${i + 1}`; });
-  const edit = { format: 'plan-edit 1', of: listing.of, patch: passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` })) };
+  const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(corrections?.washes ?? []).map(c => ({ wash: c.wash, strength: c.strength })), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
   const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
-  const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, scatterShare: 0, plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
-    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge'].map(k => [k, taken.filter(t => (t.m.dark_side ? 'edge' : t.m.kind) === k).length])), passages: passages.length, byBrush,
+  const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
+    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing'].map(k => [k, taken.filter(t => (t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), passages: passages.length, byBrush,
     leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
   return { edit, counts };
 }
