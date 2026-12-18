@@ -14,8 +14,9 @@ export const MARK_SETTINGS = Object.freeze({
   taper: 0.55,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
+  gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
   washShareMost: 0.72,                // the washes take at most this share of the stroke budget
-  mixesPerSitting: 16,                // colours mixed in one sitting of marks
+  mixesPerSitting: 24,                // colours mixed in one sitting of marks
   spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
   edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
   contours: false,                    // region contours written as strokes read as wire outlines; off
@@ -143,7 +144,7 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
   const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
-  const missing = (corrections?.missing ?? []).filter(m => { const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });
+  const missing = (corrections?.missing ?? []).filter(m => { if ((m.err_l ?? 0) >= S.gapErrL) return true; const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });   // a bare gap is closed wherever it lies
   const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
     .sort((a, b) => (a.found_in === 'proof') - (b.found_in === 'proof') || (b.salience ?? 0) - (a.salience ?? 0));   // the marks of the proof stay; what it lacked takes the room left
   const taken = []; let spent = 0, texture = 0;

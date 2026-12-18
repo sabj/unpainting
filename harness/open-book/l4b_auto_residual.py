@@ -11,7 +11,7 @@ import argparse, json, math
 import numpy as np, cv2
 from skimage import morphology
 
-P = dict(SMOOTH_MM=0.3, LEAST_ERR_L=6.0, GRAIN_K=1.6, GRAIN_SIGMA_MM=5.0, LEAST_AREA_MM2=0.5, MOST_WIDTH_MM=8.0, LEAST_WIDTH_MM=0.3, SIMPLIFY_MM=0.15, SPOT_LEAST_ERR_L=9.0)
+P = dict(SMOOTH_MM=0.3, LEAST_ERR_L=8.0, GRAIN_K=2.2, GRAIN_SIGMA_MM=5.0, LEAST_AREA_MM2=0.5, MOST_WIDTH_MM=8.0, LEAST_WIDTH_MM=0.3, SIMPLIFY_MM=0.15, SPOT_LEAST_ERR_L=15.0, SPOT_LEAST_WIDTH_MM=1.0, RIDGE_LEAST_LEN_MM=2.0)
 
 
 def trace(skel):
@@ -76,7 +76,8 @@ def main():
         length = float(np.hypot(np.diff(pa[:, 0]), np.diff(pa[:, 1])).sum()) * mm
         e = float(np.median(fine[pa[:, 0], pa[:, 1]])); full = float(np.median(err[pa[:, 0], pa[:, 1]]))
         spot = length < max(1.5 * width, 1.2)
-        if spot and (e < P['SPOT_LEAST_ERR_L'] or width < 0.45 or whole[int(comp[pa[0, 0], pa[0, 1]])] > 2 * max(1.5 * width, 1.2)): continue
+        if not spot and length < P['RIDGE_LEAST_LEN_MM']: continue
+        if spot and (e < P['SPOT_LEAST_ERR_L'] or width < P['SPOT_LEAST_WIDTH_MM'] or whole[int(comp[pa[0, 0], pa[0, 1]])] > 2 * max(1.5 * width, 1.2)): continue
         c = np.median(osm[pa[:, 0], pa[:, 1]], 0); under = np.median(psm[pa[:, 0], pa[:, 1]], 0)
         m = dict(kind='spot' if spot else 'ridge', polarity='dark', width_mm=round(width, 2), length_mm=round(length, 2), rgb=[int(v) for v in c[::-1]],
                  surround_rgb=[int(v) for v in under[::-1]], contrast_de=round(e, 1), err_l=round(max(e, full), 1), found_in='proof', _s=e * math.sqrt(max(length, width) * width))

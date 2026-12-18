@@ -52,9 +52,12 @@ if (!args.catalogue) {
   say('reading the original (catalogue)');
   execFileSync(python, [path.join(ROOT, 'harness/open-book/catalogue/build.py'), '--subject', spec.id, '--out', catDir], { cwd: ROOT, stdio: 'inherit' });
 }
-// The studies: the original smoothed at three scales (default), or the catalogue's flat-filled regions (--studies flat).
+// The studies: the catalogue's broad flat regions with the original smoothed at two finer scales (default), or the
+// catalogue's three flats (--studies flat).
 const softStudies = (args.studies ?? 'soft') !== 'flat';
-let flats = [1, 2, 3].map(i => path.join(softStudies ? path.join(out, 'studies') : catDir, `flat_${i}.png`));
+// the broad study is the catalogue's flat-filled regions: it gives the planner separate shapes on a sheet whose
+// passages melt into one another, where a smoothed study gives it one sheet-wide wet wash
+let flats = [1, 2, 3].map(i => path.join(softStudies && i > 1 ? path.join(out, 'studies') : catDir, `flat_${i}.png`));
 if (softStudies) execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_studies.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--out', path.join(out, 'studies')], { cwd: ROOT, stdio: 'inherit' });
 for (const f of flats) if (!fs.existsSync(f)) throw Error(`missing ${f}`);
 const catalogueFile = path.join(catDir, 'catalogue.json');

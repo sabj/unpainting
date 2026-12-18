@@ -10,7 +10,7 @@ export const CORRECT_SETTINGS = Object.freeze({
   rounds: 1,
   washLeastMm2: 12,        // washes smaller than this keep their strength
   washDeadbandDE: 2, washMostL: 25, washMostAB: 18,      // value errors under this (L*) are left
-  washGain: 0.8,           // share of the measured density error corrected
+  washGain: 0.6,           // share of the measured density error corrected
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
   markGain: 0.8,           // share of a mark's value error added to its aim
