@@ -137,3 +137,16 @@ test('sessionBrief includes factual real-size/scale calibration and documents L4
     assert.equal(withoutLevel(tiled.text), withoutLevel(l1.text));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the open-book brief uses the original for fidelity and Auto for complexity', () => {
+  const session = { steps: 1000, reverts: 20, wallMinutes: 60, autoBudget: {
+    autoUnit: { look: 217 }, autoStrokes: 243, autoWashes: 27, maxStrokes: 260, maxGzipBytes: 9012,
+  } };
+  const render = openBook => levelBlock({ level: openBook ? 'L4b' : 'L4', pictures: [], session: { ...session, openBook } });
+  const text = render(true);
+  assert.match(text, /inputs\/source.png. as the sole target/);
+  assert.match(text, /at most 260 strokes/);
+  assert.match(text, /at most 9012 gzipped bytes/);
+  assert.match(text, /rendering unit 217/);
+  assert.doesNotMatch(render(false), /sole target|OPEN-BOOK OPTIMIZATION|9012 gzipped/);
+});
