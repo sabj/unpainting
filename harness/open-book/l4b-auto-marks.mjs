@@ -106,12 +106,25 @@ export function drawingMarks(catalogue, colourAt, S = MARK_SETTINGS) {
   return out;
 }
 
+/** Points every `step` mm along a mark (its path, or its centre). */
+const along = (m, step = 0.5) => {
+  if (!(m.path?.length >= 2)) return [m.center ?? m.path?.[0] ?? [0, 0]];
+  const out = [];
+  for (let i = 1; i < m.path.length; i++) { const [ax, ay] = m.path[i - 1], [bx, by] = m.path[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step)); for (let k = 0; k < n; k++) out.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); }
+  out.push(m.path.at(-1)); return out;
+};
+
 export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null }) {
   const S = settings, room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
   if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
   const SS = { ...S, kitMm: kit };
-  const usable = [...(catalogue.marks ?? []), ...(colourAt ? drawingMarks(catalogue, colourAt, S) : [])].filter(m => m.polarity === 'dark' && !(m.found_in === 'region' && m.width_mm > S.regionMarkMostMm) && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
+  const own = [...(catalogue.marks ?? []), ...(colourAt ? drawingMarks(catalogue, colourAt, S) : [])];
+  // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
+  const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
+  for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
+  const missing = (corrections?.missing ?? []).filter(m => { const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });
+  const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && !(m.found_in === 'region' && m.width_mm > S.regionMarkMostMm) && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
     .sort((a, b) => (b.salience ?? 0) - (a.salience ?? 0));
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
@@ -140,7 +153,7 @@ export function marksEdit({ catalogue, listing, washStrokes, budget, sheet, sett
   const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(corrections?.washes ?? []).map(c => ({ wash: c.wash, strength: c.strength })), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
   const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
   const counts = { washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
-    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing'].map(k => [k, taken.filter(t => (t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), passages: passages.length, byBrush,
+    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, passages: passages.length, byBrush,
     leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
   return { edit, counts };
 }

@@ -140,6 +140,12 @@ if (withMarks) {
     say('painting the proof');
     paint(path.join(out, 'proof'), made.file, 'proof.log', 'proof');
     const corrections = await correctionsFrom({ plate: path.join(out, 'proof'), planDir, catalogue, marks: [...(catalogue.marks ?? []), ...drawn], sheet, paperL: catalogue.paper?.lab?.[0] ?? 90 });
+    // forms the proof still lacks, found by comparing it with the original
+    const missingFile = path.join(out, 'missing.json');
+    const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(out, 'proof', 'painting.png'), '--original', path.join(planDir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
+    if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
+    corrections.missing = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks;
+    corrections.record.missingForms = JSON.parse(found.stdout.trim().split('\n').at(-1));
     record.correction = { ...corrections.record, washes: corrections.washes };
     say(`correction: ${JSON.stringify(corrections.record)}`);
     made = write('edit.json', corrections);
