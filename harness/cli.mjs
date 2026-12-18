@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { openBookBudget, capPlan, finalUsage } from './l4b-budget.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, USAGE } from './args.mjs';
@@ -540,6 +541,10 @@ async function sessionRun(r) {
     }
     for (const k of ['seconds', 'tokens', 'tokensIn', 'tokensOut', 'tokenSplit', 'costUSD', 'level', 'tryNumber', 'budget']) record.author[k] = earlier.author[k] ?? null;
     record.author.prepared = earlier.author.prepared ?? null;
+    if (earlier.author.level === 'L4b') {
+      const prepared = readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) });
+      record.author.openBookBudget = openBookBudget(prepared);
+    }
     // the same water-step guard as its session's own paintings, from the prepared folder that session started from
     if (record.author.prepared?.from) guardFrom(r, record.author.prepared.from, readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) }).record.unit);
     else throw new Error(`--from: ${record.author.from} names no prepared folder, so the water-step guard has no ceiling; nothing is painted`);
@@ -575,29 +580,7 @@ async function sessionRun(r) {
       // Open-book mode (L4b): compute Auto 0.6's real complexity budget (strokes, washes, gzipped plan bytes) for rate-distortion cap
       let autoBudget = null;
       if (terms.openBook) {
-        let autoStrokes = Number(prepared.record.plan?.strokes) || null;
-        let autoWashes = Number(prepared.record.plan?.washes) || null;
-        let autoGzipBytes = null;
-        try {
-          const rawPlan = fs.readFileSync(path.join(preparedFolder, 'plan/plan-to-edit.json'));
-          const parsedPlan = JSON.parse(rawPlan.toString('utf8'));
-          if (!autoWashes) autoWashes = (parsedPlan.washes ?? []).length || null;
-          autoGzipBytes = zlib.gzipSync(rawPlan).length;
-        } catch {}
-        if (!autoStrokes) {
-          try {
-            const vp = JSON.parse(fs.readFileSync(path.join(preparedFolder, 'plan/value-plan.json'), 'utf8'));
-            autoStrokes = (vp.passes ?? []).reduce((a, p) => a + (p.strokes?.length ?? 0), 0) || null;
-          } catch {}
-        }
-        const unitLook = typeof prepared.record.unit === 'object' ? (prepared.record.unit?.look ?? null) : (prepared.record.unit ?? null);
-        autoBudget = {
-          autoStrokes: autoStrokes ?? 1500,
-          autoWashes: autoWashes ?? 60,
-          autoUnit: unitLook,
-          maxStrokes: autoStrokes ?? 1500,
-          maxGzipBytes: Math.max(8192, Math.round((autoGzipBytes ?? 16384) * 1.5)),
-        };
+        autoBudget = openBookBudget(prepared);
         record.author.openBookBudget = autoBudget;
         const book = path.join(cwd, 'open-book');
         fs.mkdirSync(book);
@@ -641,16 +624,13 @@ async function sessionRun(r) {
       const checkWithBudget = autoBudget
         ? raw => {
             const gz = zlib.gzipSync(Buffer.from(JSON.stringify(raw))).length;
-            if (gz > autoBudget.maxGzipBytes) throw new Error(`L4b complexity cap: script.json gzipped size is ${gz} bytes (Auto 0.6 budget is at most ${autoBudget.maxGzipBytes} bytes)`);
+            if (gz > autoBudget.maxGzipBytes) throw new Error(`L4b complexity cap: script.json gzipped size is ${gz} bytes (separate size limit ${autoBudget.maxGzipBytes} bytes)`);
             return check(raw);
           }
         : check;
       const compileWithBudget = async (choice, script, n, edit) => {
         const res = await compileChoice(r, choice, script, path.join(dir, 'plans', String(n)), edit);
-        if (autoBudget && res?.ok && Number(res.summary?.strokes) > autoBudget.maxStrokes) {
-          return { ok: false, error: `L4b complexity cap: compiled plan has ${res.summary.strokes} strokes (Auto 0.6 budget is at most ${autoBudget.maxStrokes} strokes)` };
-        }
-        return res;
+        return capPlan(res, autoBudget);
       };
       const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
         see: async ({ region }) => {
@@ -802,6 +782,12 @@ async function sessionRun(r) {
   record.author.session = session; record.author.label = authorLabel(record.author);
   if (fin.failure) throw new Error(fin.failure);
   await paintChoice(r, fin);
+  const budgetUsed = record.author.openBookBudget;
+  if (budgetUsed && !record.failure && req.mode === 'paint') {
+    const usage = finalUsage(record.plate, budgetUsed);
+    record.author.openBookUsage = usage;
+    if (!usage.ok) record.failure = `L4b final exceeds ${budgetUsed.maxStrokes} strokes (${usage.compiled} compiled, ${usage.paint} painted)`;
+  }
   // a session that handed in is never thrown away: a final that was not painted leaves it kept, and says how to paint it
   if (record.failure && record.guardStop) record.failure = `the final was stopped: ${record.failure}`;
   else if (record.failure) { record.finalNotPainted = true; record.failure = `the final was not painted: ${record.failure}; ${keptNote({ subject: spec.variant ? `${spec.id}:${spec.variant}` : spec.id, author: author.key, keptRun: record.author.from ?? record.out })}`; }

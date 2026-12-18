@@ -24,7 +24,7 @@ test('L4b brief enables full pixel access, drops eyes-only disqualification, and
       reverts: 20,
       showCost: 0.05,
       openBook: true,
-      autoBudget: { autoStrokes: 8080, autoWashes: 770, autoUnit: { look: 4992, plan: 17194 }, maxStrokes: 8080, maxGzipBytes: 24576 },
+      autoBudget: { autoStrokes: 8080, autoWashes: 770, autoUnit: { look: 4992, plan: 17194 }, maxStrokes: 16160, maxGzipBytes: 24576 },
     },
   });
   assert.match(txt, /OPEN-BOOK OPTIMIZATION MODE \(Level L4b\)/);
@@ -34,7 +34,7 @@ test('L4b brief enables full pixel access, drops eyes-only disqualification, and
   assert.match(txt, /Elo/);
   assert.match(txt, /do not tile the sheet/);
   assert.match(txt, /Auto supplies a comparison and a budget/);
-  assert.match(txt, /at most 8080 strokes/);
+  assert.match(txt, /at most 16160 strokes/);
   assert.match(txt, /rendering unit 4992/);
   assert.match(txt, /at most 24576 gzipped bytes/);
   assert.doesNotMatch(txt, /\[object Object\]/);
