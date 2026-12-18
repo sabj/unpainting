@@ -25,6 +25,45 @@ import {silhouette} from '../../planner/washes/outline.mjs';
 import {selectedDrawing, drawingWant} from '../../planner/drawing/drawing-file.mjs';
 import {fillSheetBase} from '../../planner/washes/sheet-tone.mjs';
 
+export function createFilmShooter(ctx, { frameFormat: FRAME_FORMAT, writeFrame, markTape: MARKTAPE, frames: FRAMES }) {
+  const { FRAME_POLICY, NATIVE_PAINT_MODE, picture, framer, drainFrames } = ctx;
+  const SNAPS = [];
+  let drainedFramer = null;
+  // A layer edit ends optical capture. Record all pending wash frames before synchronous ink.
+  const drainBeforeSync = async () => {
+    if (!ctx.FRAMER || drainedFramer === ctx.FRAMER) return;
+    await drainFrames();
+    drainedFramer = ctx.FRAMER;
+  };
+  const snap = extra => { if(!FRAME_POLICY.all || NATIVE_PAINT_MODE.mode==='fast')return; const F = framer(); if (F) drainedFramer = null; SNAPS.push(F ? { id: F.capture(), stage: { ...ctx.STAGE, ...extra } } : { buf: picture(), stage: { ...ctx.STAGE, ...extra } }); };
+  const shoot = async () => {
+    if (ctx.RESUMING) return; // a fresh process taking over a saved painting: its frames are already on disk
+    if (!FRAME_POLICY.keep(ctx.STAGE)) return;
+    // Fast mode: a film keeps every frame asked for, the ones inside a pass too; keeping all frames without a film keeps
+    // completed paint boundaries only (every fourth pass and every dried value band); all other stages survive.
+    // (and whatever the checkpoint policy keeps: keeping every frame never keeps fewer)
+    const stageKey=JSON.stringify(ctx.STAGE);
+    if(NATIVE_PAINT_MODE.mode==='fast' && !fastKeepsFrame(ctx.STAGE, FRAME_POLICY, ctx.LAST_FRAME_STAGE===stageKey))return;
+    ctx.LAST_FRAME_STAGE=stageKey;
+    // a marker in the tape at every frame, so a replay can render at exactly the points the painter did
+    if (MARKTAPE) MARKTAPE.push({ k: 'm', i: ctx.frame });
+    for (const s of SNAPS.splice(0)) {
+      const name = frameName(ctx.frame, FRAME_FORMAT);
+      if (s.id !== undefined) { drainedFramer = null; ctx.FRAMER.name(s.id, name); }
+      else { await drainBeforeSync(); await writeFrame(s.buf, name); }
+      FRAMES.push({ src: name, ...s.stage });
+      ctx.frame++;
+    }
+    const name = frameName(ctx.frame, FRAME_FORMAT);
+    const F = framer();
+    if (F) { drainedFramer = null; await F.ready?.();F.name(F.capture(),name,F.optical&&ctx.RECORDING.onFilm&&ctx.NATIVE_FILM_CAPTURE?{operation:'film',stage:{...ctx.STAGE},marks:{...ctx.NATIVE_MARK_COUNTS}}:undefined);if(!F.optical)ctx.NATIVE_FILM_CAPTURE?.(); }
+    else { await drainBeforeSync(); const rgb = picture(); await writeFrame(rgb, name); ctx.NATIVE_FILM_CAPTURE?.(rgb); }
+    FRAMES.push({ src: name, ...ctx.STAGE });
+    ctx.frame++;
+  };
+  return { snap, shoot };
+}
+
 export async function penPlan(ctx) {
 if (ctx.opt('gpu','on') !== 'off' && ctx.GPU_INFO?.backend !== 'gpu') throw Error('requested GPU backend is unavailable; refusing CPU fallback');
 const { opt, num, optTrack, NATIVE_PAINT_MODE, FRAME_POLICY, root, out, RUN_CACHE, VALUE_CONFIG, 
@@ -48,10 +87,6 @@ const writeFrame = async (rgb, name) => {
 // Every frame is recorded with the stage it shows: which pass of how many, which value, and what is under way.
 const FRAMES = [];
 ctx.STAGE = { stage: 'paper', pass: 0, value: 0 };
-// Frames taken inside the sheet's synchronous physics (while a passage is laid or dries) are rendered at once and
-// written at the next shoot, in order.
-const SNAPS = [];
-const snap = extra => { if(!FRAME_POLICY.all || NATIVE_PAINT_MODE.mode==='fast')return; const F = framer(); SNAPS.push(F ? { id: F.capture(), stage: { ...ctx.STAGE, ...extra } } : { buf: picture(), stage: { ...ctx.STAGE, ...extra } }); };
 
 // --marks 1: record the mark tape: every stroke as a brush index and a path, with the water schedule between them.
 // Without it the stroke ledger still records what the stroke gate measures (src/planner/config/stroke-ledger.mjs).
@@ -69,31 +104,7 @@ const RESUME_AT = RESUME_DIR ? JSON.parse(fs.readFileSync(path.join(RESUME_DIR, 
 
 // Playback ships the marks, not the pictures.
 ctx.LAST_FRAME_STAGE=null;
-const shoot = async () => {
-  if (ctx.RESUMING) return; // a fresh process taking over a saved painting: its frames are already on disk
-  if (!FRAME_POLICY.keep(ctx.STAGE)) return;
-  // Fast mode: a film keeps every frame asked for, the ones inside a pass too; keeping all frames without a film keeps
-  // completed paint boundaries only (every fourth pass and every dried value band); all other stages survive.
-  // (and whatever the checkpoint policy keeps: keeping every frame never keeps fewer)
-  const stageKey=JSON.stringify(ctx.STAGE);
-  if(NATIVE_PAINT_MODE.mode==='fast' && !fastKeepsFrame(ctx.STAGE, FRAME_POLICY, ctx.LAST_FRAME_STAGE===stageKey))return;
-  ctx.LAST_FRAME_STAGE=stageKey;
-  // a marker in the tape at every frame, so a replay can render at exactly the points the painter did
-  if (MARKTAPE) MARKTAPE.push({ k: 'm', i: ctx.frame });
-  for (const s of SNAPS.splice(0)) {
-    const name = frameName(ctx.frame, FRAME_FORMAT);
-    if (s.id !== undefined) ctx.FRAMER.name(s.id, name);
-    else await writeFrame(s.buf, name);
-    FRAMES.push({ src: name, ...s.stage });
-    ctx.frame++;
-  }
-  const name = frameName(ctx.frame, FRAME_FORMAT);
-  const F = framer();
-  if (F) { await F.ready?.();F.name(F.capture(),name,F.optical&&ctx.RECORDING.onFilm&&ctx.NATIVE_FILM_CAPTURE?{operation:'film',stage:{...ctx.STAGE},marks:{...ctx.NATIVE_MARK_COUNTS}}:undefined);if(!F.optical)ctx.NATIVE_FILM_CAPTURE?.(); }
-  else { const rgb = picture(); await writeFrame(rgb, name); ctx.NATIVE_FILM_CAPTURE?.(rgb); }
-  FRAMES.push({ src: name, ...ctx.STAGE });
-  ctx.frame++;
-};
+const { snap, shoot } = createFilmShooter(ctx, { frameFormat: FRAME_FORMAT, writeFrame, markTape: MARKTAPE, frames: FRAMES });
 // --wetframes N: film every Nth pass while wet, after each quarter of its passages and at widening drying steps. Default 0.
 const WETFRAMES = Math.round(num('wetframes', 0));
 // --passframes N: a frame every Nth passage inside a pass. Default 0; stroke playback comes from the mark tape (--marks).
