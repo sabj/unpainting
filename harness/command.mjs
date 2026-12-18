@@ -45,6 +45,11 @@ export function buildCommand(spec, { mode, out, known, script = null, edit = nul
     if (known && !known.has(k)) throw new Error(`--set ${k}: neither a setting of this command nor a paint-plate option`);
     set(k, v === 'default' ? null : v);
   }
+  // A script names its pans directly. A sheet with no drawing lays no vector fills.
+  // Keep explicit overrides visible to the painter's unused-option check.
+  const explicit = new Map(spec.otherSets);
+  if (script && !explicit.has('palettewide')) opts.delete('palettewide');
+  if (opts.get('drawing') === 'none' && !explicit.has('inkfill')) opts.delete('inkfill');
   // the one-area rule sizes the sheet by paper, not by the file: a file with fewer pixels across than the sheet has
   // cells is painted enlarged, and the run states by how much (the painter stops on an unstated enlargement)
   const enlarged = spec.sheet.rule === SHEET_RULE && spec.source.px?.[0] > 0 ? spec.sheet.cells / spec.source.px[0] : 0;

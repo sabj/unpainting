@@ -194,3 +194,34 @@ test('under the one-area rule a file smaller than the sheet is painted enlarged,
   const earlier = () => buildCommand(spec({ source: { abs: '/r/s.jpg', px: [768, 548] }, sheet: { widthMm: 390, cells: 1500, rule: 'as registered, before the one-area rule' } }), { mode: 'paint', out: '/o', known });
   assert.ok(!earlier().argv.includes('--sourcescale'), 'an earlier registration is never enlarged in silence: the painter stops it as before');
 });
+
+test('script plans and paintings use declared pans without the inherited study palette search', () => {
+  const registered = spec({ options: [...spec().options, ['palettewide', '1'], ['inkfill', '1'], ['drawing', 'first']] });
+  const script = { file: '/o/script.json', paints: ['ochre', 'umber'] };
+  for (const mode of ['plan', 'paint']) {
+    const cmd = buildCommand(registered, { mode, out: '/o', script });
+    assert.ok(!cmd.argv.includes('--palettewide'));
+    assert.equal(value(cmd, 'paints'), 'ochre,umber');
+    assert.equal(value(cmd, 'inkfill'), '1');
+    assert.equal(value(cmd, 'targetguard'), 'gentle');
+    assert.ok(!cmd.argv.includes('--allowunused'));
+  }
+  for (const args of [{}, { edit: { file: '/e.json' } }, { planOf: { paints: ['ochre'], file: '/saved.json' } }]) {
+    const cmd = buildCommand(registered, { mode: 'paint', out: '/o', ...args });
+    assert.equal(value(cmd, 'palettewide'), '1');
+    assert.equal(value(cmd, 'inkfill'), '1');
+  }
+});
+
+test('prepared and replayed drawing omissions drop only inherited fill', () => {
+  const options = [...spec().options, ['palettewide', '1'], ['inkfill', '1'], ['drawing', 'none']];
+  const script = { file: '/o/script.json', paints: ['ochre'] };
+  for (const args of [{}, { script }, { planOf: { paints: ['ochre'], file: '/saved.json' } }]) {
+    const cmd = buildCommand(spec({ options }), { mode: 'paint', out: '/o', ...args });
+    assert.ok(!cmd.argv.includes('--inkfill'));
+    assert.equal(value(cmd, 'drawing'), 'none');
+  }
+  const explicit = buildCommand(spec({ options, otherSets: [['palettewide', '1'], ['inkfill', '0.2']] }), { mode: 'paint', out: '/o', script });
+  assert.equal(value(explicit, 'palettewide'), '1');
+  assert.equal(value(explicit, 'inkfill'), '0.2');
+});
