@@ -174,7 +174,7 @@ if (withMarks && washMode === 'catalogue') {
   const compose = (plan, name) => {
     const under = base === 'auto' ? strokesOf(plan.dir) : 0;
     const wp = washPassages(catalogue, { aims, base, pale, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
-    const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt });
+    const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt, believedAt: base === 'auto' ? plan.believedAt : null });
     const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [...(base === 'none' ? [{ drop: plan.listing.washes.map(v => v.wash) }] : []), ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
     checkPlanEdit(edit, plan.listing);
     const file = path.join(out, name); fs.writeFileSync(file, JSON.stringify(edit));
@@ -189,7 +189,7 @@ if (withMarks && washMode === 'catalogue') {
   record.proofSize = proofSize;
   const tried = [];
   if (rounds > 0) {
-    const plan = planOf(proofSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+    const plan = planOf(proofSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     for (let round = 1; round <= rounds; round++) {
       const state = { aims, markCorr, washCount, perWash };
       const made = compose(plan, `edit-proof-${round}.json`), dir = path.join(out, `proof-${round}`);
@@ -218,7 +218,7 @@ if (withMarks && washMode === 'catalogue') {
     editFile = best.made.file; record.planned = best.made.counts; record.script = best.made.script; record.finalIsProof = best.round; keep();
   } else {
     if (best) ({ aims, markCorr, washCount, perWash } = best.state);
-    const plan = planOf(finalSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+    const plan = planOf(finalSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     const made = compose(plan, 'edit.json');
     editFile = made.file; record.planned = made.counts; record.script = made.script; keep();
     say(`final: ${JSON.stringify(made.counts)}`);

@@ -17,11 +17,12 @@ export const MARK_SETTINGS = Object.freeze({
   taper: 0.7,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
-  contrastBoost: 0.6, aimLeastFactor: 0.2, aimLeastL: 8,
+  contrastBoost: 1, aimLeastFactor: 0.2, aimLeastL: 8,   // a written line leaves about a third of the contrast it is mixed for (v3 proofs)
+  believedLeast: 0.5,                 // a mark keeps its contrast with the ground the plan believes is under it, its aim deepened by this factor at most
   leastLengthMm: 4, dabLeastContrast: 18,   // a mark shorter than this is kept only at this contrast (dE) and above the texture salience
   gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
   washShareMost: 0.72,                // the washes take at most this share of the stroke budget
-  mixesPerSitting: 24,                // colours mixed in one sitting of marks
+  mixesPerSitting: 36,                // colours mixed in one sitting of marks
   spareShare: 0.04,                   // of the stroke budget, left unspent: the painter may split a stroke at a reload
   edgeWidthMm: [0.45, 1.2],           // an edge is restated by a thin stroke just inside its dark side
   contours: true,                     // the catalogue's drawing (contours, lines, forms) written as long thin strokes, by the rule below
@@ -30,7 +31,7 @@ export const MARK_SETTINGS = Object.freeze({
   drawLineL: 3, drawWidthMm: 0.6,     // a line this much darker (L*) than its dark side is a line of its own, laid this wide
   joinGapMm: 3, joinDeg: 25, joinWidth: 1.6, joinDE: 15, joinMostMm: 140,   // marks end to end in one direction are one stroke
   longMm: 25, longWeight: 0.4,        // a long mark is ranked ahead of a short one of the same salience
-  groundWeight: 0.6,                  // marks share a mix when their ground is alike as well as their colour
+  groundWeight: 1.2,                  // marks share a mix when their ground is alike as well as their colour
   drawInsideMm: 0.8,                  // a contour takes its colour this far inside its dark side
   edgeDarken: 1,                   // in the dark side's colour, a little deeper (a share of its RGB)
   textureSalience: 0.12,              // marks under this salience are the original's broken texture
@@ -61,7 +62,7 @@ export function brushFor(widthMm, S = MARK_SETTINGS) {
   const w = Math.max(S.leastWidthMm, widthMm), firm = 0.25 + 0.75 * S.firmPressure;
   const W = [...S.kitMm].reverse().find(k => k * firm <= w) ?? S.kitMm[0];
   const passes = Math.max(1, Math.min(S.mostPasses, Math.ceil((w - 1e-6) / W))), each = w / passes;
-  return { brushMm: W, passes, pressure: Math.max(passes > 1 || W * firm <= w ? S.firmPressure : 0.05, Math.min(1, (each / W - 0.25) / 0.75)), eachMm: Math.max(each, W * firm) };
+  return { brushMm: W, passes, pressure: Math.max(S.firmPressure, Math.min(1, (each / W - 0.25) / 0.75)), eachMm: Math.max(each, W * firm) };
 }
 
 /** A path moved sideways by `off` mm (left of travel positive). */
@@ -201,7 +202,7 @@ export function washCap(listing, washStrokes, budget, S = MARK_SETTINGS) {
   return { drop, strokes };
 }
 
-export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null }) {
+export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null, believedAt = null }) {
   const S = settings, cap = washCap(listing, planned, budget, S), washStrokes = cap.strokes, dropped = new Set(cap.drop);
   const room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
@@ -225,13 +226,17 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
     // share of its own contrast with its ground; a proof then says how much deeper still
     if (m0.found_in !== 'proof') {
       const ym = lumOf(m.rgb), ys = lumOf(m.surround_rgb ?? m.rgb), open = ys > ym && !m0.dark_side ? (ym / ys) ** S.contrastBoost : 1;   // an edge restates its dark side as it is
-      m = { ...m, rgb: floorL(deeper(m.rgb, open * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
+      // where the plan believes its washes already left the ground darker than the original's ground, the mark's mix
+      // would come out thin: its aim keeps the mark's contrast with that believed ground
+      let ground = m.surround_rgb ?? m.rgb, believed = 1;
+      if (believedAt) { const P = along(m0, 1.5).map(q => believedAt(q[0], q[1])).sort((p, q) => lumOf(p) - lumOf(q)), b = P[P.length >> 1]; if (lumOf(b) < ys) believed = Math.max(S.believedLeast, lumOf(b) / Math.max(1e-3, ys)); ground = b; }
+      m = { ...m, ground_rgb: ground, rgb: floorL(deeper(m.rgb, open * believed * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
     }
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
     if (m0.drawing) { if (drawn + strokes.length > S.drawShare * budget.maxPaintStrokes) continue; drawn += strokes.length; }
     if (rank(m0) === 2) { if (texture + strokes.length > S.textureShare * (washStrokes + spent + strokes.length)) continue; texture += strokes.length; }
-    spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.surround_rgb ?? m.rgb) });
+    spent += strokes.length; taken.push({ m, strokes, mLab: lab(m.rgb), sLab: lab(m.ground_rgb ?? m.surround_rgb ?? m.rgb) });
   }
   // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
   // each sitting mixes at most S.mixesPerSitting colours: its marks are gathered round that many colours (k-means in
