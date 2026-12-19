@@ -11,7 +11,7 @@ import { rgb2lab, lab2rgb } from './l4b-auto-correct.mjs';
 export const WASH_SETTINGS = Object.freeze({
   softMm: 0.6,            // a border whose transition is at least this wide in the original is soft
   softContrastDE: 5,      // so is one this faint
-  softSheet: 0.5,         // a sheet with this share of its first-level borders soft is written wholly from the catalogue
+  softSheet: 2,           // (never: in the v3 proofs a first layer written from the catalogue lost the forms the code planner's washes keep; --base none still writes it)
   softShare: 0.5,         // a region with this share of its border soft is laid into water
   lightShare: 0.9,        // an under-wash is as light as the lightest tenth of what will lie on it
   leastDE: [0, 2.5, 3],   // a level 2 or 3 region this close to what is under it adds nothing and is left out
