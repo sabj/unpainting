@@ -17,6 +17,7 @@ export const WASH_SETTINGS = Object.freeze({
   leastDE: [0, 2.5, 3],   // a level 2 or 3 region this close to what is under it adds nothing and is left out
   leastMm2: [0, 10, 5],   // nor is one smaller than this
   paperWithinL: 1.5,      // a region this close to the paper's lightness is left bare
+  overlapMm: 1.5,         // a first wash reaches this far over its neighbours
   holeLeastMm2: 6,        // a hole smaller than this is painted through
   gain: 0.5,              // share of a proof's error taken off in one round
   deadbandDE: 1.5,        // an error under this is left alone
@@ -41,6 +42,14 @@ function withHoles(outer, holes, S) {
     P = [...P.slice(0, i + 1), ...H.slice(j), ...H.slice(0, j + 1), P[i], ...P.slice(i + 1)];
   }
   return P.map(([x, y]) => [+x.toFixed(2), +y.toFixed(2)]);
+}
+
+/** A polygon moved outward by `d` mm along its vertex normals (first washes overlap their neighbours a little, so no paper shows between them). */
+function grown(P, d) {
+  if (!d) return P;
+  let a = 0; for (let i = 0; i < P.length; i++) { const q = P[(i + 1) % P.length]; a += P[i][0] * q[1] - q[0] * P[i][1]; }
+  const sign = a > 0 ? 1 : -1, n = P.length;
+  return P.map((p, i) => { const u = P[(i + n - 3) % n], v = P[(i + 3) % n], dx = v[0] - u[0], dy = v[1] - u[1], l = Math.hypot(dx, dy) || 1; return [p[0] + sign * dy / l * d, p[1] - sign * dx / l * d]; });
 }
 
 /** The regions as a tree with what each needs: {id, level, parent, lab, light (L* of its lightest tenth), soft, area}. */
@@ -101,7 +110,7 @@ export function washPassages(catalogue, { aims = null, most = Infinity, base = '
     for (const name of names) for (const r of here) {
       if (sitting.get(r.id) !== name) continue;
       entries.push({ session: `w${level}-${name}`, own: { id: `w${r.id}`, kind: 'wash', stage: level, what: `level ${level} region ${r.id} of the original, ${r.soft ? 'soft' : 'hard'} edged`, colour: laid.get(r.id),
-        lay: r.soft || base === 'auto' ? 'wet on wet' : 'wet on dry', region: withHoles(r.polygon, r.holes, S) } });
+        lay: r.soft || base === 'auto' ? 'wet on wet' : 'wet on dry', region: withHoles(grown(r.polygon, level === 1 && base === 'none' ? S.overlapMm : 0), r.holes, S) } });
     }
   }
   return { entries, laid };
