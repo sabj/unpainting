@@ -33,7 +33,7 @@ import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
 import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
-import { washPassages, washCorrections, WASH_SETTINGS } from './l4b-auto-washes.mjs';
+import { washPassages, washCorrections, softBorderShare, WASH_SETTINGS } from './l4b-auto-washes.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -144,6 +144,11 @@ if (withMarks && washMode === 'catalogue') {
   const autoStrokes = Number(args.auto); if (!(autoStrokes > 0)) throw Error('--washes catalogue needs --control DIR or --auto N for the stroke budget');
   const budget = { controlAutoPlanned: autoStrokes, from: '--auto', maxPaintStrokes: 2 * autoStrokes }; record.budget = budget; record.washes = 'catalogue regions'; record.settings.washes = WASH_SETTINGS;
   const sizes = { half: half ? spec : { ...spec, sheet: { ...spec.sheet, cells: Math.round(spec.sheet.cells / 2) } }, full: spec }, resume = args.resume === '1';   // (--cells half: spec is the half sheet already)
+  // the first layer: on a sheet whose broad borders are mostly soft, every wash is written from the catalogue; on a
+  // sheet of hard shapes the code planner's washes stay as the first layer and the catalogue's regions glaze them
+  const softShare = softBorderShare(catalogue), base = args.base ?? (softShare >= WASH_SETTINGS.softSheet ? 'none' : 'auto');
+  record.base = { softBorderShare: +softShare.toFixed(3), firstLayer: base === 'none' ? 'catalogue regions' : "the code planner's washes" };
+  say(`soft borders ${(100 * softShare).toFixed(0)}%: first layer ${record.base.firstLayer}`);
   const planOf = size => {
     const dir = path.join(out, `plan-${size}`);
     if (!(resume && fs.existsSync(path.join(dir, 'plan-to-edit.json')))) {
@@ -156,9 +161,10 @@ if (withMarks && washMode === 'catalogue') {
   };
   let aims = null, markCorr = null, washCount = null, perWash = WASH_SETTINGS.strokesPerWash;
   const compose = (plan, name) => {
-    const wp = washPassages(catalogue, { aims, most: Math.floor(WASH_SETTINGS.washShare * budget.maxPaintStrokes / perWash) }), est = Math.ceil(wp.entries.length * perWash * 1.05);
+    const under = base === 'auto' ? strokesOf(plan.dir) : 0;
+    const wp = washPassages(catalogue, { aims, base, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
     const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt });
-    const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [{ drop: plan.listing.washes.map(v => v.wash) }, ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
+    const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [...(base === 'none' ? [{ drop: plan.listing.washes.map(v => v.wash) }] : []), ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
     checkPlanEdit(edit, plan.listing);
     const file = path.join(out, name); fs.writeFileSync(file, JSON.stringify(edit));
     return { file, laid: wp.laid, counts: { ...made.counts, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
@@ -172,12 +178,12 @@ if (withMarks && washMode === 'catalogue') {
       say(`round ${round}: ${JSON.stringify(made.counts)}`);
       if (args.planonly === '1') { keep(); process.exit(0); }
       if (!(resume && fs.existsSync(path.join(dir, 'painting.png')))) paint(dir, made.file, `proof-${round}.log`, `proof ${round}`, sizes.half);
-      washCount = strokesOf(dir) - made.counts.markStrokesWritten; perWash = Math.max(perWash, washCount / Math.max(1, made.counts.washPassages));
-      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet });
+      washCount = strokesOf(dir) - made.counts.markStrokesWritten - (base === 'auto' ? strokesOf(plan.dir) : 0); if (made.counts.washPassages > 20) perWash = Math.max(perWash, washCount / made.counts.washPassages);
+      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base });
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
       if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)),   marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
       aims = wc.aims; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, washes: wc.record, marks: mc.record }); keep();
       say(`round ${round} read: ${JSON.stringify(wc.record)}`);

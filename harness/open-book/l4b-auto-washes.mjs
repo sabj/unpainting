@@ -11,6 +11,7 @@ import { rgb2lab, lab2rgb } from './l4b-auto-correct.mjs';
 export const WASH_SETTINGS = Object.freeze({
   softMm: 0.6,            // a border whose transition is at least this wide in the original is soft
   softContrastDE: 5,      // so is one this faint
+  softSheet: 0.5,         // a sheet with this share of its first-level borders soft is written wholly from the catalogue
   softShare: 0.5,         // a region with this share of its border soft is laid into water
   lightShare: 0.9,        // an under-wash is as light as the lightest tenth of what will lie on it
   leastDE: [0, 2.5, 3],   // a level 2 or 3 region this close to what is under it adds nothing and is left out
@@ -22,7 +23,7 @@ export const WASH_SETTINGS = Object.freeze({
   glazeLeastL: 4,         // a region left out and this much too light in a proof gets its glaze
   leastCells: 30,         // a region is judged on at least this many cells of a proof
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
-  strokesPerWash: 8, washShare: 0.62,   // washes take at most this share of the stroke budget
+  strokesPerWash: 8, washShare: 0.75,   // washes take at most this share of the stroke budget
      // a first guess for the budget; the proof's own count replaces it
 });
 
@@ -62,11 +63,11 @@ export function regionTree(catalogue, S = WASH_SETTINGS) {
  * The wash passages. `aims` (region id -> [r, g, b]) are the colours after correction; without it the catalogue's own
  * are taken and the regions that add nothing are left out. Returns {entries: [{own, session}], laid: Map(id -> rgb)}.
  */
-export function washPassages(catalogue, { aims = null, most = Infinity, settings = WASH_SETTINGS } = {}) {
+export function washPassages(catalogue, { aims = null, most = Infinity, base = 'none', settings = WASH_SETTINGS } = {}) {
   const S = settings, R = regionTree(catalogue, S), paperL = catalogue.paper?.lab?.[0] ?? 95, bare = catalogue.paper?.has_paper_white !== false;
   const laid = new Map();
   if (aims) for (const [id, c] of aims) laid.set(id, c);
-  else {
+  else if (base === 'none') {
     const walk = (r, under) => {
       const lab = r.level === 3 || !r.kids.length ? [...r.mean_lab] : [r.light, r.mean_lab[1], r.mean_lab[2]];
       lab[0] = Math.min(lab[0], paperL - 1);
@@ -83,7 +84,8 @@ export function washPassages(catalogue, { aims = null, most = Infinity, settings
   if (laid.size > most) {
     const paper = catalogue.paper?.lab ?? [95, 0, 0], under = r => { for (let q = R.get(r.parent); q; q = R.get(q.parent)) if (laid.has(q.id)) return rgb2lab(...laid.get(q.id)); return paper; };
     const rest = [...laid.keys()].map(id => R.get(id)).filter(r => r.level > 1).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), under(r)) * Math.sqrt(r.area_mm2)]).sort((a, b) => b[1] - a[1]);
-    for (const [id] of rest.slice(Math.max(0, most - (laid.size - rest.length)))) laid.delete(id);
+    const all = base === 'none' ? rest : [...laid.keys()].map(id => R.get(id)).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), r.mean_lab) * Math.sqrt(r.area_mm2) + (r.level === 1 ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]);
+    for (const [id] of all.slice(Math.max(0, most - (laid.size - all.length)))) laid.delete(id);
   }
   const entries = [];
   for (const level of [1, 2, 3]) {
@@ -91,7 +93,7 @@ export function washPassages(catalogue, { aims = null, most = Infinity, settings
     // soft regions share one sitting and run together; hard ones are split so that no two wet neighbours touch
     const sitting = new Map();
     for (const r of here) {
-      if (r.soft) { sitting.set(r.id, 'soft'); continue; }
+      if (r.soft || base === 'auto') { sitting.set(r.id, 'soft'); continue; }   // over the planner's washes every glaze is soft: the shapes are theirs
       const taken = new Set(r.beside.map(b => sitting.get(b)).filter(v => typeof v === 'number')); let c = 0; while (taken.has(c)) c++;
       sitting.set(r.id, c);
     }
@@ -99,7 +101,7 @@ export function washPassages(catalogue, { aims = null, most = Infinity, settings
     for (const name of names) for (const r of here) {
       if (sitting.get(r.id) !== name) continue;
       entries.push({ session: `w${level}-${name}`, own: { id: `w${r.id}`, kind: 'wash', stage: level, what: `level ${level} region ${r.id} of the original, ${r.soft ? 'soft' : 'hard'} edged`, colour: laid.get(r.id),
-        lay: r.soft ? 'wet on wet' : 'wet on dry', region: withHoles(r.polygon, r.holes, S) } });
+        lay: r.soft || base === 'auto' ? 'wet on wet' : 'wet on dry', region: withHoles(r.polygon, r.holes, S) } });
     }
   }
   return { entries, laid };
@@ -128,7 +130,7 @@ function fill(polys, w, h, each) {
  * by a share of (original - proof). A region left out whose place is still too light gets a glaze of its own.
  * Returns {aims: Map(id -> rgb), record}.
  */
-export async function washCorrections({ plate, catalogue, laid, sheet, settings = WASH_SETTINGS }) {
+export async function washCorrections({ plate, catalogue, laid, sheet, base = 'none', settings = WASH_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labPlanes(path.join(plate, 'painting.png'), w, h), T = await labPlanes(path.join(plate, 'source.jpg'), w, h);
   const R = regionTree(catalogue, S), list = [...R.values()].sort((a, b) => a.level - b.level), index = new Map(list.map((r, i) => [r.id, i]));
@@ -149,7 +151,7 @@ export async function washCorrections({ plate, catalogue, laid, sheet, settings 
   }
   // regions left out: a glaze where the proof is still too light over the whole of one
   for (const r of list) {
-    if (laid.has(r.id) || r.level === 1 || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
+    if (laid.has(r.id) || (r.level === 1 && base === 'none') || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
     let c = 0; const s = [0, 0, 0, 0, 0, 0];
     fill(cellsOf(r), w, h, q => { c++; s[0] += P.L[q]; s[1] += P.A[q]; s[2] += P.B[q]; s[3] += T.L[q]; s[4] += T.A[q]; s[5] += T.B[q]; });
     if (c < S.leastCells) continue;
@@ -159,4 +161,11 @@ export async function washCorrections({ plate, catalogue, laid, sheet, settings 
   }
   let sheetErr = 0; for (let c = 0; c < w * h; c++) sheetErr += Math.abs(T.L[c] - P.L[c]);
   return { aims, record: { regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
+}
+
+/** The share of the first-level borders, by length, that are soft in the original. */
+export function softBorderShare(catalogue, S = WASH_SETTINGS) {
+  let soft = 0, all = 0;
+  for (const r of catalogue.regions) if (r.level === 1) for (const b of r.boundary ?? []) { if (b.to === 'sheet' || !(b.length_mm > 0)) continue; all += b.length_mm; if (b.softness_mm >= S.softMm || b.contrast_de < S.softContrastDE) soft += b.length_mm; }
+  return all ? soft / all : 0;
 }
