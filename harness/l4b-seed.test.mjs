@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readSeed, seedScript, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+import { scriptText, readSeed, seedScript, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
 
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
 function seedFolder(t, { subject = 'pic', source = 'abc', change = null } = {}) {
@@ -61,4 +61,11 @@ test('a wash that delivered less than the plan did has its paint scaled up, with
   assert.deepEqual([got.record.measured, got.record.of], [4, 5]);
   // a second round multiplies what the first set
   assert.deepEqual(deliveryFactors({ source, scriptIds: ['s1', 's2', 's3', 's4', 's5'], autoPlate, plate: mine, before: [1.2, 1, 1, 1, 1] }).factors[0], 2.4);
+});
+
+test('a seed script is written one passage a line and reads back the same, keys in order', () => {
+  const script = { format: 'painting-script 2', palette: ['rose'], passages: [{ id: 'a', strokes: [{ points: [[1, 2, 0.5]] }] }, { id: 'b' }], after: 1 };
+  const text = scriptText(script);
+  assert.equal(JSON.stringify(JSON.parse(text)), JSON.stringify(script));
+  assert.equal(text.split('\n').filter(l => l.startsWith('  {')).length, 2);
 });

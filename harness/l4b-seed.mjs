@@ -47,6 +47,11 @@ import { proofScore } from './l4b-score.mjs';
 
 export const SEED_FORMAT = 'l4b-seed 1';
 /** The choice a seed is painted as, and a seeded session starts with: the script alone, no drawing under it (L4B Auto lays none). */
+/** A script as text with one passage a line: a seed of written strokes stays a third of its indented size and still reads and diffs by passage. */
+export function scriptText(script) {
+  const mark = '"@passages@"', text = JSON.stringify({ ...script, passages: '@passages@' }, null, 1);
+  return text.replace(mark, () => `[\n${script.passages.map(x => '  ' + JSON.stringify(x)).join(',\n')}\n ]`) + '\n';
+}
 export const SEED_CHOICE = Object.freeze({ kind: 'script', script: 'script.json', medium: 'none' });
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const shaFile = f => sha(fs.readFileSync(f));

@@ -72,6 +72,8 @@ export const TOOL_TIMEOUT_MS = (WAIT_SECONDS + 300) * 1000;
 
 /** The most a file of the session's folder may hold when this side reads it (bytes). */
 const MOST_READ = 4 << 20;
+/** An open-book session's bound: its seed is a whole painting of written strokes, and the ceiling allows half as many again. */
+export const MOST_READ_OPEN_BOOK = 24 << 20;
 
 /** `rel` inside `dir`, every folder on the way a real folder (no symlink), or a throw. Returns the full path. */
 function inside(dir, rel) {
@@ -82,11 +84,11 @@ function inside(dir, rel) {
   return path.join(at, parts.at(-1));
 }
 /** A file of the session's folder read without trusting it: a plain file with one name, never a link, of bounded size. */
-export function safeRead(dir, rel) {
+export function safeRead(dir, rel, most = MOST_READ) {
   const file = inside(dir, rel), st = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!st) throw new Error(`there is no file ${rel} in this folder`);
   if (!st.isFile() || st.nlink !== 1) throw new Error(`${rel} must be a plain file of this folder (not a link, not a folder)`);
-  if (st.size > MOST_READ) throw new Error(`${rel} is too large`);
+  if (st.size > most) throw new Error(`${rel} is too large`);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try { return fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
 }
@@ -98,8 +100,8 @@ export function safeWrite(dir, rel, data) {
   try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
 }
 /** JSON read from the folder; what is wrong is said without quoting the file. */
-function safeJson(dir, rel) {
-  const text = safeRead(dir, rel);
+function safeJsonOf(dir, rel, most) {
+  const text = safeRead(dir, rel, most);
   try { return { value: JSON.parse(text), text }; } catch { throw new Error(`${rel} is not JSON`); }
 }
 
@@ -275,6 +277,7 @@ function tokenSplit(cli, split) {
  * back, written into the ledger first, the original at its price from the same budget as the looks (look-cost.mjs).
  */
 export function sessionServer({ dir, openBook = false, codePlan = true, plannerTools = false, preparedDrawing = true, sheet = null, forms = [], looks: most = DEFAULT_LOOKS, wallMinutes = DEFAULT_WALL_MINUTES, ownMinutes = null, graceMinutes = DEFAULT_GRACE_MINUTES, steps: stepsMost = DEFAULT_STEPS, stepsTaken = () => 0, lookSize = 'half', reverts: revertsMost = DEFAULT_REVERTS, startKey = null, pictures = [], eyes = null, compile, look: paintLook, see = null, seeMost = SEE_MOST, keep = null, checkScript, checkPlan = null, checkTools = null, ledger, now = Date.now, everyMs = 400 }) {
+  const safeJson = (d, rel) => safeJsonOf(d, rel, openBook ? MOST_READ_OPEN_BOOK : MOST_READ);
   if (!(most > 0) || !(wallMinutes > 0) || !(stepsMost > 0)) throw new Error('session: the budget is a number of look units and of steps, and the safety stop a number of minutes, each above 0');
   const proofs = new Map();
   const proofNote = p => {

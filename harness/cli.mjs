@@ -9,7 +9,7 @@ import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
 import { openBookBudget, capPlan, finalUsage, controlAuto } from './l4b-budget.mjs';
 import { catalogueFor, readCatalogue, writeCatalogueBook, resolveCatalogue, missingForms } from './l4b-catalogue.mjs';
 import { candidateKeeper } from './l4b-candidates.mjs';
-import { readSeed } from './l4b-seed.mjs';
+import { scriptText, readSeed } from './l4b-seed.mjs';
 import { proofScore, bestCandidate, SCORE } from './l4b-score.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -709,13 +709,13 @@ async function sessionRun(r) {
         look: candidates ? lookWithProof : lookOf });
       // a seeded session: the seed is its script.json and its choice, look 0 lies in its folder, and the seed is candidate 0
       if (seed) {
-        fs.writeFileSync(path.join(cwd, 'script.json'), JSON.stringify(seed.script, null, 1) + '\n');
+        fs.writeFileSync(path.join(cwd, 'script.json'), scriptText(seed.script));
         fs.writeFileSync(path.join(cwd, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
         const beside = await lookPicture({ planPreview: path.join(seed.dir, 'proof.png'), run: record });
         for (const at of [path.join(cwd, 'looks', '0'), path.join(dir, 'looks', '0')]) {
           fs.mkdirSync(at, { recursive: true });
           fs.writeFileSync(path.join(at, 'sheet.png'), seed.proof); fs.writeFileSync(path.join(at, 'beside.png'), beside);
-          fs.writeFileSync(path.join(at, 'script.json'), JSON.stringify(seed.script, null, 1) + '\n'); fs.writeFileSync(path.join(at, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
+          fs.writeFileSync(path.join(at, 'script.json'), scriptText(seed.script)); fs.writeFileSync(path.join(at, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
           fs.writeFileSync(path.join(at, 'missing-forms.txt'), seed.missing.text); fs.writeFileSync(path.join(at, 'missing-forms.json'), JSON.stringify(seed.missing.data));
         }
         const p = server.present();
