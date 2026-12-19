@@ -99,7 +99,7 @@ export function washPassages(catalogue, { aims = null, settings = WASH_SETTINGS 
 }
 
 async function labPlanes(file, w, h) {
-  const { data } = await sharp(file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer();
+  const data = await sharp(file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer();
   const L = new Float32Array(w * h), A = new Float32Array(w * h), B = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) { const c = rgb2lab(data[3 * i], data[3 * i + 1], data[3 * i + 2]); L[i] = c[0]; A[i] = c[1]; B[i] = c[2]; }
   return { L, A, B };
