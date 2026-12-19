@@ -6,7 +6,7 @@
 // every subject.
 import path from 'node:path';
 import sharp from 'sharp';
-import { rgb2lab, lab2rgb } from './l4b-auto-correct.mjs';
+import { rgb2lab, lab2rgb, floorL } from './l4b-auto-correct.mjs';
 
 export const WASH_SETTINGS = Object.freeze({
   softMm: 0.6,            // a border whose transition is at least this wide in the original is soft
@@ -30,7 +30,7 @@ export const WASH_SETTINGS = Object.freeze({
   wetMm: 1.5,             // over a dried first wash a region is laid into water only where its border is this wide in the original
   paleL: 68, paleUnderPaperL: 2, paleLighterL: 1.5, paleSameDE: 2, paleMostStep: 2, paleMostUnderL: 14, paleDeadband: 0.15,   // a pale wash dries far lighter than it is mixed: after a proof its paint is multiplied by what the proof missed, this much a round at most, its aim never further under the original than this
     // the pale first-level regions are one wash, the lighter forms in front left out of it
-  darkShapeL: 8, darkShapeMostMm2: 400,   // a small region this much darker than the one it lies in is a dark shape, laid on dry on every sheet
+  aimLeastL: 8, darkShapeL: 8, darkShapeMostMm2: 400,   // a small region this much darker than the one it lies in is a dark shape, laid on dry on every sheet
      // a first guess for the budget; the proof's own count replaces it
 });
 
@@ -102,6 +102,7 @@ export function washPassages(catalogue, { aims = null, most = Infinity, base = '
     for (const r of R.values()) if (r.level === 1) walk(r, paleOf.get(r.id) ?? null);
   }
   // the stroke budget: every first wash stays; of the rest, those that change their place most, by size
+  for (const [id, c] of laid) laid.set(id, floorL(c, settings.aimLeastL).map(Math.round));   // the same darkest aim the marks and the corrections keep: paint cannot reach a near-black of the original
   if (laid.size > most) {
     const paper = catalogue.paper?.lab ?? [95, 0, 0], under = r => { for (let q = R.get(r.parent); q; q = R.get(q.parent)) if (laid.has(q.id)) return rgb2lab(...laid.get(q.id)); return paper; };
     const rest = [...laid.keys()].map(id => R.get(id)).filter(r => r.level > 1).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), under(r)) * Math.sqrt(r.area_mm2) + (r.dark ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]);
