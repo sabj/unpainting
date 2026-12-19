@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readSeed, seedScript, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+import { readSeed, seedScript, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
 
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
 function seedFolder(t, { subject = 'pic', source = 'abc', change = null } = {}) {
@@ -47,4 +47,18 @@ test('every wash of the plan becomes one passage in plan order, with its strokes
   assert.ok(made.script.passages.every(p => Array.isArray(p.strokes) && p.strokes.length === 1));
   assert.ok(made.script.passages.every(p => Object.values(p.paint.pigments).every(v => v > 0)));
   assert.ok(made.script.passages.every(p => !/^Imported from/.test(p.what)));
+});
+
+test('a wash that delivered less than the plan did has its paint scaled up, within limits; one too small to measure takes its kind\'s median', t => {
+  const root = mkdtempSync(join(tmpdir(), 'l4b-seed-delivery-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plate = (name, rows) => { const d = join(root, name); mkdirSync(d); writeFileSync(join(d, 'wash-dry-delivery.jsonl'), rows.map(r => JSON.stringify({ intent: r[0], commandedPigment: [r[1], 0], netSincePassageStart: [r[2], 0] })).join('\n') + '\n'); return d; };
+  const source = { washes: [{ autoId: 'a1', kind: 'glaze', move: 'wet on dry' }, { autoId: 'a2', kind: 'glaze', move: 'wet on dry' }, { autoId: 'a3', kind: 'glaze', move: 'wet on dry' }, { autoId: 'a4', kind: 'strokes', move: 'wet on dry' }, { autoId: 'a5', kind: 'glaze', move: 'wet on dry' }] };
+  const autoPlate = plate('auto', [['a1', 100, 80], ['a2', 100, 80], ['a3', 100, 80], ['a4', 100, 50], ['a5', 0.1, 0.05]]);
+  // s1 delivers half the plan's share, s2 a tenth (held at the limit), s3 in two parts the same share, s4 as the plan, s5 too small
+  const mine = plate('mine', [['mid/s3/m1/s1', 100, 40], ['mid/s3/m2/s2', 100, 8], ['mid/s3/m3/s3', 50, 40], ['mid/s3/m3/s3-small', 50, 40], ['dark/s5/m4/s4', 200, 100], ['mid/s3/m5/s5', 0.1, 0.01]]);
+  const got = deliveryFactors({ source, scriptIds: ['s1', 's2', 's3', 's4', 's5'], autoPlate, plate: mine });
+  assert.deepEqual(got.factors, [2, DELIVERY.factor[1], 1, 1, 2]);
+  assert.deepEqual([got.record.measured, got.record.of], [4, 5]);
+  // a second round multiplies what the first set
+  assert.deepEqual(deliveryFactors({ source, scriptIds: ['s1', 's2', 's3', 's4', 's5'], autoPlate, plate: mine, before: [1.2, 1, 1, 1, 1] }).factors[0], 2.4);
 });
