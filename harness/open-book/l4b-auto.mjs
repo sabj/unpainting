@@ -143,7 +143,7 @@ if (withMarks && washMode === 'catalogue') {
   // painted at half size, each compared with the original, and the aims carried into the full-size final.
   const autoStrokes = Number(args.auto); if (!(autoStrokes > 0)) throw Error('--washes catalogue needs --control DIR or --auto N for the stroke budget');
   const budget = { controlAutoPlanned: autoStrokes, from: '--auto', maxPaintStrokes: 2 * autoStrokes }; record.budget = budget; record.washes = 'catalogue regions'; record.settings.washes = WASH_SETTINGS;
-  const sizes = { half: { ...spec, sheet: { ...spec.sheet, cells: Math.round(spec.sheet.cells / 2) } }, full: spec }, resume = args.resume === '1';
+  const sizes = { half: half ? spec : { ...spec, sheet: { ...spec.sheet, cells: Math.round(spec.sheet.cells / 2) } }, full: spec }, resume = args.resume === '1';   // (--cells half: spec is the half sheet already)
   const planOf = size => {
     const dir = path.join(out, `plan-${size}`);
     if (!(resume && fs.existsSync(path.join(dir, 'plan-to-edit.json')))) {
@@ -154,9 +154,9 @@ if (withMarks && washMode === 'catalogue') {
     const listing = read(dir, 'plan-to-edit.json');
     return { dir, listing, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / sizes[size].sheet.cells } };
   };
-  let aims = null, markCorr = null, washCount = null;
+  let aims = null, markCorr = null, washCount = null, perWash = WASH_SETTINGS.strokesPerWash;
   const compose = (plan, name) => {
-    const wp = washPassages(catalogue, { aims }), est = Math.ceil((washCount ?? wp.entries.length * WASH_SETTINGS.strokesPerWash) * 1.05);
+    const wp = washPassages(catalogue, { aims, most: Math.floor(WASH_SETTINGS.washShare * budget.maxPaintStrokes / perWash) }), est = Math.ceil(wp.entries.length * perWash * 1.05);
     const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt });
     const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [{ drop: plan.listing.washes.map(v => v.wash) }, ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
     checkPlanEdit(edit, plan.listing);
@@ -172,7 +172,7 @@ if (withMarks && washMode === 'catalogue') {
       say(`round ${round}: ${JSON.stringify(made.counts)}`);
       if (args.planonly === '1') { keep(); process.exit(0); }
       if (!(resume && fs.existsSync(path.join(dir, 'painting.png')))) paint(dir, made.file, `proof-${round}.log`, `proof ${round}`, sizes.half);
-      washCount = strokesOf(dir) - made.counts.markStrokesWritten;
+      washCount = strokesOf(dir) - made.counts.markStrokesWritten; perWash = Math.max(perWash, washCount / Math.max(1, made.counts.washPassages));
       const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet });
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });

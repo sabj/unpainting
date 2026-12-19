@@ -17,12 +17,13 @@ export const WASH_SETTINGS = Object.freeze({
   leastMm2: [0, 10, 5],   // nor is one smaller than this
   paperWithinL: 1.5,      // a region this close to the paper's lightness is left bare
   holeLeastMm2: 6,        // a hole smaller than this is painted through
-  gain: 0.7,              // share of a proof's error taken off in one round
+  gain: 0.5,              // share of a proof's error taken off in one round
   deadbandDE: 1.5,        // an error under this is left alone
-  glazeLeastL: 3,         // a region left out and this much too light in a proof gets its glaze
+  glazeLeastL: 4,         // a region left out and this much too light in a proof gets its glaze
   leastCells: 30,         // a region is judged on at least this many cells of a proof
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
-  strokesPerWash: 6,      // a first guess for the budget; the proof's own count replaces it
+  strokesPerWash: 8, washShare: 0.62,   // washes take at most this share of the stroke budget
+     // a first guess for the budget; the proof's own count replaces it
 });
 
 const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
@@ -61,7 +62,7 @@ export function regionTree(catalogue, S = WASH_SETTINGS) {
  * The wash passages. `aims` (region id -> [r, g, b]) are the colours after correction; without it the catalogue's own
  * are taken and the regions that add nothing are left out. Returns {entries: [{own, session}], laid: Map(id -> rgb)}.
  */
-export function washPassages(catalogue, { aims = null, settings = WASH_SETTINGS } = {}) {
+export function washPassages(catalogue, { aims = null, most = Infinity, settings = WASH_SETTINGS } = {}) {
   const S = settings, R = regionTree(catalogue, S), paperL = catalogue.paper?.lab?.[0] ?? 95, bare = catalogue.paper?.has_paper_white !== false;
   const laid = new Map();
   if (aims) for (const [id, c] of aims) laid.set(id, c);
@@ -77,6 +78,12 @@ export function washPassages(catalogue, { aims = null, settings = WASH_SETTINGS 
       for (const k of r.kids) walk(R.get(k), mine);
     };
     for (const r of R.values()) if (r.level === 1) walk(r, null);
+  }
+  // the stroke budget: every first wash stays; of the rest, those that change their place most, by size
+  if (laid.size > most) {
+    const paper = catalogue.paper?.lab ?? [95, 0, 0], under = r => { for (let q = R.get(r.parent); q; q = R.get(q.parent)) if (laid.has(q.id)) return rgb2lab(...laid.get(q.id)); return paper; };
+    const rest = [...laid.keys()].map(id => R.get(id)).filter(r => r.level > 1).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), under(r)) * Math.sqrt(r.area_mm2)]).sort((a, b) => b[1] - a[1]);
+    for (const [id] of rest.slice(Math.max(0, most - (laid.size - rest.length)))) laid.delete(id);
   }
   const entries = [];
   for (const level of [1, 2, 3]) {
