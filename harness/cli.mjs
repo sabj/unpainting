@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
-import { openBookBudget, capPlan, finalUsage } from './l4b-budget.mjs';
+import { openBookBudget, capPlan, finalUsage, controlAuto } from './l4b-budget.mjs';
+import { catalogueFor, readCatalogue, writeCatalogueBook, resolveCatalogue, missingForms } from './l4b-catalogue.mjs';
 import { candidateKeeper } from './l4b-candidates.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,7 @@ import { loadRegistry, resolveSubject, checkInputs } from './subjects.mjs';
 import { DEFAULT_DRAWING_STYLE } from './drawing-style.mjs';
 import { prepareDrawing } from './prepare-drawing.mjs';
 import { buildCommand, describeRun, shellLine, runFolder } from './command.mjs';
-import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, runPainter, collectResults } from './run.mjs';
+import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, segPythonFor, runPainter, collectResults } from './run.mjs';
 import { renderer } from './render.mjs';
 import { FINAL_WAIT_HOURS, FINAL_TRIES, EXIT_KEPT, waitTicker, paintWithRetries, keptNote } from './final-wait.mjs';
 import { expandRunSets, standardSheetOnly } from './run-sets.mjs';
@@ -512,6 +512,9 @@ async function sessionRun(r) {
   // numbers are turned into millimetres first (study-shapes.mjs). At other levels numbered shapes stay refused.
   let numbered = null;
   const check = obj => checkAuthored(numbered && namesShapes(obj) ? resolveNumbered(obj, numbered) : obj, { sheetWidthMm: W }).script;
+  // L4b: catalogue ids a script names are turned into millimetres before the check (l4b-catalogue.mjs)
+  let catalogue = null;
+  const checkBook = obj => check(catalogue ? resolveCatalogue(obj, catalogue, { sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm } }) : obj);
   // an edited plan is checked against the code planner's plan as the painter wrote it out for editing
   const toEdit = folder => JSON.parse(fs.readFileSync(path.join(folder, 'plan-to-edit.json'), 'utf8'));
   const checkEdit = (obj, listing) => { try { return { edit: obj, record: checkPlanEdit(obj, listing).record }; } catch (e) { throw new Error(tidy(e.message)); } };
@@ -520,18 +523,29 @@ async function sessionRun(r) {
   const rawOf = new WeakMap(); let finalRaw = null;
   if (record.author.from) {
     let earlier; try { earlier = JSON.parse(fs.readFileSync(path.join(record.author.from, 'run.json'), 'utf8')); } catch { throw new Error(`--from: no finished run at ${record.author.from}`); }
-    const sub = earlier.author?.session?.submitted;
+    const sub0 = earlier.author?.session?.submitted;
+    // --candidate N: a script the L4b session compiled and kept (author/candidates/NNN), painted in place of its hand-in
+    let cand = null;
+    if (req.candidate != null) {
+      const index = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'candidates', 'index.json'), 'utf8')), entry = index.candidates.find(c => c.index === req.candidate);
+      if (!entry) throw new Error(`--candidate ${req.candidate}: ${path.join(record.author.from, 'author', 'candidates', 'index.json')} holds candidates 1 to ${index.candidates.length}`);
+      const at = path.join(record.author.from, 'author', 'candidates', entry.folder), given = JSON.parse(fs.readFileSync(path.join(at, 'choice.json'), 'utf8'));
+      cand = { index: entry.index, at, given, script: fs.existsSync(path.join(at, 'raw-script.json')) ? path.join(at, 'raw-script.json') : path.join(at, 'script.json'), proof: entry.proof?.file ?? null };
+      record.author.candidate = { index: entry.index, folder: at, proofLook: entry.proof?.look ?? null, strokes: entry.strokes ?? null, wasFinal: Boolean(entry.final) };
+    }
+    const sub = cand ? { ...(sub0 ?? {}), kind: cand.given.kind, settings: cand.given.settings ?? {}, script: cand.given.script, plan: null, tools: { lines: cand.given.lines, forms: cand.given.forms, perForm: cand.given.perForm, medium: cand.given.medium, ink: cand.given.ink, drawingStyle: cand.given.drawingStyle }, why: cand.given.why ?? null, candidate: cand.index } : sub0;
     if (!sub || earlier.subject.id !== spec.id || earlier.author.key !== author.key) throw new Error(`--from: ${record.author.from} is not a session of ${author.name} on ${spec.id} that handed over a choice`);
     // a folder that lacks a file its choice names is refused, the file named: nothing else is painted in its place
-    checkSessionFolder(record.author.from, sub);
+    if (!cand) checkSessionFolder(record.author.from, sub);
     const choice = readChoice({ kind: sub.kind, settings: sub.settings, script: sub.script ?? undefined, plan: sub.plan ?? undefined, lines: sub.tools?.lines ?? undefined, forms: sub.tools?.forms ?? undefined, perForm: sub.tools?.perForm ?? undefined, medium: sub.tools?.medium ?? undefined, ink: sub.tools?.ink ?? undefined, drawingStyle: sub.tools?.drawingStyle ?? undefined, why: sub.why });
     // parity: the kept folder still holds exactly the files the session handed over, and the choice read back is that choice
     let handedOver = null; try { handedOver = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'handed-over.json'), 'utf8')); } catch { /* a session kept before the record was written */ }
-    checkChoice(handedOver, choice);
-    record.author.parity = { ...checkHandedOver(path.join(record.author.from, 'author', 'folder'), handedOver), of: path.join(record.author.from, 'author', 'handed-over.json') };
-    say(r, record.author.parity.same ? `parity: the kept folder holds the files the session handed over (${record.author.parity.compared.join(', ') || 'no files: settings only'})` : `PARITY NOT CHECKED: ${record.author.parity.why}`);
+    if (!cand) checkChoice(handedOver, choice);
+    record.author.parity = cand ? { same: null, why: `candidate ${cand.index} of the session is painted, not its hand-in` } : { ...checkHandedOver(path.join(record.author.from, 'author', 'folder'), handedOver), of: path.join(record.author.from, 'author', 'handed-over.json') };
+    const keptFolder = cand ? cand.at : path.join(record.author.from, 'author', 'folder');
+    say(r, cand ? `candidate ${cand.index} of the session (${cand.at}) is painted in place of its hand-in` : record.author.parity.same ? `parity: the kept folder holds the files the session handed over (${record.author.parity.compared.join(', ') || 'no files: settings only'})` : `PARITY NOT CHECKED: ${record.author.parity.why}`);
     // its lines and forms as the session left them in its folder
-    if (choice.tools) for (const [k, to] of [['lines', 'linesEdit'], ['forms', 'formsEdit']]) if (choice.tools[k]) choice.tools[to] = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'folder', choice.tools[k]), 'utf8'));
+    if (choice.tools) for (const [k, to] of [['lines', 'linesEdit'], ['forms', 'formsEdit']]) if (choice.tools[k]) choice.tools[to] = JSON.parse(fs.readFileSync(path.join(keptFolder, choice.tools[k]), 'utf8'));
     // the kept commands are judged again by the present rule: a session that reached outside its folder is not painted,
     // and one an earlier rule failed wrongly is (the record says which)
     const from = record.author.from, commands = fs.readFileSync(path.join(from, 'author', 'S.commands.txt'), 'utf8').split('\n---\n').map(c => c.trim()).filter(Boolean), own = ownFolderOf(commands);
@@ -541,17 +555,18 @@ async function sessionRun(r) {
     else if (earlier.author.session.cheat?.disqualified) fin = { failure: `disqualified: ${earlier.author.session.cheat.reason} (${EYES_ONLY_WORDS}); nothing of this session is painted` };
     else {
       // its script as the session left it in its folder (kept whole in the earlier run), never one written since
-      const scriptFile = choice.kind === 'script' ? path.join(from, 'author', 'folder', choice.script) : null;
+      const scriptFile = choice.kind !== 'script' ? null : cand ? cand.script : path.join(from, 'author', 'folder', choice.script);
+      if (earlier.author.level === 'L4b') catalogue = readCatalogue(path.join(from, 'author', 'catalogue'), record.subject.sourceSha256);
       const edit = choice.kind === 'plan' ? checkEdit(JSON.parse(fs.readFileSync(path.join(from, 'author', 'folder', choice.plan), 'utf8')), toEdit(path.join(from, 'author', 'plans', 'auto'))).edit : null;
-      fin = { choice, script: scriptFile ? check(JSON.parse(fs.readFileSync(scriptFile, 'utf8'))) : null, edit, submitted: sub };
+      fin = { choice, script: scriptFile ? checkBook(JSON.parse(fs.readFileSync(scriptFile, 'utf8'))) : null, edit, submitted: sub };
     }
     for (const k of ['seconds', 'tokens', 'tokensIn', 'tokensOut', 'tokenSplit', 'costUSD', 'level', 'tryNumber', 'budget']) record.author[k] = earlier.author[k] ?? null;
     record.author.prepared = earlier.author.prepared ?? null;
     if (earlier.author.level === 'L4b') {
       const prepared = readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) });
-      record.author.openBookBudget = openBookBudget(prepared);
+      record.author.openBookBudget = earlier.author.openBookBudget ?? openBookBudget(prepared);
       // the script as the session wrote it: kept beside the resolved one when they differ
-      if (fin.script && choice.kind === 'script') { const folder = path.join(from, 'author', 'folder'), rawFile = path.join(folder, 'raw-script.json'); finalRaw = JSON.parse(fs.readFileSync(fs.existsSync(rawFile) ? rawFile : path.join(folder, choice.script), 'utf8')); }
+      if (fin.script && choice.kind === 'script') { const folder = path.join(from, 'author', 'folder'), rawFile = path.join(folder, 'raw-script.json'); finalRaw = JSON.parse(fs.readFileSync(cand ? cand.script : fs.existsSync(rawFile) ? rawFile : path.join(folder, choice.script), 'utf8')); }
     }
     // the same water-step guard as its session's own paintings, from the prepared folder that session started from
     if (record.author.prepared?.from) guardFrom(r, record.author.prepared.from, readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) }).record.unit);
@@ -588,7 +603,9 @@ async function sessionRun(r) {
       // Open-book mode (L4b): compute Auto 0.6's real complexity budget (strokes, washes, gzipped plan bytes) for rate-distortion cap
       let autoBudget = null;
       if (terms.openBook) {
-        autoBudget = openBookBudget(prepared);
+        // the experiment's control Auto, when one is named: its planned strokes set the ceiling and its plan is the optional Auto input
+        const control = controlAuto(process.env.UNPAINT_L4B_CONTROL, spec.id, process.env.UNPAINT_L4B_CONTROL_PLANS);
+        autoBudget = openBookBudget(prepared, control);
         record.author.openBookBudget = autoBudget;
         const book = path.join(cwd, 'open-book');
         fs.mkdirSync(book);
@@ -596,10 +613,16 @@ async function sessionRun(r) {
         if (crypto.createHash('sha256').update(original).digest('hex') !== record.subject.sourceSha256) throw new Error('L4b source changed');
         await sharp(original).png().toFile(path.join(book, 'original.png'));
         fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
-        const autoImage = ['painting.png', 'painting.jpg'].map(file => path.join(prepared.painting.run, 'plate', file)).find(file => fs.existsSync(file));
+        const autoPlate = control ? control.plate : path.join(prepared.painting.run, 'plate'), autoImage = ['painting.png', 'painting.jpg'].map(file => path.join(autoPlate, file)).find(file => fs.existsSync(file));
         await sharp(autoImage).png().toFile(path.join(book, 'auto.png'));
-        writeOpenBookAutoSource({ planFile: path.join(prepared.plan, PLAN_FILE), listingFile: path.join(prepared.plan, 'plan-to-edit.json'), outFile: path.join(book, 'auto-source.json'), level });
+        writeOpenBookAutoSource({ planFile: path.join(control?.plan ?? prepared.plan, PLAN_FILE), listingFile: path.join(control?.plan ?? prepared.plan, 'plan-to-edit.json'), outFile: path.join(book, 'auto-source.json'), level });
         for (const file of ['revise.py', 'strength.py', 'structure.py', 'import-auto.mjs', 'import-auto-core.mjs']) fs.copyFileSync(path.join(HERE, 'open-book', file), path.join(book, file));
+        // the catalogue of the original (l4b-catalogue.mjs): found built or built now, before the session's clock starts; kept in the run for --from
+        const kept = path.join(dir, 'catalogue'), made = catalogueFor({ root: ROOT, python: segPythonFor(ROOT), spec, sourceAbs: record.subject.sourceAbs, sourceSha256: record.subject.sourceSha256, out: kept, found: process.env.UNPAINT_L4B_CATALOGUES });
+        if (made.dir !== kept) { fs.mkdirSync(kept, { recursive: true }); fs.copyFileSync(path.join(made.dir, 'catalogue.json'), path.join(kept, 'catalogue.json')); }
+        catalogue = made.catalogue;
+        record.author.openBookCatalogue = { from: made.dir, built: made.built, seconds: made.seconds, builder: catalogue.builder?.version ?? null, counts: catalogue.counts ?? null, files: writeCatalogueBook(made.dir, path.join(book, 'catalogue'), catalogue) };
+        say(r, `L4b: stroke ceiling ${autoBudget.maxStrokes} (twice ${control ? `the control Auto's ${control.strokes} planned strokes, ${control.from}` : `the prepared Auto's ${autoBudget.autoStrokes}`}); catalogue ${made.built ? `built in ${made.seconds} s` : `found in ${made.dir}`}: ${catalogue.regions?.length ?? 0} regions, ${catalogue.reserves?.length ?? 0} reserves, ${catalogue.marks?.length ?? 0} marks, ${catalogue.drawing?.length ?? 0} drawing lines`);
       }
       // the brief every level gets (brief.mjs), its level block naming this folder's files
       const formsGiven = Boolean(record.masks.mask), task = await sessionBrief({ level: level.name, packet, handed, medium: record.drawing.medium.split(',')[0], studies: record.studies ?? [], sheet: spec.sheet, realSize: spec.realSize ?? null, sourcePx: spec.source?.px ?? null, preparedDrawing: terms.preparedDrawing,
@@ -634,14 +657,8 @@ async function sessionRun(r) {
       }
       // the command, once it is made below: its steps are counted from where it keeps its transcript
       const started = { call: null };
-      const checkWithBudget = autoBudget
-        ? raw => {
-            const gz = zlib.gzipSync(Buffer.from(JSON.stringify(raw))).length;
-            if (gz > autoBudget.maxGzipBytes) throw new Error(`L4b complexity cap: script.json gzipped size is ${gz} bytes (separate size limit ${autoBudget.maxGzipBytes} bytes)`);
-            const script = check(raw); rawOf.set(script, raw);
-            return script;
-          }
-        : check;
+      // L4b has no size guard: the script is checked with its catalogue ids resolved, and kept as written for the stroke split
+      const checkWithBudget = autoBudget ? raw => { const script = checkBook(raw); rawOf.set(script, raw); return script; } : check;
       // L4b keeps every script that compiled within its budget, with its whole-sheet proof (l4b-candidates.mjs)
       const candidates = autoBudget ? candidateKeeper(path.join(dir, 'candidates'), { budget: autoBudget }) : null;
       const compileWithBudget = async (choice, script, n, edit) => {
@@ -655,7 +672,14 @@ async function sessionRun(r) {
       // a whole-sheet look that ran to the end is the proof of the choice it painted
       const lookWithProof = async (choice, script, at, edit, compiled, ask) => {
         const got = await lookOf(choice, script, at, edit, compiled, ask);
-        if (got?.ok && got.sheet && script && !ask?.region && ask?.until == null && !got.stoppedText && !got.painted?.stopped) candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted });
+        if (!(got?.ok && got.sheet && script && !ask?.region && ask?.until == null && !got.stoppedText && !got.painted?.stopped)) return got;
+        candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted });
+        // and the catalogued forms that proof lacks go back with the look (l4b-catalogue.mjs)
+        if (catalogue) try {
+          const lacks = await missingForms({ catalogue, proof: got.sheet, original: record.subject.sourceAbs });
+          got.files = [{ name: 'missing-forms.txt', data: lacks.text, said: `the catalogued forms of the original this proof lacks (${lacks.data.marks.missing} marks missing, ${lacks.data.marks.weak} weak, of ${lacks.data.marks.judged} judged; ${lacks.data.regions.length} regions off in colour; ${lacks.data.reserves.length} reserves covered), by id and place` }, { name: 'missing-forms.json', data: JSON.stringify(lacks.data) }];
+          (record.author.missingForms ??= []).push({ look: at.look, marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length });
+        } catch (e) { say(r, `look ${at.look}: the missing-forms list was not made: ${tidy(e.message)}`); }
         return got;
       };
       const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,

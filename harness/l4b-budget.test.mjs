@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
-import { openBookBudget, capPlan, finalUsage, passageSources, strokeSplit, MAX_SCATTER_SHARE } from './l4b-budget.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openBookBudget, controlAuto, capPlan, finalUsage, passageSources, strokeSplit, MAX_SCATTER_SHARE } from './l4b-budget.mjs';
 
 function fixture(t) {
   const plan = mkdtempSync(join(tmpdir(), 'l4b-budget-'));
@@ -14,15 +16,37 @@ function fixture(t) {
   return { plan, put };
 }
 
-test('L4b doubles only Auto strokes and retains the independent size floor and unit', t => {
+test('L4b doubles only Auto strokes, keeps the unit and has no size guard', t => {
   const { plan, put } = fixture(t);
   const record = { unit: { look: 213 }, plan: { strokes: 243 } };
-  assert.deepEqual(openBookBudget({ plan, record }), { autoStrokes: 243, autoWashes: 1, autoUnit: 213, maxStrokes: 486, maxGzipBytes: 8192, maxScatterShare: 0.25 });
-  const data = { washes: Array.from({ length: 10000 }, (_, i) => i) };
-  put('plan-to-edit.json', data);
-  const bytes = gzipSync(JSON.stringify(data)).length;
-  assert.ok(bytes > 8192);
-  assert.equal(openBookBudget({ plan, record }).maxGzipBytes, Math.round(1.5 * bytes));
+  assert.deepEqual(openBookBudget({ plan, record }), { autoStrokes: 243, autoWashes: 1, autoUnit: 213, maxStrokes: 486, maxScatterShare: 0.25 });
+  put('plan-to-edit.json', { washes: Array.from({ length: 10000 }, (_, i) => i) });
+  assert.equal(openBookBudget({ plan, record }).maxGzipBytes, undefined);
+});
+
+test('a named control Auto sets the stroke ceiling and its plan must count the receipt\'s strokes', t => {
+  const { plan } = fixture(t), root = fs.mkdtempSync(path.join(os.tmpdir(), 'l4b-control-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (f, data) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), typeof data === 'string' ? data : JSON.stringify(data)); };
+  assert.equal(controlAuto(null, 'cat'), null);
+  write('ref/cat/receipt.json', { subject: 'cat', commit: 'abc', planned: { strokes: 100, washes: 9 }, paintingSha256: 'ff' });
+  for (const f of ['value-plan.json', 'plan-to-edit.json', 'painting.png']) write(`ref/cat/plate/${f}`, '{}');
+  const control = controlAuto(path.join(root, 'ref'), 'cat');
+  assert.equal(control.strokes, 100); assert.equal(control.plan, null);
+  const budget = openBookBudget({ plan, record: { unit: { look: 213 }, plan: { strokes: 243 } } }, control);
+  assert.equal(budget.maxStrokes, 200); assert.equal(budget.autoStrokes, 100); assert.equal(budget.autoWashes, 9); assert.equal(budget.control.plannedStrokes, 100);
+  write('plans/cat/final-plan.bin', 'x'); write('plans/cat/plan-to-edit.json', '{}'); write('plans/cat/value-plan.json', { passes: [{ strokes: Array(99).fill(0) }] });
+  assert.throws(() => controlAuto(path.join(root, 'ref'), 'cat', path.join(root, 'plans')), /has 99 strokes, the control's receipt 100/);
+  write('plans/cat/value-plan.json', { passes: [{ strokes: Array(100).fill(0) }] });
+  assert.equal(controlAuto(path.join(root, 'ref'), 'cat', path.join(root, 'plans')).plan, path.join(root, 'plans', 'cat'));
+  write('ref/dog/receipt.json', { subject: 'cat', planned: { strokes: 5 } });
+  assert.throws(() => controlAuto(path.join(root, 'ref'), 'dog'), /is a run of cat/);
+});
+
+test('a passage\'s catalogue marks count as referenced strokes, never as scatter', () => {
+  const raw = { passages: [{ id: 'a', kind: 'strokes', marks: ['m1', 'm2'] }, { id: 'b', kind: 'strokes', count: 10, region: [] }, { id: 'c', kind: 'strokes', marks: ['m3'], strokes: [{ points: [] }] }] };
+  const split = strokeSplit([{ id: 'a', strokes: 6 }, { id: 'b', strokes: 10 }, { id: 'c', strokes: 4 }], raw);
+  assert.equal(split.referenced, 8); assert.equal(split.written, 2); assert.equal(split.scattered, 10);
 });
 
 test('L4b can read prepared passes but rejects an absent or invalid reference', t => {

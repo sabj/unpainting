@@ -4,7 +4,7 @@ import { parseArgs } from './args.mjs';
 
 test('one subject and a mode, with the defaults', () => {
   const r = parseArgs(['kasha-watercolor', 'plan']);
-  assert.deepEqual(r, { subjects: [{ id: 'kasha-watercolor', variant: null }], mode: 'plan', prepare: false, preflight: false, look: false, until: null, region: null, authors: ['auto'], studies: 'locked', work: 'session', level: 'L2', tryNumber: 1, retries: 1, previous: null, looks: null, wallMinutes: null, graceMinutes: null, steps: null, reverts: null, from: null, lines: null, sets: [], jobs: null, out: null, dryRun: false, open: false });
+  assert.deepEqual(r, { subjects: [{ id: 'kasha-watercolor', variant: null }], mode: 'plan', prepare: false, preflight: false, look: false, until: null, region: null, authors: ['auto'], studies: 'locked', work: 'session', level: 'L2', tryNumber: 1, retries: 1, previous: null, looks: null, wallMinutes: null, graceMinutes: null, steps: null, reverts: null, from: null, candidate: null, lines: null, sets: [], jobs: null, out: null, dryRun: false, open: false });
 });
 
 test('several subjects, authors, settings and a variant', () => {
@@ -56,4 +56,10 @@ test('no window is opened unless --open is given', () => {
   assert.equal(parseArgs(['mittens-closeup', 'paint', '--open']).open, true);
   assert.equal(parseArgs(['mittens-closeup', 'paint', '--no-open']).open, false, 'the old word is still accepted');
   assert.equal(parseArgs(['mittens-closeup', 'paint', '--open', '--no-open']).open, false);
+});
+
+test('--candidate goes with --from and is a whole number', () => {
+  assert.equal(parseArgs(['mittens', 'paint', '--author', 'opus', '--level', 'L4b', '--from', 'runs/x', '--candidate', '3']).candidate, 3);
+  assert.throws(() => parseArgs(['mittens', 'paint', '--author', 'opus', '--candidate', '3']), /--candidate goes with --from/);
+  assert.throws(() => parseArgs(['mittens', 'paint', '--author', 'opus', '--from', 'runs/x', '--candidate', '0']), /--candidate: the number/);
 });

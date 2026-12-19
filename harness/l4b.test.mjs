@@ -36,7 +36,7 @@ test('L4b brief enables full pixel access, drops eyes-only disqualification, and
   assert.match(txt, /Auto supplies a comparison and a budget/);
   assert.match(txt, /at most 16160 strokes/);
   assert.match(txt, /rendering unit 4992/);
-  assert.match(txt, /at most 24576 gzipped bytes/);
+  assert.doesNotMatch(txt, /gzipped bytes/);
   assert.doesNotMatch(txt, /\[object Object\]/);
   assert.doesNotMatch(txt, /Auto 0\.5/);
   assert.doesNotMatch(txt, /disqualifies the/);
@@ -55,19 +55,23 @@ test('only open book starts with prepared structure and still accepts selective 
   assert.doesNotMatch(brief('L4'), /Start with the prepared drawing/);
 });
 
-test('the L4b brief says once that code may read the original, asks for reserves first and names what sits outside the size guard', async () => {
+test('the L4b brief says once that code may read the original, asks for reserves first, has no size guard and explains the catalogue', async () => {
   const session = { steps: 1000, reverts: 20, showCost: 0.05, openBook: true, autoBudget: { autoStrokes: 4284, autoWashes: 174, autoUnit: { look: 4310 }, maxStrokes: 8568, maxGzipBytes: 14516, maxScatterShare: 0.25 } };
   const block = levelBlock({ level: 'L4b', pictures: [], session });
   assert.match(block, /Code may read the original\./);
   assert.doesNotMatch(block, /eyes-only rule is OFF|eyes only/i);
   assert.doesNotMatch(block, /spending the saved work|unresolved forms and texture|Thin distracting hatching/);
-  assert.match(block, /Be economical by removing redundant marks\. Do not fill a quota\./);
+  assert.match(block, /spend the stroke ceiling wherever it brings the dried sheet closer to the original/);
   assert.match(block, /Plan the reserves first\.[^\n]*`lights` array before any wash/);
   assert.ok(block.indexOf('Plan the reserves first') < block.indexOf('Map light, middle and dark masses'));
-  assert.match(block, /The size guard measures `script\.json` as you wrote it\. The drawing's lines[^\n]*`"shapes"`, `"reserve"`, a stroke's `"along"`[^\n]*sit outside it/);
+  assert.doesNotMatch(block, /size guard|gzipped/);
+  assert.match(block, /`script\.json` has no size limit/);
+  assert.match(block, /`open-book\/catalogue\/` holds the original read as data/);
+  assert.match(block, /`"marks": \["m1", "m7", "d4"\]`[^\n]*never as scatter/);
+  assert.match(block, /`looks\/N\/missing-forms\.txt`/);
+  assert.match(block, /put that look's `looks\/N\/script\.json` back before you stop/);
   assert.match(block, /at most 25% of the plan's paint strokes/);
   assert.match(block, /at most 8568 strokes/);
-  assert.match(block, /at most 14516 gzipped bytes/);
   assert.match(block, /each named form measured against the original and against your script/);
   assert.match(block, /`numbers\.txt` measures every named form of your dried sheet against the original/);
   // the honest level's block is told nothing of this

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
 
 const read = (dir, file) => JSON.parse(fs.readFileSync(path.join(dir, file)));
 
@@ -16,23 +15,47 @@ function count(plan) {
   return strokes;
 }
 
-export function openBookBudget({ record, plan }) {
+/**
+ * The control Auto an experiment names for L4b (UNPAINT_L4B_CONTROL: a folder of <subject id>/receipt.json and
+ * plate/): its planned strokes set the stroke ceiling and its painting is the Auto beside the original. `plans`
+ * (UNPAINT_L4B_CONTROL_PLANS: a folder of <subject id>/final-plan.bin with plan-to-edit.json, that control's plan
+ * compiled again) makes its plan the optional Auto input; the plan must count the receipt's strokes. Null when no
+ * control is named.
+ */
+export function controlAuto(root, subject, plans = null) {
+  if (!root) return null;
+  const dir = path.join(path.resolve(root), subject), receipt = read(dir, 'receipt.json'), plate = path.join(dir, 'plate');
+  const strokes = receipt.planned?.strokes ?? receipt.plannedStrokes, washes = receipt.planned?.washes ?? null;
+  if (!Number.isSafeInteger(strokes) || strokes <= 0) throw new Error(`L4b control: ${path.join(dir, 'receipt.json')} gives no planned stroke count`);
+  if (receipt.subject && receipt.subject !== subject) throw new Error(`L4b control: ${dir} is a run of ${receipt.subject}`);
+  for (const f of ['value-plan.json', 'plan-to-edit.json', 'painting.png']) if (!fs.existsSync(path.join(plate, f))) throw new Error(`L4b control: ${plate} has no ${f}`);
+  const plan = plans ? path.join(path.resolve(plans), subject) : null;
+  if (plan) {
+    for (const f of ['final-plan.bin', 'plan-to-edit.json', 'value-plan.json']) if (!fs.existsSync(path.join(plan, f))) throw new Error(`L4b control: ${plan} has no ${f}`);
+    const again = count(read(plan, 'value-plan.json'));
+    if (again !== strokes) throw new Error(`L4b control: the plan in ${plan} has ${again} strokes, the control's receipt ${strokes}`);
+  }
+  return { from: dir, plate, plan, strokes, washes, commit: receipt.commit ?? null, paintingSha256: receipt.paintingSha256 ?? null, what: receipt.what ?? null };
+}
+
+/** `control` (controlAuto()): the stroke ceiling is twice that Auto's planned strokes, not the prepared plan's. */
+export function openBookBudget({ record, plan }, control = null) {
   const reference = fs.readFileSync(path.join(plan, 'plan-to-edit.json'));
-  const autoWashes = record.plan?.washes ?? JSON.parse(reference).washes?.length;
-  const autoStrokes = record.plan?.strokes ?? count(read(plan, 'value-plan.json'));
+  const autoWashes = control ? control.washes : record.plan?.washes ?? JSON.parse(reference).washes?.length;
+  const autoStrokes = control ? control.strokes : record.plan?.strokes ?? count(read(plan, 'value-plan.json'));
   if (!Number.isSafeInteger(2 * autoStrokes) || !Number.isSafeInteger(autoStrokes) || autoStrokes <= 0)
     throw new Error('L4b requires the prepared Auto stroke count');
   return {
     autoStrokes, autoWashes, autoUnit: record.unit?.look ?? (typeof record.unit === 'number' ? record.unit : null),
-    maxStrokes: 2 * autoStrokes, maxGzipBytes: Math.max(8192, Math.round(1.5 * gzipSync(reference).length)),
-    maxScatterShare: MAX_SCATTER_SHARE,
+    maxStrokes: 2 * autoStrokes, maxScatterShare: MAX_SCATTER_SHARE,
+    ...(control ? { control: { from: control.from, commit: control.commit, plannedStrokes: control.strokes, paintingSha256: control.paintingSha256, plan: control.plan ?? null } } : {}),
   };
 }
 
 /**
  * Where each passage's strokes come from, read on the script as the author wrote it, before shape numbers are turned
  * into millimetres: Map id -> {source, given, along}. `source` is 'given' (strokes written one by one, `along` of
- * them laid along a numbered shape), 'scattered' (a strokes or touches passage with a region, or a lift with a count: the
+ * them laid along a numbered shape or a catalogued mark, a passage's `marks` counted with them), 'scattered' (a strokes or touches passage with a region, or a lift with a count: the
  * painter places the marks), 'referenced' (a wash over numbered `shapes`), 'filled' (a wash over a region the author
  * drew) or 'lines'.
  */
@@ -40,12 +63,12 @@ export function passageSources(raw) {
   const by = new Map();
   for (const p of raw?.passages ?? []) {
     if (p?.id == null) continue;
-    const given = Array.isArray(p.strokes) ? p.strokes : [];
+    const given = Array.isArray(p.strokes) ? p.strokes : [], marks = Array.isArray(p.marks) ? p.marks.length : 0;
     const source = p.kind === 'lines' ? 'lines'
-      : given.length ? 'given'
+      : given.length || marks ? 'given'
       : typeof p.strokes === 'number' || (SCATTER_KINDS.has(p.kind) && (p.kind !== 'lift' || p.count != null)) ? 'scattered'
       : p.shapes ? 'referenced' : 'filled';
-    by.set(String(p.id), { source, given: given.length, along: given.filter(s => s?.along != null).length });
+    by.set(String(p.id), { source, given: given.length + marks, along: given.filter(s => s?.along != null).length + marks });
   }
   return by;
 }

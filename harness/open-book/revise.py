@@ -86,7 +86,7 @@ def propose(folder, source, sheet, budget, methods):
         count = int(subprocess.check_output(["node", "-e",
             "console.log(require('node:zlib').gzipSync(JSON.stringify(JSON.parse(require('node:fs').readFileSync(0)))).length)"
         ], input=data))
-        if count > budget["maxGzipBytes"]:
+        if budget.get("maxGzipBytes") and count > budget["maxGzipBytes"]:
             print(method, "exceeds the compressed script limit", count)
             continue
         if draft == candidate:

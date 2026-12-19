@@ -146,7 +146,8 @@ test('the open-book brief uses the original for fidelity and Auto for complexity
   const text = render(true);
   assert.match(text, /open-book\/original.png. as the sole target/);
   assert.match(text, /at most 486 strokes/);
-  assert.match(text, /at most 9012 gzipped bytes/);
+  assert.doesNotMatch(text, /gzipped bytes|size guard/);
+  assert.match(text, /`script\.json` has no size limit/);
   assert.match(text, /rendering unit 217/);
   assert.doesNotMatch(render(false), /open-book\/|sole target|OPEN-BOOK OPTIMIZATION|9012 gzipped/);
 });

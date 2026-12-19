@@ -752,7 +752,7 @@ def revise(script: dict, source: np.ndarray, proof: np.ndarray, plan: dict, budg
     cur_strokes = max(0, base_strokes)
     max_strokes = int((budget or {}).get("maxStrokes") or (budget or {}).get("autoStrokes") or 6000)
     stroke_cap = max(cur_strokes, int(0.92 * max_strokes))
-    max_gzip = int((budget or {}).get("maxGzipBytes") or 30000)
+    max_gzip = int((budget or {}).get("maxGzipBytes") or 10**9)
 
     accepted_by_stage: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: [], 5: []}
     base_passages = list(out.get("passages", []))
