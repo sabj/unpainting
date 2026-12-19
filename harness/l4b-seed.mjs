@@ -6,6 +6,7 @@
 // One command makes it, the same for every subject:
 //
 //   node harness/l4b-seed.mjs --subject ID --auto DIR --out DIR [--control DIR] [--catalogue DIR] [--resume 1]
+//        [--rounds N]
 //
 // --auto DIR       a finished L4B Auto run of the subject (harness/open-book/l4b-auto.mjs in experiment/l4b-auto):
 //                  its receipt.json names the plan edit it painted and the studies its washes were planned on.
@@ -14,12 +15,16 @@
 // --catalogue DIR  built catalogues, <subject id>/catalogue.json (default UNPAINT_L4B_CATALOGUES; built when absent).
 // --resume 1       keep the steps already in the folder.
 //
+// --rounds N       proofs painted after the first to bring the script's paint to the plan's (default 1).
+//
 // Steps: (1) L4B Auto's plan edit is compiled again, plan only, which writes the whole plan as a plan file;
 // (2) every wash of that plan is imported as a passage with its strokes written out (open-book/import-auto-core.mjs,
 // the importer a session uses on Auto's plan); (3) the script is checked and compiled as a session's is, and held
 // to the stroke ceiling and the scatter share; (4) it is painted at full size with no drawing; (5) the proof is
-// measured against the original (missing forms, and the score every candidate gets). GPU steps wait their turn under
-// UNPAINT_GPU_LOCK.
+// measured against the original (missing forms, and the score every candidate gets). A script's washes leave less
+// paint than the plan's, so steps 2 to 5 are done again with each passage's paint scaled by what the painter
+// counted on the dried sheet against L4B Auto's own painting, and the closest proof is the seed. GPU steps wait
+// their turn under UNPAINT_GPU_LOCK.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -78,13 +83,50 @@ function passageIds(washes) {
   });
 }
 
+/** One setting for every subject: the rounds that bring a script's delivered paint to the plan's. */
+export const DELIVERY = Object.freeze({
+  rounds: 1,              // proofs painted after the first, each with its paints scaled by what the one before delivered
+  factor: [0.5, 3],       // a passage's paint is scaled within this, all rounds together
+  leastPigment: 1,        // a wash that commanded or delivered less than this (the painter's units) takes its kind's median
+});
+const total = list => (list ?? []).reduce((a, v) => a + v, 0);
+const median = list => { const q = [...list].sort((a, b) => a - b); return q.length ? q[q.length >> 1] : 1; };
+const summary = f => ({ least: +Math.min(...f).toFixed(2), median: +median(f).toFixed(2), most: +Math.max(...f).toFixed(2) });
+
+/**
+ * By how much each wash's paint is scaled so that the script leaves on the dried sheet what the plan's painting did.
+ * Both plates' wash-dry-delivery.jsonl give, for every wash, the pigment commanded and the pigment found on its
+ * place once dry. A wash's factor is the plan's delivered share over the script's, times the factor it already had
+ * (`before`), held within DELIVERY.factor; a wash too small to measure takes the median of its kind and lay.
+ * `scriptIds`: the passage id of each wash of `source`, in order. Returns {factors, record}.
+ */
+export function deliveryFactors({ source, scriptIds, autoPlate, plate, before = null, S = DELIVERY }) {
+  const rows = f => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  const sum = () => ({ c: 0, d: 0 }), add = (m, k, r) => { const t = m.get(k) ?? sum(); t.c += total(r.commandedPigment); t.d += Math.max(0, total(r.netSincePassageStart)); m.set(k, t); };
+  const auto = new Map(), mine = new Map();
+  for (const r of rows(path.join(autoPlate, 'wash-dry-delivery.jsonl'))) add(auto, r.intent, r);
+  // a script pass is named <phase>/<stage>/<mix>/<passage id>, with -small or -cN after the id for its parts
+  const known = new Set(scriptIds);
+  for (const r of rows(path.join(plate, 'wash-dry-delivery.jsonl'))) { let id = String(r.intent).split('/').pop(); while (!known.has(id) && /-[A-Za-z0-9]+$/.test(id)) id = id.replace(/-[A-Za-z0-9]+$/, ''); if (known.has(id)) add(mine, id, r); }
+  const kindOf = w => `${w.kind}/${w.move}`, raw = [], byKind = new Map(); let autoD = 0, mineD = 0;
+  source.washes.forEach((w, i) => {
+    const a = auto.get(w.autoId), m = mine.get(scriptIds[i]);
+    const ok = a && m && a.c >= S.leastPigment && m.c >= S.leastPigment && a.d >= S.leastPigment && m.d >= S.leastPigment;
+    raw.push(ok ? (a.d / a.c) / (m.d / m.c) : null);
+    if (ok) { autoD += a.d; mineD += m.d * (a.c / m.c); (byKind.get(kindOf(w)) ?? byKind.set(kindOf(w), []).get(kindOf(w))).push(raw[i]); }
+  });
+  const all = median(raw.filter(v => v != null));
+  const factors = source.washes.map((w, i) => Math.max(S.factor[0], Math.min(S.factor[1], (before?.[i] ?? 1) * (raw[i] ?? (byKind.has(kindOf(w)) ? median(byKind.get(kindOf(w))) : all)))));
+  return { factors, record: { measured: raw.filter(v => v != null).length, of: raw.length, deliveredShare: autoD ? +(mineD / autoD).toFixed(3) : null, factors: summary(factors) } };
+}
+
 /** The whole plan as an import request: every wash, in plan order, strokes as planned. */
-export function seedScript(source, { subject, from }) {
+export function seedScript(source, { subject, from, factors = null }) {
   const ids = passageIds(source.washes);
   const made = importAutoToScript({ source, request: {
     author: 'L4B Auto (the seed of an L4b session)', subject,
     approach: `L4B Auto's finished plan (${from}) written out as passages, each wash with its strokes. Edit, replace or remove any of it.`,
-    selections: source.washes.map((w, i) => ({ wash: w.wash, id: ids[i] })),
+    selections: source.washes.map((w, i) => ({ wash: w.wash, id: ids[i], ...(factors && factors[i] !== 1 ? { strengthScale: +factors[i].toFixed(4) } : {}) })),
   } });
   // a mix may name a paint it holds none of, which a script may not; and each passage says what it is, not where it came from
   const held = mix => (mix?.pigments ? { ...mix, pigments: Object.fromEntries(Object.entries(mix.pigments).filter(([, v]) => v > 0)) } : mix);
@@ -145,49 +187,59 @@ async function main() {
   const autoStrokes = readJson(path.join(planDir, 'value-plan.json')).passes.reduce((n, p) => n + (p.strokes?.length ?? 0), 0);
   if (receipt.painted?.compiledStrokes != null && autoStrokes !== receipt.painted.compiledStrokes) throw new Error(`the plan compiled again has ${autoStrokes} strokes, L4B Auto's painted plan ${receipt.painted.compiledStrokes}: this code does not plan as the run's did`);
 
-  // 2. every wash as a passage of a painting script
+  // 2 to 5, in rounds. A script lays a wash by its own calibration, and the code planner's washes written out as
+  // passages leave less paint on the sheet than the plan did. Round 0 is the plan as written; each later round
+  // scales every passage's paint by what the round before delivered against what L4B Auto's painting delivered for
+  // the same wash (the painter's own counts of pigment on the dried sheet), and is painted again. The round whose
+  // proof scores closest to the original is the seed.
   const source = loadAutoSource(path.join(planDir, PLAN_FILE), { listingPath: path.join(planDir, 'plan-to-edit.json') });
-  const made = seedScript(source, { subject: spec.id, from: `commit ${String(receipt.build?.commit).slice(0, 7)}` });
-  const { script } = checkAuthored(made.script, { sheetWidthMm: spec.sheet.widthMm });
-  const scriptFile = path.join(out, 'script.json');
-  fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
+  const cat = catalogueFor({ root: ROOT, python, spec, sourceAbs: spec.source.abs, sourceSha256: spec.source.sha256, out: path.join(out, 'catalogue'), found: args.catalogue ?? process.env.UNPAINT_L4B_CATALOGUES });
+  const autoPlate = path.join(auto, 'plate'), rounds = args.rounds != null ? Number(args.rounds) : DELIVERY.rounds;
+  const rowsOf = dir => readJson(path.join(dir, 'value-plan.json')).passes.map(p => ({ id: p.script?.passage ?? p.id ?? null, strokes: p.strokes?.length ?? 0 }));
+  let factors = null; const tried = [];
+  for (let round = 0; round <= rounds; round++) {
+    const dir = path.join(out, `round-${round}`), scriptFile = path.join(dir, 'script.json'); fs.mkdirSync(dir, { recursive: true });
+    const made = seedScript(source, { subject: spec.id, from: `commit ${String(receipt.build?.commit).slice(0, 7)}`, factors });
+    const { script } = checkAuthored(made.script, { sheetWidthMm: spec.sheet.widthMm });
+    fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
+    say(`round ${round}: ${script.passages.length} passages from ${source.washes.length} washes (${source.summary.plannedStrokes} strokes), ${script.palette.length} paints`);
+    // compiled as a session's script is, and held to the session's limits
+    const scriptPlan = path.join(dir, 'plan');
+    if (!(resume && fs.existsSync(path.join(scriptPlan, 'value-plan.json')))) {
+      fs.rmSync(scriptPlan, { recursive: true, force: true });
+      run(buildCommand(spec, { mode: 'plan', out: scriptPlan, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-plan`);
+    }
+    const split = strokeSplit(rowsOf(scriptPlan), script), compiled = split.total;
+    if (compiled > maxStrokes) throw new Error(`the seed script compiles to ${compiled} strokes, over the ceiling ${maxStrokes}`);
+    if (split.scattered > MAX_SCATTER_SHARE * split.paint) throw new Error(`the seed script scatters ${split.scattered} of ${split.paint} paint strokes, over the share a session may`);
+    // the proof: the script painted at full size, dried
+    const plate = path.join(dir, 'plate');
+    if (!(resume && fs.existsSync(path.join(plate, 'painting.png')))) {
+      fs.rmSync(plate, { recursive: true, force: true });
+      say(`round ${round}: painting the proof at full size (${compiled} strokes)`);
+      run(buildCommand({ ...spec, otherSets: [...(spec.otherSets ?? []), ['video', '0']] }, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-proof`);
+    }
+    const backend = readJson(path.join(plate, 'backend.json'));
+    if (backend.backend !== 'gpu' || backend.fallback !== false) throw new Error(`the proof did not stay on the GPU (${JSON.stringify(backend).slice(0, 200)})`);
+    const proof = await sharp(path.join(plate, 'painting.png')).png().toBuffer(), counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
+    if (Math.max(compiled, counts.paint) > maxStrokes) throw new Error(`the proof laid ${counts.paint} paint strokes, over the ceiling ${maxStrokes}`);
+    // what the proof lacks, and its score
+    const lacks = await missingForms({ catalogue: cat.catalogue, proof, original: spec.source.abs });
+    const score = await proofScore({ proof, original: spec.source.abs, sheetWidthMm: spec.sheet.widthMm, marks: lacks.data.marks });
+    const delivery = round < rounds ? deliveryFactors({ source, scriptIds: made.script.passages.map(q => q.id), autoPlate, plate, before: factors }) : null;
+    tried.push({ round, dir, made, script, scriptFile, split, compiled, plate, backend, proof, counts, lacks, score, factors: factors ? summary(factors) : null });
+    say(`round ${round}: score ${score.score} (colour ${score.colour}, marks lacking ${score.formsShare})${delivery ? `; delivered ${delivery.record.deliveredShare} of what L4B Auto's painting did` : ''}`);
+    if (delivery) factors = delivery.factors;
+  }
+  const best = tried.reduce((a, b) => (b.score.score < a.score.score ? b : a));
+  const { made, script, split, compiled, backend, proof, counts, lacks, score } = best, scriptFile = path.join(out, 'script.json');
+  fs.copyFileSync(best.scriptFile, scriptFile);
   fs.writeFileSync(path.join(out, 'choice.json'), JSON.stringify(SEED_CHOICE, null, 1) + '\n');
   fs.writeFileSync(path.join(out, 'import-report.json'), JSON.stringify({ counts: made.report.counts, lossesByCategory: made.report.lossesByCategory }, null, 1) + '\n');
-  say(`script: ${script.passages.length} passages from ${source.washes.length} washes (${source.summary.plannedStrokes} strokes), ${script.palette.length} paints`);
-
-  // 3. compiled as a session's script is, and held to the session's limits
-  const scriptPlan = path.join(out, 'script-plan');
-  if (!(resume && fs.existsSync(path.join(scriptPlan, 'value-plan.json')))) {
-    fs.rmSync(scriptPlan, { recursive: true, force: true });
-    run(buildCommand(spec, { mode: 'plan', out: scriptPlan, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), 'script-plan');
-  }
-  const rowsOf = dir => readJson(path.join(dir, 'value-plan.json')).passes.map(p => ({ id: p.script?.passage ?? p.id ?? null, strokes: p.strokes?.length ?? 0 }));
-  const split = strokeSplit(rowsOf(scriptPlan), script), compiled = split.total;
-  say(`compiled: ${compiled} strokes (ceiling ${maxStrokes}); scattered ${split.scattered} of ${split.paint}`);
-  if (compiled > maxStrokes) throw new Error(`the seed script compiles to ${compiled} strokes, over the ceiling ${maxStrokes}`);
-  if (split.scattered > MAX_SCATTER_SHARE * split.paint) throw new Error(`the seed script scatters ${split.scattered} of ${split.paint} paint strokes, over the share a session may`);
-
-  // 4. the proof: the script painted at full size, dried
-  const plate = path.join(out, 'plate');
-  if (!(resume && fs.existsSync(path.join(plate, 'painting.png')))) {
-    fs.rmSync(plate, { recursive: true, force: true });
-    say('painting the proof at full size');
-    const video = [['video', '0']];
-    run(buildCommand({ ...spec, otherSets: [...(spec.otherSets ?? []), ...video] }, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), 'proof');
-  }
-  const backend = readJson(path.join(plate, 'backend.json'));
-  if (backend.backend !== 'gpu' || backend.fallback !== false) throw new Error(`the proof did not stay on the GPU (${JSON.stringify(backend).slice(0, 200)})`);
-  const proof = await sharp(path.join(plate, 'painting.png')).png().toBuffer();
   fs.writeFileSync(path.join(out, 'proof.png'), proof);
-  const counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
-  if (Math.max(compiled, counts.paint) > maxStrokes) throw new Error(`the proof laid ${counts.paint} paint strokes, over the ceiling ${maxStrokes}`);
-
-  // 5. what the proof lacks, and its score
-  const cat = catalogueFor({ root: ROOT, python, spec, sourceAbs: spec.source.abs, sourceSha256: spec.source.sha256, out: path.join(out, 'catalogue'), found: args.catalogue ?? process.env.UNPAINT_L4B_CATALOGUES });
-  const lacks = await missingForms({ catalogue: cat.catalogue, proof, original: spec.source.abs });
   fs.writeFileSync(path.join(out, 'missing-forms.txt'), lacks.text);
   fs.writeFileSync(path.join(out, 'missing-forms.json'), JSON.stringify(lacks.data));
-  const score = await proofScore({ proof, original: spec.source.abs, sheetWidthMm: spec.sheet.widthMm, marks: lacks.data.marks });
+  say(`round ${best.round} stands closest (${tried.map(t => t.score.score).join(', ')})`);
   // L4B Auto's own painting by the same measure: how much the script form loses
   const autoPainting = [receipt.painting, path.join(auto, 'plate', 'painting.png')].find(f => f && fs.existsSync(f));
   const autoLacks = autoPainting ? await missingForms({ catalogue: cat.catalogue, proof: autoPainting, original: spec.source.abs }) : null;
@@ -201,6 +253,7 @@ async function main() {
     budget: { controlPlannedStrokes: control.strokes, maxStrokes, maxScatterShare: MAX_SCATTER_SHARE, control: control.from },
     script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
     choice: SEED_CHOICE,
+    rounds: { settings: DELIVERY, chosen: best.round, of: tried.map(t => ({ round: t.round, score: t.score, strokes: t.compiled, painted: t.counts.paint, paintScaled: t.factors })) },
     proof: { file: 'proof.png', sha256: sha(proof), cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
     catalogue: { from: cat.dir, built: cat.built },
     steps, seconds: Math.round((Date.now() - t0) / 1000),
