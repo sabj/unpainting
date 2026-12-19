@@ -129,7 +129,8 @@ async function main() {
     const r = spawnSync(cmd, argv, { cwd: ROOT, env: { ...process.env, ...command.env }, stdio: ['ignore', fd, fd] });
     fs.closeSync(fd);
     steps.push({ step: name, exit: r.status, seconds: Math.round((Date.now() - started) / 1000) });
-    if (r.status !== 0) throw new Error(`${name} failed (exit ${r.status}); see ${log}`);
+    // exit 3 is the painter's own soft ending (checks it continued past, options nothing read): the harness takes it, as cli.mjs does
+    if (r.status !== 0 && r.status !== 3) throw new Error(`${name} failed (exit ${r.status}); see ${log}`);
   };
 
   // 1. L4B Auto's whole plan, compiled again from its plan edit on the studies it used
