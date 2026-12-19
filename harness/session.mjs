@@ -537,6 +537,7 @@ export function sessionServer({ dir, openBook = false, codePlan = true, plannerT
         fs.writeFileSync(path.join(at, 'choice.json'), choiceText); if (p.text) fs.writeFileSync(path.join(at, p.choice.kind === 'script' ? 'script.json' : 'plan-edit.json'), p.text);
         if (t?.linesEdit) fs.writeFileSync(path.join(at, 'lines-edit.json'), JSON.stringify(t.linesEdit)); if (t?.formsEdit) fs.writeFileSync(path.join(at, 'forms-edit.json'), JSON.stringify(t.formsEdit));
         fs.writeFileSync(path.join(at, 'beside.png'), seenIt.picture); if (seenIt.stages) fs.writeFileSync(path.join(at, 'stages.png'), seenIt.stages); fs.writeFileSync(path.join(at, 'numbers.txt'), seenIt.numbersText);
+        for (const f of seenIt.files ?? []) fs.writeFileSync(path.join(at, f.name), f.data);
         fs.writeFileSync(path.join(at, 'look.json'), JSON.stringify({ look, plan: id, atSeconds, what, key: p.key, marked: seenIt.marked ?? null, painted: seenIt.painted ?? null }, null, 1) + '\n');
       } catch (e) { note({ fault: `look ${look} not kept outside the folder: ${String(e.message).slice(0, 200)}` }); }
     }
