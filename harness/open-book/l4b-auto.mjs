@@ -35,7 +35,7 @@ import { scanOptions } from '../../src/planner/config/option-ledger.mjs';
 import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
-import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
+import { marksEdit, drawingMarks, asMeasured, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
 import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 import { washPassages, washCorrections, softBorderShare, proofScore, WASH_SETTINGS } from './l4b-auto-washes.mjs';
 
@@ -89,18 +89,13 @@ if (withMarks && (args.reserves ?? '1') !== '0') {
       const meta = await sharp(f).metadata(), k = meta.width / spec.sheet.widthMm, d = P => 'M' + P.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join('L') + 'Z';
       const svgOf = (rs, fill) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}">${rs.map(r => `<path fill="${fill(r)}" fill-rule="evenodd" d="${[r.polygon, ...(r.holes ?? [])].map(d).join('')}"/>`).join('')}</svg>`);
       const to = path.join(dir, `flat_${i + 1}.png`);
-      // bare paper of the original is white in the study; a pale passage takes its own colour only where the study
-      // left the sheet white, so a form the study drew there stays
-      const { data: base, info } = await sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-      const tint = await sharp({ create: { width: meta.width, height: meta.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: svgOf(polys.filter(r => !bare(r)), r => `rgb(${r.mean_rgb.join(',')})`) }]).raw().toBuffer();
-      for (let q = 0, n = info.width * info.height; q < n; q++) {
-        if (tint[q * 4 + 3] < 128 || Math.min(base[q * 3], base[q * 3 + 1], base[q * 3 + 2]) < RESERVE_SETTINGS.studyWhiteLeast) continue;
-        base[q * 3] = tint[q * 4]; base[q * 3 + 1] = tint[q * 4 + 1]; base[q * 3 + 2] = tint[q * 4 + 2];
-      }
-      await sharp(base, { raw: { width: info.width, height: info.height, channels: 3 } }).composite([{ input: svgOf(polys.filter(bare), () => '#fff') }]).png().toFile(to);
+      // bare paper of the original is white in the study. A pale passage of the original that the study left white
+      // stays white in the first layer (tinted in the study, the planner laid it as a brown patch on sky and water);
+      // where a proof then shows it too light, a glaze of the original's own colour answers it
+      await sharp(f).removeAlpha().composite([{ input: svgOf(polys.filter(bare), () => '#fff') }]).png().toFile(to);
       return to;
     }));
-    reserved = { barePaper: polys.filter(bare).length, barePaperMm2: Math.round(polys.filter(bare).reduce((a, r) => a + r.area_mm2, 0)), tintedPale: polys.filter(r => !bare(r)).length, tintedPaleMm2: Math.round(polys.filter(r => !bare(r)).reduce((a, r) => a + r.area_mm2, 0)) };
+    reserved = { barePaper: polys.filter(bare).length, barePaperMm2: Math.round(polys.filter(bare).reduce((a, r) => a + r.area_mm2, 0)), tintedPale: 0 };
   }
 }
 
@@ -161,9 +156,15 @@ if (withMarks && washMode === 'catalogue') {
       record.steps.push({ step: `plan ${size}`, ...r }); if (r.exit !== 0) { keep(); throw Error(`plan failed (exit ${r.exit}); see ${out}/plan-${size}.log`); }
     }
     const listing = read(dir, 'plan-to-edit.json');
-    return { dir, listing, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / sizes[size].sheet.cells } };
+    // the original read at every mark, along every wash outline of this plan and over every region
+    const measuredFile = path.join(out, `measured-${size}.json`);
+    if (!(resume && fs.existsSync(measuredFile))) execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_measure.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--catalogue', catalogueFile, '--plan', path.join(dir, 'value-plan.json'), '--out', measuredFile], { cwd: ROOT, stdio: 'inherit' });
+    const got = JSON.parse(fs.readFileSync(measuredFile, 'utf8')), passes = read(dir, 'value-plan.json').passes;
+    // a wash of the planner laid hard-edged where the original has no crisp border along most of its outline is laid into water
+    const softLays = listing.washes.filter(v => v.lay === 'wet on dry' && v.about?.laidIn === 'lanes' && v.about?.kind !== 'strokes' && (got.washes[v.wash] ?? 0) >= WASH_SETTINGS.softLay && !passes[v.wash - 1]?.moistureDecision?.locked).map(v => v.wash);
+    return { dir, listing, measured: new Map(Object.entries(got.marks)), nearPaper: got.regions, softLays, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / sizes[size].sheet.cells } };
   };
-  let aims = null, markCorr = null, washCount = null, perWash = WASH_SETTINGS.strokesPerWash;
+  let aims = null, markCorr = null, washCount = null, perWash = WASH_SETTINGS.strokesPerWash, autoAims = new Map(), without = new Map(), off = new Set();
   // the pale first wash: on a sheet written from the catalogue, its pale first-level regions joined into one outline
   let pale = [];
   if (base === 'none') {
@@ -173,12 +174,12 @@ if (withMarks && washMode === 'catalogue') {
   }
   const compose = (plan, name) => {
     const under = base === 'auto' ? strokesOf(plan.dir) : 0;
-    const wp = washPassages(catalogue, { aims, base, pale, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
-    const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt, believedAt: base === 'auto' ? plan.believedAt : null });
-    const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [...(base === 'none' ? [{ drop: plan.listing.washes.map(v => v.wash) }] : []), ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
+    const wp = washPassages(catalogue, { aims, base, pale, nearPaper: plan.nearPaper, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
+    const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt, measured: plan.measured, believedAt: base === 'auto' ? plan.believedAt : null });
+    const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [...(base === 'none' ? [{ drop: plan.listing.washes.map(v => v.wash) }] : [...new Set([...plan.softLays, ...autoAims.keys()])].map(n => ({ wash: n, ...(plan.softLays.includes(n) ? { lay: 'wet on wet' } : {}), ...(autoAims.has(n) ? { colour: autoAims.get(n) } : {}) }))), ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
     checkPlanEdit(edit, plan.listing);
     const file = path.join(out, name); fs.writeFileSync(file, JSON.stringify(edit));
-    return { file, laid: wp.laid, counts: { ...made.counts, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, darkShapes: wp.entries.filter(e => / a dark shape$/.test(e.own.what)).length, paleWashes: pale.length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
+    return { file, laid: wp.laid, counts: { ...made.counts, plannerWashesLaidSoft: base === 'none' ? 0 : plan.softLays.length, plannerWashesLightened: autoAims.size, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, darkShapes: wp.entries.filter(e => / a dark shape$/.test(e.own.what)).length, paleWashes: pale.length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
   };
   record.rounds = [];
   const rounds = args.rounds != null ? Number(args.rounds) : 3;   // the same for every subject
@@ -191,7 +192,7 @@ if (withMarks && washMode === 'catalogue') {
   if (rounds > 0) {
     const plan = planOf(proofSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     for (let round = 1; round <= rounds; round++) {
-      const state = { aims, markCorr, washCount, perWash, pale };
+      const state = { aims, markCorr, washCount, perWash, pale, autoAims: new Map(autoAims) };
       const made = compose(plan, `edit-proof-${round}.json`), dir = path.join(out, `proof-${round}`);
       say(`round ${round}: ${JSON.stringify(made.counts)}`);
       if (args.planonly === '1') { keep(); process.exit(0); }
@@ -199,11 +200,16 @@ if (withMarks && washMode === 'catalogue') {
       const scored = await proofScore({ plate: dir, sheet: plan.sheet });
       tried.push({ round, state, dir, made, score: scored.score });
       washCount = strokesOf(dir) - made.counts.markStrokesWritten - (base === 'auto' ? strokesOf(plan.dir) : 0); if (made.counts.washPassages > 20) perWash = Math.max(perWash, washCount / made.counts.washPassages);
-      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base, pale });
+      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base, pale, nearPaper: plan.nearPaper, without, off });
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
       if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      // a form the proof lacks is written only where the original shows a crisp mark at that place, in its colour there
+      const missingRead = path.join(out, `missing-${round}-measured.json`);
+      execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_measure.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--marks', missingFile, '--out', missingRead], { cwd: ROOT, stdio: 'ignore' });
+      const readAt = JSON.parse(fs.readFileSync(missingRead, 'utf8')).marks, lacking = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => { const g = asMeasured(m, readAt[m.id]); return g && { ...g, surround_rgb: m.surround_rgb }; }).filter(Boolean);
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: base === 'auto' ? plan.listing : null, washAims: autoAims, onlyLighter: true, leftOut: base === 'auto' ? new Set() : new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: lacking, markBefore: markCorr?.markAim ?? null, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      for (const c of mc.washes) if (c.colour) autoAims.set(c.wash, c.colour);
       aims = wc.aims; pale = wc.pale; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();
       say(`round ${round} read: score ${scored.score} ${JSON.stringify(scored.byScaleMm)} ${JSON.stringify(wc.record)}`);
@@ -217,7 +223,7 @@ if (withMarks && washMode === 'catalogue') {
     fs.cpSync(best.dir, plate, { recursive: true });
     editFile = best.made.file; record.planned = best.made.counts; record.script = best.made.script; record.finalIsProof = best.round; keep();
   } else {
-    if (best) ({ aims, markCorr, washCount, perWash, pale } = best.state);
+    if (best) ({ aims, markCorr, washCount, perWash, pale, autoAims } = best.state);
     const plan = planOf(finalSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     const made = compose(plan, 'edit.json');
     editFile = made.file; record.planned = made.counts; record.script = made.script; keep();

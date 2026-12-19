@@ -27,6 +27,9 @@ export const WASH_SETTINGS = Object.freeze({
   scoreMm: [6, 1.5],      // a proof is scored on its difference from the original at these two scales
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
   strokesPerWash: 8, washShare: 0.6,   // washes take at most this share of the stroke budget
+  softLay: 2,             // (never: a wash of the code planner laid into water where the original has no crisp border along its outline kept its hard edge in the v4 proofs and doubled the water strokes; 0.6 turns it on)
+  nearPaperShare: 0.5,    // a region the original shows as near paper over this share of it takes no glaze and no dark shape
+  worseDE: 0.5,           // a glaze that left its region this much further (dE) from the original than it was without it is taken off
   wetMm: 1.5,             // over a dried first wash a region is laid into water only where its border is this wide in the original
   paleL: 68, paleUnderPaperL: 2, paleLighterL: 1.5, paleSameDE: 2, paleMostStep: 2, paleMostUnderL: 14, paleDeadband: 0.15,   // a pale wash dries far lighter than it is mixed: after a proof its paint is multiplied by what the proof missed, this much a round at most, its aim never further under the original than this
     // the pale first-level regions are one wash, the lighter forms in front left out of it
@@ -81,7 +84,7 @@ export function regionTree(catalogue, S = WASH_SETTINGS) {
  * The wash passages. `aims` (region id -> [r, g, b]) are the colours after correction; without it the catalogue's own
  * are taken and the regions that add nothing are left out. Returns {entries: [{own, session}], laid: Map(id -> rgb)}.
  */
-export function washPassages(catalogue, { aims = null, most = Infinity, base = 'none', pale = [], settings = WASH_SETTINGS } = {}) {
+export function washPassages(catalogue, { aims = null, most = Infinity, base = 'none', pale = [], nearPaper = null, settings = WASH_SETTINGS } = {}) {
   const S = settings, R = regionTree(catalogue, S), paperL = catalogue.paper?.lab?.[0] ?? 95, bare = catalogue.paper?.has_paper_white !== false;
   const laid = new Map();
   const paleOf = new Map(pale.flatMap(w => w.members.map(id => [id, w.lab])));
@@ -101,6 +104,7 @@ export function washPassages(catalogue, { aims = null, most = Infinity, base = '
     };
     for (const r of R.values()) if (r.level === 1) walk(r, paleOf.get(r.id) ?? null);
   }
+  if (nearPaper) for (const id of [...laid.keys()]) if ((nearPaper[id] ?? 0) >= S.nearPaperShare) laid.delete(id);   // near paper in the original: nothing is laid there
   // the stroke budget: every first wash stays; of the rest, those that change their place most, by size
   for (const [id, c] of laid) laid.set(id, floorL(c, settings.aimLeastL).map(Math.round));   // the same darkest aim the marks and the corrections keep: paint cannot reach a near-black of the original
   if (laid.size > most) {
@@ -156,7 +160,7 @@ function fill(polys, w, h, each) {
  * by a share of (original - proof). A region left out whose place is still too light gets a glaze of its own.
  * Returns {aims: Map(id -> rgb), record}.
  */
-export async function washCorrections({ plate, catalogue, laid, sheet, base = 'none', pale = [], settings = WASH_SETTINGS }) {
+export async function washCorrections({ plate, catalogue, laid, sheet, base = 'none', pale = [], nearPaper = null, without = new Map(), off = new Set(), settings = WASH_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labPlanes(path.join(plate, 'painting.png'), w, h), T = await labPlanes(path.join(plate, 'source.jpg'), w, h);
   const R = regionTree(catalogue, S), list = [...R.values()].sort((a, b) => a.level - b.level), index = new Map(list.map((r, i) => [r.id, i]));
@@ -169,13 +173,15 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
   const held = (lab, t) => { const light = t[0] >= S.lightL, step = light ? S.lightStepL : S.mostUnderL, ab = light ? S.lightStepAB : 1e9; return [Math.max(lab[0], t[0] - step), Math.max(t[1] - ab, Math.min(t[1] + ab, lab[1])), Math.max(t[2] - ab, Math.min(t[2] + ab, lab[2]))]; };
   // over the planner's washes one place takes one correction glaze: a region is glazed only when none above or under it is
   const kin = r => { const out = []; for (let q = R.get(r.parent); q; q = R.get(q.parent)) out.push(q.id); const down = x => { for (const k of x.kids) { out.push(k); down(R.get(k)); } }; down(r); return out; };
-  const aims = new Map(), clamp = (v, m) => Math.max(-m, Math.min(m, v)); let moved = 0, added = 0, errL = 0, absL = 0, seen = 0;
+  const aims = new Map(), clamp = (v, m) => Math.max(-m, Math.min(m, v)); let moved = 0, added = 0, errL = 0, absL = 0, seen = 0, takenOff = 0;
   for (const r of list) {
     if (!laid.has(r.id)) continue;
     const i = index.get(r.id), aim = rgb2lab(...laid.get(r.id));
     if (n[i] < S.leastCells) { aims.set(r.id, laid.get(r.id)); continue; }
     const d = [sum[3][i] - sum[0][i], sum[4][i] - sum[1][i], sum[5][i] - sum[2][i]].map(v => v / n[i]);
     seen++; errL += d[0]; absL += Math.abs(d[0]);
+    // a glaze that moved its place away from the original (darker than it, or off its hue) is taken off for good
+    if (without.has(r.id) && Math.hypot(...d) > without.get(r.id) + S.worseDE) { off.add(r.id); takenOff++; continue; }
     if (Math.hypot(...d) < S.deadbandDE) { aims.set(r.id, laid.get(r.id)); continue; }
     const t = [sum[3][i] / n[i], sum[4][i] / n[i], sum[5][i] / n[i]];
     const next = held([Math.max(S.aimLeastL, aim[0] + clamp(S.gain * d[0], S.mostStepL)), aim[1] + clamp(S.gain * d[1], S.mostStepAB), aim[2] + clamp(S.gain * d[2], S.mostStepAB)], t);
@@ -183,7 +189,7 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
   }
   // regions left out: a glaze where the proof is still too light over the whole of one
   for (const r of [...list].sort((a, b) => (a.level === 2 ? 0 : a.level) - (b.level === 2 ? 0 : b.level))) {   // the middle level first
-    if (laid.has(r.id) || aims.has(r.id) || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
+    if (laid.has(r.id) || aims.has(r.id) || off.has(r.id) || r.area_mm2 < S.leastMm2[r.level - 1] || (nearPaper?.[r.id] ?? 0) >= S.nearPaperShare) continue;
     if (base === 'auto' && kin(r).some(id => aims.has(id))) continue;
     let c = 0; const s = [0, 0, 0, 0, 0, 0];
     fill(cellsOf(r), w, h, q => { c++; s[0] += P.L[q]; s[1] += P.A[q]; s[2] += P.B[q]; s[3] += T.L[q]; s[4] += T.A[q]; s[5] += T.B[q]; });
@@ -191,6 +197,7 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
     const p = [s[0] / c, s[1] / c, s[2] / c], t = [s[3] / c, s[4] / c, s[5] / c];
     if (p[0] - t[0] < S.glazeLeastL) continue;
     aims.set(r.id, lab2rgb(held([Math.max(S.aimLeastL, t[0] + S.gain * (t[0] - p[0]) * 0.5), t[1], t[2]], t)).map(v => Math.max(0, Math.min(255, Math.round(v))))); added++;
+    without.set(r.id, Math.hypot(p[0] - t[0], p[1] - t[1], p[2] - t[2]));
   }
   // the pale wash: judged over its whole outline by the paint it shows (depth under the sheet's white), since so pale
   // a wash dries to a fraction of its mix
@@ -204,7 +211,7 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
     return { ...wash, first, lab: [+Math.max(first[0] - S.paleMostUnderL, Math.min(first[0], L)).toFixed(2), wash.lab[1], wash.lab[2]], proofL: +(p / c).toFixed(1), originalL: +(t / c).toFixed(1) };
   });
   let sheetErr = 0; for (let c = 0; c < w * h; c++) sheetErr += Math.abs(T.L[c] - P.L[c]);
-  return { aims, pale: paleNext, record: { paleWashes: paleNext.map(x => ({ id: x.id, aimL: x.lab[0], proofL: x.proofL ?? null, originalL: x.originalL ?? null })), regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
+  return { aims, pale: paleNext, without, off, record: { glazesTakenOff: takenOff, paleWashes: paleNext.map(x => ({ id: x.id, aimL: x.lab[0], proofL: x.proofL ?? null, originalL: x.originalL ?? null })), regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
 }
 
 /** The share of the first-level borders, by length, that are soft in the original. */

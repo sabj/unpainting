@@ -17,8 +17,10 @@ export const MARK_SETTINGS = Object.freeze({
   taper: 0.7,                        // pressure at a stroke's ends, as a share of its middle
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
-  contrastBoost: 1, aimLeastFactor: 0.2, aimLeastL: 8,   // a written line leaves about a third of the contrast it is mixed for (v3 proofs)
-  believedLeast: 0.5,                 // a mark keeps its contrast with the ground the plan believes is under it, its aim deepened by this factor at most
+  aimLeastFactor: 0.4, aimLeastL: 8,  // a mark is mixed deeper than the original shows it by this factor on its light at most
+  believedLeast: 0.5,                 // a mark keeps the original's contrast with the ground the plan believes is under it, its aim deepened by this factor at most
+  crispMm: 1.0,                       // a mark is written only where the original passes from the mark to its lighter side within this width
+  leastWrittenDL: 4,                  // and where, written no heavier than the original shows it, it still stands this far (L*) from that side
   leastLengthMm: 4, dabLeastContrast: 18,   // a mark shorter than this is kept only at this contrast (dE) and above the texture salience
   gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
   washShareMost: 0.72,                // the washes take at most this share of the stroke budget
@@ -82,6 +84,21 @@ function pieces(P, most) {
     out.at(-1).push(b); run += seg;
   }
   return out.filter(q => q.length >= 2);
+}
+
+/**
+ * A mark as the original itself shows it there (`g`, from l4b_auto_measure.py), or null where the original has no
+ * such mark to write: its passage to its lighter side is a soft gradation, or the mark is so faint or so thin that a
+ * stroke of the brush that would lay it, carrying no more dark than the original's own, would not be seen. The colour
+ * is the original's at the mark, thinned toward its lighter side by as much as the stroke is wider than the mark.
+ */
+export function asMeasured(m, g, S = MARK_SETTINGS) {
+  if (!g || !(g.edge_mm <= S.crispMm)) return null;
+  const written = m.dark_side ? Math.max(S.edgeWidthMm[0], Math.min(S.edgeWidthMm[1], m.width_mm)) : Math.max(S.leastWidthMm, m.width_mm);
+  const share = g.fwhm_mm < 90 ? Math.min(1, g.fwhm_mm / written) : 1;   // an edge has no width of its own: its dark side is restated as it is
+  if (g.dl * share < S.leastWrittenDL) return null;
+  const rgb = g.on_rgb.map((v, c) => Math.round(g.light_rgb[c] + (v - g.light_rgb[c]) * share));
+  return { ...m, rgb, surround_rgb: g.light_rgb, shown_dl: +(g.dl * share).toFixed(1) };
 }
 
 /** One mark as brush strokes: [{brush, points: [[x, y, pressure], ...]}]. */
@@ -202,13 +219,17 @@ export function washCap(listing, washStrokes, budget, S = MARK_SETTINGS) {
   return { drop, strokes };
 }
 
-export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null, believedAt = null }) {
+export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sheet, settings = MARK_SETTINGS, corrections = null, colourAt = null, measured = null, believedAt = null }) {
   const S = settings, cap = washCap(listing, planned, budget, S), washStrokes = cap.strokes, dropped = new Set(cap.drop);
   const room = Math.floor(budget.maxPaintStrokes * (1 - S.spareShare)) - washStrokes;
   const kit = S.kitMm.filter(k => listing.brushesMm.includes(k));
   if (!kit.length) throw Error(`the wash plan's kit (${listing.brushesMm.join(', ')} mm) holds none of the mark brushes`);
   const SS = { ...S, kitMm: kit };
-  const made = joined([...(catalogue.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])], S), own = made.marks;
+  // every mark is first read in the original at its own place: the soft and the faint are left to the washes, the
+  // rest take the original's colour there
+  const all = [...(catalogue.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
+  const crisp = measured ? all.map(m => (m.polarity === 'dark' && Array.isArray(m.rgb) ? asMeasured(m, measured.get(m.id), S) : m)).filter(Boolean) : all;
+  const made = joined(crisp, S), own = made.marks;
   // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
   const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
@@ -224,13 +245,13 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
     let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
     // a written mark dries paler and softer than it is mixed, so one of the original is aimed deeper than it reads, by a
     // share of its own contrast with its ground; a proof then says how much deeper still
+    // a mark is mixed for the colour the original shows at it. Where the plan believes its washes left the ground
+    // darker than the original's, the mark keeps the original's contrast with that ground and no more. A proof that
+    // shows the mark with less contrast than the original asks it deeper, one with more asks it back.
     if (m0.found_in !== 'proof') {
-      const ym = lumOf(m.rgb), ys = lumOf(m.surround_rgb ?? m.rgb), open = ys > ym && !m0.dark_side ? (ym / ys) ** S.contrastBoost : 1;   // an edge restates its dark side as it is
-      // where the plan believes its washes already left the ground darker than the original's ground, the mark's mix
-      // would come out thin: its aim keeps the mark's contrast with that believed ground
-      let ground = m.surround_rgb ?? m.rgb, believed = 1;
-      if (believedAt) { const P = along(m0, 1.5).map(q => believedAt(q[0], q[1])).sort((p, q) => lumOf(p) - lumOf(q)), b = P[P.length >> 1]; if (lumOf(b) < ys) believed = Math.max(S.believedLeast, lumOf(b) / Math.max(1e-3, ys)); ground = b; }
-      m = { ...m, ground_rgb: ground, rgb: floorL(deeper(m.rgb, open * believed * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
+      let believed = 1; const ys = lumOf(m.surround_rgb ?? m.rgb);
+      if (believedAt) { const P = along(m0, 1.5).map(q => believedAt(q[0], q[1])).sort((p, q) => lumOf(p) - lumOf(q)), b = P[P.length >> 1]; if (lumOf(b) < ys) believed = Math.max(S.believedLeast, lumOf(b) / Math.max(1e-3, ys)); }
+      m = { ...m, ground_rgb: m.surround_rgb ?? m.rgb, rgb: floorL(deeper(m.rgb, believed * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
     }
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
@@ -267,7 +288,7 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const edit = { format: 'plan-edit 1', of: listing.of, patch: [...(cap.drop.length ? [{ drop: cap.drop }] : []), ...(corrections?.washes ?? []).filter(c => !dropped.has(c.wash)).map(({ errL, moved, ...c }) => c), ...passages.map(p => ({ own: p.own, session: `marks-${S.sessions[p.sitting][1]}` }))] };
   const byBrush = {}; for (const t of taken) for (const s of t.strokes) byBrush[s.brush] = (byBrush[s.brush] ?? 0) + 1;
   const counts = { washStrokesPlanned: planned, washesLeftOut: cap.drop.length, washStrokes, markStrokesWritten: spent, scatteredStrokes: 0, textureStrokes: texture, textureShare: +(texture / Math.max(1, washStrokes + spent)).toFixed(3), plannedPaintStrokes: washStrokes + spent, budget: budget.maxPaintStrokes, room,
-    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), drawingStrokes: drawn, marksJoined: made.merged, longestMm: Math.round(Math.max(0, ...taken.map(t => t.m.length_mm ?? 0))), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, passages: passages.length, byBrush,
+    marksUsable: usable.length, marksTaken: taken.length, byKind: Object.fromEntries(['ridge', 'spot', 'edge', 'drawing', 'missing'].map(k => [k, taken.filter(t => (t.m.found_in === 'proof' ? 'missing' : t.m.drawing ? 'drawing' : t.m.dark_side ? 'edge' : t.m.kind) === k).length])), drawingStrokes: drawn, marksJoined: made.merged, longestMm: Math.round(Math.max(0, ...taken.map(t => t.m.length_mm ?? 0))), missingFound: corrections?.missing?.length ?? 0, missingKept: missing.length, marksRead: all.length, marksCrisp: crisp.length, passages: passages.length, byBrush,
     leastSalienceTaken: taken.length ? taken.at(-1).m.salience : null, cataloguedMarks: catalogue.marks?.length ?? 0 };
   return { edit, counts, dropped: cap.drop };
 }

@@ -14,7 +14,7 @@ export const CORRECT_SETTINGS = Object.freeze({
   washStrength: [0.45, 2.5],
   markDeadbandL: 3,
   markGain: 1.5,           // share of a mark's value error added to its aim
-  markLeast: 0.25, missingGain: 1, missingLeast: 0.12, washLeastCells: 40, aimLeastL: 8,           // an aim is moved at most this far (L*)
+  markLeast: 0.5, markSideMm: 1, markLeastRatio: 0.95, markDeadband: 0.05, missingGain: 1, missingLeast: 0.5, washLighterL: 2, washLeastCells: 40, aimLeastL: 8,           // an aim is moved at most this far (L*)
 });
 
 const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -87,7 +87,7 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, belief = 'wash', settings = CORRECT_SETTINGS }) {
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, belief = 'wash', markBefore = null, washAims = null, onlyLighter = false, settings = CORRECT_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
@@ -101,7 +101,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
   });
   // a wash's correction is its aim moved by what the proof missed where the wash shows (Lab), damped: the painter mixes
   // again for the new aim, so hue is corrected with value. A wash without an aim of its own takes more or less paint.
-  const aims = listing?.washes ? new Map(listing.washes.map(v => [v.wash, v.colour])) : new Map();
+  const aims = listing?.washes ? new Map(listing.washes.map(v => [v.wash, washAims?.get(v.wash) ?? v.colour])) : new Map();
   const n = new Int32Array(passes.length), sum = Array.from({ length: 8 }, () => new Float64Array(passes.length));
   for (let i = 0; i < w * h; i++) { const o = owner[i]; if (o < 0) continue; n[o]++; sum[0][o] += depth(P.L[i]); sum[1][o] += depth(T.L[i]); sum[2][o] += P.L[i]; sum[3][o] += P.A[i]; sum[4][o] += P.B[i]; sum[5][o] += T.L[i]; sum[6][o] += T.A[i]; sum[7][o] += T.B[i]; }
   const lim = (v, m) => Math.max(-m, Math.min(m, v));
@@ -109,6 +109,8 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     if (!(q.areaMm2 >= S.washLeastMm2) || n[i] < S.washLeastCells) return;
     const m = sum.map(v => v[i] / n[i]), d = [m[5] - m[2], m[6] - m[3], m[7] - m[4]], err = -d[0]; seen.push(err);
     if (Math.hypot(...d) < S.washDeadbandDE) return;
+    // over the planner's washes with glazes of the original's regions on them: a wash is only asked lighter (a glaze answers a place too light)
+    if (onlyLighter && d[0] < S.washLighterL) return;
     const aim = aims.get(i + 1);
     if (aim) {
       const c = rgb2lab(...aim), to = lab2rgb([Math.max(S.aimLeastL, Math.min(98, c[0] + lim(S.washGain * d[0], S.washMostL))), c[1] + lim(S.washGain * d[1], S.washMostAB), c[2] + lim(S.washGain * d[2], S.washMostAB)]);
@@ -120,13 +122,26 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
   });
   const markAim = new Map(); let moved = 0, markErr = 0, markN = 0;
   const at = (pl, x, y) => { let s = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { s += pl[Y * w + X]; c++; } } return c ? s / c : 0; };
+  // A mark is judged by how it stands against its own lighter side, in the proof and in the original at the same
+  // cells: that contrast is what reads as drawing, whatever the wash under it came out as. The factor on the mark's
+  // light carries from round to round: deeper where the proof shows less contrast than the original, back toward the
+  // original's own colour where it shows more. It never asks for more contrast than the original has.
   for (const m of marks ?? catalogue.marks ?? []) {
     if (m.polarity !== 'dark' || !Array.isArray(m.rgb)) continue;
     const pts = m.path ?? (m.center ? [m.center] : []); if (!pts.length) continue;
-    const pL = pts.reduce((a, q) => a + at(P.L, q[0], q[1]), 0) / pts.length, tL = pts.reduce((a, q) => a + at(T.L, q[0], q[1]), 0) / pts.length;
-    const err = pL - tL; markErr += err; markN++;
-    if (err < S.markDeadbandL) continue;   // marks are only deepened: one that came out dark enough is left
-    markAim.set(m.id, Math.max(S.markLeast, Math.min(1, (yOf(tL) / Math.max(1e-3, yOf(pL))) ** S.markGain))); moved++;   // a factor on the mark's light
+    const reach = Math.max(0.3, (m.width_mm ?? 0.6) / 2) + S.markSideMm, sides = [[], []];
+    pts.forEach((q, i) => {
+      if (pts.length < 2) { for (let j = 0; j < 4; j++) sides[j % 2].push([q[0] + Math.cos(j * Math.PI / 2) * reach, q[1] + Math.sin(j * Math.PI / 2) * reach]); return; }
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+      sides[0].push([q[0] + dy / l * reach, q[1] - dx / l * reach]); sides[1].push([q[0] - dy / l * reach, q[1] + dx / l * reach]);
+    });
+    const mean = (pl, list) => list.reduce((a, q) => a + at(pl, q[0], q[1]), 0) / list.length;
+    const side = mean(T.L, sides[0]) >= mean(T.L, sides[1]) ? sides[0] : sides[1];   // the original's lighter side
+    const pL = mean(P.L, pts), tL = mean(T.L, pts), rT = yOf(tL) / Math.max(1e-3, yOf(mean(T.L, side))), rP = yOf(pL) / Math.max(1e-3, yOf(mean(P.L, side)));
+    markErr += pL - tL; markN++;
+    const was = markBefore?.get(m.id) ?? 1;
+    if (rT > S.markLeastRatio || Math.abs(Math.log(rT / rP)) < S.markDeadband) { if (was !== 1) markAim.set(m.id, was); continue; }
+    markAim.set(m.id, Math.max(S.markLeast, Math.min(1, was * (rT / rP) ** S.markGain))); moved++;
   }
   // forms the proof lacks: the stroke is solved over what the plan believes is there (its top wash's aim), so its aim
   // is set from that belief, darker by the ratio the proof missed: over the paint really there it lands on the original
