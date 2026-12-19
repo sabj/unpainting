@@ -61,5 +61,6 @@ test('no window is opened unless --open is given', () => {
 test('--candidate goes with --from and is a whole number', () => {
   assert.equal(parseArgs(['mittens', 'paint', '--author', 'opus', '--level', 'L4b', '--from', 'runs/x', '--candidate', '3']).candidate, 3);
   assert.throws(() => parseArgs(['mittens', 'paint', '--author', 'opus', '--candidate', '3']), /--candidate goes with --from/);
-  assert.throws(() => parseArgs(['mittens', 'paint', '--author', 'opus', '--from', 'runs/x', '--candidate', '0']), /--candidate: the number/);
+  assert.equal(parseArgs(['mittens', 'paint', '--author', 'opus', '--level', 'L4b', '--from', 'runs/x', '--candidate', '0']).candidate, 0);
+  assert.throws(() => parseArgs(['mittens', 'paint', '--author', 'opus', '--from', 'runs/x', '--candidate', '1.5']), /--candidate: the number/);
 });

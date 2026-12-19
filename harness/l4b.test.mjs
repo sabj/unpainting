@@ -61,7 +61,8 @@ test('the L4b brief says once that code may read the original, asks for reserves
   assert.match(block, /Code may read the original\./);
   assert.doesNotMatch(block, /eyes-only rule is OFF|eyes only/i);
   assert.doesNotMatch(block, /spending the saved work|unresolved forms and texture|Thin distracting hatching/);
-  assert.match(block, /spend the stroke ceiling wherever it brings the dried sheet closer to the original/);
+  assert.match(block, /There is no reward for using fewer strokes\. Spend the stroke ceiling wherever it brings the dried sheet closer to the original\./);
+  assert.doesNotMatch(block, /Take out marks that do nothing|seed/);
   assert.match(block, /Plan the reserves first\.[^\n]*`lights` array before any wash/);
   assert.ok(block.indexOf('Plan the reserves first') < block.indexOf('Map light, middle and dark masses'));
   assert.doesNotMatch(block, /size guard|gzipped/);
@@ -69,7 +70,8 @@ test('the L4b brief says once that code may read the original, asks for reserves
   assert.match(block, /`open-book\/catalogue\/` holds the original read as data/);
   assert.match(block, /`"marks": \["m1", "m7", "d4"\]`[^\n]*never as scatter/);
   assert.match(block, /`looks\/N\/missing-forms\.txt`/);
-  assert.match(block, /put that look's `looks\/N\/script\.json` back before you stop/);
+  assert.match(block, /The best-scoring candidate is painted as the final\.[^\n]*whatever `choice\.json` names when you stop/);
+  assert.doesNotMatch(block, /put that look's `looks\/N\/script\.json` back/);
   assert.match(block, /at most 25% of the plan's paint strokes/);
   assert.match(block, /at most 8568 strokes/);
   assert.match(block, /each named form measured against the original and against your script/);
@@ -78,6 +80,21 @@ test('the L4b brief says once that code may read the original, asks for reserves
   const l4 = levelBlock({ level: 'L4', pictures: [], session: { steps: 1000, reverts: 20, showCost: 0.05 } });
   assert.match(l4, /each named form measured against the study and against your script/);
   assert.doesNotMatch(l4, /scatter|reserves first|size guard|open-book/i);
+});
+
+test('a seeded L4b brief says the seed exists, that tone is near and drawing is the open work, and that the best-scoring candidate is the final', () => {
+  const seed = { strokes: 7581, passages: 593, proofCells: 1367, missing: { judged: 793, present: 300, weak: 100, missing: 393 } };
+  const block = levelBlock({ level: 'L4b', pictures: [], session: { steps: 1000, reverts: 20, showCost: 0.05, openBook: true, autoBudget: { autoStrokes: 5610, autoWashes: 410, autoUnit: null, maxStrokes: 11220, maxScatterShare: 0.25, seed } } });
+  assert.match(block, /You start from a seed, not from blank paper\.[^\n]*593 passages[^\n]*7581 strokes of the 11220 you may lay/);
+  assert.match(block, /`looks\/0\/` is its proof, painted at the final size and dried, at no cost in look units/);
+  assert.match(block, /393 catalogued marks missing and 100 weak, of 793 judged/);
+  assert.match(block, /Tone is already near; the open work is drawing and named forms\./);
+  assert.match(block, /You may still change or discard any part of the seed, or all of it\./);
+  assert.match(block, /the seed is candidate 0[^\n]*A revision that scores worse than the seed loses to the seed\./);
+  assert.match(block, /3639 strokes of the ceiling are still unspent\. Spend the stroke ceiling wherever/);
+  assert.ok(block.indexOf('You start from a seed') < block.indexOf('OPEN-BOOK OPTIMIZATION MODE'));
+  assert.doesNotMatch(block, /Make a complete first design|Plan the reserves first|Take out marks that do nothing|put that look's/);
+  assert.doesNotMatch(block, /undefined|NaN|\$\{/);
 });
 
 test('the whole L4b brief carries its own version and no eyes-only rule; L4 keeps brief 13 and the rule', async () => {

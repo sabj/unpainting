@@ -47,7 +47,7 @@ export const USAGE = `usage: npm run paint -- <subject[,subject...]> plan|paint|
   --from <dir>          paint what the sessions of an earlier run handed over (its --out folder), calling no model:
                         plan first, look, then paint the same choices.
   --candidate N         with --from: paint candidate N of that L4b session (author/candidates/index.json) as the
-                        final, in place of its hand-in
+                        final, in place of the one the session painted (0 is a seeded session's seed)
   --lines FILE.json|standard
                         the drawing of a kept script or plan edit (--author script:FILE, edit:FILE) that lies in
                         no session's folder: a choice of lines as a session writes it, or the word standard for
@@ -135,7 +135,7 @@ export function parseArgs(argv) {
   if (new Set(keys).size !== keys.length) throw new Error('a --set key is given twice');
   const jobs = given['--jobs'] === undefined ? null : Number(given['--jobs']);
   const candidate = given['--candidate'] === undefined ? null : Number(given['--candidate']);
-  if (candidate !== null && !(Number.isInteger(candidate) && candidate >= 1)) throw new Error('--candidate: the number of a kept L4b candidate, 1 or more');
+  if (candidate !== null && !(Number.isInteger(candidate) && candidate >= 0)) throw new Error('--candidate: the number of a kept L4b candidate (0 is a seeded session\'s seed)');
   if (candidate !== null && !given['--from']) throw new Error('--candidate goes with --from <dir>: it paints candidate N of that L4b session as the final');
   if (jobs !== null && !(Number.isInteger(jobs) && jobs >= 1 && jobs <= 16)) throw new Error('--jobs: a whole number of paintings at once, 1 to 16');
   if (preflight && (authors.includes('auto') || authors.some(a => a.includes(':')))) throw new Error('preflight checks models through the session harness: give --author <model key>[,<model key>...]');

@@ -59,7 +59,7 @@ test('a whole-sheet look becomes its candidate\'s proof and the final is the cho
   const got = index();
   assert.equal(got.final, 1);
   assert.deepEqual(got.candidates.map(c => c.final), [true, false]);
-  assert.deepEqual(got.candidates[1].proof, { file: '002/proof.png', look: 3, cells: 342, fullCells: 684, seconds: 190 });
+  assert.deepEqual(got.candidates[1].proof, { file: '002/proof.png', look: 3, cells: 342, fullCells: 684, seconds: 190, marks: null });
   assert.equal(got.candidates[0].proof, null);
 });
 
@@ -70,4 +70,32 @@ test('a session that compiled nothing leaves an empty index, and a fault is reco
   const bad = candidateKeeper('/dev/null/nowhere');
   assert.equal(bad.add({ choice: choice(), script: script(1), result: compiled(1) }), null);
   assert.ok(bad.finish().faults.length >= 1);
+});
+
+test('the seed is candidate 0 with its proof; scores are kept, a kept candidate is held for painting, and the chosen one is the final', t => {
+  const { dir, index, keep } = keeper(t);
+  const none = choice({ medium: 'none' }), marks = { judged: 10, present: 4, weak: 2, missing: 4 }, seedScript = script(3);
+  const kept = keep.seed({ choice: none, script: seedScript, strokes: 40, split: { scattered: 0, paint: 40 }, proof: { sheet: Buffer.from('SEED'), cells: 684, marks } });
+  assert.deepEqual([kept.index, kept.folder, kept.seed, kept.strokes], [0, '000', true, 40]);
+  assert.deepEqual(readFileSync(join(dir, '000', 'proof.png')), Buffer.from('SEED'));
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, '000', 'choice.json'), 'utf8')), { kind: 'script', script: 'script.json', medium: 'none' });
+  // the seed planned again by the session is the same candidate; its first revision is candidate 1
+  assert.equal(keep.add({ choice: none, script: script(3), result: compiled(40), plan: 1 }).index, 0);
+  const revised = script(4);
+  assert.equal(keep.add({ choice: none, script: revised, result: compiled(55), plan: 2 }).index, 1);
+  keep.proof({ choice: none, script: revised, look: 1, sheet: Buffer.from('P1'), painted: { cells: 342, fullCells: 684 }, marks });
+  keep.score(0, { score: 12.5 }); keep.score(1, { score: 11 });
+  assert.equal(keep.indexOf(none, script(4)), 1);
+  assert.equal(keep.indexOf(none, script(9)), null);
+  assert.equal(keep.held(1).script, revised);
+  assert.equal(keep.held(0).script, seedScript);
+  assert.equal(keep.held(7), null);
+  // a seed is the first candidate or none
+  assert.equal(keep.seed({ choice: none, script: script(5), proof: { sheet: Buffer.from('X') } }), null);
+  const record = keep.finish({ choice: none, script: seedScript });
+  assert.deepEqual({ kept: record.kept, proofs: record.proofs, final: record.final }, { kept: 2, proofs: 2, final: 0 });
+  const got = index();
+  assert.equal(got.final, 0);
+  assert.deepEqual(got.candidates.map(c => [c.index, c.plans, c.score.score, c.proof.look, c.proof.marks.missing, c.final]), [[0, [1], 12.5, 0, 4, true], [1, [2], 11, 1, 4, false]]);
+  assert.ok(got.faults.some(f => /^seed: /.test(f)));
 });

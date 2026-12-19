@@ -9,6 +9,8 @@ import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
 import { openBookBudget, capPlan, finalUsage, controlAuto } from './l4b-budget.mjs';
 import { catalogueFor, readCatalogue, writeCatalogueBook, resolveCatalogue, missingForms } from './l4b-catalogue.mjs';
 import { candidateKeeper } from './l4b-candidates.mjs';
+import { readSeed } from './l4b-seed.mjs';
+import { proofScore, bestCandidate, SCORE } from './l4b-score.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, USAGE } from './args.mjs';
@@ -528,7 +530,7 @@ async function sessionRun(r) {
     let cand = null;
     if (req.candidate != null) {
       const index = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'candidates', 'index.json'), 'utf8')), entry = index.candidates.find(c => c.index === req.candidate);
-      if (!entry) throw new Error(`--candidate ${req.candidate}: ${path.join(record.author.from, 'author', 'candidates', 'index.json')} holds candidates 1 to ${index.candidates.length}`);
+      if (!entry) throw new Error(`--candidate ${req.candidate}: ${path.join(record.author.from, 'author', 'candidates', 'index.json')} holds candidates ${index.candidates.map(c => c.index).join(', ')}`);
       const at = path.join(record.author.from, 'author', 'candidates', entry.folder), given = JSON.parse(fs.readFileSync(path.join(at, 'choice.json'), 'utf8'));
       cand = { index: entry.index, at, given, script: fs.existsSync(path.join(at, 'raw-script.json')) ? path.join(at, 'raw-script.json') : path.join(at, 'script.json'), proof: entry.proof?.file ?? null };
       record.author.candidate = { index: entry.index, folder: at, proofLook: entry.proof?.look ?? null, strokes: entry.strokes ?? null, wasFinal: Boolean(entry.final) };
@@ -565,6 +567,9 @@ async function sessionRun(r) {
     if (earlier.author.level === 'L4b') {
       const prepared = readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) });
       record.author.openBookBudget = earlier.author.openBookBudget ?? openBookBudget(prepared);
+      // which candidate this paints, beside the scores its session chose by; the painting is scored again below
+      if (earlier.author.openBookFinal || cand) { const { final: _was, ...chose } = earlier.author.openBookFinal ?? {}; record.author.openBookFinal = { ...chose, painted: cand ? cand.index : chose.painted ?? null, paintedFrom: from }; }
+      if (earlier.author.openBookSeed) record.author.openBookSeed = earlier.author.openBookSeed;
       // the script as the session wrote it: kept beside the resolved one when they differ
       if (fin.script && choice.kind === 'script') { const folder = path.join(from, 'author', 'folder'), rawFile = path.join(folder, 'raw-script.json'); finalRaw = JSON.parse(fs.readFileSync(cand ? cand.script : fs.existsSync(rawFile) ? rawFile : path.join(folder, choice.script), 'utf8')); }
     }
@@ -601,7 +606,7 @@ async function sessionRun(r) {
       routes = await closedRoutes(author);
       // the code's plan and its settings are handed at no level (levels.mjs): the folder holds no auto/
       // Open-book mode (L4b): compute Auto 0.6's real complexity budget (strokes, washes, gzipped plan bytes) for rate-distortion cap
-      let autoBudget = null;
+      let autoBudget = null, seed = null;
       if (terms.openBook) {
         // the experiment's control Auto, when one is named: its planned strokes set the ceiling and its plan is the optional Auto input
         const control = controlAuto(process.env.UNPAINT_L4B_CONTROL, spec.id, process.env.UNPAINT_L4B_CONTROL_PLANS);
@@ -622,6 +627,15 @@ async function sessionRun(r) {
         if (made.dir !== kept) { fs.mkdirSync(kept, { recursive: true }); fs.copyFileSync(path.join(made.dir, 'catalogue.json'), path.join(kept, 'catalogue.json')); }
         catalogue = made.catalogue;
         record.author.openBookCatalogue = { from: made.dir, built: made.built, seconds: made.seconds, builder: catalogue.builder?.version ?? null, counts: catalogue.counts ?? null, files: writeCatalogueBook(made.dir, path.join(book, 'catalogue'), catalogue) };
+        // the seed (l4b-seed.mjs): L4B Auto's plan as this session's first script, found made; its proof is look 0
+        seed = readSeed(process.env.UNPAINT_L4B_SEEDS, spec.id, record.subject.sourceSha256);
+        if (seed) {
+          if (seed.record.script.strokes > autoBudget.maxStrokes) throw new Error(`L4b seed: ${seed.dir} compiles to ${seed.record.script.strokes} strokes, over this session's ceiling ${autoBudget.maxStrokes}`);
+          autoBudget.seed = { strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofCells: seed.record.proof.cells, missing: seed.record.proof.missing.marks };
+          fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
+          record.author.openBookSeed = { from: seed.dir, format: seed.record.format, commit: seed.record.build?.commit ?? null, l4bAuto: { run: seed.record.from?.run ?? null, commit: seed.record.from?.commit ?? null }, scriptSha256: seed.record.script.sha256, strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofSha256: seed.record.proof.sha256, proofCells: seed.record.proof.cells, score: seed.record.proof.score, missing: seed.record.proof.missing };
+          say(r, `L4b: seeded from ${seed.dir}: ${seed.record.script.passages} passages, ${seed.record.script.strokes} strokes; its full-size proof is look 0 (score ${seed.record.proof.score.score})`);
+        }
         say(r, `L4b: stroke ceiling ${autoBudget.maxStrokes} (twice ${control ? `the control Auto's ${control.strokes} planned strokes, ${control.from}` : `the prepared Auto's ${autoBudget.autoStrokes}`}); catalogue ${made.built ? `built in ${made.seconds} s` : `found in ${made.dir}`}: ${catalogue.regions?.length ?? 0} regions, ${catalogue.reserves?.length ?? 0} reserves, ${catalogue.marks?.length ?? 0} marks, ${catalogue.drawing?.length ?? 0} drawing lines`);
       }
       // the brief every level gets (brief.mjs), its level block naming this folder's files
@@ -673,13 +687,15 @@ async function sessionRun(r) {
       const lookWithProof = async (choice, script, at, edit, compiled, ask) => {
         const got = await lookOf(choice, script, at, edit, compiled, ask);
         if (!(got?.ok && got.sheet && script && !ask?.region && ask?.until == null && !got.stoppedText && !got.painted?.stopped)) return got;
-        candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted });
-        // and the catalogued forms that proof lacks go back with the look (l4b-catalogue.mjs)
+        // the catalogued forms that proof lacks go back with the look (l4b-catalogue.mjs), and their count is kept with the proof
+        let marks = null;
         if (catalogue) try {
           const lacks = await missingForms({ catalogue, proof: got.sheet, original: record.subject.sourceAbs });
+          marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
           got.files = [{ name: 'missing-forms.txt', data: lacks.text, said: `the catalogued forms of the original this proof lacks (${lacks.data.marks.missing} marks missing, ${lacks.data.marks.weak} weak, of ${lacks.data.marks.judged} judged; ${lacks.data.regions.length} regions off in colour; ${lacks.data.reserves.length} reserves covered), by id and place` }, { name: 'missing-forms.json', data: JSON.stringify(lacks.data) }];
           (record.author.missingForms ??= []).push({ look: at.look, marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length });
         } catch (e) { say(r, `look ${at.look}: the missing-forms list was not made: ${tidy(e.message)}`); }
+        candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted, marks });
         return got;
       };
       const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
@@ -691,6 +707,22 @@ async function sessionRun(r) {
           } catch (e) { return { ok: false, error: tidy(e.message) }; }
         },
         look: candidates ? lookWithProof : lookOf });
+      // a seeded session: the seed is its script.json and its choice, look 0 lies in its folder, and the seed is candidate 0
+      if (seed) {
+        fs.writeFileSync(path.join(cwd, 'script.json'), JSON.stringify(seed.script, null, 1) + '\n');
+        fs.writeFileSync(path.join(cwd, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
+        const beside = await lookPicture({ planPreview: path.join(seed.dir, 'proof.png'), run: record });
+        for (const at of [path.join(cwd, 'looks', '0'), path.join(dir, 'looks', '0')]) {
+          fs.mkdirSync(at, { recursive: true });
+          fs.writeFileSync(path.join(at, 'sheet.png'), seed.proof); fs.writeFileSync(path.join(at, 'beside.png'), beside);
+          fs.writeFileSync(path.join(at, 'script.json'), JSON.stringify(seed.script, null, 1) + '\n'); fs.writeFileSync(path.join(at, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
+          fs.writeFileSync(path.join(at, 'missing-forms.txt'), seed.missing.text); fs.writeFileSync(path.join(at, 'missing-forms.json'), JSON.stringify(seed.missing.data));
+        }
+        const p = server.present();
+        const kept0 = candidates.seed({ choice: p.choice, script: p.script, raw: rawOf.get(p.script) ?? null, strokes: seed.record.script.strokes, split: seed.record.script.split ?? null, proof: { sheet: seed.proof, cells: seed.record.proof.cells, marks: seed.record.proof.missing.marks } });
+        if (!kept0) throw new Error('L4b seed: the seed could not be kept as candidate 0; the session is not started');
+        (record.author.missingForms ??= []).push({ look: 0, seed: true, ...seed.record.proof.missing });
+      }
       // what nothing of the session may read: this checkout, the checkout it is a worktree of (with every worktree, cache
       // and earlier run under it), the subject list with its inputs, and whatever UNPAINT_SESSION_DENY adds (a:b:c)
       const deny = [...sessionDeny(spec), ...runs.filter(o => o !== r && o.sessionDir).map(o => o.sessionDir)];
@@ -761,7 +793,27 @@ async function sessionRun(r) {
       await server.tick(); const kept = await server.stop(); const network = await routes.done(); routes = null;
       const seen = transcriptOf(author, call, dir);
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
-      if (candidates) { record.author.openBookCandidates = candidates.finish(fin.failure ? {} : { choice: fin.choice, script: fin.script }); finalRaw = fin.script ? rawOf.get(fin.script) ?? null : null; }
+      if (candidates) {
+        // the final is the best-scoring candidate with a whole-sheet proof, the seed among them (l4b-score.mjs); what
+        // the session handed in is painted when it is that candidate, or when no proof was scored
+        const scores = [];
+        for (const c of candidates.list()) if (c.proof) try {
+          const score = await proofScore({ proof: path.join(dir, 'candidates', c.proof.file), original: record.subject.sourceAbs, sheetWidthMm: W, marks: c.proof.marks ?? null });
+          candidates.score(c.index, score); scores.push({ index: c.index, look: c.proof.look, cells: c.proof.cells, strokes: c.strokes, ...(c.seed ? { seed: true } : {}), score });
+        } catch (e) { say(r, `candidate ${c.index}: its proof was not scored: ${tidy(e.message)}`); }
+        const handIn = fin.failure ? null : candidates.indexOf(fin.choice, fin.script), best = bestCandidate(scores), mayChoose = !fin.failure || fin.nothingHandedIn;
+        const chosen = best && mayChoose && best.index !== handIn ? candidates.held(best.index) : null;
+        if (chosen) {
+          const c = chosen.choice, t = c.tools;
+          fin = { choice: c, script: chosen.script, edit: null, handedIn: fin.failure ? null : { choice: fin.choice, script: fin.script }, submitted: { kind: c.kind, what: choiceKind(c), settings: Object.fromEntries(c.sets), script: c.script, plan: null, edit: null,
+            ...(t ? { tools: { lines: t.lines, forms: t.forms, perForm: t.perFormGiven, ...(t.medium ? { medium: t.medium } : {}), ...(t.ink ? { ink: t.ink } : {}), record: null } } : {}), why: c.why,
+            from: `candidate ${best.index}${best.seed ? ' (the seed)' : ` (look ${best.look})`}: the best-scoring proof of the session`, note: handIn == null ? 'the session handed in no compiled choice of its own' : `in place of its hand-in, candidate ${handIn}` } };
+        }
+        record.author.openBookFinal = { measure: { ...SCORE, what: 'mean delta E with proof and original smoothed at each scale, averaged, plus formsWeight times the share of judged catalogued marks the proof lacks (a weak mark half); lower is closer' }, scores,
+          best: best?.index ?? null, handIn, painted: chosen ? best.index : handIn, why: !best ? 'no candidate had a scored whole-sheet proof: the hand-in is painted' : !mayChoose ? 'the session failed: nothing is painted' : chosen ? `candidate ${best.index} scored ${best.score.score}${handIn != null ? `, the hand-in (candidate ${handIn}) ${scores.find(x => x.index === handIn)?.score.score ?? 'had no proof'}` : ''}` : `the hand-in is the best-scoring candidate (${best.score.score})` };
+        say(r, `L4b final: ${record.author.openBookFinal.why}; scores ${scores.map(x => `${x.index}: ${x.score.score}`).join(', ') || 'none'}`);
+        record.author.openBookCandidates = candidates.finish(fin.failure ? {} : { choice: fin.choice, script: fin.script }); finalRaw = fin.script ? rawOf.get(fin.script) ?? null : null;
+      }
       const outside = reachedOutside(seen.commands, deny, [cwd, real]), pictures = ownPictures(cwd);
       // agy is handed its starting pictures only by reading them: how often its log shows each read is written beside what it was asked to open
       if (author.cli === 'agy' && handedPics.length) {
@@ -797,6 +849,14 @@ async function sessionRun(r) {
       // into author/folder so generic replay and parity checks always reproduce the exact painted sheet.
       if (fin.submitted && fin.choice) {
         const outDir = path.join(dir, 'folder');
+        // L4b painting another candidate than the hand-in: the folder's script becomes that candidate's, as written; the script as the session left it is kept beside it
+        if (fin.handedIn !== undefined && fin.script && fin.choice.script) {
+          const at = path.join(outDir, fin.choice.script);
+          if (fs.existsSync(at)) fs.copyFileSync(at, path.join(outDir, 'script-as-left.json'));
+          if (fs.existsSync(path.join(outDir, 'choice.json'))) fs.copyFileSync(path.join(outDir, 'choice.json'), path.join(outDir, 'choice-as-left.json'));
+          fs.rmSync(path.join(outDir, 'raw-script.json'), { force: true });
+          fs.writeFileSync(at, JSON.stringify(finalRaw ?? fin.script, null, 1) + '\n');
+        }
         if (fin.script && fin.choice.script) {
           const rawP = path.join(outDir, fin.choice.script);
           const resolvedText = JSON.stringify(fin.script, null, 1) + '\n';
@@ -837,6 +897,13 @@ async function sessionRun(r) {
   if (budgetUsed && !record.failure && req.mode === 'paint') {
     const usage = finalUsage(record.plate, budgetUsed, finalRaw);
     record.author.openBookUsage = usage;
+    // the final by the candidates' measure, beside the proof it was chosen by
+    if (record.author.openBookFinal && catalogue) try {
+      const painting = path.join(record.plate, 'painting.png'), lacks = await missingForms({ catalogue, proof: painting, original: record.subject.sourceAbs });
+      const marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
+      record.author.openBookFinal.final = { score: await proofScore({ proof: painting, original: record.subject.sourceAbs, sheetWidthMm: spec.sheet.widthMm, marks }), marks, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length };
+      say(r, `L4b final scored ${record.author.openBookFinal.final.score.score} at full size`);
+    } catch (e) { say(r, `L4b final: not scored: ${tidy(e.message)}`); }
     if (usage.scatterOk === false) record.failure = `L4b final exceeds the scatter share: ${usage.split.scattered} of ${usage.split.paint} paint strokes are scattered (limit ${Math.round(100 * usage.maxScatterShare)}%)`;
     else if (!usage.ok) record.failure = `L4b final exceeds ${budgetUsed.maxStrokes} strokes (${usage.compiled} compiled, ${usage.paint} painted)`;
   }

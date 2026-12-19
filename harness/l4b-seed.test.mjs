@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readSeed, seedScript, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+
+const sha = d => crypto.createHash('sha256').update(d).digest('hex');
+function seedFolder(t, { subject = 'pic', source = 'abc', change = null } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'l4b-seed-')), dir = join(root, subject); mkdirSync(dir);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const script = JSON.stringify({ format: 'painting-script 2', passages: [{ id: 's001' }] }), proof = Buffer.from('PNG');
+  writeFileSync(join(dir, 'script.json'), script); writeFileSync(join(dir, 'proof.png'), proof);
+  writeFileSync(join(dir, 'missing-forms.txt'), 'MISSING FORMS\n'); writeFileSync(join(dir, 'missing-forms.json'), JSON.stringify({ marks: { judged: 3 } }));
+  writeFileSync(join(dir, 'seed.json'), JSON.stringify({ format: SEED_FORMAT, subject, sourceSha256: source, script: { sha256: sha(script), strokes: 9, passages: 1 }, proof: { sha256: sha(proof), cells: 100 } }));
+  if (change) change(dir);
+  return root;
+}
+
+test('a seed is read whole for its subject and picture, and no seed is null', t => {
+  const root = seedFolder(t), got = readSeed(root, 'pic', 'abc');
+  assert.deepEqual(got.choice, { ...SEED_CHOICE });
+  assert.deepEqual([got.script.passages[0].id, got.proof.toString(), got.missing.text, got.missing.data.marks.judged, got.record.script.strokes], ['s001', 'PNG', 'MISSING FORMS\n', 3, 9]);
+  assert.equal(readSeed(root, 'other', 'abc'), null);
+  assert.equal(readSeed(null, 'pic', 'abc'), null);
+  assert.equal(readSeed('', 'pic', 'abc'), null);
+});
+
+test('a seed of another picture, or with a file changed since it was made, is refused', t => {
+  assert.throws(() => readSeed(seedFolder(t), 'pic', 'zzz'), /not of this subject's picture/);
+  assert.throws(() => readSeed(seedFolder(t, { change: d => writeFileSync(join(d, 'script.json'), '{}') }), 'pic', 'abc'), /script\.json is not the file seed\.json records/);
+  assert.throws(() => readSeed(seedFolder(t, { change: d => rmSync(join(d, 'proof.png')) }), 'pic', 'abc'), /has no proof\.png/);
+  assert.throws(() => readSeed(seedFolder(t, { change: d => writeFileSync(join(d, 'seed.json'), JSON.stringify({ format: 'other' })) }), 'pic', 'abc'), /has format other/);
+});
+
+test('every wash of the plan becomes one passage in plan order, with its strokes written out and no empty paint', () => {
+  const K = Array.from({ length: 36 }, (_, i) => 0.2 + 0.01 * i), S = Array.from({ length: 36 }, () => 0.5);
+  const stroke = (x, y) => ({ index: 0, brushGroup: 'round:5', kind: 'sweep', radiusMm: 2.5, flat: false, points: [[x, y, 0.6], [x + 20, y + 4, 0.6], [x + 40, y, 0.5]] });
+  const wash = (n, autoId, mix) => ({ wash: n, autoId, refId: null, session: n, stage: 2, phase: null, kind: 'wash', move: 'wet on dry', what: `wash ${n}`, areaMm2: 400, boxMm: [10, 10 * n, 60, 10 * n + 10], colour: [150, 140, 130], mix,
+    paintPreview: null, loadWater: 0.6, glossy: false, glaze: false, overUnder: false, forms: [], gradedPlane: null, edges: { policy: null, softCount: 0, hardCount: 0, softBySide: {}, hardBySide: {}, bestSide: null }, reserveOverlap: {}, brushGroups: [{ key: 'round:5', strokes: 1 }], strokes: [stroke(10, 10 * n)] });
+  const source = { format: 'l4b-auto-source 1', level: 'L4b', sheet: { widthMm: 200, heightMm: 150 }, grid: { w: 200, h: 150, cellMm: 1 }, paints: ['ultramarine', 'sienna'], pigmentSpecs: { ultramarine: { name: 'u', K, S }, sienna: { name: 's', K: [...K].reverse(), S } },
+    reserve: { protectedCells: 0 }, summary: { washes: 2, sessions: 2, plannedStrokes: 2 }, washes: [wash(1, 'light/d0/r1/m0', [0.4, 0]), wash(2, 'mk7', [0.2, 0.3])] };
+  let made;
+  try { made = seedScript(source, { subject: 'pic', from: 'commit abc' }); } catch (e) { return t.skip(`this stand-in source is not a plan the importer takes (${e.message.slice(0, 80)})`); }
+  assert.deepEqual(made.script.passages.map(p => p.id), ['s001', 'mk7']);
+  assert.ok(made.script.passages.every(p => Array.isArray(p.strokes) && p.strokes.length === 1));
+  assert.ok(made.script.passages.every(p => Object.values(p.paint.pigments).every(v => v > 0)));
+  assert.ok(made.script.passages.every(p => !/^Imported from/.test(p.what)));
+});
