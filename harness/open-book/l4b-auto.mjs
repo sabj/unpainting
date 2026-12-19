@@ -33,6 +33,7 @@ import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
 import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
+import { washPassages, washCorrections, WASH_SETTINGS } from './l4b-auto-washes.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -129,13 +130,64 @@ const keep = () => fs.writeFileSync(path.join(out, 'receipt.json'), JSON.stringi
 
 let editFile = null, washStrokes = null;
 const plate = path.join(out, 'plate');
-const paint = (dir, edit, log, step) => {
-  const c = buildCommand(spec, { mode: 'paint', out: dir, known, dirty: code.dirty, segEnv: env, edit: edit ? { file: edit } : null });
+const paint = (dir, edit, log, step, of = spec) => {
+  const c = buildCommand(of, { mode: 'paint', out: dir, known, dirty: code.dirty, segEnv: env, edit: edit ? { file: edit } : null });
   const r = run(c, path.join(out, log));
   record.steps.push({ step, ...r }); keep();
   if (r.exit !== 0) throw Error(`${step} failed (exit ${r.exit}); see ${out}/${log}`);
 };
-if (withMarks) {
+const washMode = args.washes ?? 'catalogue';
+if (!['catalogue', 'auto'].includes(washMode)) throw Error('--washes is catalogue or auto');
+if (withMarks && washMode === 'catalogue') {
+  // Every wash written from the catalogue's regions; the code planner's own washes are all left out. Proofs are
+  // painted at half size, each compared with the original, and the aims carried into the full-size final.
+  const autoStrokes = Number(args.auto); if (!(autoStrokes > 0)) throw Error('--washes catalogue needs --control DIR or --auto N for the stroke budget');
+  const budget = { controlAutoPlanned: autoStrokes, from: '--auto', maxPaintStrokes: 2 * autoStrokes }; record.budget = budget; record.washes = 'catalogue regions'; record.settings.washes = WASH_SETTINGS;
+  const sizes = { half: { ...spec, sheet: { ...spec.sheet, cells: Math.round(spec.sheet.cells / 2) } }, full: spec }, resume = args.resume === '1';
+  const planOf = size => {
+    const dir = path.join(out, `plan-${size}`);
+    if (!(resume && fs.existsSync(path.join(dir, 'plan-to-edit.json')))) {
+      say(`planning (${size} size)`);
+      const r = run(buildCommand(sizes[size], { mode: 'plan', out: dir, known, dirty: code.dirty, segEnv: env }), path.join(out, `plan-${size}.log`));
+      record.steps.push({ step: `plan ${size}`, ...r }); if (r.exit !== 0) { keep(); throw Error(`plan failed (exit ${r.exit}); see ${out}/plan-${size}.log`); }
+    }
+    const listing = read(dir, 'plan-to-edit.json');
+    return { dir, listing, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / sizes[size].sheet.cells } };
+  };
+  let aims = null, markCorr = null, washCount = null;
+  const compose = (plan, name) => {
+    const wp = washPassages(catalogue, { aims }), est = Math.ceil((washCount ?? wp.entries.length * WASH_SETTINGS.strokesPerWash) * 1.05);
+    const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt });
+    const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [{ drop: plan.listing.washes.map(v => v.wash) }, ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
+    checkPlanEdit(edit, plan.listing);
+    const file = path.join(out, name); fs.writeFileSync(file, JSON.stringify(edit));
+    return { file, laid: wp.laid, counts: { ...made.counts, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
+  };
+  record.rounds = [];
+  const rounds = args.rounds != null ? Number(args.rounds) : 3;   // the same for every subject
+  if (rounds > 0) {
+    const plan = planOf('half'); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+    for (let round = 1; round <= rounds; round++) {
+      const made = compose(plan, `edit-proof-${round}.json`), dir = path.join(out, `proof-${round}`);
+      say(`round ${round}: ${JSON.stringify(made.counts)}`);
+      if (args.planonly === '1') { keep(); process.exit(0); }
+      if (!(resume && fs.existsSync(path.join(dir, 'painting.png')))) paint(dir, made.file, `proof-${round}.log`, `proof ${round}`, sizes.half);
+      washCount = strokesOf(dir) - made.counts.markStrokesWritten;
+      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet });
+      const missingFile = path.join(out, `missing-${round}.json`);
+      const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
+      if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      aims = wc.aims; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
+      record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, washes: wc.record, marks: mc.record }); keep();
+      say(`round ${round} read: ${JSON.stringify(wc.record)}`);
+    }
+  }
+  const plan = planOf(half ? 'half' : 'full'); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+  const made = compose(plan, 'edit.json');
+  editFile = made.file; record.planned = made.counts; record.script = made.script; keep();
+  say(`final: ${JSON.stringify(made.counts)}`);
+} else if (withMarks) {
   say('planning the washes');
   const planDir = path.join(out, 'plan');
   // --resume 1 takes up a run that stopped: a wash plan and a proof already in the folder are not made again
@@ -181,7 +233,7 @@ if (withMarks) {
   keep();
 }
 say('painting');
-paint(plate, editFile, 'paint.log', 'paint');
+paint(plate, editFile, 'paint.log', 'paint');   // (--cells half: `spec` is already the half sheet)
 record.seconds = Math.round((Date.now() - t0) / 1000);
 const compiled = strokesOf(plate), stats = read(plate, 'stroke-stats.json').counts;
 const lines = ['drawing-laid.json', 'drawing-laid-closing.json'].filter(f => fs.existsSync(path.join(plate, f))).reduce((s, f) => s + read(plate, f).laid, 0);

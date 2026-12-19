@@ -87,7 +87,7 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, settings = CORRECT_SETTINGS }) {
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, belief = 'wash', settings = CORRECT_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
   const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
@@ -135,7 +135,7 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
     const pts = m.path ?? (m.center ? [m.center] : []), ys = [];
     for (const q of pts) { const X = Math.round(q[0] * k), Y = Math.round(q[1] * k); if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const aim = aims.get(owner[Y * w + X] + 1); ys.push(aim ? lumOf(aim) : yPaper); }
     ys.sort((p, q) => p - q);
-    const believed = ys.length ? ys[ys.length >> 1] : yPaper, yO = Math.max(1e-3, lumOf(m.rgb)), yP = Math.max(1e-3, lumOf(m.surround_rgb));
+    const yOrig = Math.max(1e-3, lumOf(m.rgb)), believed = belief === 'original' ? yOrig : ys.length ? ys[ys.length >> 1] : yPaper, yO = Math.max(1e-3, lumOf(m.rgb)), yP = Math.max(1e-3, lumOf(m.surround_rgb));
     return { ...m, rgb: floorL(deeper(m.rgb, (believed / yO) * (yO / yP) ** S.missingGain, S.missingLeast), S.aimLeastL) };
   });
   const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);

@@ -1,0 +1,155 @@
+// L4B Auto's own washes: the catalogue's regions written as wash passages of a plan edit, with no wash of the code
+// planner kept. Level 1 regions are the pale first washes, level 2 the glazes over them, level 3 the small darker
+// shapes. A region whose border is soft in the original is laid into water, a hard one on the dry sheet. Each
+// passage names the colour its place should read as; the painter's pigment model makes the mix over what is under
+// it. After a proof the aims move toward the original and regions still too light get a glaze. One setting for
+// every subject.
+import path from 'node:path';
+import sharp from 'sharp';
+import { rgb2lab, lab2rgb } from './l4b-auto-correct.mjs';
+
+export const WASH_SETTINGS = Object.freeze({
+  softMm: 0.6,            // a border whose transition is at least this wide in the original is soft
+  softContrastDE: 5,      // so is one this faint
+  softShare: 0.5,         // a region with this share of its border soft is laid into water
+  lightShare: 0.9,        // an under-wash is as light as the lightest tenth of what will lie on it
+  leastDE: [0, 2.5, 3],   // a level 2 or 3 region this close to what is under it adds nothing and is left out
+  leastMm2: [0, 10, 5],   // nor is one smaller than this
+  paperWithinL: 1.5,      // a region this close to the paper's lightness is left bare
+  holeLeastMm2: 6,        // a hole smaller than this is painted through
+  gain: 0.7,              // share of a proof's error taken off in one round
+  deadbandDE: 1.5,        // an error under this is left alone
+  glazeLeastL: 3,         // a region left out and this much too light in a proof gets its glaze
+  leastCells: 30,         // a region is judged on at least this many cells of a proof
+  mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
+  strokesPerWash: 6,      // a first guess for the budget; the proof's own count replaces it
+});
+
+const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const areaOf = P => Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+
+/** A polygon with its holes as one outline: each hole is joined to the outline by a slit of no width. */
+function withHoles(outer, holes, S) {
+  let P = outer.map(p => [p[0], p[1]]);
+  for (const H of holes ?? []) {
+    if (H.length < 3 || areaOf(H) < S.holeLeastMm2) continue;
+    let best = [Infinity, 0, 0];
+    for (let i = 0; i < P.length; i += Math.max(1, P.length >> 7)) for (let j = 0; j < H.length; j++) { const d = (P[i][0] - H[j][0]) ** 2 + (P[i][1] - H[j][1]) ** 2; if (d < best[0]) best = [d, i, j]; }
+    const [, i, j] = best;
+    P = [...P.slice(0, i + 1), ...H.slice(j), ...H.slice(0, j + 1), P[i], ...P.slice(i + 1)];
+  }
+  return P.map(([x, y]) => [+x.toFixed(2), +y.toFixed(2)]);
+}
+
+/** The regions as a tree with what each needs: {id, level, parent, lab, light (L* of its lightest tenth), soft, area}. */
+export function regionTree(catalogue, S = WASH_SETTINGS) {
+  const R = new Map(catalogue.regions.map(r => [r.id, { ...r, kids: [] }]));
+  for (const r of R.values()) if (r.parent && R.has(r.parent)) R.get(r.parent).kids.push(r.id);
+  const leaves = r => (r.kids.length ? r.kids.flatMap(k => leaves(R.get(k))) : [r]);
+  for (const r of R.values()) {
+    const L = leaves(r).map(x => [x.mean_lab[0], x.area_mm2]).sort((a, b) => b[0] - a[0]); let left = (1 - S.lightShare) * L.reduce((a, x) => a + x[1], 0), light = L[0][0];
+    for (const [l, a] of L) { light = l; left -= a; if (left <= 0) break; }
+    r.light = Math.max(light, r.mean_lab[0]);
+    const B = (r.boundary ?? []).filter(b => b.to !== 'sheet' && b.length_mm > 0), len = B.reduce((a, b) => a + b.length_mm, 0);
+    r.soft = len > 0 && B.filter(b => b.softness_mm >= S.softMm || b.contrast_de < S.softContrastDE).reduce((a, b) => a + b.length_mm, 0) / len >= S.softShare;
+    r.beside = B.map(b => b.to);
+  }
+  return R;
+}
+
+/**
+ * The wash passages. `aims` (region id -> [r, g, b]) are the colours after correction; without it the catalogue's own
+ * are taken and the regions that add nothing are left out. Returns {entries: [{own, session}], laid: Map(id -> rgb)}.
+ */
+export function washPassages(catalogue, { aims = null, settings = WASH_SETTINGS } = {}) {
+  const S = settings, R = regionTree(catalogue, S), paperL = catalogue.paper?.lab?.[0] ?? 95, bare = catalogue.paper?.has_paper_white !== false;
+  const laid = new Map();
+  if (aims) for (const [id, c] of aims) laid.set(id, c);
+  else {
+    const walk = (r, under) => {
+      const lab = r.level === 3 || !r.kids.length ? [...r.mean_lab] : [r.light, r.mean_lab[1], r.mean_lab[2]];
+      lab[0] = Math.min(lab[0], paperL - 1);
+      let mine = under;
+      const skip = (bare && r.mean_lab[0] >= paperL - S.paperWithinL && r.level === 3) || r.area_mm2 < S.leastMm2[r.level - 1]
+        || (under && (dE(lab, under) < S.leastDE[r.level - 1] || lab[0] > under[0] + 1 && dE([under[0], lab[1], lab[2]], under) < S.leastDE[r.level - 1]))
+        || (!under && bare && lab[0] >= paperL - S.paperWithinL);
+      if (!skip) { if (under && lab[0] > under[0]) lab[0] = under[0]; laid.set(r.id, lab2rgb(lab).map(Math.round)); mine = lab; }
+      for (const k of r.kids) walk(R.get(k), mine);
+    };
+    for (const r of R.values()) if (r.level === 1) walk(r, null);
+  }
+  const entries = [];
+  for (const level of [1, 2, 3]) {
+    const here = [...R.values()].filter(r => r.level === level && laid.has(r.id)).sort((a, b) => rgb2lab(...laid.get(b.id))[0] - rgb2lab(...laid.get(a.id))[0]);
+    // soft regions share one sitting and run together; hard ones are split so that no two wet neighbours touch
+    const sitting = new Map();
+    for (const r of here) {
+      if (r.soft) { sitting.set(r.id, 'soft'); continue; }
+      const taken = new Set(r.beside.map(b => sitting.get(b)).filter(v => typeof v === 'number')); let c = 0; while (taken.has(c)) c++;
+      sitting.set(r.id, c);
+    }
+    const names = ['soft', ...[...new Set([...sitting.values()].filter(v => typeof v === 'number'))].sort((a, b) => a - b)];
+    for (const name of names) for (const r of here) {
+      if (sitting.get(r.id) !== name) continue;
+      entries.push({ session: `w${level}-${name}`, own: { id: `w${r.id}`, kind: 'wash', stage: level, what: `level ${level} region ${r.id} of the original, ${r.soft ? 'soft' : 'hard'} edged`, colour: laid.get(r.id),
+        lay: r.soft ? 'wet on wet' : 'wet on dry', region: withHoles(r.polygon, r.holes, S) } });
+    }
+  }
+  return { entries, laid };
+}
+
+async function labPlanes(file, w, h) {
+  const { data } = await sharp(file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer();
+  const L = new Float32Array(w * h), A = new Float32Array(w * h), B = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) { const c = rgb2lab(data[3 * i], data[3 * i + 1], data[3 * i + 2]); L[i] = c[0]; A[i] = c[1]; B[i] = c[2]; }
+  return { L, A, B };
+}
+
+/** Even-odd spans of polygons in cell coordinates. */
+function fill(polys, w, h, each) {
+  let y0 = Infinity, y1 = -Infinity; for (const P of polys) for (const q of P) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(h - 1, Math.floor(y1)); y++) {
+    const xs = [];
+    for (const P of polys) for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi); }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k])); x <= Math.min(w - 1, Math.floor(xs[k + 1])); x++) each(y * w + x);
+  }
+}
+
+/**
+ * One correction round. Each cell of the proof is judged for the deepest laid region over it; that region's aim moves
+ * by a share of (original - proof). A region left out whose place is still too light gets a glaze of its own.
+ * Returns {aims: Map(id -> rgb), record}.
+ */
+export async function washCorrections({ plate, catalogue, laid, sheet, settings = WASH_SETTINGS }) {
+  const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
+  const P = await labPlanes(path.join(plate, 'painting.png'), w, h), T = await labPlanes(path.join(plate, 'source.jpg'), w, h);
+  const R = regionTree(catalogue, S), list = [...R.values()].sort((a, b) => a.level - b.level), index = new Map(list.map((r, i) => [r.id, i]));
+  const owner = new Int32Array(w * h).fill(-1), cellsOf = r => [r.polygon, ...(r.holes ?? [])].map(Q => Q.map(([x, y]) => [x * k, y * k]));
+  for (const r of list) if (laid.has(r.id)) { const i = index.get(r.id); fill(cellsOf(r), w, h, c => { owner[c] = i; }); }
+  const n = new Float64Array(list.length), sum = Array.from({ length: 6 }, () => new Float64Array(list.length));
+  for (let c = 0; c < w * h; c++) { const o = owner[c]; if (o < 0) continue; n[o]++; sum[0][o] += P.L[c]; sum[1][o] += P.A[c]; sum[2][o] += P.B[c]; sum[3][o] += T.L[c]; sum[4][o] += T.A[c]; sum[5][o] += T.B[c]; }
+  const aims = new Map(), clamp = (v, m) => Math.max(-m, Math.min(m, v)); let moved = 0, added = 0, errL = 0, absL = 0, seen = 0;
+  for (const r of list) {
+    if (!laid.has(r.id)) continue;
+    const i = index.get(r.id), aim = rgb2lab(...laid.get(r.id));
+    if (n[i] < S.leastCells) { aims.set(r.id, laid.get(r.id)); continue; }
+    const d = [sum[3][i] - sum[0][i], sum[4][i] - sum[1][i], sum[5][i] - sum[2][i]].map(v => v / n[i]);
+    seen++; errL += d[0]; absL += Math.abs(d[0]);
+    if (Math.hypot(...d) < S.deadbandDE) { aims.set(r.id, laid.get(r.id)); continue; }
+    const next = [Math.max(S.aimLeastL, aim[0] + clamp(S.gain * d[0], S.mostStepL)), aim[1] + clamp(S.gain * d[1], S.mostStepAB), aim[2] + clamp(S.gain * d[2], S.mostStepAB)];
+    aims.set(r.id, lab2rgb(next).map(v => Math.max(0, Math.min(255, Math.round(v))))); moved++;
+  }
+  // regions left out: a glaze where the proof is still too light over the whole of one
+  for (const r of list) {
+    if (laid.has(r.id) || r.level === 1 || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
+    let c = 0; const s = [0, 0, 0, 0, 0, 0];
+    fill(cellsOf(r), w, h, q => { c++; s[0] += P.L[q]; s[1] += P.A[q]; s[2] += P.B[q]; s[3] += T.L[q]; s[4] += T.A[q]; s[5] += T.B[q]; });
+    if (c < S.leastCells) continue;
+    const p = [s[0] / c, s[1] / c, s[2] / c], t = [s[3] / c, s[4] / c, s[5] / c];
+    if (p[0] - t[0] < S.glazeLeastL) continue;
+    aims.set(r.id, lab2rgb([Math.max(S.aimLeastL, t[0] + S.gain * (t[0] - p[0]) * 0.5), t[1], t[2]]).map(v => Math.max(0, Math.min(255, Math.round(v))))); added++;
+  }
+  let sheetErr = 0; for (let c = 0; c < w * h; c++) sheetErr += Math.abs(T.L[c] - P.L[c]);
+  return { aims, record: { regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
+}
