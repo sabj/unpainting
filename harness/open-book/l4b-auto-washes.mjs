@@ -23,6 +23,8 @@ export const WASH_SETTINGS = Object.freeze({
   deadbandDE: 1.5,        // an error under this is left alone
   glazeLeastL: 4,         // a region left out and this much too light in a proof gets its glaze
   leastCells: 30,         // a region is judged on at least this many cells of a proof
+  lightL: 68, lightStepL: 2, lightStepAB: 3, mostUnderL: 8,   // how far under the original an aim may go (L*), on its light places and elsewhere
+  scoreMm: [6, 1.5],      // a proof is scored on its difference from the original at these two scales
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
   strokesPerWash: 8, washShare: 0.75,   // washes take at most this share of the stroke budget
      // a first guess for the budget; the proof's own count replaces it
@@ -147,6 +149,11 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
   for (const r of list) if (laid.has(r.id)) { const i = index.get(r.id); fill(cellsOf(r), w, h, c => { owner[c] = i; }); }
   const n = new Float64Array(list.length), sum = Array.from({ length: 6 }, () => new Float64Array(list.length));
   for (let c = 0; c < w * h; c++) { const o = owner[c]; if (o < 0) continue; n[o]++; sum[0][o] += P.L[c]; sum[1][o] += P.A[c]; sum[2][o] += P.B[c]; sum[3][o] += T.L[c]; sum[4][o] += T.A[c]; sum[5][o] += T.B[c]; }
+  // an aim is never far under the original: a light place of the original (skin, paper, a pale passage) may be
+  // asked a small step darker than it is and keeps its hue; any other place a larger one
+  const held = (lab, t) => { const light = t[0] >= S.lightL, step = light ? S.lightStepL : S.mostUnderL, ab = light ? S.lightStepAB : 1e9; return [Math.max(lab[0], t[0] - step), Math.max(t[1] - ab, Math.min(t[1] + ab, lab[1])), Math.max(t[2] - ab, Math.min(t[2] + ab, lab[2]))]; };
+  // over the planner's washes one place takes one correction glaze: a region is glazed only when none above or under it is
+  const kin = r => { const out = []; for (let q = R.get(r.parent); q; q = R.get(q.parent)) out.push(q.id); const down = x => { for (const k of x.kids) { out.push(k); down(R.get(k)); } }; down(r); return out; };
   const aims = new Map(), clamp = (v, m) => Math.max(-m, Math.min(m, v)); let moved = 0, added = 0, errL = 0, absL = 0, seen = 0;
   for (const r of list) {
     if (!laid.has(r.id)) continue;
@@ -155,18 +162,20 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
     const d = [sum[3][i] - sum[0][i], sum[4][i] - sum[1][i], sum[5][i] - sum[2][i]].map(v => v / n[i]);
     seen++; errL += d[0]; absL += Math.abs(d[0]);
     if (Math.hypot(...d) < S.deadbandDE) { aims.set(r.id, laid.get(r.id)); continue; }
-    const next = [Math.max(S.aimLeastL, aim[0] + clamp(S.gain * d[0], S.mostStepL)), aim[1] + clamp(S.gain * d[1], S.mostStepAB), aim[2] + clamp(S.gain * d[2], S.mostStepAB)];
+    const t = [sum[3][i] / n[i], sum[4][i] / n[i], sum[5][i] / n[i]];
+    const next = held([Math.max(S.aimLeastL, aim[0] + clamp(S.gain * d[0], S.mostStepL)), aim[1] + clamp(S.gain * d[1], S.mostStepAB), aim[2] + clamp(S.gain * d[2], S.mostStepAB)], t);
     aims.set(r.id, lab2rgb(next).map(v => Math.max(0, Math.min(255, Math.round(v))))); moved++;
   }
   // regions left out: a glaze where the proof is still too light over the whole of one
-  for (const r of list) {
-    if (laid.has(r.id) || (r.level === 1 && base === 'none') || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
+  for (const r of [...list].sort((a, b) => (a.level === 2 ? 0 : a.level) - (b.level === 2 ? 0 : b.level))) {   // the middle level first
+    if (laid.has(r.id) || aims.has(r.id) || r.area_mm2 < S.leastMm2[r.level - 1]) continue;
+    if (base === 'auto' && kin(r).some(id => aims.has(id))) continue;
     let c = 0; const s = [0, 0, 0, 0, 0, 0];
     fill(cellsOf(r), w, h, q => { c++; s[0] += P.L[q]; s[1] += P.A[q]; s[2] += P.B[q]; s[3] += T.L[q]; s[4] += T.A[q]; s[5] += T.B[q]; });
     if (c < S.leastCells) continue;
     const p = [s[0] / c, s[1] / c, s[2] / c], t = [s[3] / c, s[4] / c, s[5] / c];
     if (p[0] - t[0] < S.glazeLeastL) continue;
-    aims.set(r.id, lab2rgb([Math.max(S.aimLeastL, t[0] + S.gain * (t[0] - p[0]) * 0.5), t[1], t[2]]).map(v => Math.max(0, Math.min(255, Math.round(v))))); added++;
+    aims.set(r.id, lab2rgb(held([Math.max(S.aimLeastL, t[0] + S.gain * (t[0] - p[0]) * 0.5), t[1], t[2]], t)).map(v => Math.max(0, Math.min(255, Math.round(v))))); added++;
   }
   let sheetErr = 0; for (let c = 0; c < w * h; c++) sheetErr += Math.abs(T.L[c] - P.L[c]);
   return { aims, record: { regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
@@ -177,4 +186,16 @@ export function softBorderShare(catalogue, S = WASH_SETTINGS) {
   let soft = 0, all = 0;
   for (const r of catalogue.regions) if (r.level === 1) for (const b of r.boundary ?? []) { if (b.to === 'sheet' || !(b.length_mm > 0)) continue; all += b.length_mm; if (b.softness_mm >= S.softMm || b.contrast_de < S.softContrastDE) soft += b.length_mm; }
   return all ? soft / all : 0;
+}
+
+/** How far a proof is from the original where the eye reads it: mean colour difference (dE) with both smoothed at a coarse and a middle scale. */
+export async function proofScore({ plate, sheet, settings = WASH_SETTINGS }) {
+  const meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = Math.min(meta.width, 900), h = Math.round(meta.height * w / meta.width), k = w / sheet.widthMm, out = [];
+  for (const mm of settings.scoreMm) {
+    const read = async f => sharp(await sharp(path.join(plate, f)).removeAlpha().resize(w, h, { fit: 'fill' }).blur(Math.max(0.5, mm * k / 2)).png().toBuffer());
+    const a = await (await read('painting.png')).raw().toBuffer(), b = await (await read('source.jpg')).raw().toBuffer(); let sum = 0;
+    for (let i = 0; i < w * h; i++) { const p = rgb2lab(a[3 * i], a[3 * i + 1], a[3 * i + 2]), t = rgb2lab(b[3 * i], b[3 * i + 1], b[3 * i + 2]); sum += Math.hypot(p[0] - t[0], p[1] - t[1], p[2] - t[2]); }
+    out.push(+(sum / (w * h)).toFixed(2));
+  }
+  return { byScaleMm: Object.fromEntries(settings.scoreMm.map((mm, i) => [mm, out[i]])), score: +(out.reduce((x, y) => x + y, 0) / out.length).toFixed(2) };
 }

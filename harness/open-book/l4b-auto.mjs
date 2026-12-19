@@ -1,21 +1,25 @@
 #!/usr/bin/env node
-// L4B Auto: an open-book planner with no author model. It reads the original (the catalogue: regions, paper reserves,
-// marks), runs Auto's wash planner on Auto's prepared studies corrected from the original, and adds a layer of
-// marks written on the original's ridges, edges and spots. It then paints a proof, compares it with the original and
-// corrects the plan once (wash aims, mark depth, forms the proof lacked) before the final. The number of rounds is
-// fixed and the same for every subject; nothing is keyed to a subject.
+// L4B Auto: an open-book planner with no author model. It reads the original through the catalogue (regions with
+// their border softness, paper reserves, marks) and paints in fixed rounds, each proof compared with the original.
 //
-//   node harness/open-book/l4b-auto.mjs --subject ID --out DIR [--control DIR | --auto N] [--cells full|half]
-//        [--marks 1|0] [--rounds N] [--studies flat] [--catalogue DIR] [--resume 1] [--planonly 1] [--frames N]
+// The first layer follows the sheet. Where most of the broad borders are soft in the original, every wash is
+// written from the catalogue's regions (level 1 first washes, level 2 glazes, level 3 small darker shapes; soft
+// regions into water, hard ones on dry) and none of the code planner's washes is kept. On a sheet of hard shapes the
+// code planner's washes on Auto's prepared studies are the first layer. Each round then moves the aims toward the
+// original and glazes regions still too light (never far under the original on its light places, one glaze to a
+// place over the planner's washes). Marks are written on the original's ridges, edges and spots. The final is the
+// round whose proof stands closest to the original at a coarse and a middle scale.
 //
-// --control DIR  the control Auto's run folder: its receipt.json gives the planned strokes (the budget is twice that).
-// --auto N       the same number given directly. Without either the planner's own wash plan stands in and the
-//                receipt says so.
-// --catalogue    a folder holding catalogue.json and flat_1..3.png, already built. Without it build.py runs.
-// --marks 0      the ablation: washes alone (no reserves, no marks, no correction).
-// --rounds 0     the ablation: no proof and no correction (open loop).
-// --studies source  the ablation: studies cut from the original in place of Auto's prepared studies.
-// --resume 1     take up a stopped run: a wash plan and a proof already in the folder are kept.
+//   node harness/open-book/l4b-auto.mjs --subject ID --out DIR --control DIR [--rounds N] [--proofs half|full]
+//        [--base auto|none] [--cells half] [--catalogue DIR] [--resume 1] [--washes auto] [--marks 0] [--studies source]
+//
+// --control DIR  the control Auto's run folder: its receipt.json gives the planned strokes (the budget is twice
+//                that) and its studies. --auto N gives the count directly.
+// --rounds N     proofs painted and compared (3). --proofs half paints them at half size (quick trials).
+// --base         force the first layer (auto: the planner's washes; none: catalogue regions). Default: by the sheet.
+// --cells half   everything at half size. --catalogue DIR: a catalogue already built. --resume 1: keep what exists.
+// --washes auto  the v1 procedure (planner's washes, marks, one correction of the planner's own aims).
+// --marks 0, --studies source: v1 ablations.
 // Every simulator call takes the shared GPU lane itself when L4B_GPU_LOCK names the lock file.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +37,7 @@ import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
 import { marksEdit, drawingMarks, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
 import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
-import { washPassages, washCorrections, softBorderShare, WASH_SETTINGS } from './l4b-auto-washes.mjs';
+import { washPassages, washCorrections, softBorderShare, proofScore, WASH_SETTINGS } from './l4b-auto-washes.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -171,28 +175,47 @@ if (withMarks && washMode === 'catalogue') {
   };
   record.rounds = [];
   const rounds = args.rounds != null ? Number(args.rounds) : 3;   // the same for every subject
+  // Proofs are painted at the final's own size by default: a half-size proof did not predict the full-size sheet
+  // (glazes laid into water run differently on finer cells). --proofs half is for quick trials.
+  const finalSize = half ? 'half' : 'full', proofSize = half ? 'half' : (args.proofs ?? 'full');
+  if (!['half', 'full'].includes(proofSize)) throw Error('--proofs is half or full');
+  record.proofSize = proofSize;
+  const tried = [];
   if (rounds > 0) {
-    const plan = planOf('half'); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+    const plan = planOf(proofSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
     for (let round = 1; round <= rounds; round++) {
+      const state = { aims, markCorr, washCount, perWash };
       const made = compose(plan, `edit-proof-${round}.json`), dir = path.join(out, `proof-${round}`);
       say(`round ${round}: ${JSON.stringify(made.counts)}`);
       if (args.planonly === '1') { keep(); process.exit(0); }
-      if (!(resume && fs.existsSync(path.join(dir, 'painting.png')))) paint(dir, made.file, `proof-${round}.log`, `proof ${round}`, sizes.half);
+      if (!(resume && fs.existsSync(path.join(dir, 'painting.png')))) paint(dir, made.file, `proof-${round}.log`, `proof ${round}`, sizes[proofSize]);
+      const scored = await proofScore({ plate: dir, sheet: plan.sheet });
+      tried.push({ round, state, dir, made, score: scored.score });
       washCount = strokesOf(dir) - made.counts.markStrokesWritten - (base === 'auto' ? strokesOf(plan.dir) : 0); if (made.counts.washPassages > 20) perWash = Math.max(perWash, washCount / made.counts.washPassages);
       const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base });
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
       if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)),   marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
       aims = wc.aims; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
-      record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, washes: wc.record, marks: mc.record }); keep();
-      say(`round ${round} read: ${JSON.stringify(wc.record)}`);
+      record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();
+      say(`round ${round} read: score ${scored.score} ${JSON.stringify(scored.byScaleMm)} ${JSON.stringify(wc.record)}`);
     }
   }
-  const plan = planOf(half ? 'half' : 'full'); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
-  const made = compose(plan, 'edit.json');
-  editFile = made.file; record.planned = made.counts; record.script = made.script; keep();
-  say(`final: ${JSON.stringify(made.counts)}`);
+  // the final is painted from the plan of the round whose proof stood closest to the original, so a later round
+  // cannot make it worse; when the proofs are the final's size, that proof is the final
+  const best = tried.length ? tried.reduce((a, b) => (b.score < a.score ? b : a)) : null;
+  if (best) { record.chosenRound = { round: best.round, score: best.score, of: tried.map(t => ({ round: t.round, score: t.score })) }; say(`round ${best.round} stands closest (${tried.map(t => t.score).join(', ')})`); }
+  if (best && proofSize === finalSize) {
+    fs.cpSync(best.dir, plate, { recursive: true });
+    editFile = best.made.file; record.planned = best.made.counts; record.script = best.made.script; record.finalIsProof = best.round; keep();
+  } else {
+    if (best) ({ aims, markCorr, washCount, perWash } = best.state);
+    const plan = planOf(finalSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm);
+    const made = compose(plan, 'edit.json');
+    editFile = made.file; record.planned = made.counts; record.script = made.script; keep();
+    say(`final: ${JSON.stringify(made.counts)}`);
+  }
 } else if (withMarks) {
   say('planning the washes');
   const planDir = path.join(out, 'plan');
@@ -238,8 +261,8 @@ if (withMarks && washMode === 'catalogue') {
   editFile = made.file; record.planned = made.counts; record.script = made.script;
   keep();
 }
-say('painting');
-paint(plate, editFile, 'paint.log', 'paint');   // (--cells half: `spec` is already the half sheet)
+if (record.finalIsProof) say(`the final is proof ${record.finalIsProof}`);
+else { say('painting'); paint(plate, editFile, 'paint.log', 'paint'); }   // (--cells half: `spec` is already the half sheet)
 record.seconds = Math.round((Date.now() - t0) / 1000);
 const compiled = strokesOf(plate), stats = read(plate, 'stroke-stats.json').counts;
 const lines = ['drawing-laid.json', 'drawing-laid-closing.json'].filter(f => fs.existsSync(path.join(plate, f))).reduce((s, f) => s + read(plate, f).laid, 0);
