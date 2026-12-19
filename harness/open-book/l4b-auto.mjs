@@ -191,7 +191,7 @@ if (withMarks && washMode === 'catalogue') {
   if (rounds > 0) {
     const plan = planOf(proofSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     for (let round = 1; round <= rounds; round++) {
-      const state = { aims, markCorr, washCount, perWash };
+      const state = { aims, markCorr, washCount, perWash, pale };
       const made = compose(plan, `edit-proof-${round}.json`), dir = path.join(out, `proof-${round}`);
       say(`round ${round}: ${JSON.stringify(made.counts)}`);
       if (args.planonly === '1') { keep(); process.exit(0); }
@@ -199,12 +199,12 @@ if (withMarks && washMode === 'catalogue') {
       const scored = await proofScore({ plate: dir, sheet: plan.sheet });
       tried.push({ round, state, dir, made, score: scored.score });
       washCount = strokesOf(dir) - made.counts.markStrokesWritten - (base === 'auto' ? strokesOf(plan.dir) : 0); if (made.counts.washPassages > 20) perWash = Math.max(perWash, washCount / made.counts.washPassages);
-      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base });
+      const wc = await washCorrections({ plate: dir, catalogue, laid: made.laid, sheet: plan.sheet, base, pale });
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
       if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
       const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
-      aims = wc.aims; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
+      aims = wc.aims; pale = wc.pale; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();
       say(`round ${round} read: score ${scored.score} ${JSON.stringify(scored.byScaleMm)} ${JSON.stringify(wc.record)}`);
     }
@@ -217,7 +217,7 @@ if (withMarks && washMode === 'catalogue') {
     fs.cpSync(best.dir, plate, { recursive: true });
     editFile = best.made.file; record.planned = best.made.counts; record.script = best.made.script; record.finalIsProof = best.round; keep();
   } else {
-    if (best) ({ aims, markCorr, washCount, perWash } = best.state);
+    if (best) ({ aims, markCorr, washCount, perWash, pale } = best.state);
     const plan = planOf(finalSize); plan.colourAt = await originalReader(path.join(plan.dir, 'source.jpg'), spec.sheet.widthMm); plan.believedAt = await originalReader(path.join(plan.dir, 'planned-wash.png'), spec.sheet.widthMm);
     const made = compose(plan, 'edit.json');
     editFile = made.file; record.planned = made.counts; record.script = made.script; keep();

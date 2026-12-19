@@ -28,7 +28,8 @@ export const WASH_SETTINGS = Object.freeze({
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
   strokesPerWash: 8, washShare: 0.6,   // washes take at most this share of the stroke budget
   wetMm: 1.5,             // over a dried first wash a region is laid into water only where its border is this wide in the original
-  paleL: 68, paleUnderPaperL: 2, paleLighterL: 1.5, paleSameDE: 2,   // the pale first-level regions are one wash, the lighter forms in front left out of it
+  paleL: 68, paleUnderPaperL: 2, paleLighterL: 1.5, paleSameDE: 2, paleMostStep: 2, paleMostUnderL: 14, paleDeadband: 0.15,   // a pale wash dries far lighter than it is mixed: after a proof its paint is multiplied by what the proof missed, this much a round at most, its aim never further under the original than this
+    // the pale first-level regions are one wash, the lighter forms in front left out of it
   darkShapeL: 8, darkShapeMostMm2: 400,   // a small region this much darker than the one it lies in is a dark shape, laid on dry on every sheet
      // a first guess for the budget; the proof's own count replaces it
 });
@@ -154,7 +155,7 @@ function fill(polys, w, h, each) {
  * by a share of (original - proof). A region left out whose place is still too light gets a glaze of its own.
  * Returns {aims: Map(id -> rgb), record}.
  */
-export async function washCorrections({ plate, catalogue, laid, sheet, base = 'none', settings = WASH_SETTINGS }) {
+export async function washCorrections({ plate, catalogue, laid, sheet, base = 'none', pale = [], settings = WASH_SETTINGS }) {
   const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
   const P = await labPlanes(path.join(plate, 'painting.png'), w, h), T = await labPlanes(path.join(plate, 'source.jpg'), w, h);
   const R = regionTree(catalogue, S), list = [...R.values()].sort((a, b) => a.level - b.level), index = new Map(list.map((r, i) => [r.id, i]));
@@ -190,8 +191,19 @@ export async function washCorrections({ plate, catalogue, laid, sheet, base = 'n
     if (p[0] - t[0] < S.glazeLeastL) continue;
     aims.set(r.id, lab2rgb(held([Math.max(S.aimLeastL, t[0] + S.gain * (t[0] - p[0]) * 0.5), t[1], t[2]], t)).map(v => Math.max(0, Math.min(255, Math.round(v))))); added++;
   }
+  // the pale wash: judged over its whole outline by the paint it shows (depth under the sheet's white), since so pale
+  // a wash dries to a fraction of its mix
+  const yOf = L => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3), top = (() => { const hist = new Uint32Array(101); for (let c = 0; c < w * h; c++) hist[Math.max(0, Math.min(100, Math.round(P.L[c])))]++; let left = w * h / 200; for (let v = 100; v >= 0; v--) { left -= hist[v]; if (left <= 0) return v; } return 100; })();
+  const depth = L => Math.max(0, -Math.log(Math.max(1e-3, yOf(L)) / yOf(top))), paleNext = pale.map(wash => {
+    let c = 0, p = 0, t = 0; fill([wash.polygon, ...(wash.holes ?? [])].map(Q => Q.map(([x, y]) => [x * k, y * k])), w, h, q => { c++; p += P.L[q]; t += T.L[q]; });
+    if (c < S.leastCells) return wash;
+    const ratio = depth(Math.min(t / c, wash.first?.[0] ?? wash.lab[0])) / Math.max(0.02, depth(p / c));
+    if (Math.abs(ratio - 1) < S.paleDeadband) return wash;
+    const first = wash.first ?? wash.lab, d = depth(wash.lab[0]) * Math.max(1 / S.paleMostStep, Math.min(S.paleMostStep, ratio)), L = 116 * Math.cbrt(yOf(top) * Math.exp(-d)) - 16;
+    return { ...wash, first, lab: [+Math.max(first[0] - S.paleMostUnderL, Math.min(first[0], L)).toFixed(2), wash.lab[1], wash.lab[2]], proofL: +(p / c).toFixed(1), originalL: +(t / c).toFixed(1) };
+  });
   let sheetErr = 0; for (let c = 0; c < w * h; c++) sheetErr += Math.abs(T.L[c] - P.L[c]);
-  return { aims, record: { regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
+  return { aims, pale: paleNext, record: { paleWashes: paleNext.map(x => ({ id: x.id, aimL: x.lab[0], proofL: x.proofL ?? null, originalL: x.originalL ?? null })), regionsJudged: seen, meanErrL: +(errL / Math.max(1, seen)).toFixed(2), meanAbsErrL: +(absL / Math.max(1, seen)).toFixed(2), sheetAbsErrL: +(sheetErr / (w * h)).toFixed(2), aimsMoved: moved, glazesAdded: added, washes: aims.size } };
 }
 
 /** The share of the first-level borders, by length, that are soft in the original. */
