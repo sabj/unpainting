@@ -18,6 +18,7 @@ export const MARK_SETTINGS = Object.freeze({
   mostStrokeMm: 70,                   // a longer ridge is laid as several strokes, each one load
   leastStrokeMm: 0.5,
   contrastBoost: 0.6, aimLeastFactor: 0.2, aimLeastL: 8,
+  leastLengthMm: 4, dabLeastContrast: 18,   // a mark shorter than this is kept only at this contrast (dE) and above the texture salience
   gapErrL: 20,                        // a place the proof left this much too light (L*) is a bare gap
   washShareMost: 0.72,                // the washes take at most this share of the stroke budget
   mixesPerSitting: 24,                // colours mixed in one sitting of marks
@@ -27,7 +28,7 @@ export const MARK_SETTINGS = Object.freeze({
   drawInsideMm: 0.8,                  // a contour takes its colour this far inside its dark side
   edgeDarken: 1,                   // in the dark side's colour, a little deeper (a share of its RGB)
   textureSalience: 0.12,              // marks under this salience are the original's broken texture
-  textureShare: 0.25,                 // and take at most this share of the painted strokes
+  textureShare: 0.1,                 // and take at most this share of the painted strokes
   sessions: [[4.0, 'broad'], [1.6, 'medium'], [0, 'fine']], // largest first; each a sitting, dried before the next
 });
 
@@ -169,6 +170,8 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const missing = (corrections?.missing ?? []).filter(m => { if ((m.err_l ?? 0) >= S.gapErrL) return true; const P = along(m); return P.filter(p => held.has(cell(p))).length <= P.length / 2; });   // a bare gap is closed wherever it lies
   const rank = m => (m.found_in === 'proof' ? 1 : (m.salience ?? 0) < S.textureSalience ? 2 : 0);
   const usable = [...own, ...missing].filter(m => m.polarity === 'dark' && (m.contrast_de ?? 0) >= S.leastContrast && m.width_mm >= S.thinnestKeptMm && m.width_mm <= S.mostWidthMm && Array.isArray(m.rgb))
+    // fewer and longer: a short dab stays only where it is a strong accent (a pupil, a dot of the chain)
+    .filter(m => (m.length_mm ?? 0) >= S.leastLengthMm || ((m.contrast_de ?? 0) >= S.dabLeastContrast && (m.salience ?? 0) >= S.textureSalience))
     .sort((a, b) => rank(a) - rank(b) || (b.salience ?? 0) - (a.salience ?? 0));   // the original's marks first, then what a proof lacked, then broken texture
   const taken = []; let spent = 0, texture = 0;
   for (const m0 of usable) {
