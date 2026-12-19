@@ -26,7 +26,10 @@ export const WASH_SETTINGS = Object.freeze({
   lightL: 68, lightStepL: 2, lightStepAB: 3, mostUnderL: 8,   // how far under the original an aim may go (L*), on its light places and elsewhere
   scoreMm: [6, 1.5],      // a proof is scored on its difference from the original at these two scales
   mostStepL: 22, mostStepAB: 16, aimLeastL: 8,
-  strokesPerWash: 8, washShare: 0.75,   // washes take at most this share of the stroke budget
+  strokesPerWash: 8, washShare: 0.6,   // washes take at most this share of the stroke budget
+  wetMm: 1.5,             // over a dried first wash a region is laid into water only where its border is this wide in the original
+  paleL: 68, paleUnderPaperL: 2, paleLighterL: 1.5, paleSameDE: 2,   // the pale first-level regions are one wash, the lighter forms in front left out of it
+  darkShapeL: 8, darkShapeMostMm2: 400,   // a small region this much darker than the one it lies in is a dark shape, laid on dry on every sheet
      // a first guess for the budget; the proof's own count replaces it
 });
 
@@ -65,7 +68,10 @@ export function regionTree(catalogue, S = WASH_SETTINGS) {
     r.light = Math.max(light, r.mean_lab[0]);
     const B = (r.boundary ?? []).filter(b => b.to !== 'sheet' && b.length_mm > 0), len = B.reduce((a, b) => a + b.length_mm, 0);
     r.soft = len > 0 && B.filter(b => b.softness_mm >= S.softMm || b.contrast_de < S.softContrastDE).reduce((a, b) => a + b.length_mm, 0) / len >= S.softShare;
+    r.wet = len > 0 && B.filter(b => b.softness_mm >= S.wetMm).reduce((a, b) => a + b.length_mm, 0) / len >= S.softShare;
     r.beside = B.map(b => b.to);
+    const up = R.get(r.parent);
+    r.dark = r.level > 1 && !!up && up.mean_lab[0] - r.mean_lab[0] >= S.darkShapeL && r.area_mm2 <= S.darkShapeMostMm2 && r.area_mm2 >= S.leastMm2[r.level - 1];
   }
   return R;
 }
@@ -74,45 +80,52 @@ export function regionTree(catalogue, S = WASH_SETTINGS) {
  * The wash passages. `aims` (region id -> [r, g, b]) are the colours after correction; without it the catalogue's own
  * are taken and the regions that add nothing are left out. Returns {entries: [{own, session}], laid: Map(id -> rgb)}.
  */
-export function washPassages(catalogue, { aims = null, most = Infinity, base = 'none', settings = WASH_SETTINGS } = {}) {
+export function washPassages(catalogue, { aims = null, most = Infinity, base = 'none', pale = [], settings = WASH_SETTINGS } = {}) {
   const S = settings, R = regionTree(catalogue, S), paperL = catalogue.paper?.lab?.[0] ?? 95, bare = catalogue.paper?.has_paper_white !== false;
   const laid = new Map();
+  const paleOf = new Map(pale.flatMap(w => w.members.map(id => [id, w.lab])));
   if (aims) for (const [id, c] of aims) laid.set(id, c);
-  else if (base === 'none') {
+  else if (base !== 'none') { for (const r of R.values()) if (r.dark) laid.set(r.id, lab2rgb(r.mean_lab).map(Math.round)); }   // over the planner's washes: the dark shapes, from the first round
+  else {
     const walk = (r, under) => {
       const lab = r.level === 3 || !r.kids.length ? [...r.mean_lab] : [r.light, r.mean_lab[1], r.mean_lab[2]];
       lab[0] = Math.min(lab[0], paperL - 1);
       let mine = under;
       const skip = (bare && r.mean_lab[0] >= paperL - S.paperWithinL && r.level === 3) || r.area_mm2 < S.leastMm2[r.level - 1]
         || (under && (dE(lab, under) < S.leastDE[r.level - 1] || lab[0] > under[0] + 1 && dE([under[0], lab[1], lab[2]], under) < S.leastDE[r.level - 1]))
-        || (!under && bare && lab[0] >= paperL - S.paperWithinL);
+        || (!under && bare && lab[0] >= paperL - S.paperWithinL)
+        || (r.level === 1 && under && dE(lab[0] > under[0] ? [under[0], lab[1], lab[2]] : lab, under) < S.paleSameDE);   // the pale wash already is this region
       if (!skip) { if (under && lab[0] > under[0]) lab[0] = under[0]; laid.set(r.id, lab2rgb(lab).map(Math.round)); mine = lab; }
       for (const k of r.kids) walk(R.get(k), mine);
     };
-    for (const r of R.values()) if (r.level === 1) walk(r, null);
+    for (const r of R.values()) if (r.level === 1) walk(r, paleOf.get(r.id) ?? null);
   }
   // the stroke budget: every first wash stays; of the rest, those that change their place most, by size
   if (laid.size > most) {
     const paper = catalogue.paper?.lab ?? [95, 0, 0], under = r => { for (let q = R.get(r.parent); q; q = R.get(q.parent)) if (laid.has(q.id)) return rgb2lab(...laid.get(q.id)); return paper; };
-    const rest = [...laid.keys()].map(id => R.get(id)).filter(r => r.level > 1).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), under(r)) * Math.sqrt(r.area_mm2)]).sort((a, b) => b[1] - a[1]);
-    const all = base === 'none' ? rest : [...laid.keys()].map(id => R.get(id)).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), r.mean_lab) * Math.sqrt(r.area_mm2) + (r.level === 1 ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]);
+    const rest = [...laid.keys()].map(id => R.get(id)).filter(r => r.level > 1).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), under(r)) * Math.sqrt(r.area_mm2) + (r.dark ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]);
+    const all = base === 'none' ? rest : [...laid.keys()].map(id => R.get(id)).map(r => [r.id, dE(rgb2lab(...laid.get(r.id)), r.mean_lab) * Math.sqrt(r.area_mm2) + (r.level === 1 || r.dark ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]);
     for (const [id] of all.slice(Math.max(0, most - (laid.size - all.length)))) laid.delete(id);
   }
   const entries = [];
+  // a region goes into water where the original's border is soft: a first wash by the v2 rule, a later one over the
+  // dried first wash only where the border is wide; a dark shape always on dry; over the planner's washes every other glaze is soft
+  const wetLay = r => !r.dark && (base === 'auto' || (r.level === 1 ? r.soft : r.wet));
+  if (base === 'none') for (const w of pale) entries.push({ session: 'w0-pale', own: { id: `w${w.id}`, kind: 'wash', stage: 1, what: `the pale first-level regions ${w.members.join(' ')} of the original as one wash`, colour: lab2rgb(w.lab).map(Math.round), lay: 'wet on dry', region: withHoles(w.polygon, w.holes, S) } });
   for (const level of [1, 2, 3]) {
     const here = [...R.values()].filter(r => r.level === level && laid.has(r.id)).sort((a, b) => rgb2lab(...laid.get(b.id))[0] - rgb2lab(...laid.get(a.id))[0]);
     // soft regions share one sitting and run together; hard ones are split so that no two wet neighbours touch
     const sitting = new Map();
     for (const r of here) {
-      if (r.soft || base === 'auto') { sitting.set(r.id, 'soft'); continue; }   // over the planner's washes every glaze is soft: the shapes are theirs
+      if (wetLay(r)) { sitting.set(r.id, 'soft'); continue; }
       const taken = new Set(r.beside.map(b => sitting.get(b)).filter(v => typeof v === 'number')); let c = 0; while (taken.has(c)) c++;
       sitting.set(r.id, c);
     }
     const names = ['soft', ...[...new Set([...sitting.values()].filter(v => typeof v === 'number'))].sort((a, b) => a - b)];
     for (const name of names) for (const r of here) {
       if (sitting.get(r.id) !== name) continue;
-      entries.push({ session: `w${level}-${name}`, own: { id: `w${r.id}`, kind: 'wash', stage: level, what: `level ${level} region ${r.id} of the original, ${r.soft ? 'soft' : 'hard'} edged`, colour: laid.get(r.id),
-        lay: r.soft || base === 'auto' ? 'wet on wet' : 'wet on dry', region: withHoles(grown(r.polygon, level === 1 && base === 'none' ? S.overlapMm : 0), r.holes, S) } });
+      entries.push({ session: `w${level}-${name}`, own: { id: `w${r.id}`, kind: 'wash', stage: level, what: `level ${level} region ${r.id} of the original, ${wetLay(r) ? 'soft' : 'hard'} edged${r.dark ? ', a dark shape' : ''}`, colour: laid.get(r.id),
+        lay: wetLay(r) ? 'wet on wet' : 'wet on dry', region: withHoles(grown(r.polygon, level === 1 && base === 'none' ? S.overlapMm : 0), r.holes, S) } });
     }
   }
   return { entries, laid };

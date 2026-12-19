@@ -164,14 +164,21 @@ if (withMarks && washMode === 'catalogue') {
     return { dir, listing, sheet: { widthMm: spec.sheet.widthMm, heightMm: listing.sheet.heightMm, cellMm: spec.sheet.widthMm / sizes[size].sheet.cells } };
   };
   let aims = null, markCorr = null, washCount = null, perWash = WASH_SETTINGS.strokesPerWash;
+  // the pale first wash: on a sheet written from the catalogue, its pale first-level regions joined into one outline
+  let pale = [];
+  if (base === 'none') {
+    const file = path.join(out, 'pale.json'), W = WASH_SETTINGS;
+    execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_pale.py'), '--catalogue', catalogueFile, '--out', file, '--pale-l', String(W.paleL), '--grow-mm', String(W.overlapMm), '--lighter-l', String(W.paleLighterL), '--under-paper-l', String(W.paleUnderPaperL), '--hole-least-mm2', String(W.holeLeastMm2)], { cwd: ROOT, stdio: 'inherit' });
+    pale = JSON.parse(fs.readFileSync(file, 'utf8')).washes; record.paleWashes = pale.map(w => ({ id: w.id, lab: w.lab, areaMm2: w.area_mm2, members: w.members.length, holes: w.holes.length }));
+  }
   const compose = (plan, name) => {
     const under = base === 'auto' ? strokesOf(plan.dir) : 0;
-    const wp = washPassages(catalogue, { aims, base, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
+    const wp = washPassages(catalogue, { aims, base, pale, most: Math.max(0, Math.floor((WASH_SETTINGS.washShare * budget.maxPaintStrokes - under) / perWash)) }), est = under + Math.ceil(wp.entries.length * perWash * 1.05);
     const made = marksEdit({ catalogue, listing: { ...plan.listing, washes: [] }, washStrokes: est, budget, sheet: plan.sheet, corrections: markCorr, colourAt: plan.colourAt });
     const edit = { format: 'plan-edit 1', of: plan.listing.of, nearestWithin: 100, patch: [...(base === 'none' ? [{ drop: plan.listing.washes.map(v => v.wash) }] : []), ...wp.entries, ...made.edit.patch.filter(op => op.own)] };
     checkPlanEdit(edit, plan.listing);
     const file = path.join(out, name); fs.writeFileSync(file, JSON.stringify(edit));
-    return { file, laid: wp.laid, counts: { ...made.counts, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
+    return { file, laid: wp.laid, counts: { ...made.counts, washPassages: wp.entries.length, washStrokesGuessed: est, washesWet: wp.entries.filter(e => e.own.lay === 'wet on wet').length, darkShapes: wp.entries.filter(e => / a dark shape$/.test(e.own.what)).length, paleWashes: pale.length, byLevel: [1, 2, 3].map(l => wp.entries.filter(e => e.own.stage === l).length) }, script: { file, rawBytes: fs.statSync(file).size, gzipBytes: zlib.gzipSync(fs.readFileSync(file)).length } };
   };
   record.rounds = [];
   const rounds = args.rounds != null ? Number(args.rounds) : 3;   // the same for every subject
@@ -196,7 +203,7 @@ if (withMarks && washMode === 'catalogue') {
       const missingFile = path.join(out, `missing-${round}.json`);
       const found = spawnSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_residual.py'), '--proof', path.join(dir, 'painting.png'), '--original', path.join(plan.dir, 'source.jpg'), '--width-mm', String(spec.sheet.widthMm), '--out', missingFile], { encoding: 'utf8' });
       if (found.status !== 0) throw Error(`missing-form search failed: ${found.stderr}`);
-      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: catalogue.marks ?? [], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: null, leftOut: new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
       aims = wc.aims; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();
       say(`round ${round} read: score ${scored.score} ${JSON.stringify(scored.byScaleMm)} ${JSON.stringify(wc.record)}`);
