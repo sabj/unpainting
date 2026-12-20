@@ -8,6 +8,7 @@ import { makePaper } from '../../demos/lab/media/paper.js';
 import { makePaperGpu } from '../../demos/lab/media/gpu/paper-gpu.js';
 import { openGpu } from '../../demos/lab/media/gpu/stepfull.js';
 import { LiveSheet } from '../../demos/lab/media/gpu/live-sheet.js';
+import { instrumentDispatches } from '../../demos/lab/media/gpu/dispatch-profile.js';
 import { SURFACES, paperOptions } from '../../demos/lab/media/papers.js';
 import { createSheet, deposit, dry, step, DEFAULTS } from '../../demos/lab/media/sheet.js';
 import { BY_KEY } from '../../demos/lab/media/pigments.js';
@@ -91,7 +92,10 @@ test('an interrupted step leaves paint untouched and resumes the same physical s
   const a = await LiveSheet.create(device, { sheet: make(), O: o }), b = await LiveSheet.create(device, { sheet: make(), O: o });
   try {
     const interrupted = new Error('pointerdown'); let slices = 0;
-    await assert.rejects(a.step(1, { yieldControl: async () => { if (++slices === 9) throw interrupted; } }), e => e === interrupted);
+    // The third yield enters the first GPU box solve after discovery. Extra
+    // convergence batches and their yield count depend on the wet shape.
+    await assert.rejects(a.step(1, { yieldControl: async () => { if (++slices === 3) throw interrupted; } }), e => e === interrupted);
+    assert.equal(slices, 3); assert.ok(a.gpu.edgeGeometryGpu);
     assert.equal(a.gpu.yieldControl, null); assert.equal(a.gpu.ef.stale, true);
     assert.deepEqual((await readInto(a, make())).W, before, 'a cancelled step submits nothing');
     await a.step(1); await b.step(1);
@@ -256,6 +260,20 @@ test('a live sheet\'s efRefresh uses browser GPU distance and pressure on a 40 m
     };
     const cpu = make(), o = { ...DEFAULTS, mmPerCell: mm, edgeEvap: .004, dt: .1, slide: 0 };
     live = await LiveSheet.create(device, { sheet: make(), O: o }); const g = live.gpu;
+    const profile = instrumentDispatches(device), mapBytes = [];
+    const create = device.createBuffer.bind(device);
+    device.createBuffer = desc => {
+      const buffer = create(desc), map = buffer.mapAsync.bind(buffer);
+      buffer.mapAsync = (mode, offset=0, size) => { if (profile.op === 'lab-resident-edge-refresh') mapBytes.push(size ?? buffer.size - offset); return map(mode,offset,size); };
+      return buffer;
+    };
+    profile.op = 'lab-resident-edge-refresh';
+    assert.equal(await g.efRefresh(), true, 'real edge geometry discovered on the first sheet refresh');
+    const readbacks = profile.readbacks[profile.op];
+    assert.ok(readbacks?.n === mapBytes.length && readbacks.n > 0, 'observe actual compact control maps');
+    assert.ok(mapBytes.every(size => size < Math.ceil(g.n / 8) * 4), `a whole packed EFP or physical plane was mapped: ${mapBytes}`);
+    assert.ok(g.ef.refreshProfile.pressure.gpu.calls > 0, 'GPU pressure kernels actually ran');
+    profile.op = 'lab-physical-parity-test';
     await live.step(2); const actual = await readInto(live, make());
     step(cpu, o); step(cpu, o);
     assert.ok(g.gpuDistanceBoxes > 0);
@@ -266,11 +284,16 @@ test('a live sheet\'s efRefresh uses browser GPU distance and pressure on a 40 m
       let error = 0; for (let i = 0; i < a.length; i++) error = Math.max(error, Math.abs(a[i] - b[i]));
       assert.ok(error < 1e-4, `${name}: ${error}`);
     }
-    // Same footprint is served from the Lab geometry cache; destroying releases both GPU solvers.
-    const pressure = g.dryingPressure, contact = g.contactDistance;
+    // Same footprint reuses the device-resident geometry. Destroy really releases
+    // that solver, rather than inspecting the obsolete separate solver properties.
+    const geometry = g.edgeGeometryGpu, cached = [...g.ef.boxGeo.values()], solves = g.ef.refreshProfile.solves;
+    assert.ok(cached.some(Boolean));
     g.ef.stale = true; await g.efRefresh();
-    assert.equal(g.dryingPressure, pressure); assert.equal(g.contactDistance, contact);
-    live.destroy(); live = null; assert.equal(g.dryingPressure, null); assert.equal(g.contactDistance, null);
+    assert.equal(g.edgeGeometryGpu, geometry); assert.deepEqual([...g.ef.boxGeo.values()], cached);
+    assert.equal(g.ef.refreshProfile.solves, solves);
+    await device.queue.onSubmittedWorkDone(); live.destroy(); live = null; assert.equal(g.edgeGeometryGpu, null);
+    assert.equal(g.ef.boxGeo.size, 0);
+    t.diagnostic(`edge refresh: ${readbacks.n} compact maps / ${readbacks.bytes} B; largest ${Math.max(...mapBytes)} B`);
     assert.equal(await device.popErrorScope(), null); assert.deepEqual(errors, []);
     t.diagnostic(JSON.stringify(g.ef.pressureSolve));
   } finally { live?.destroy(); device.destroy(); }

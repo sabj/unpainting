@@ -20,13 +20,16 @@ test("the lab's WebGPU uniform block matches the 0.5 stepfull engine (including 
   assert.deepEqual(lab, cli);
 });
 
-test("the lab's WebGPU sheet uses the 0.5 stepfull WGSL and pinned-edge feed", async () => {
+test("the lab mirrors stepfull WGSL and delegates wet boxes to GPU edge geometry", async () => {
   const lab = read('demos/lab/media/gpu/stepfull.wgsl'), cli = read('src/physics/gpu/stepfull.wgsl');
   assert.ok(!/localDryFraction|edgeEvap/.test(phase1Block(lab)) && !/localDryFraction|edgeEvap/.test(cli), 'no local edge rule in exact phase1 or CLI');
   assert.equal(lab.replace(/^\/\/ Generated from .*?\n/, ''), cli);
   const host = read('demos/lab/media/gpu/stepfull.js');
   assert.match(host, /edgeFeedWgsl\(/);
-  for (const k of ['flowTime(', 'poreTime(', 'wetBoxes(']) assert.ok(host.includes(k), `lab sheet lacks ${k}`);
+  for (const k of ['flowTime(', 'poreTime(']) assert.ok(host.includes(k), `lab sheet lacks ${k}`);
+  assert.match(host, /new GpuEdgeGeometry\(this\.device\)/);
+  assert.match(host, /this\.edgeGeometryGpu\.refresh\(this\)/);
+  assert.doesNotMatch(host, /\bwetBoxes\s*\(/, 'do not restore CPU wet-box discovery');
 });
 
 test("the lab hands the sheet's real cell size to its WebGPU sheet and keeps the default edge depth", () => {
