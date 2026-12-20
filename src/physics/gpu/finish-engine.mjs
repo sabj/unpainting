@@ -11,19 +11,19 @@ struct U { w: u32, h: u32, n: u32, k: u32, slot: u32, off: u32, p0: u32, p1: u32
 @group(0) @binding(1) var<storage, read> A: array<f32>;
 @group(0) @binding(2) var<storage, read> B: array<f32>;
 @group(0) @binding(3) var<storage, read> C: array<f32>;
-@group(0) @binding(4) var<storage, read_write> DST: array<f32>;
+@group(0) @binding(4) var<storage, read_write> DST: array<u32>;
 @group(0) @binding(5) var<storage, read_write> BOX: array<atomic<u32>>;
 fn cell(g: vec3<u32>) -> u32 { return g.x + g.y * 65535u * 256u; }
 // G + D + P of pigment k into slot s
 @compute @workgroup_size(256) fn wet_plane(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = cell(g); if (i >= u.n) { return; }
   let a = u.k * u.n + i;
-  DST[u.slot * u.n + i] = A[a] + B[a] + C[a];
+  DST[u.slot * u.n + i] = bitcast<u32>(A[a] + B[a] + C[a]);
 }
 // DST[slot] += the plane at A[off ..]
 @compute @workgroup_size(256) fn add_plane(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = cell(g); if (i >= u.n) { return; }
-  DST[u.slot * u.n + i] = DST[u.slot * u.n + i] + A[u.off + i];
+  DST[u.slot * u.n + i] = bitcast<u32>(bitcast<f32>(DST[u.slot * u.n + i]) + A[u.off + i]);
 }
 // A passage's delivery (execution-delivery.mjs washDelivery) from the thickness planes now (A, u.slot of them) and, when
 // u.off is 1, at its start (C); B the region over the plan grid (u.k sheet cells a side, u.p0 plan cells a row). Each of
@@ -34,7 +34,7 @@ var<workgroup> part: array<f32, 256>;
 fn reduce(l: u32, v: f32, at: u32) {
   part[l] = v; workgroupBarrier();
   for (var s = 128u; s > 0u; s = s >> 1u) { if (l < s) { part[l] = part[l] + part[l + s]; } workgroupBarrier(); }
-  if (l == 0u) { DST[at] = part[0]; }
+  if (l == 0u) { DST[at] = bitcast<u32>(part[0]); }
   workgroupBarrier();
 }
 @compute @workgroup_size(256) fn delivery(@builtin(local_invocation_index) l: u32, @builtin(workgroup_id) wg: vec3<u32>) {
@@ -57,17 +57,95 @@ fn reduce(l: u32, v: f32, at: u32) {
   }
   reduce(l, cells, base + 3u * NC); reduce(l, covered, base + 3u * NC + 1u); reduce(l, increased, base + 3u * NC + 2u);
 }
+// The former host folded GROUPS float32 partials into a JS number sequentially. Keep the
+// producer and that exact order; perform each signed binary64 addition using integer words.
+struct DeliverySum { m: vec2u, ex: i32, sign: u32 }
+fn shr_jam(v: vec2u, n: u32) -> vec2u {
+  if (n == 0u) { return v; }
+  if (n < 32u) { return vec2u((v.x >> n) | (v.y << (32u - n)) | select(0u, 1u, (v.x << (32u - n)) != 0u), v.y >> n); }
+  if (n == 32u) { return vec2u(v.y | select(0u, 1u, v.x != 0u), 0u); }
+  if (n < 64u) { let k = n - 32u; return vec2u((v.y >> k) | select(0u, 1u, ((v.y << (32u - k)) | v.x) != 0u), 0u); }
+  return vec2u(select(0u, 1u, (v.x | v.y) != 0u), 0u);
+}
+fn shl(v: vec2u, n: u32) -> vec2u {
+  if (n == 0u) { return v; }
+  if (n < 32u) { return vec2u(v.x << n, (v.y << n) | (v.x >> (32u - n))); }
+  return vec2u(0u, v.x << (n - 32u));
+}
+fn delivery_add(a: DeliverySum, bits: u32) -> DeliverySum {
+  let magnitude = bits & 0x7fffffffu;
+  if (magnitude == 0u) { return a; }
+  let sign = bits & 0x80000000u;
+  let field = (bits >> 23u) & 255u;
+  var sig = bits & 0x7fffffu;
+  if (field == 255u) {
+    let nan = sig != 0u || (a.ex == 1024 && (a.m.y != 0u || sign != a.sign));
+    return DeliverySum(vec2u(0u, select(0u, 0x80000u, nan)), 1024, select(sign, 0u, nan));
+  }
+  if (a.ex == 1024) { return a; }
+  var ex = i32(field) - 127;
+  if (field == 0u) { let shift = countLeadingZeros(sig) - 8u; sig <<= shift; ex = -126 - i32(shift); }
+  else { sig |= 0x800000u; }
+  let mantissa = vec2u(sig << 29u, sig >> 3u);
+  if ((a.m.x | a.m.y) == 0u) { return DeliverySum(mantissa, ex, sign); }
+  var e = max(ex, a.ex);
+  var x = shr_jam(shl(a.m, 3u), u32(e - a.ex));
+  var y = shr_jam(vec2u(0u, sig), u32(e - ex));
+  var outSign = a.sign;
+  var v: vec2u;
+  if (a.sign == sign) {
+    let lo = x.x + y.x;
+    v = vec2u(lo, x.y + y.y + select(0u, 1u, lo < x.x));
+    if (v.y >= 0x1000000u) { v = shr_jam(v, 1u); e++; }
+  } else {
+    if (x.y < y.y || (x.y == y.y && x.x < y.x)) { let swap = x; x = y; y = swap; outSign = sign; }
+    v = vec2u(x.x - y.x, x.y - y.y - select(0u, 1u, x.x < y.x));
+    if ((v.x | v.y) == 0u) { return DeliverySum(vec2u(0u), 0, 0u); }
+    let shift = select(24u + countLeadingZeros(v.x), countLeadingZeros(v.y) - 8u, v.y != 0u);
+    v = shl(v, shift); e -= i32(shift);
+  }
+  let discarded = v.x & 7u;
+  var m = vec2u((v.x >> 3u) | (v.y << 29u), v.y >> 3u);
+  if (discarded > 4u || (discarded == 4u && (m.x & 1u) != 0u)) {
+    m.x++; if (m.x == 0u) { m.y++; }
+    if (m.y >= 0x200000u) { m = vec2u((m.x >> 1u) | (m.y << 31u), m.y >> 1u); e++; }
+  }
+  return DeliverySum(m, e, outSign);
+}
+@compute @workgroup_size(256) fn delivery_fold(@builtin(global_invocation_id) g: vec3u) {
+  let i = cell(g); if (i >= u.n) { return; }
+  let width = u.slot;
+  let base = (i / width) * GROUPS * width + i % width;
+  var sum = DeliverySum(vec2u(0u), 0, 0u);
+  for (var k = 0u; k < GROUPS; k++) { sum = delivery_add(sum, bitcast<u32>(A[base + k * width])); }
+  let hi = ((sum.m.y & 0xfffffu) | (u32(sum.ex + 1023) << 20u) | sum.sign);
+  DST[2u * i] = sum.m.x;
+  DST[2u * i + 1u] = select(0u, hi, sum.ex == 1024 || (sum.m.x | sum.m.y) != 0u);
+}
 fn C_(i: u32) -> f32 { return C[i]; }
-// cells where any of the u.slot planes of A (now) differs from C (before): each appends its index and the differences
-// (u.slot + 1 floats) to DST at a slot taken from BOX[0]
+// Append exact pigment deltas only for changed cells. When the index and all channel bits fit in one word,
+// put both in the header and omit only positive zero. Negative zero and other f32 words retain their bits.
 @compute @workgroup_size(256) fn changed(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = cell(g); if (i >= u.n) { return; }
   var any = false;
-  for (var c = 0u; c < u.slot; c++) { if (A[c * u.n + i] != C[c * u.n + i]) { any = true; } }
+  var mask = 0u;
+  var words = 1u;
+  for (var c = 0u; c < u.slot; c++) {
+    let a = A[c * u.n + i]; let b = C[c * u.n + i];
+    if (a != b) { any = true; }
+    if (u.off != 0u && bitcast<u32>(a - b) != 0u) { mask |= 1u << c; words++; }
+  }
   if (!any) { return; }
-  let at = atomicAdd(&BOX[0], 1u) * (u.slot + 1u);
-  DST[at] = f32(i);
-  for (var c = 0u; c < u.slot; c++) { DST[at + 1u + c] = A[c * u.n + i] - C[c * u.n + i]; }
+  let packed = u.off != 0u;
+  let at = atomicAdd(&BOX[0], select(u.slot + 1u, words, packed));
+  atomicAdd(&BOX[1], 1u);
+  DST[at] = select(i, i | (mask << u.off), packed);
+  var dst = at + 1u;
+  for (var c = 0u; c < u.slot; c++) {
+    if (!packed || (mask & (1u << c)) != 0u) {
+      DST[dst] = bitcast<u32>(A[c * u.n + i] - C[c * u.n + i]); dst++;
+    }
+  }
 }
 // how much of the held lines (inkMoved, planner/drawing/ink-held.mjs) left their cells: for each of u.slot channels, each of
 // GROUPS workgroups sums the thickness before (C), now (A) and what each cell lost
@@ -87,15 +165,15 @@ fn C_(i: u32) -> f32 { return C[i]; }
   let i = cell(g); if (i >= u.n) { return; }
   let keep = A[i]; if (keep >= 1.0) { return; }
   let q = u.off + i;
-  if (keep == 0.0) { DST[q] = 0.0; } else { DST[q] = DST[q] * keep; }
+  if (keep == 0.0) { DST[q] = 0u; } else { DST[q] = bitcast<u32>(bitcast<f32>(DST[q]) * keep); }
 }
 // what a sheet gained over a kept thickness (finish.mjs subLayer, drawing.mjs ink layer): DST = max(0, A - C), with u.off 1,
 // or max(0, A); planes whose bit is clear in u.p0 are zero (u.k planes of u.n cells). NaN gives 0, as v > 0 ? v : 0 does.
 @compute @workgroup_size(256) fn gain(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = cell(g); if (i >= u.n * u.k) { return; }
-  if (((u.p0 >> (i / u.n)) & 1u) == 0u) { DST[i] = 0.0; return; }
+  if (((u.p0 >> (i / u.n)) & 1u) == 0u) { DST[i] = 0u; return; }
   var v = A[i]; if (u.off == 1u) { v = v - C[i]; }
-  DST[i] = select(0.0, v, v > 0.0);
+  DST[i] = bitcast<u32>(select(0.0, v, v > 0.0));
 }
 // the box of the cells above zero of the plane at A[off ..]: min x, max x + 1, min y, max y + 1 into BOX[4 slot ..]
 @compute @workgroup_size(256) fn bbox(@builtin(global_invocation_id) g: vec3<u32>) {
@@ -110,7 +188,7 @@ export class FinishEngine {
     const d = this.device = device, module = d.createShaderModule({ code: WGSL });
     this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
     const layout = d.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'changed', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
+    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'delivery_fold', 'changed', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
     this.blank = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }); this.blankW = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE });
   }
   pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW } = {}) {
@@ -176,7 +254,8 @@ export class FinishEngine {
    */
   deliveries(e, { now, before = null, masks, SC, w: pw, C }) {
     const g = e.gpu, d = this.device, { w, h, n } = g, width = 3 * C + 3, part = 256 * width * 4, R = masks.length, owned = [];
-    const P = d.createBuffer({ size: Math.max(16, R * part), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), rb = d.createBuffer({ size: Math.max(16, R * part), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    if (!R) return Promise.resolve(new Float64Array(0));
+    const P = d.createBuffer({ size: R * part, usage: GPUBufferUsage.STORAGE });
     const enc = d.createCommandEncoder();
     masks.forEach((mask, r) => {
       const B = d.createBuffer({ size: Math.ceil(mask.length / 4) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(B, 0, Float32Array.from(mask, v => (v ? 1 : 0)));
@@ -186,14 +265,19 @@ export class FinishEngine {
       pass.setBindGroup(0, d.createBindGroup({ layout: this.layout, entries: [ub, now, B, before ?? this.blank, { buffer: P, offset: r * part, size: part }, this.blankW].map((x, binding) => ({ binding, resource: x.buffer ? x : { buffer: x } })) }));
       pass.dispatchWorkgroups(256); pass.end();
     });
-    if (R) enc.copyBufferToBuffer(P, 0, rb, 0, R * part);
-    d.queue.submit([enc.finish()]);
-    const read = R ? rb.mapAsync(GPUMapMode.READ).then(() => new Float32Array(rb.getMappedRange().slice(0))) : Promise.resolve(new Float32Array(0));
-    return read.then(v => {
-      const out = new Float64Array(R * width);
-      for (let r = 0; r < R; r++) for (let q = 0; q < 256; q++) for (let c = 0; c < width; c++) out[r * width + c] += v[(r * 256 + q) * width + c];
-      return out;
-    }).finally(() => { rb.destroy(); P.destroy(); owned.forEach(x => x.destroy()); });
+    return this.foldDeliveries(enc, P, R, width).finally(() => { P.destroy(); owned.forEach(x => x.destroy()); });
+  }
+  /** Fold the just-encoded float32 delivery partials in order; only compact binary64 totals cross back. */
+  async foldDeliveries(enc, partials, regions, width) {
+    const d = this.device, n = regions * width, bytes = n * 8;
+    const out = d.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    try {
+      this.pass(enc, 'delivery_fold', [0, 0, n, 0, width], n, { a: partials, dst: out });
+      enc.copyBufferToBuffer(out, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ);
+      return new Float64Array(rb.getMappedRange().slice(0));
+    } finally { rb.destroy(); out.destroy(); }
   }
   /**
    * A new buffer of K planes of n floats: max(0, `a` - `b`) per value (`b` null: max(0, a)), zero in the planes whose bit
@@ -242,25 +326,50 @@ export class FinishEngine {
     }
     d.queue.submit([enc.finish()]); d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy()));
   }
-  /** Cells where thickness `now` differs from `before` (C planes each), in order: { cells, deposits (C arrays) }. */
+  /** Cells where thickness changed (C planes), in order, with bitwise f32 deltas. */
   async changedCells(e, { now, before, C }) {
-    const d = this.device, { w, h, n } = e.gpu, stride = C + 1;
-    const out = d.createBuffer({ size: Math.max(16, n * stride * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const d = this.device, { w, h, n } = e.gpu;
+    const indexBits = Math.max(1, 32 - Math.clz32(n - 1));
+    const packed = indexBits + C <= 32;
+    const out = d.createBuffer({ size: Math.max(16, n * (C + 1) * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const count = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     const rb = d.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    const enc = d.createCommandEncoder(); enc.clearBuffer(count);
-    this.pass(enc, 'changed', [w, h, n, 0, C], n, { a: now, c: before, dst: out, box: count });
-    enc.copyBufferToBuffer(count, 0, rb, 0, 16); d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ); const m = new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); rb.destroy(); count.destroy();
-    let v = new Float32Array(0);
-    if (m) {
-      const bytes = m * stride * 4, r2 = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), e2 = d.createCommandEncoder();
-      e2.copyBufferToBuffer(out, 0, r2, 0, bytes); d.queue.submit([e2.finish()]);
-      await r2.mapAsync(GPUMapMode.READ); v = new Float32Array(r2.getMappedRange().slice(0)); r2.destroy();
-    }
-    out.destroy();
-    const order = Array.from({ length: m }, (_, j) => j).sort((a, b) => v[a * stride] - v[b * stride]);
-    return { cells: Uint32Array.from(order, j => v[j * stride]), deposits: Array.from({ length: C }, (_, c) => Float32Array.from(order, j => v[j * stride + 1 + c])) };
+    let data;
+    try {
+      const enc = d.createCommandEncoder(); enc.clearBuffer(count);
+      this.pass(enc, 'changed', [w, h, n, 0, C, packed ? indexBits : 0], n, { a: now, c: before, dst: out, box: count });
+      enc.copyBufferToBuffer(count, 0, rb, 0, 16); d.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ);
+      const [words, m] = new Uint32Array(rb.getMappedRange(), 0, 2); rb.unmap();
+      if (!words) return { cells: new Uint32Array(0), deposits: Array.from({ length: C }, () => new Float32Array(0)) };
+      if (m > n || words < m || words > m * (C + 1)) throw new Error('invalid measured delivery cell count');
+      const bytes = words * 4;
+      data = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const copy = d.createCommandEncoder(); copy.copyBufferToBuffer(out, 0, data, 0, bytes); d.queue.submit([copy.finish()]);
+      await data.mapAsync(GPUMapMode.READ);
+      const values = new Uint32Array(data.getMappedRange());
+      const indices = new Uint32Array(m), headers = new Uint32Array(m), offsets = new Uint32Array(m);
+      const indexMask = (2 ** indexBits - 1) >>> 0;
+      let at = 0;
+      for (let j = 0; j < m; j++) {
+        const head = values[at++];
+        const channels = packed ? head >>> indexBits : 0;
+        const index = packed ? head & indexMask : head;
+        indices[j] = index; headers[j] = channels; offsets[j] = at;
+        for (let c = 0; c < C; c++) if (!packed || (channels & (1 << c))) at++;
+      }
+      if (at !== words) throw new Error('invalid measured delivery cell packet');
+      const order = Uint32Array.from({ length: m }, (_, j) => j).sort((a, b) => indices[a] - indices[b]);
+      const cells = order.map(j => indices[j]);
+      const deposits = Array.from({ length: C }, () => new Uint32Array(m));
+      for (let to = 0; to < m; to++) {
+        const j = order[to], channels = headers[j];
+        let pos = offsets[j];
+        for (let c = 0; c < C; c++) if (!packed || (channels & (1 << c))) deposits[c][to] = values[pos++];
+      }
+      data.unmap();
+      return { cells, deposits: deposits.map(a => new Float32Array(a.buffer)) };
+    } finally { data?.destroy(); rb.destroy(); count.destroy(); out.destroy(); }
   }
   /**
    * `inkRatio` a buffer of the fine ink's ratio at this N (frame-post-gpu.mjs): the pen composed over the fine picture.

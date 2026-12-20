@@ -158,3 +158,62 @@ test('how much of the held lines the washes moved, summed on the GPU, matches in
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });
+
+test('resident delivery fold rounds signed f32 partials exactly as the ordered JS receipt fold', async () => {
+  const { FinishEngine } = await import('./finish-engine.mjs');
+  const { instrumentDispatches } = await import('./dispatch-profile.mjs');
+  const { device } = await getAuxGpuDevice('on');
+  const p = instrumentDispatches(device), engine = new FinishEngine(device), groups = 256, regions = 3, width = 73;
+  const values = new Float32Array(groups * width * regions);
+  const words = new Uint32Array(values.buffer);
+  let seed = 0x52dce729;
+  const rand = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  for (let i = 0; i < words.length; i++) words[i] = rand() % 3 ? rand() & 0xfeffffff : 0;
+  for (const [col, seq] of [
+    [0, [1, 2 ** -53, 2 ** -53, -(2 ** -52), 2 ** -52]],
+    [1, [-(2 ** 100), 2 ** 100, -(2 ** -149), 2 ** -148, 2 ** -149]],
+    [2, [2 ** 100, -(2 ** 47), -(2 ** 47), -(2 ** 100), 2 ** 46]],
+    [3, [1, -(2 ** -54), -(2 ** -53), -1]],
+    [4, [Infinity, 1, -Infinity, 2]],
+    [5, [-0, -Infinity, -1]],
+    [6, [Infinity, -0, Infinity]],
+    [7, [NaN, 4, 5]],
+  ]) for (let g = 0; g < groups; g++) values[g * width + col] = seq[g] ?? 0;
+  const partials = device.createBuffer({ size: values.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  try {
+    device.queue.writeBuffer(partials, 0, values);
+    p.op = 'delivery-fold-test';
+    const got = await engine.foldDeliveries(device.createCommandEncoder(), partials, regions, width);
+    const expected = new Float64Array(regions * width);
+    for (let r = 0; r < regions; r++) for (let q = 0; q < groups; q++) for (let c = 0; c < width; c++) expected[r*width+c] += values[(r*groups+q)*width+c];
+    for (let i = 0; i < expected.length; i++) assert.equal(got[i], expected[i], `signed ordered receipt ${i}`);
+    assert.deepEqual(p.readbacks['delivery-fold-test'], { n: 1, bytes: expected.byteLength });
+  } finally { p.op = 'init'; partials.destroy(); engine.destroy(); }
+});
+
+test('the changed-cell packet preserves exact deltas and cell order in sparse and full channel formats', async () => {
+  const { FinishEngine } = await import('./finish-engine.mjs');
+  const { instrumentDispatches } = await import('./dispatch-profile.mjs');
+  const { device } = await getAuxGpuDevice('on');
+  const p = instrumentDispatches(device), engine = new FinishEngine(device);
+  const w = 23, h = 17, n = w * h;
+  for (const C of [8, 32]) {
+    const a = new Float32Array(n*C), b = new Float32Array(a.length);
+    a[4*n+17] = 3.625; b[4*n+17] = 1.125;
+    a[n+10] = .03125; b[n+10] = 1;
+    a[n*7+10] = -0;
+    b[0] = 1; a[17] = .125;
+    a[2*n+6] = b[2*n+6] = 10;
+    const upload = v => { const b = device.createBuffer({size:v.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST}); device.queue.writeBuffer(b,0,v); return b; };
+    const now = upload(a), before = upload(b), op = `delivery-cells-test-${C}`;
+    try {
+      p.op = op;
+      const got = await engine.changedCells({ gpu: { w, h, n } }, { now, before, C });
+      const expected = Uint32Array.of(0, 10, 17);
+      assert.deepEqual(got.cells, expected);
+      for (let c = 0; c < C; c++) assert.deepEqual(got.deposits[c], Float32Array.from(expected, i => a[c*n+i] - b[c*n+i]), `exact delta plane ${c}`);
+      assert.deepEqual(p.readbacks[op], { n: 2, bytes: 16 + 4 * (C === 8 ? 8 : (C+1)*3) });
+    } finally { p.op = 'init'; now.destroy(); before.destroy(); }
+  }
+  engine.destroy();
+});
