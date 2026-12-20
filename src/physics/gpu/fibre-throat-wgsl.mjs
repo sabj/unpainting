@@ -15,7 +15,7 @@ struct ThroatUniforms {
   numWg: u32,
   chunkStart: u32,
   chunkEnd: u32,
-  pad: u32,
+  paperInit: u32,
 }
 
 @group(0) @binding(0) var<uniform> tu: ThroatUniforms;
@@ -544,6 +544,11 @@ fn ord_to_f32(ord: u32) -> u32 {
   return ord ^ select(0xffffffffu, 0x80000000u, (ord & 0x80000000u) != 0u);
 }
 
+// Sheet startup reuses uploaded PAPER (directions) and BPAP (proud) verbatim.
+fn directionX(i: u32) -> u32 { if (tu.paperInit != 0u) { return src1[4u * i + 2u]; } return src1[i]; }
+fn directionY(i: u32) -> u32 { if (tu.paperInit != 0u) { return src1[4u * i + 3u]; } return src2[i]; }
+fn proudWord(i: u32) -> u32 { if (tu.paperInit != 0u) { return src1[4u * i + 3u]; } return src1[i]; }
+
 // ---- Pass 1: streak(fibre, w, h, fdx, fdy, r) ----
 // src0=fibre, src1=fdx, src2=fdy, dst0=streak
 @compute @workgroup_size(256)
@@ -556,8 +561,8 @@ fn streak(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups
   let y64 = u32_to_f64(y);
   var s = f32_to_f64(src0[i]);
   var c = 1u;
-  let fdx0 = src1[i];
-  let fdy0 = src2[i];
+  let fdx0 = directionX(i);
+  let fdy0 = directionY(i);
   for (var dir = 0u; dir < 2u; dir++) {
     var px = x64;
     var py = y64;
@@ -573,8 +578,8 @@ fn streak(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups
       let j = u32(qy) * tu.w + u32(qx);
       s = f64_add(s, f32_to_f64(src0[j]));
       c += 1u;
-      var ux = src1[j];
-      var uy = src2[j];
+      var ux = directionX(j);
+      var uy = directionY(j);
       let dot = f64_add(f64_mul_f32_f32(ux, vx), f64_mul_f32_f32(uy, vy));
       if (f64_lt_zero(dot)) {
         ux ^= 0x80000000u;
@@ -599,7 +604,7 @@ fn zscore_accum(@builtin(local_invocation_id) lid: vec3<u32>) {
   for (var i = tu.chunkStart; i < tu.chunkEnd; i++) {
     var bits: u32;
     if (useProud) {
-      bits = src1[i];
+      bits = proudWord(i);
     } else {
       bits = src0[i];
     }
@@ -673,7 +678,7 @@ fn combine_minmax(
     }
     var ap = F64_ZERO;
     if (hasSdP != 0u) {
-      ap = f64_div(f64_sub(f32_to_f64(src1[i]), mP), sdP);
+      ap = f64_div(f64_sub(f32_to_f64(proudWord(i)), mP), sdP);
     }
     let valBits = f64_to_f32(f64_add(af, f64_mul(F64_HALF, ap)));
     dst0[i] = valBits;
@@ -775,12 +780,18 @@ fn evenly_prefix() {
 
 // ---- Pass 8: evenly map onto -0.5..0.5 ----
 // src0=comb, dst0=throat
+fn writeThroat(i: u32, word: u32) {
+  if (tu.paperInit == 0u) { dst0[i] = word; return; }
+  let a = 3u * i; let b = 4u * i;
+  dst0[b] = src1[a]; dst0[b + 1u] = word;
+  dst0[b + 2u] = src1[a + 1u]; dst0[b + 3u] = src1[a + 2u];
+}
 @compute @workgroup_size(256)
 fn evenly_map(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) ng: vec3<u32>) {
   let i = gid.x + gid.y * ng.x * 256u;
   if (i >= tu.n) { return; }
   if (stateBuf[ST_VALID] == 0u) {
-    dst0[i] = 0u;
+    writeThroat(i, 0u);
     return;
   }
   let lo64 = vec2<u32>(stateBuf[ST_LO_LO], stateBuf[ST_LO_HI]);
@@ -788,7 +799,7 @@ fn evenly_map(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgr
   let n64 = u32_to_f64(tu.n);
   let p = f64_mul(f64_sub(f32_to_f64(src0[i]), lo64), k64);
   if (f64_is_nan(p)) {
-    dst0[i] = 0x7fc00000u;
+    writeThroat(i, 0x7fc00000u);
     return;
   }
   let b = f64_floor_u32(p);
@@ -797,6 +808,6 @@ fn evenly_map(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgr
   let frac = f64_sub(p, u32_to_f64(b));
   let interp = f64_add(u32_to_f64(c0), f64_mul(frac, u32_to_f64(c1 - c0)));
   let res = f64_sub(f64_div(interp, n64), F64_HALF);
-  dst0[i] = f64_to_f32(res);
+  writeThroat(i, f64_to_f32(res));
 }
 `;

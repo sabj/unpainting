@@ -41,7 +41,7 @@ try {
   let aux;
   try { aux = await getAuxGpuDevice('on'); } catch (e) { throw new Error(`no usable GPU: ${e.message}. Plans run on the GPU only; nothing was painted`); }
   const pigments = planPigments(plan);
-  sheet = createSheet(await makePaperGpu(aux.device, g.w, g.h, planPaperOptions(plan)), pigments);
+  sheet = createSheet(await makePaperGpu(aux.device, g.w, g.h, planPaperOptions(plan), { reliefSamples: false, throat: 'paint-device' }), pigments);
   const backend = attachGpu(sheet, { ...DEFAULTS }, { mode: 'on', log: m => console.error(m) });
   if (!sheet._gpu || backend.backend !== 'gpu') throw new Error('the GPU sheet did not attach; nothing was painted');
   console.log(backendLine(backend));

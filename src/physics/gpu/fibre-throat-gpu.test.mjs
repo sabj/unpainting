@@ -627,7 +627,7 @@ function createMockGpuDevice(compiled, limitsOverride = {}) {
                 return new Uint32Array(r.buffer._ab, off, len);
               };
               const u = getU32(0);
-              const tu = { w: u[0], h: u[1], n: u[2], r: u[3], numWg: u[4], chunkStart: u[5], chunkEnd: u[6], pad: u[7] };
+              const tu = { w: u[0], h: u[1], n: u[2], r: u[3], numWg: u[4], chunkStart: u[5], chunkEnd: u[6], paperInit: u[7] };
               const fnMeta = pipe.compiled.fns.get(pipe.entryPoint);
               const wgSize = fnMeta.wgSize;
               const ng = { x: wx, y: wy, z: 1 };
@@ -1018,11 +1018,47 @@ test('hardware WebGPU fibreThroatGpu and makePaperGpu match CPU fibreThroat bit-
       { seed: 19, mmPerCell: 0.26, coldPress: { mmPerCell: 0.26, relief: 'cold' } },
       { seed: 9, scale: 2, toothScale: 0.5 },
     ]) {
-      const pGpu = await makePaperGpu(device, 64, 48, opts);
+      const pGpu = await makePaperGpu(device, 64, 48, opts, { throat: 'gpu' });
       const cpuOnGpuFields = fibreThroat(pGpu, pGpu.fibreHalf);
       assertBitEqual(pGpu.throat, cpuOnGpuFields, `makePaperGpu throat seed=${opts.seed}`);
     }
   } finally {
     destroyAuxGpuDevice();
   }
+});
+
+test('the paint device creates exact four packed paper planes without mapping fibre throats', async t => {
+  const { GpuSheet, paperPlanes } = await import('./stepfull.mjs');
+  const { createSheet, DEFAULTS } = await import('../sheet.mjs');
+  const { instrumentDispatches } = await import('./dispatch-profile.mjs');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
+  if (!ctx) { t.skip('no WebGPU adapter'); return; }
+  const { device } = ctx, p = instrumentDispatches(device), w = 72, h = 48, n = w*h;
+  try {
+    for (const [key, opts] of [['cold', { seed: 19, mmPerCell: .26, coldPress: { mmPerCell: .26 } }], ['plain', { seed: 9, scale: 2 }]]) {
+      await makePaperGpu(device, w, h, opts, { reliefSamples: false }); // warm the relief maker equally
+      p.op = `${key}-aux-reference`;
+      const expected = await makePaperGpu(device, w, h, opts, { reliefSamples: false });
+      p.op = `${key}-aux-paint-device`;
+      const deferred = await makePaperGpu(device, w, h, opts, { reliefSamples: false, throat: 'paint-device' });
+      assert.equal(deferred.throat, undefined); assert.equal(deferred.throatOnPaintDevice, true);
+      assert.deepEqual(p.readbacks[`${key}-aux-paint-device`], p.readbacks[`${key}-aux-reference`]);
+      const layout = paperPlanes(expected,n), pigment = { K:[.1,.3,.7], S:[.05,.03,.01], rho:.05, omega:1.4, gamma:.2 };
+      p.op = `${key}-paint-init`;
+      const live = await GpuSheet.create(device,createSheet(deferred,[pigment]),DEFAULTS,{resident:true,lazyPipelines:true});
+      try {
+        assert.ok((p.readbacks[p.op]?.bytes ?? 0) < n*4, 'no physical field mapped on paint device');
+        assert.equal(p.kernels['fibre-throat-evenly_map'].ops[p.op], 1, 'the real resident kernel wrote the binding');
+        t.diagnostic(`${key}: auxiliary ${JSON.stringify(p.readbacks[`${key}-aux-paint-device`])}; paint init ${JSON.stringify(p.readbacks[p.op] ?? {n:0,bytes:0})}`);
+        p.op = 'test-only-paper-comparison';
+        for (const [buffer,key] of [['PAPER','P4'], ['PAPER2','P2'], ['PAPER3','P3'], ['BPAP','PB']]) {
+          const rb = device.createBuffer({size:n*16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+          const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(live.b[buffer],0,rb,0,n*16);device.queue.submit([enc.finish()]);
+          await rb.mapAsync(GPUMapMode.READ);
+          assert.deepEqual(new Uint32Array(rb.getMappedRange()),new Uint32Array(layout[key].buffer),`${buffer} bit parity`);
+          rb.unmap();rb.destroy();
+        }
+      } finally { await device.queue.onSubmittedWorkDone(); live.destroy(); }
+    }
+  } finally { p.op='init'; destroyAuxGpuDevice(); }
 });

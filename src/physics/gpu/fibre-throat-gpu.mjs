@@ -107,7 +107,7 @@ function assertDeviceLimits(device, w, h, chunkSize) {
 export async function encodeFibreThroatGpu(
   device,
   enc,
-  { w, h, half, bFibre, bProud, bFdx, bFdy, bOut, chunkSize = FIBRE_THROAT_CHUNK_SIZE },
+  { w, h, half, bFibre, bProud, bFdx, bFdy, bOut, packedPaper3 = null, chunkSize = FIBRE_THROAT_CHUNK_SIZE },
 ) {
   const n = w * h;
   if (n <= 0) return { destroy() {} };
@@ -142,7 +142,7 @@ export async function encodeFibreThroatGpu(
     uData[off + 4] = numWg;
     uData[off + 5] = c * chunkSize;
     uData[off + 6] = Math.min(n, (c + 1) * chunkSize);
-    uData[off + 7] = 0;
+    uData[off + 7] = packedPaper3 ? 1 : 0;
   }
   device.queue.writeBuffer(bUniform, 0, uData);
 
@@ -173,7 +173,7 @@ export async function encodeFibreThroatGpu(
   };
 
   // 1. Binary64 directional fibre streak walk
-  dispatchPass('streak', bind(0, bFibre, bFdx, bFdy, bStreak), n, 256);
+  dispatchPass('streak', bind(0, bFibre, bFdx, bFdy ?? bDummy, bStreak), n, 256);
 
   // 2. Exact sequential left-to-right binary64 moments (chunked to avoid GPU watchdog timeouts on huge grids)
   for (let c = 0; c < numChunks; c++) {
@@ -196,7 +196,7 @@ export async function encodeFibreThroatGpu(
   dispatchPass('evenly_prefix', bind(0, bDummy, bDummy, bDummy, bStreak), 1, 0);
 
   // 8. Map onto -0.5..0.5 preserving exact binary64 interpolation and f32 rounding
-  dispatchPass('evenly_map', bind(0, bComb, bDummy, bDummy, bOut), n, 256);
+  dispatchPass('evenly_map', bind(0, bComb, packedPaper3 ?? bDummy, bDummy, bOut), n, 256);
 
   return {
     destroy() {

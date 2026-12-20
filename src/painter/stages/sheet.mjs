@@ -260,7 +260,7 @@ function aboveDensity(D, floor) { const o = new Float32Array(D.length); for (let
 // the paper's cache key: the code of both makers, and which one made it (the GPU's f32 paper is not the CPU's)
 const PAPER_CODE = ['src/physics/paper.mjs', 'src/physics/gpu/paper-gpu.mjs'], PAPER_BACKEND = AUX_GPU ? 'gpu' : 'cpu';
 const GPU_PAPER_OUTPUT = { reliefSamples: false }; // the painter uses the surface/height planes and only tests for physical relief
-const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS,GPU_PAPER_OUTPUT):makePaper(W2,H2,PAPER_OPTS))).value;
+const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS,{...GPU_PAPER_OUTPUT,throat:'paint-device'}):makePaper(W2,H2,PAPER_OPTS))).value;
 
 {
  const shaped=num('shapedmarks',0)>0;

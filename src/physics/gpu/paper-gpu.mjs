@@ -6,6 +6,7 @@ import { HEIGHT_SPAN_UM } from '../paper-relief.mjs';
 import { reliefFieldGpu, runRelief } from './relief-gpu.mjs';
 import { finishGrainSigma, GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
 import { SURFACE_MM } from '../paper.mjs';
+import { fibreThroat } from '../fibre-throat.mjs';
 import { encodeFibreThroatGpu, fibreThroatBufferSizes } from './fibre-throat-gpu.mjs';
 
 const PIPELINES = new WeakMap();
@@ -403,7 +404,9 @@ export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUni
  * (mmPerCell / coldPress) and non-physical (Paint Lab surface presets) sheets.
  * Throws (before any GPU allocation) with no device or a sheet over the device's limits: there is no CPU paper here.
  */
-export async function makePaperGpu(device, w, h, options = {}, { reliefSamples = true } = {}) {
+export async function makePaperGpu(device, w, h, options = {}, { reliefSamples = true, throat = 'host' } = {}) {
+  if (!['host', 'gpu', 'paint-device'].includes(throat)) throw new Error(`Unknown fibre throat mode ${throat}`);
+  const readGpuThroat = throat === 'gpu';
   // Full-size planes dominate normal paper bindings. Check before pipelines or host arrays.
   const bytesNeeded = Math.max(64, w * h * 4);
   if (!device) throw new Error('makePaperGpu: no WebGPU device; the paper is made on the GPU only');
@@ -426,7 +429,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
   const r1 = blur(1), r2 = blur(2), rProud = Math.max(1, Math.round(proudBlur * (mmPerCell > 0 ? fs : 1)));
 
   // Knot grids, fibreThroat histogram/work buffers, and the physical Gaussian can exceed a plane at unusual scales.
-  const sizes = [16, bytes, Math.ceil(n/256)*12, ...fibreThroatBufferSizes(w, h, { minUniformAlignment: device.limits?.minUniformBufferOffsetAlignment ?? 256 })];
+  const sizes = [16, bytes, Math.ceil(n/256)*12, ...(readGpuThroat ? fibreThroatBufferSizes(w, h, { minUniformAlignment: device.limits?.minUniformBufferOffsetAlignment ?? 256 }) : [])];
   if (isPhys) {
     sizes.push((2*Math.max(1,Math.ceil(3*(grainMm > 0 ? grainMm : GRAIN_MM)/physMm))+1)*4);
     for (const t of [...fieldData.tiles, fieldData.strength]) if (t) sizes.push(t.n * t.n * 4);
@@ -496,7 +499,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
   const bGrain = mkBuf(device, bytes);
   const bGrainH = isPhys ? mkBuf(device, bytes) : null;
   const bHollow = mkBuf(device, bytes);
-  const bThroat = mkBuf(device, bytes);
+  const bThroat = readGpuThroat ? mkBuf(device, bytes) : null;
   const bSurface = doCockle ? mkBuf(device, bytes) : null;
   const bReduce = mkBuf(device, numWg * 12);
   const bGaussK = gKern ? mkBuf(device, gKern.k.byteLength) : null;
@@ -509,7 +512,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
 
   const destroyList = [
     uF, dummy, dummyB, dummyC, bHeight, bTmp1, bTmp2, bTmp3, bFib, bC2, bS2, bBf,
-    bTooth, bCap, bProud, bFdx, bFdy, bGrain, bHollow, bThroat, bReduce,
+    bTooth, bCap, bProud, bFdx, bFdy, bGrain, bHollow, bReduce, ...(bThroat ? [bThroat] : []),
     ...(bZUm ? [bZUm] : []), ...(bValley ? [bValley] : []), ...(bGrainH ? [bGrainH] : []),
     ...(bGaussK ? [bGaussK] : []), ...(bSurface ? [bSurface] : []),
     ...(bCk0 ? [bCk0] : []), ...(bCk1 ? [bCk1] : []),
@@ -656,11 +659,16 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
 
     // 9. Exact binary64 fibreThroat on GPU from resident (bFib, bProud, bFdx, bFdy)
     const fibreHalf = 0.45 * fibreLength * fs;
-    const throatEnc = device.createCommandEncoder({ label: 'paper-fibre-throat' });
-    throatScratch = await encodeFibreThroatGpu(device, throatEnc, {
-      w, h, half: fibreHalf, bFibre: bFib, bProud, bFdx, bFdy, bOut: bThroat,
-    });
-    device.queue.submit([throatEnc.finish()]);
+    if (readGpuThroat) {
+      const throatEnc = device.createCommandEncoder({ label: 'paper-fibre-throat' });
+      throatScratch = await encodeFibreThroatGpu(device, throatEnc, {
+        w, h, half: fibreHalf, bFibre: bFib, bProud, bFdx, bFdy, bOut: bThroat,
+      });
+      device.queue.submit([throatEnc.finish()]);
+    }
+    const throatFields = (proud, fdx, fdy, gpu) => throat === 'paint-device'
+      ? { throatOnPaintDevice: true }
+      : { throat: readGpuThroat ? gpu : fibreThroat({ w, h, fibre: fib, proud, fdx, fdy }, fibreHalf) };
 
     const err = await device.popErrorScope();
     if (err) throw new Error(`paper-gpu makePaper validation error: ${err.message}`);
@@ -670,13 +678,13 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
     if (isPhys) {
       const toRead = [
         [bHeight, bytes], [bGrainH, bytes], [bCap, bytes], [bProud, bytes],
-        [bTooth, bytes], [bFdx, bytes], [bFdy, bytes], [bGrain, bytes], [bHollow, bytes], [bThroat, bytes],
+        [bTooth, bytes], [bFdx, bytes], [bFdy, bytes], [bGrain, bytes], [bHollow, bytes], ...(readGpuThroat ? [[bThroat, bytes]] : []),
         ...(hasSurface ? [[bSurface, bytes]] : []),
         ...(reliefSamples ? [[bZUm, bytes]] : []),
       ];
       const bufsOut = await readFloatBufs(device, toRead);
-      const [height, grainH, capacity, proud, tooth, fdx, fdy, grain, hollow, throat] = bufsOut;
-      const surface = hasSurface ? bufsOut[10] : null;
+      const [height, grainH, capacity, proud, tooth, fdx, fdy, grain, hollow, gpuThroat] = bufsOut;
+      const surface = hasSurface ? bufsOut[readGpuThroat ? 10 : 9] : null;
       const zUm = reliefSamples ? bufsOut.at(-1) : true;
       const valley = Float32Array.from(height);
       const full = fieldData.hollowRmsUm / HEIGHT_SPAN_UM;
@@ -686,7 +694,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
       return {
         w, h, n, height, grainH, capacity, valley,
         ...(surface ? { surface } : {}),
-        proud, fibre: fib, fibreHalf, throat, tooth, toothLo, toothSpan, fdx, fdy, grain,
+        proud, fibre: fib, fibreHalf, ...throatFields(proud, fdx, fdy, gpuThroat), tooth, toothLo, toothSpan, fdx, fdy, grain,
         relief: reliefSpread, subRelief, mmPerCell: physMm,
         hollow, hollowUnit,
         zUm, reliefUm: fieldData.rmsUm, reliefOf: { seed, relief },
@@ -695,9 +703,9 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
 
     const toRead = [
       [bHeight, bytes], [bValley, bytes], [bCap, bytes], [bProud, bytes],
-      [bTooth, bytes], [bFdx, bytes], [bFdy, bytes], [bGrain, bytes], [bHollow, bytes], [bThroat, bytes],
+      [bTooth, bytes], [bFdx, bytes], [bFdy, bytes], [bGrain, bytes], [bHollow, bytes], ...(readGpuThroat ? [[bThroat, bytes]] : []),
     ];
-    const [height, valley, capacity, proud, tooth, fdx, fdy, grain, hollow, throat] = await readFloatBufs(device, toRead);
+    const [height, valley, capacity, proud, tooth, fdx, fdy, grain, hollow, gpuThroat] = await readFloatBufs(device, toRead);
     const rel = new Float32Array(n);
     for (let i = 0; i < n; i++) rel[i] = height[i] - (toothLo + toothSpan * tooth[i]);
     const k10 = Math.floor(n * 0.1), k90 = Math.floor(n * 0.9);
@@ -707,7 +715,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
 
     return {
       w, h, n, height, grainH: height, capacity, valley,
-      proud, fibre: fib, fibreHalf, throat, tooth, toothLo, toothSpan, fdx, fdy, grain,
+      proud, fibre: fib, fibreHalf, ...throatFields(proud, fdx, fdy, gpuThroat), tooth, toothLo, toothSpan, fdx, fdy, grain,
       relief: reliefSpread, subRelief: 0, mmPerCell: 0,
       hollow, hollowUnit,
     };

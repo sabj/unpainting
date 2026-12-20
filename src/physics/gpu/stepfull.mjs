@@ -24,6 +24,7 @@ import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { softwareAdapter } from './device-health.mjs';
+import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -227,16 +228,17 @@ export function sheetBufferFit(n, K, fixedBed, limits) {
 }
 
 /** The four constant planes a sheet binds of its paper: PAPER, PAPER2, PAPER3, and BPAP, what a brush reads of it. */
-export function paperPlanes(paper, n) {
+export function paperPlanes(paper, n, { computeThroat = false } = {}) {
   if (!paper.grainH) throw new Error('GPU sheet: the paper has no grainH (make it with makePaper or scanPaper)');
-  if (!paper.throat) throw new Error('GPU sheet: the paper has no throat (make it with makePaper or scanPaper)');
-  const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * 4), PB = new Float32Array(n * 4);
+  if (!computeThroat && !paper.throat) throw new Error('GPU sheet: the paper has no throat (make it with makePaper or scanPaper)');
+  const { px, py } = permeability(paper), P4 = new Float32Array(n * 4), P2 = new Float32Array(n * 4), P3 = new Float32Array(n * (computeThroat ? 3 : 4)), PB = new Float32Array(n * 4);
   // water levels over the surface, with the cockle; the brush meets the valley (brush.mjs)
   const surface = paper.surface || paper.valley || paper.height, valley = paper.valley || paper.height;
   for (let i = 0, q = 0; i < n; i++, q += 4) {
     P4[q] = paper.capacity[i]; P4[q + 1] = paper.grain[i]; P4[q + 2] = paper.fdx[i]; P4[q + 3] = paper.fdy[i];
     P2[q] = px[i]; P2[q + 1] = py[i];
-    P3[q] = paper.tooth[i]; P3[q + 1] = paper.throat[i]; P3[q + 2] = surface[i]; P3[q + 3] = paper.grainH[i];
+    if (computeThroat) { const j = 3 * i; P3[j] = paper.tooth[i]; P3[j + 1] = surface[i]; P3[j + 2] = paper.grainH[i]; }
+    else { P3[q] = paper.tooth[i]; P3[q + 1] = paper.throat[i]; P3[q + 2] = surface[i]; P3[q + 3] = paper.grainH[i]; }
     PB[q] = paper.height[i]; PB[q + 1] = paper.tooth[i]; PB[q + 2] = valley[i]; PB[q + 3] = paper.proud ? paper.proud[i] : paper.height[i] - valley[i];
   }
   return { P4, P2, P3, PB };
@@ -310,8 +312,24 @@ export class GpuSheet {
     B.RC = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); B.CTR = mk((16 + this.ntiles) * 4); B.ARGS = mk(96, GPUBufferUsage.INDIRECT); B.U = d.createBuffer({ size: UBYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const put = (buf, arr, off = 0) => d.queue.writeBuffer(buf, off, arr);
     // paper: constant for a sheet
-    const planes = paperPlanes(paper, n);
-    put(B.PAPER, planes.P4); put(B.PAPER2, planes.P2); put(B.PAPER3, planes.P3); put(B.BPAP, planes.PB); put(B.BSTR, paper.capacity, this.SB * 4);
+    const computeThroat = paper.throatOnPaintDevice === true;
+    const planes = paperPlanes(paper, n, { computeThroat });
+    put(B.PAPER, planes.P4); put(B.PAPER2, planes.P2); put(B.BPAP, planes.PB); put(B.BSTR, paper.capacity, this.SB * 4);
+    if (computeThroat) {
+      if (!(paper.fibre instanceof Float32Array) || paper.fibre.length !== n || !Number.isFinite(paper.fibreHalf)) throw new Error('GPU sheet: incomplete inputs for resident fibre throats');
+      // The fibre upload replaces the old throat words. Existing PAPER/BPAP fields
+      // supply directions and proud. The final pass writes directly to PAPER3.
+      const fibre = mk(f), rest = mk(planes.P3.byteLength);
+      let scratch;
+      const release = () => { scratch?.destroy(); fibre.destroy(); rest.destroy(); };
+      try {
+        put(fibre, paper.fibre); put(rest, planes.P3);
+        const enc = d.createCommandEncoder({ label: 'paper-init-throat' });
+        scratch = await encodeFibreThroatGpu(d, enc, { w, h, half: paper.fibreHalf,
+          bFibre: fibre, bProud: B.BPAP, bFdx: B.PAPER, bOut: B.PAPER3, packedPaper3: rest });
+        d.queue.submit([enc.finish()]);
+      } finally { d.queue.onSubmittedWorkDone().then(release, release); }
+    } else put(B.PAPER3, planes.P3);
     this.cap = this.ntiles; this.hold = 0; this.epoch = 0; this.knownDry = false; this.lastCount = this.ntiles; this.pending = false;
     this.glossyPossible = false; this.glossyArmed = false;
     this.efAlloc(o.edgeEvap > 0); this.lvAlloc(levelOn(o));
