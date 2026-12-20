@@ -71,12 +71,17 @@ export class FinishLive {
   /** The fine grain (zref - z per unit) of `paper`, made once on the GPU and kept there. */
   async grain(paper, w, h) {
     if (this.dz && this.dzPaper === paper) return this.dz;
-    this.dz?.destroy();
-    const FW = w * N, FH = h * N, dz = paper.reliefOf && paper.mmPerCell > 0
-      ? (await finishReliefAndGrainGpu(this.device, FW, FH, paper.mmPerCell / N, N, paper.reliefOf)).deltaZ
-      : await fineDeltaZFromHeightGpu(this.device, paper.height, w, h, N, paper.hollowUnit || 1);
-    this.dz = this.device.createBuffer({ size: dz.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.device.queue.writeBuffer(this.dz, 0, dz); this.dzPaper = paper;
+    this.dz?.destroy(); this.dz = null;
+    const d = this.device;
+    if (paper.reliefOf && paper.mmPerCell > 0) {
+      const { heightBuffer, deltaZBuffer } = await finishReliefAndGrainGpu(d, w * N, h * N, paper.mmPerCell / N, N, { ...paper.reliefOf, resident: true });
+      const releaseHeight = () => heightBuffer.destroy();
+      d.queue.onSubmittedWorkDone().then(releaseHeight, releaseHeight);
+      this.dz = deltaZBuffer;
+    } else {
+      this.dz = await fineDeltaZFromHeightGpu(d, paper.height, w, h, N, paper.hollowUnit || 1, { resident: true });
+    }
+    this.dzPaper = paper;
     return this.dz;
   }
   pass(enc, name, U, src, dst, count, src2 = this.blank, src3 = this.blank) {

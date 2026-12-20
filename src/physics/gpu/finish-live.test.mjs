@@ -50,3 +50,31 @@ test('the finish from the GPU buffers is the finish of the sheet read back', asy
   // spreads over the whole sheet. Measured: the same picture but 96 of 230400 channels, near one box's edge, up to 11 levels.
   assert.ok(worst <= 16 && off < 3 * n * N * N * 1e-3);
 });
+
+test('live finish keeps both procedural and height-based fine grain on the GPU', async t => {
+  const { create, globals } = await import('webgpu'); Object.assign(globalThis, globals);
+  const { FinishLive } = await import('./finish-live.mjs');
+  const { fineDeltaZFromHeightGpu } = await import('./paper-gpu.mjs');
+  const { instrumentDispatches } = await import('./dispatch-profile.mjs');
+  let device;
+  try { ({ device } = await openGpu(create([]))); } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return t.skip(e.message); }
+  const p = instrumentDispatches(device), live = new FinishLive(device), w = 56, h = 40, bytes = w*h*N*N*4;
+  const physical = makePaper(w, h, { seed: 8, mmPerCell: MM, coldPress: { mmPerCell: MM } });
+  for (const [name, paper] of [['physical', physical], ['plain', { height: physical.height, hollowUnit: 1.5 }]]) {
+    p.op = `${name}-live-grain`;
+    const gpu = await live.grain(paper, w, h);
+    assert.equal(await live.grain(paper, w, h), gpu, 'no second setup on the same paper');
+    const maps = p.readbacks[p.op]?.bytes ?? 0;
+    assert.ok(maps < bytes, `${name} grain mapped a full fine field`);
+    t.diagnostic(`${name} live grain: mapped ${maps} bytes (one fine field is ${bytes} bytes)`);
+    p.op = 'test-reference';
+    const rb = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(gpu, 0, rb, 0, bytes); device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ); const actual = new Float32Array(rb.getMappedRange().slice(0)); rb.unmap(); rb.destroy();
+    const ref = name === 'physical'
+      ? (await finishReliefAndGrainGpu(device, w*N, h*N, MM/N, N, physical.reliefOf)).deltaZ
+      : await fineDeltaZFromHeightGpu(device, physical.height, w, h, N, 1.5);
+    assert.deepEqual(actual, ref, 'every grain cell matches the same old host materialization');
+  }
+  await device.queue.onSubmittedWorkDone(); live.destroy();
+});

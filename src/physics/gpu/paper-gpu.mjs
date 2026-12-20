@@ -336,7 +336,7 @@ export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed 
  * Compute fine granulation deltaZ = (hRef - hFine) / hollowUnit on WebGPU from a coarse height field
  * for non-physical papers (which have no physical reliefOf preset).
  */
-export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUnit) {
+export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUnit, { resident = false } = {}) {
   const pipe = await getPipelines(device);
   const FW = w * N, FH = h * N, FN = FW * FH, bytes = FN * 4;
   const maxPerDim = device.limits.maxComputeWorkgroupsPerDimension;
@@ -352,6 +352,7 @@ export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUni
   const bDeltaZ = mkBuf(device, bytes);
   const bK = mkBuf(device, g.k.byteLength);
   const uF = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  let kept = false;
 
   const runField = (name, params, sA, sB, sC, dA) => {
     const ab = new ArrayBuffer(64);
@@ -383,11 +384,17 @@ export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUni
     runField('sub_scale', { p0: 1 / (hollowUnit || 1) }, bRef, bFine, dummy, bDeltaZ);
     const err = await device.popErrorScope();
     if (err) throw new Error(`paper-gpu fineDeltaZFromHeight validation error: ${err.message}`);
+    if (resident) { kept = true; return bDeltaZ; }
     const [deltaZ] = await readFloatBufs(device, [[bDeltaZ, bytes]]);
     return deltaZ;
   } finally {
-    uF.destroy(); dummy.destroy(); dummyB.destroy(); dummyC.destroy();
-    bCoarse.destroy(); bFine.destroy(); bTmp.destroy(); bRef.destroy(); bDeltaZ.destroy(); bK.destroy();
+    const release = () => {
+      uF.destroy(); dummy.destroy(); dummyB.destroy(); dummyC.destroy();
+      bCoarse.destroy(); bFine.destroy(); bTmp.destroy(); bRef.destroy(); bK.destroy();
+      if (!kept) bDeltaZ.destroy();
+    };
+    if (kept) device.queue.onSubmittedWorkDone().then(release, release);
+    else release();
   }
 }
 
