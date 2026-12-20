@@ -20,7 +20,7 @@
 // --cells half   everything at half size. --catalogue DIR: a catalogue already built. --resume 1: keep what exists.
 // --washes auto  the v1 procedure (planner's washes, marks, one correction of the planner's own aims).
 // --marks 0, --studies source: v1 ablations.
-// Every simulator call takes the shared GPU lane itself when L4B_GPU_LOCK names the lock file.
+// Use the session's shared GPU lock. L4B_GPU_LOCK still selects a separate lane when set.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRegistry, resolveSubject, checkInputs } from '../subjects.mjs';
 import { prepareDrawing } from '../prepare-drawing.mjs';
 import { buildCommand, shellLine } from '../command.mjs';
-import { segEnvFor, segPythonFor } from '../run.mjs';
+import { lockedCommand, segEnvFor, segPythonFor } from '../run.mjs';
 import { scanOptions } from '../../src/planner/config/option-ledger.mjs';
 import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
@@ -105,15 +105,15 @@ spec = { ...spec, studies: flats.map((abs, i) => ({ path: abs, abs, sha256: sha(
 if (half) spec = { ...spec, sheet: { ...spec.sheet, cells: Math.round(spec.sheet.cells / 2) } };
 spec.otherSets = [...(spec.otherSets ?? []), ['video', args.video ?? '0'], ...(args.frames ? [['frames', args.frames]] : [])];
 const known = new Set(scanOptions(ROOT).keys());
-const lock = process.env.L4B_GPU_LOCK;
+const lock = process.env.L4B_GPU_LOCK || process.env.UNPAINT_GPU_LOCK;
 if (args.dry) { console.log(shellLine(buildCommand(spec, { mode: 'paint', out: path.join(out, 'plate'), known, dirty: code.dirty, segEnv: env }))); process.exit(0); }
 function run(command, log) {
   const line = shellLine(command);
   fs.writeFileSync(log.replace(/\.log$/, '.command.txt'), line + '\n');
   const started = Date.now();
   const fd = fs.openSync(log, 'w');
-  const r = lock ? spawnSync('lockf', ['-k', lock, command.cmd, ...command.args], { cwd: ROOT, env: { ...process.env, ...command.env }, stdio: ['ignore', fd, fd] })
-    : spawnSync(command.cmd, command.args, { cwd: ROOT, env: { ...process.env, ...command.env }, stdio: ['ignore', fd, fd] });
+  const [cmd, args] = lockedCommand(command, { UNPAINT_GPU_LOCK: lock });
+  const r = spawnSync(cmd, args, { cwd: ROOT, env: { ...process.env, ...command.env }, stdio: ['ignore', fd, fd] });
   fs.closeSync(fd);
   return { exit: r.status, seconds: Math.round((Date.now() - started) / 1000), line };
 }
