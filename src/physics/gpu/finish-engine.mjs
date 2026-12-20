@@ -280,12 +280,17 @@ export class FinishEngine {
     }
     if (!relief && !look) throw new Error('finish: a paper with no cold press has no sub-cell finish; render its look');
     if (!relief && !(g.paper?.height?.length === n)) throw new Error('finish: the look of a paper with no cold press needs its height on the GPU thread');
-    const FW = w * N, FH = h * N, fg = relief ? await finishReliefAndGrainGpu(d, FW, FH, relief.mm / N, N, { seed: relief.seed, relief: relief.relief }) : null;
+    const FW = w * N, FH = h * N;
+    let fg;
     try {
-      return await renderSubgridLayersGpu({ device: d, sheetLayers: [], gpuLayers, pigments: g.pigments, paper: null, heightFine: fg?.height ?? null, deltaZFine: fg?.deltaZ ?? null,
+      if (relief) fg = await finishReliefAndGrainGpu(d, FW, FH, relief.mm / N, N, { seed: relief.seed, relief: relief.relief, resident: true });
+      return await renderSubgridLayersGpu({ device: d, sheetLayers: [], gpuLayers, pigments: g.pigments, paper: null, heightBuffer: fg?.heightBuffer ?? null, deltaZBuffer: fg?.deltaZBuffer ?? null,
         look, coarseHeight: fg ? null : g.paper.height,
         paperRGB, shade, W2: w, H2: h, N, gain, wantCoarse, inkRatioGpu: inkRatio ? (enc, dst) => enc.copyBufferToBuffer(inkRatio, 0, dst, 0, inkRatio.size) : null });
-    } finally { d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy())); }
+    } finally {
+      const release = () => { owned.forEach(x => x.destroy()); fg?.destroy(); };
+      d.queue.onSubmittedWorkDone().then(release, release);
+    }
   }
   destroy() { this.blank.destroy(); this.blankW.destroy(); }
 }

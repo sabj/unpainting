@@ -121,7 +121,7 @@ export async function renderSubgridLayersGpu({
   device, sheetLayers, pigments, paper, fbase = null, heightFine = null, zUmFine = null, deltaZFine = null,
   paperRGB = null, shade = 0.04, W2, H2, N, gain = SUBCELL_GAIN, edges = true, wantCoarse = true,
   zeroLayer = null, inkRatio = null, gpuLayers = null, fbaseGpu = null, inkRatioGpu = null, deltaZBuffer = null, onOutput = null,
-  look = null, coarseHeight = null,
+  look = null, coarseHeight = null, heightBuffer = null,
 }) {
   if (coarseHeight && !look) throw new Error('finish-gpu: a paper with no cold press is rendered with its look');
   if (!device) throw new Error('finish-gpu: WebGPU device is required');
@@ -153,7 +153,9 @@ export async function renderSubgridLayersGpu({
   const coarsePackedBytes = Math.ceil((N2 * 3) / 4) * 4;
   const maxWg = Math.ceil(N2 / 256);
   const reduceBytes = Math.max(finePackedBytes, maxWg * 8);
-  const extraBytes = inkRatio || inkRatioGpu ? FN * 3 * 4 : Math.max(finePackedBytes, heightFine ? FN * 4 : 16);
+  const extraBytes = inkRatio || inkRatioGpu ? FN * 3 * 4 : Math.max(finePackedBytes, (heightFine || heightBuffer) ? FN * 4 : 16);
+  if (heightBuffer && heightBuffer.size < FN * 4) throw new Error('finish-gpu: resident paper height is too small');
+  if (deltaZBuffer && !coarseHeight && deltaZBuffer.size < FN * 4) throw new Error('finish-gpu: resident paper granulation is too small');
 
   // Check GPU buffer limits cleanly before allocating
   const maxBind = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
@@ -242,11 +244,18 @@ export async function renderSubgridLayersGpu({
       device.queue.submit([enc.finish()]);
     };
 
-    // Step 1: initialize under reflectance buffer from the look, fbase or heightFine
+    const stageFineHeight = () => {
+      if (heightBuffer) {
+        const enc = device.createCommandEncoder();
+        enc.copyBufferToBuffer(heightBuffer, 0, bufs.extraRead, 0, FN * 4);
+        device.queue.submit([enc.finish()]);
+      } else if (heightFine) device.queue.writeBuffer(bufs.extraRead, 0, heightFine);
+      else throw new Error('finish-gpu: the look needs the paper height');
+    };
+    // Step 1: initialize under reflectance buffer from the look, fbase or fine height.
     if (look) {
       if (coarseHeight) device.queue.writeBuffer(bufs.coarseLayers, 0, Float32Array.from(coarseHeight));
-      else if (heightFine) device.queue.writeBuffer(bufs.extraRead, 0, heightFine);
-      else throw new Error('finish-gpu: the look needs the paper height');
+      else stageFineHeight();
       const groups = Math.ceil(FN / 256), gx = Math.min(groups, maxPerDim);
       u32[30] = coarseHeight ? 2 : 1; f32[37] = look.k; f32[38] = look.grain; u32[27] = gx * Math.ceil(groups / gx);
       runPass('look_shade', FN);
@@ -263,8 +272,8 @@ export async function renderSubgridLayersGpu({
       padded.set(fbase);
       device.queue.writeBuffer(bufs.extraRead, 0, padded);
       runPass('init_under_bytes', FN * 3);
-    } else if (heightFine && paperRGB) {
-      device.queue.writeBuffer(bufs.extraRead, 0, heightFine);
+    } else if ((heightFine || heightBuffer) && paperRGB) {
+      stageFineHeight();
       runPass('init_under_height', FN);
     } else {
       throw new Error('finish-gpu: provide either fbase or (heightFine + paperRGB)');

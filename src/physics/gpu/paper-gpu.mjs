@@ -257,7 +257,7 @@ export async function paperReliefGpu(device, w, h, mmPerCell, { seed = 1, relief
  * Compute fine paper height + granulation deltaZ = (zref - z) / unit on Metal/WebGPU in one pass.
  * Eliminates the redundant second paperRelief + 2 CPU Gaussian blurs during finish.mjs!
  */
-export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed = 1, relief = 'cold' } = {}) {
+export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed = 1, relief = 'cold', resident = false } = {}) {
   const pipe = await getPipelines(device);
   const fieldData = await reliefFieldGpu(device, relief, seed);
   const FN = FW * FH, bytes = FN * 4;
@@ -278,7 +278,7 @@ export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed 
   const bK1 = mkBuf(device, g1.k.byteLength);
   const bK2 = mkBuf(device, g2.k.byteLength);
   const uF = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  let uRel = null;
+  let uRel = null, kept = false;
 
   const unit = (await grainUnitGpu(device, pipe, { seed, relief })) * HEIGHT_SPAN_UM;
 
@@ -315,12 +315,20 @@ export async function finishReliefAndGrainGpu(device, FW, FH, fineMm, N, { seed 
     const err = await device.popErrorScope();
     if (err) throw new Error(`paper-gpu finishReliefAndGrain validation error: ${err.message}`);
 
+    if (resident) {
+      kept = true;
+      return { heightBuffer: bHeight, deltaZBuffer: bDeltaZ, destroy() { bHeight.destroy(); bDeltaZ.destroy(); } };
+    }
     const [height, deltaZ] = await readFloatBufs(device, [[bHeight, bytes], [bDeltaZ, bytes]]);
     return { height, deltaZ };
   } finally {
-    uRel?.destroy(); uF.destroy(); dummy.destroy(); dummyB.destroy(); dummyC.destroy();
-    bZUm.destroy(); bHeight.destroy(); bTmp.destroy(); bZ.destroy(); bZref.destroy(); bDeltaZ.destroy();
-    bK1.destroy(); bK2.destroy();
+    const release = () => {
+      uRel?.destroy(); uF.destroy(); dummy.destroy(); dummyB.destroy(); dummyC.destroy();
+      bZUm.destroy(); bTmp.destroy(); bZ.destroy(); bZref.destroy(); bK1.destroy(); bK2.destroy();
+      if (!kept) { bHeight.destroy(); bDeltaZ.destroy(); }
+    };
+    if (kept) device.queue.onSubmittedWorkDone().then(release, release);
+    else release();
   }
 }
 

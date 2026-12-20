@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { makePaper } from '../paper.mjs';
 import { createSheet, dry, step, layersOf, DEFAULTS } from '../sheet.mjs';
 import { createBrush, dip, stroke } from '../brush.mjs';
-import { attachGpu } from './link.mjs';
+import { attachGpu, gpuStats } from './link.mjs';
 import { getAuxGpuDevice } from './aux-device.mjs';
 import { finishReliefAndGrainGpu } from './paper-gpu.mjs';
 import { renderSubgridLayersGpu } from './finish-gpu.mjs';
@@ -25,8 +25,8 @@ function paint(sheet, k, y, seed, dryAfter = true) {
 }
 
 test('the finish from the engine\'s own layers matches the finish of the layers read down', async t => {
-  const saved = { GPU_RESIDENT: process.env.GPU_RESIDENT, GPU_BATCH: process.env.GPU_BATCH };
-  process.env.GPU_RESIDENT = '1'; process.env.GPU_BATCH = '1';
+  const saved = { GPU_RESIDENT: process.env.GPU_RESIDENT, GPU_BATCH: process.env.GPU_BATCH, GPU_PROF: process.env.GPU_PROF };
+  process.env.GPU_RESIDENT = '1'; process.env.GPU_BATCH = '1'; process.env.GPU_PROF = '1';
   const sheet = createSheet(makePaper(56, 40, { seed: 5, mmPerCell: .25 }), pigments);
   try {
     const info = attachGpu(sheet, O, { mode: process.env.GPU_REQUIRED === '1' ? 'on' : 'auto', log() {} });
@@ -40,9 +40,23 @@ test('the finish from the engine\'s own layers matches the finish of the layers 
     const lowerBefore = link.stats.lowerBytes ?? 0;
     const got = link.finish(sheet, { N, gain, shade, paperRGB, relief, wantCoarse: true });
     assert.equal(link.stats.lowerBytes ?? 0, lowerBefore, 'no dried layer came down');
+    const finishMaps = gpuStats(sheet).gpuProf.dispatchBatches.readbacks.finish;
+    const outputBytes = got.fine.byteLength + got.coarse.byteLength;
+    const mapBytes = finishMaps.bytes;
+    assert.ok(mapBytes >= outputBytes && mapBytes - outputBytes < sheet.n * N * N * 4, `finish maps ${mapBytes} bytes, output ${outputBytes}, neither physical fine paper plane should map`);
+    t.diagnostic(`finish: ${finishMaps.n} maps / ${mapBytes} bytes; ${outputBytes} bytes packed RGB`);
     const fg = await finishReliefAndGrainGpu(aux.device, sheet.w * N, sheet.h * N, relief.mm / N, N, relief);
-    const ref = await renderSubgridLayersGpu({ device: aux.device, sheetLayers: layersOf(sheet), pigments, paper: sheet.paper, heightFine: fg.height, deltaZFine: fg.deltaZ,
-      paperRGB, shade, W2: sheet.w, H2: sheet.h, N, gain, wantCoarse: true, zeroLayer: sheet._zeroLayer });
+    const opts = { device: aux.device, sheetLayers: layersOf(sheet), pigments, paper: sheet.paper, paperRGB, shade, W2: sheet.w, H2: sheet.h, N, gain, wantCoarse: true, zeroLayer: sheet._zeroLayer };
+    const resident = await finishReliefAndGrainGpu(aux.device, sheet.w * N, sheet.h * N, relief.mm / N, N, { ...relief, resident: true });
+    let ref;
+    try {
+      for (const look of [null, { k: .25, grain: .2 }]) {
+        const viaHost = await renderSubgridLayersGpu({ ...opts, look, heightFine: fg.height, deltaZFine: fg.deltaZ });
+        const viaGpu = await renderSubgridLayersGpu({ ...opts, look, heightBuffer: resident.heightBuffer, deltaZBuffer: resident.deltaZBuffer });
+        assert.deepEqual(viaGpu, viaHost, 'resident path preserves every packed output byte');
+        if (!look) ref = viaHost;
+      }
+    } finally { resident.destroy(); }
     for (const [name, a, b] of [['fine', got.fine, ref.fine], ['coarse', got.coarse, ref.coarse]]) {
       let worst = 0, off = 0;
       for (let i = 0; i < b.length; i++) { const d = Math.abs(a[i] - b[i]); worst = Math.max(worst, d); if (d) off++; }
