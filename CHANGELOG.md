@@ -21,11 +21,11 @@ Scoring
 
 Inputs
 - A colour study must pass `study_check.py` before it is used, and `study_select.py` picks one per level so the three step apart in detail.
-- `study_tone.py` gives a form-keeping study the source's broad value and colour. Auto painted from the 0.6.0 studies toned this way keeps their forms and the source's tone on nine pictures.
+- The inputs bundle includes the toned studies used in nine GPU comparisons. `study_tone.py` gives the 0.6.0 studies the source's broad value and colour. The other six pictures use the previously selected studies.
 - A subject is read as near-monochrome only when its colour follows its value. A toned landscape with warm washes beside greys of one value used to be painted brown throughout.
 
 To do
-- Register the toned studies for all fifteen pictures and rewrite `bench/inputs-manifest.json`. They fail `study_check.py`'s `detail` and `mid` caps, which were fitted to the studies that lose forms.
+- Check tone transfer on the other six pictures. Some toned studies exceed `study_check.py`'s `detail` and `mid` caps.
 - Rerun the full grid, every model at L1–L4, on one render backend.
 - Review three planner rules fitted to one picture each, and remove those that do not hold in general. Each changes what Auto paints, so rerun the benchmark after:
   - the wet-reach guard: a wet-on-wet base wash within 14 mm of a narrow (under 20 mm) reserved light is laid dry (fitted to Mittens' chin);

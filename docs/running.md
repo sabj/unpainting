@@ -48,7 +48,7 @@ After a paint, the planner trims its cache from over 4 GiB to 3 GiB, oldest firs
 
 ## Run the benchmark
 
-`npm run fetch-inputs` puts the benchmark's pictures in `data/`. Model sessions run on a Mac (macOS `sandbox-exec`). `prepare` and `paint` need a GPU, on this machine or a [cloud GPU](../harness/README.md#painting-on-a-cloud-vm).
+`npm run fetch-inputs` puts the benchmark's pictures in `data/`. To install the inputs offline, put `unpainting-0.6.1-inputs.tar.zst` in `work/` first; the same command checks the archive and the files inside. Model sessions run on a Mac (macOS `sandbox-exec`). `prepare` and `paint` need a GPU, on this machine or a [cloud GPU](../harness/README.md#painting-on-a-cloud-vm).
 
 | CLI | Install | Sign in |
 |---|---|---|

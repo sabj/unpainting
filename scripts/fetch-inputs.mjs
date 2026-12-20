@@ -14,7 +14,7 @@ import { loadRegistry } from '../harness/subjects.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.1/unpainting-0.6.1-inputs.tar.zst';
-const SHA = 'df6bd9253959f601de151f337a2c161d27aa86cf8915d1f642a87dc3d515a164';
+const SHA = '2b1fe0dec1f3be3adf08461ee4c9e50fdb7e52870b4c9a8a8444cecc393aed25';
 const DATA = path.join(ROOT, 'data');
 const tmp = path.join(ROOT, 'work', 'unpainting-0.6.1-inputs.tar.zst');
 

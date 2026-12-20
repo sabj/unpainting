@@ -130,7 +130,7 @@ For each picture the session has 60 minutes on the clock and about ten half-size
 Needs a Mac, a GPU (here or a cloud VM), Node 25+, a Python with `bench/scorer/requirements.txt` (`.venv-seg/bin/python` has them), and a signed-in model CLI (`codex`, `claude`, `agy` or `muse`). Setup and sign-in: [running](../docs/running.md#run-the-benchmark).
 
 ```sh
-npm run fetch-inputs   # the 15 pictures' studies, drawings and forms (300 MB)
+npm run fetch-inputs   # the 15 pictures' studies, drawings and forms (341 MB)
 # 1. Prepare Auto 0.6 (once per commit)
 npm run paint -- mittens-closeup-qs prepare --level L4
 

@@ -1,6 +1,6 @@
 {
  "schema": "unpaint-inputs@1",
- "written": "2026-12-14",
+ "written": "2026-12-20",
  "what": "The inputs of the benchmark's pictures: every file with its sha256. Paths are relative to the inputs' root (the folder of the subject list). node prepare/manifest.mjs verify checks a copy against it.",
  "pictures": [
   {
@@ -21,19 +21,15 @@
     1767
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "1",
-     "study_2": "11",
-     "study_3": "42"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -92,44 +88,35 @@
     {
      "role": "study_1",
      "path": "studies/manet-morisot-fan-crop-study_1.png",
-     "sha256": "c34d40087b0dc39929a9d430cf562609c16b3aa6ee9a9b1fe5d4d81179f4abab",
+     "sha256": "5eeefb6427aa9ad114e3a5c9b0a4cdaec4373498e5b524b27b7df13bf0d79ced",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "1",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/1/manet-morisot-fan-crop-study_1.png"
+      "inputSHA256": "4ef637cbe263d30df86b86df7549e840b7cb57138340be50410c9cd410bb50c9",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 909435
+     "bytes": 1652696
     },
     {
      "role": "study_2",
      "path": "studies/manet-morisot-fan-crop-study_2.png",
-     "sha256": "cd9887046839510af483119232678ec11754377f710e435af2e60fd2a05e07d6",
+     "sha256": "4126837e49db0621ed86f3563e0920aa004e6b9eb42176a68c33f54782da419a",
      "made": {
-      "prompt": "study_middle_ms50",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "b483b0cf86b8913cccf78739378cb83cd2ed60fcbb61c5b54312bf2098d5dd0f",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/manet-morisot-fan-crop-study_middle_ms50.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1540695
+     "bytes": 4577635
     },
     {
      "role": "study_3",
      "path": "studies/manet-morisot-fan-crop-study_3.png",
-     "sha256": "f2c5d0062315b0e6c147f18b08e35d54c4885092f6553f31cfab44e1d7b89268",
+     "sha256": "d2f238b9c9f0e58854246f81daaaaefce67f91a956df54e2f1cb5e70a009d801",
      "made": {
-      "prompt": "study_middle_ms20b",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/manet-morisot-fan-crop-study_middle_ms20b.png"
+      "inputSHA256": "cffba7998bd052bc23a1e3a8aaf7c62f2b2c800daeace530173fb3e875b97ab6",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2391690
+     "bytes": 4546052
     },
     {
      "role": "labels",
@@ -322,19 +309,15 @@
     2089
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "1",
-     "study_2": "7",
-     "study_3": "42"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -393,44 +376,35 @@
     {
      "role": "study_1",
      "path": "studies/homer-water-fan-study_1.png",
-     "sha256": "b4b572b36312503c2fbd4d66f8937d404a3a2f7972d4f23409b3d17e55a6cd90",
+     "sha256": "fd3a649133407653df9953d01471325dee9046a4e6334966c84dc3fa7251d72e",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "1",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "gen/1/homer-water-fan-study_1b.png"
+      "inputSHA256": "16e559486c624f055f47d18bb2e5af067963830a1191ca6244b666124c55dc77",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1810558
+     "bytes": 2527764
     },
     {
      "role": "study_2",
      "path": "studies/homer-water-fan-study_2.png",
-     "sha256": "4623690761d88625917c7c6ede9fa9a3eeccdcd331a07cf2cd9a14f87004289f",
+     "sha256": "2217ba36c241dd655a9756622de82b67fc55ac60e9b0ca1bf1a01b2c927c423b",
      "made": {
-      "prompt": "study_middle_ms40",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/7/homer-water-fan-study_middle_ms40.png"
+      "inputSHA256": "d36a8115de770aec3a4728df5e035382bbb19429582d1693a5fca54e57f4243f",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2154178
+     "bytes": 6363194
     },
     {
      "role": "study_3",
      "path": "studies/homer-water-fan-study_3.png",
-     "sha256": "a13d9e18d368d549e052dd2b4141c52e34867a9f698f15033518a2ae576421e5",
+     "sha256": "88329c0b6995e2ef68b12a4a06d14e8a8cb77eed633ae80e1435542bfe9971bc",
      "made": {
-      "prompt": "study_middle_ms20b",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/homer-water-fan-study_middle_ms20b.png"
+      "inputSHA256": "db695e3288898dab6d2a150954146f03bb5f282c4b48db6422364ef19617d601",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2787447
+     "bytes": 7060300
     },
     {
      "role": "labels",
@@ -476,19 +450,15 @@
     4036
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "11",
-     "study_2": "11",
-     "study_3": "11"
-    },
+    "chosen": 42,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -547,44 +517,35 @@
     {
      "role": "study_1",
      "path": "studies/prout-laundresses-study_1.png",
-     "sha256": "c04810cbfbcc62c1e1ccd40554ca3ce4b8d3931294e770a3ad173780ae02f81d",
+     "sha256": "ee5e6753ff24eac55d317289105d289e7a71e63e6d2ca27ce5b0ff4f3219dc53",
      "made": {
-      "prompt": "study_2_b4",
-      "promptSHA256": "0c1a75a9e488d0d89a0a69ffec65a81aed3f10e8829e0c98a311fa701b79d837",
-      "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/11/prout-laundresses-study_2_b4.png"
+      "inputSHA256": "9d3478b661c1250dcd97c9c57b7530c00759924a41738b540c6a0f3182c73e09",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2626333
+     "bytes": 3621378
     },
     {
      "role": "study_2",
      "path": "studies/prout-laundresses-study_2.png",
-     "sha256": "9c8637a2cb348aa4812c8efb17bc3a23a6d8ca8492110476f3235897e9905408",
+     "sha256": "a01b7931f09ce988632f9c59cff35f1cd3e0c0eb64f2d721490311e195143f41",
      "made": {
-      "prompt": "study_middle_ms40",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/prout-laundresses-study_middle_ms40.png"
+      "inputSHA256": "88b6dede0df71f3841f669c30cc822477684aa5bc47c4d3df11d42fc3556f7db",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 3683289
+     "bytes": 8129097
     },
     {
      "role": "study_3",
      "path": "studies/prout-laundresses-study_3.png",
-     "sha256": "3637b77a95f3c4f446d06416fff63f8cf649f1c79ed646c1914e41087c6d054c",
+     "sha256": "0101940410b4b62b6d2f29cb29105ac6b8db5bea8866b86c6f08af0ff00cac2a",
      "made": {
-      "prompt": "study_middle_ms12",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/prout-laundresses-study_middle_ms12.png"
+      "inputSHA256": "65051c1fb1d197a56268ecb85dd09a1ea6712487efe70c91220ae7b4ff187cd6",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 6253041
+     "bytes": 9490572
     },
     {
      "role": "labels",
@@ -934,19 +895,15 @@
     2363
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "11",
-     "study_2": "42",
-     "study_3": "42"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -1005,44 +962,35 @@
     {
      "role": "study_1",
      "path": "studies/turner-esseillon-study_1.png",
-     "sha256": "003131809a8f25c569929736242a907ff0c6fd6350625da696d16724d347e542",
+     "sha256": "35d2d51292e83a08ae1cd79316938f5b4da2408ad3582039a7e80f2733916aa4",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
+      "inputSHA256": "19d0f0b6ddb40a0e2d63768fe3cd4c1ef9198070e9b6278d5f670d2915f9c9c3",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/11/turner-esseillon-study_1.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 941075
+     "bytes": 2164288
     },
     {
      "role": "study_2",
      "path": "studies/turner-esseillon-study_2.png",
-     "sha256": "861ac2c23679e82a97d5e8b18cc87e7df4c5fbd49b91d7ec78e9e6c9043dfaeb",
+     "sha256": "bd3f8d6182b1cde74bf42f5e6a5bb38b6e1018f8b3a9d8b1324985bb7b522f37",
      "made": {
-      "prompt": "study_middle_ms40",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/turner-esseillon-study_middle_ms40.png"
+      "inputSHA256": "53590a11ef28ea4e23b2d8e63397cc25c5aaa599010d0ee2e0edf0cccba9d5f6",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 3332550
+     "bytes": 4886006
     },
     {
      "role": "study_3",
      "path": "studies/turner-esseillon-study_3.png",
-     "sha256": "81f959f0ef986009825b16bb98d268137119df0a25547672e2537597cbf35dc6",
+     "sha256": "97b2e12dde7e3000af317d00b2d4b2d88b27ba40cf0ea74c37c76173359f7fe4",
      "made": {
-      "prompt": "study_middle_ms16",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/turner-esseillon-study_middle_ms16.png"
+      "inputSHA256": "a035094e2c11af69e5479b4c7a9cf0162c83bf788aba9144252479122dd86fec",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 3306751
+     "bytes": 5290558
     },
     {
      "role": "labels",
@@ -1242,19 +1190,15 @@
     2512
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "11",
-     "study_2": "7",
-     "study_3": "11"
-    },
+    "chosen": 7,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -1313,44 +1257,35 @@
     {
      "role": "study_1",
      "path": "studies/ender-mountain-valley-study_1.png",
-     "sha256": "639823beca8eeeb728d50a5451cd42e9a220eac6d53398927b65d6c0c11e4c0a",
+     "sha256": "f174b879cb4846ea3bef03231a9df78c4802a2142fce937b10bafc885f7f5112",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/11/ender-mountain-valley-study_1.png"
+      "inputSHA256": "3a6ae7ba3a73f523692888fa559f7dca87924509692bd83aa7bc0d7acf03235b",
+      "seed": "7",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1650262
+     "bytes": 3072954
     },
     {
      "role": "study_2",
      "path": "studies/ender-mountain-valley-study_2.png",
-     "sha256": "43e69fbef1e812aaba58c05a35fe92bd60665dea7bb0c73ab2cfbf827baa99f4",
+     "sha256": "145174b6061eb1add7696b5578a76cbd0a5bd06d773e4843a945441660d320fd",
      "made": {
-      "prompt": "study_middle_ms20",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "17746a322ea5bad6dc073fe718739d490c481a3f65d6c2afc1405fe943d91940",
       "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/7/ender-mountain-valley-study_middle_ms20.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2439927
+     "bytes": 6368927
     },
     {
      "role": "study_3",
      "path": "studies/ender-mountain-valley-study_3.png",
-     "sha256": "2093de3377b4df0defce681a7aee53a968621fee737c5b68f98995a8ad732898",
+     "sha256": "66448eb94316536dd4e2eeb82b9adb619426b86dc0b67ed9a09e209463507602",
      "made": {
-      "prompt": "study_middle_ms12",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/ender-mountain-valley-study_middle_ms12.png"
+      "inputSHA256": "06297412d72ce2798c03ade4725b35298fa50e86a96619f037d23b313712d307",
+      "seed": "7",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 4208315
+     "bytes": 8141162
     },
     {
      "role": "labels",
@@ -1396,19 +1331,15 @@
     1057
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "3",
-     "study_2": "42",
-     "study_3": "42"
-    },
+    "chosen": 42,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -1467,44 +1398,35 @@
     {
      "role": "study_1",
      "path": "studies/white-ships-1488-study_1.png",
-     "sha256": "a1dbd702520b0e65ad2007d5f4fadbb2e18e758da365071f64d218451049b64d",
+     "sha256": "2f3bbb75f4f0ea83dae74ab79ceda56b2d159d65e42277544b8f710e750c59d3",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "3",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "gen/3/white-ships-1488-study_1b.png"
+      "inputSHA256": "49ccbd5e4ce33576265604b17364ea869c4d161abb501af5c094f5c9ae204fbd",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1120897
+     "bytes": 1275878
     },
     {
      "role": "study_2",
      "path": "studies/white-ships-1488-study_2.png",
-     "sha256": "d7d40c28cb6af9547ecccf38871d30512daa9c6326dbbbd97bed0e01c2b95061",
+     "sha256": "8925cef27707e40c40e70931b8e2f733faadd985af6421b1bd42ef525e24fb64",
      "made": {
-      "prompt": "study_middle_ms40",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "e50adbe152918f04581a83f68614a3010453316aaaf275837d93ceed23122586",
       "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/white-ships-1488-study_middle_ms40.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1394473
+     "bytes": 2098370
     },
     {
      "role": "study_3",
      "path": "studies/white-ships-1488-study_3.png",
-     "sha256": "44a2e1f8ae99e02121fd5c1db938c9bb49ee7577975f7cacc2472707982478bc",
+     "sha256": "218a011d6fce60abe7066faf8899985ed7a9159255351d40e9d3200badc7df47",
      "made": {
-      "prompt": "study_middle_ms16",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "5750bf16ca64bf692951db73ecfb69b89eef350044f390d5f59596380ed359ff",
       "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/white-ships-1488-study_middle_ms16.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1807351
+     "bytes": 2253182
     },
     {
      "role": "labels",
@@ -1858,19 +1780,15 @@
     1448
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "42",
-     "study_2": "11",
-     "study_3": "42"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -1929,44 +1847,35 @@
     {
      "role": "study_1",
      "path": "studies/mittens-closeup-v2-study_1.png",
-     "sha256": "a84da529c831bf51629e16f6c6b367fcd9a53dea9e2199448e4f292be3979997",
+     "sha256": "75288622b612b7cff903904d9d3cc1f99eeb6c0fd3488b9bdc09b3039344a037",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "gen/42/mittens-closeup-v2-study_1b.png"
+      "inputSHA256": "b253187db469e54726f75cf3b552e86b9bc7de6156d4bea083fe88191b923a4f",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 921197
+     "bytes": 1157778
     },
     {
      "role": "study_2",
      "path": "studies/mittens-closeup-v2-study_2.png",
-     "sha256": "1a65f3e92db0a67e3bd8419a91f4faf4d964ce4848c42510a6ff0bd97fa62351",
+     "sha256": "a0b27d062fdd57717da656266e2da54b4b90fbadc06f12cc61e0ba6d42909e23",
      "made": {
-      "prompt": "study_middle_ms70",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "2c89d7269a47d3e490637184e9c4f3e0ff15683ef060b0c72c0a925ba42aaff5",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/mittens-closeup-v2-study_middle_ms70.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1119909
+     "bytes": 1590684
     },
     {
      "role": "study_3",
      "path": "studies/mittens-closeup-v2-study_3.png",
-     "sha256": "70358eae2922cbd0b00e0dc5b7caa0e54f05df7369e41ab7b5af53b88421100b",
+     "sha256": "dd3f753921580d2270b79fbba8c2d77eb37a9f57eb5737a53a53b068113b525d",
      "made": {
-      "prompt": "study_middle_ms40",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/mittens-closeup-v2-study_middle_ms40.png"
+      "inputSHA256": "d12d92f090f87f89cf248a6e49c933fd1c4eb76fafef73cc439cd90b4568247c",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1366395
+     "bytes": 1702914
     },
     {
      "role": "labels",
@@ -2012,19 +1921,15 @@
     1200
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "11",
-     "study_2": "11",
-     "study_3": "7"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -2083,44 +1988,35 @@
     {
      "role": "study_1",
      "path": "studies/kasha-portrait-study_1.png",
-     "sha256": "159c537ec95434dffe36fd4a45fbd741dff6f970952275ffddb0fc596b1be683",
+     "sha256": "36dd4308c99b5ff42094c4a4eadb37b6c0ce6c3cb75804df7f8dad2f5d58c6e8",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
+      "inputSHA256": "b984d4649742abcb9a778edc7b9aca2962e36741d6b92a9dfe7b4e04852c1f1e",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/11/kasha-portrait-study_1.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 670631
+     "bytes": 2392727
     },
     {
      "role": "study_2",
      "path": "studies/kasha-portrait-study_2.png",
-     "sha256": "6990e0238f52df615600653f593f949d99304f8a9902b06cae362e1b2d073a99",
+     "sha256": "4f8f71af23234d283808cb68fd829cb7d2e265cbd0ea3607be3c46cc414e34c4",
      "made": {
-      "prompt": "study_middle_ms70",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "05ef56aa38d4decf39b8cfc3c74f69909642ad10b3896866a7216fbeac4cb4e9",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/kasha-portrait-study_middle_ms70.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1064457
+     "bytes": 3909512
     },
     {
      "role": "study_3",
      "path": "studies/kasha-portrait-study_3.png",
-     "sha256": "212c53a6f0e7ead45ae8b653ab141f2a394bc808733b72be5d44bae6c7a47b55",
+     "sha256": "c7b4389cb7fc2b9943d58174a74e1277a58928208dcdbff4cb38ce5e5820e413",
      "made": {
-      "prompt": "study_middle_ms50",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/7/kasha-portrait-study_middle_ms50.png"
+      "inputSHA256": "f617ccaa23eea17db708f7ea80a4ab937354c979b429f8556b8a50ec59edc4ce",
+      "seed": "11",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1151815
+     "bytes": 4562722
     },
     {
      "role": "labels",
@@ -2166,19 +2062,15 @@
     1024
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "42",
-     "study_2": "5",
-     "study_3": "7"
-    },
+    "chosen": 42,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "The v0.6.0 studies adjusted by prepare/study_tone.py; the nine 0.6.1 Auto comparisons used these bytes.",
+    "rule": "Use the v0.6.0 study levels with broad source tone and remeasure their detail."
    },
    "prepared": false,
    "absent": [
@@ -2237,44 +2129,35 @@
     {
      "role": "study_1",
      "path": "studies/h36-study_1.png",
-     "sha256": "bf55b8793dbc3eaaa25ecc4ef7c1f7baebb8990cbfa722676918f1a541ec1e80",
+     "sha256": "6ebffde771fa033a06f0599ae4e46eeeb6906010ec8e0ca066ad61f33dcb879e",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
+      "inputSHA256": "e3d50a14cf5d3c7483436a65faddb3c316ff3d2b3dc20f28fa82407be47741db",
       "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand2/42/h36-study_1.png"
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 995498
+     "bytes": 1265313
     },
     {
      "role": "study_2",
      "path": "studies/h36-study_2.png",
-     "sha256": "61ad600d210a8c5b64f39a887a870cee73edbdafedfd20f5bbf9fb85c55cbaef",
+     "sha256": "bc5b4668d815c0d79595d16f915d0bf3995963562310306ac593afefdebc3ca0",
      "made": {
-      "prompt": "study_middle_ms30",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "5",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/5/h36-study_middle_ms30.png"
+      "inputSHA256": "85e4072ae606eecf4e66afcbf026b99cf28c0c208be0361ea61695c9fcdda11d",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1621867
+     "bytes": 1670940
     },
     {
      "role": "study_3",
      "path": "studies/h36-study_3.png",
-     "sha256": "f6a4c03b7be90f0e8bd8e8def6bed454972a0ef0ba5f3138acc5ff897271cea7",
+     "sha256": "86662bf4852f76113271e691b6985a49a8ea1e7a1af1f733aa30cb63ab521605",
      "made": {
-      "prompt": "study_3_d512",
-      "promptSHA256": "f25711949a197ae7a9c52cfef1acc9b3b7f4aeca32887de85868de095ebad692",
-      "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/7/h36-study_3_d512.png"
+      "inputSHA256": "d41715e132f6f59b92884c6788ebdd68498bdc2f65b1bb9b2e1f4abb2b603eb3",
+      "seed": "42",
+      "record": "v0.6.0 study adjusted by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2461852
+     "bytes": 2604385
     },
     {
      "role": "labels",
@@ -2305,5 +2188,5 @@
  ],
  "prepared": 0,
  "of": 15,
- "totalBytes": 651116732
+ "totalBytes": 699761832
 }
