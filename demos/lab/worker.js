@@ -86,7 +86,13 @@ const physicsOptions = () => ({ ...DEFAULTS, fixedBed: 0, sizing: SURFACES[surfa
 /** Put `s` (a sheet.js sheet with its planes) on the GPU in place of the current sheet. */
 async function goLive(s, baseR, { O = physicsOptions(), warm = true } = {}) {
   const { LiveSheet } = await loadLive();
-  live?.destroy(); live = null;
+  if (live) {
+    await live.pending;
+    // An advance can resolve before its queued GPU work completes.
+    await device.queue.onSubmittedWorkDone();
+    live.destroy();
+    live = null;
+  }
   sheet = s;
   live = await LiveSheet.create(device, { sheet: s, O: { ...O, realtime: quality === 'fast' }, baseR, graphite, warm });
   live.onError = text => onFailure(new Error(text));
