@@ -89,7 +89,8 @@ for (const extra of [[], ['--inkres','2','--prepfade','0.5'], ['--inkrecipe','wa
   assert.equal(await run([...args, '--out', B, '--pausedir', pb, '--resumestate', saved.dir], path.join(work, 'b2.log')), 0, fs.readFileSync(path.join(work, 'b2.log'), 'utf8').slice(-800));
   const [a, b] = await Promise.all([A, B].map(d => sharp(path.join(d, 'painting.png')).raw().toBuffer()));
   assert.ok(a.equals(b), 'the paintings differ');
-  for (const f of ['marks.json', 'frames.json', 'ink-held.json']) assert.equal(fs.readFileSync(path.join(A, f), 'utf8'), fs.readFileSync(path.join(B, f), 'utf8'), f);
+  assert.deepEqual(fs.readFileSync(path.join(A,'marks.json.gz')),fs.readFileSync(path.join(B,'marks.json.gz')));
+  for (const f of ['frames.json', 'ink-held.json']) assert.equal(fs.readFileSync(path.join(A, f), 'utf8'), fs.readFileSync(path.join(B, f), 'utf8'), f);
   fs.rmSync(work, { recursive: true, force: true });
 });
 

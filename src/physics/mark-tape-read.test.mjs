@@ -37,3 +37,21 @@ test('the stroke-stats loader never reads a mark tape into one string', async t 
   const s = await loadStats(file);
   assert.equal(s.counts.paint, 4000);
 });
+
+test('new tapes gzip every recorded field, old plain runs stay readable, failed writes leave the tape intact', async t => {
+  const { writeMarkTape } = await import('./mark-tape-write.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tape-save-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = tape();
+  const bytes = Buffer.from([...markTapeJSON(doc)].join(''));
+  const file = await writeMarkTape(dir, doc);
+  assert.equal(path.basename(file), 'marks.json.gz');
+  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(file)), bytes);
+  assert.equal((await loadStats(dir)).counts.paint, 4000);
+  await assert.rejects(writeMarkTape(dir, {marks: [1n]}));
+  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(file)), bytes);
+  assert.deepEqual(fs.readdirSync(dir), ['marks.json.gz']);
+  fs.unlinkSync(file);
+  fs.writeFileSync(path.join(dir, 'marks.json'), 'old');
+  assert.deepEqual(fs.readFileSync(await writeMarkTape(dir, doc)), bytes);
+});

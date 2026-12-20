@@ -21,7 +21,7 @@ const vmOnce = (args, opts = {}) => vmCall(args, { opts, idempotent: false });
 /** Files of the painter's output not copied back from the VM: written for diagnosis on the machine that painted,
  * read by no harness, scorer or Studio step, and the bulk of a long session's output (passage-delivery.jsonl 1.4 GB
  * of a 2.0 GB out/ in 0.6.1). */
-export const COPY_BACK_SKIP = Object.freeze(['passage-delivery.jsonl', 'wash-delivery.jsonl', 'wash-dry-delivery.jsonl']);
+export const COPY_BACK_SKIP = Object.freeze(['passage-delivery.jsonl', 'passage-delivery.jsonl.zst', 'wash-delivery.jsonl', 'wash-dry-delivery.jsonl']);
 const findSkip = () => COPY_BACK_SKIP.map(f => `-name '${f}'`).join(' -o ');
 /** The shell line that prints the bytes to copy back and each skipped file's bytes (KEPT=n, then LEFT=<bytes> <path>). */
 export const copyBackSizeCommand = out => `cd ${out} && echo "KEPT=$(find . -type f ! \\( ${findSkip()} \\) -exec wc -c {} + | awk '$2 != "total" {s += $1} END {print s + 0}')" && find . -type f \\( ${findSkip()} \\) -exec wc -c {} + | awk '$2 != "total" {print "LEFT=" $1 " " $2}'; true`;

@@ -17,7 +17,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createJSONLWriter} from './runtime.mjs';
+import {createPaintLog} from './runtime.mjs';
+import {maintainRunCache} from '../planner/config/cache-budget.mjs';
 import {onCheckFailure} from '../physics/checks.mjs';
 import {destroyAuxGpuDevice} from '../physics/gpu/aux-device.mjs';
 
@@ -55,11 +56,13 @@ import {finish} from './stages/finish.mjs';
 const WASH_FLAT_SPLAY = 0.03;
 // This file: the painter's entry point. The repository root is two folders up.
 const ENTRY_FILE = fileURLToPath(import.meta.url);
-const JSONL = createJSONLWriter();
+const JSONL = createPaintLog();
 const removeLogFailureHook = onCheckFailure(JSONL.flush);
 process.on('exit', JSONL.close);
 process.on('uncaughtExceptionMonitor', JSONL.flush);
 const ctx = { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, sheet: null };
+// Drawing-only and canary runs exit before the normal finish block.
+process.once('exit', code => { if (code === 0) maintainRunCache(ctx.root, ctx.RUN_CACHE); });
 try {
   await setup(ctx);
   await plan(ctx);

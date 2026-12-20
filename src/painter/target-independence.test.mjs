@@ -160,7 +160,7 @@ for (const finishing of [false,true]) test(`study-planned execution seals target
   assert.ok(plan.passes.length>0,'a real wash must execute');
   const maps=JSON.parse(gunzipSync(await fs.readFile(path.join(a,'value-maps.json.gz'))));
   assert.ok(maps.protected.some(Boolean),'the study contains an executable paper reserve');
-  const tape=JSON.parse(await fs.readFile(path.join(a,'marks.json')));
+  const tape=JSON.parse(gunzipSync(await fs.readFile(path.join(a,'marks.json.gz'))));
   const resist=tape.marks.filter(m=>m.k==='r');
   assert.equal(resist.length,1,'exactly one physical masking-fluid map is applied');
   assert.deepEqual(resist[0].m,maps.protected,'physical film and planning use the identical reserve');

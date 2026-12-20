@@ -13,10 +13,11 @@ test('the copy-back leaves the bulky delivery logs on the VM, keeps everything e
   fs.writeFileSync(path.join(out, 'run-card.json'), '{}');
   fs.writeFileSync(path.join(out, 'stages', 'stage-100.jpg'), 's'.repeat(10));
   fs.writeFileSync(path.join(out, 'passage-delivery.jsonl'), 'x'.repeat(5000));
+  fs.writeFileSync(path.join(out, 'passage-delivery.jsonl.zst'), 'z'.repeat(4000));
   fs.writeFileSync(path.join(out, 'wash-delivery.jsonl'), 'y'.repeat(300));
   const sizes = parseCopyBackSizes(execFileSync('sh', ['-c', copyBackSizeCommand(out)], { encoding: 'utf8' }));
   assert.equal(sizes.kept, 1012);
-  assert.deepEqual(sizes.left.sort((a, b) => b.bytes - a.bytes), [{ file: 'passage-delivery.jsonl', bytes: 5000 }, { file: 'wash-delivery.jsonl', bytes: 300 }]);
+  assert.deepEqual(sizes.left.sort((a, b) => b.bytes - a.bytes), [{ file: 'passage-delivery.jsonl', bytes: 5000 }, { file: 'passage-delivery.jsonl.zst', bytes: 4000 }, { file: 'wash-delivery.jsonl', bytes: 300 }]);
   execFileSync('sh', ['-c', copyBackCommand(out, tar)]);
   const listed = execFileSync('tar', ['-tzf', tar], { encoding: 'utf8' }).split('\n').map(f => f.replace(/^\.\//, '').replace(/\/$/, '')).filter(f => f && f !== '.');
   for (const f of ['painting.png', 'run-card.json', 'stages/stage-100.jpg', 'native-operations']) assert.ok(listed.includes(f), `${f} copied back`);

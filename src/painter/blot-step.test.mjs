@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readJSONLines } from './stroke-composition.mjs';
 import sharp from 'sharp';
 import { makePaper } from '../physics/paper.mjs';
 import { createSheet, deposit, blot as blotSheet, dry as drySheet, fix as fixSheet, totals as sheetTotals, DEFAULTS } from '../physics/sheet.mjs';
@@ -98,7 +99,7 @@ test('through the painter: a damp wash laid into a blotted wash is not dried fir
       const edge = (y, s) => { const at = d => { let v = 0; for (let k = -2; k <= 2; k++) v += Lrow(y + k / PX, 69 + s * d); return v / 5; };
         const lo = at(0), hi = at(20), z = d => (at(d) - lo) / (hi - lo); let a = 0; while (a < 20 && z(a) < 0.1) a += 0.25; let b = a; while (b < 20 && z(b) < 0.9) b += 0.25; return b - a; };
       const widths = [20, 26, 34, 40].flatMap(y => [edge(y, 1), edge(y, -1)]).sort((a, b) => a - b);
-      const dried = fs.readFileSync(path.join(out, 'value-commands.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(q => q.kind === 'dry-base').map(q => q.intent);
+      const dried = await readJSONLines(path.join(out, 'value-commands.jsonl.gz'), q => q.kind === 'dry-base' ? q.intent : null);
       return { edge: (widths[3] + widths[4]) / 2, dried };
     };
     const blotted = await paint('blotted'), plain = await paint('plain');
