@@ -80,7 +80,8 @@ test('without --marks the painter still measures the stroke gate, writes no mark
   assert.equal(a, 0, fs.readFileSync(path.join(work, 'lean.log'), 'utf8').slice(-800));
   assert.equal(b, 0, fs.readFileSync(path.join(work, 'full.log'), 'utf8').slice(-800));
   assert.equal(fs.existsSync(path.join(lean, 'marks.json')), false);
-  assert.equal(fs.existsSync(path.join(full, 'marks.json')), true);
+  assert.equal(fs.existsSync(path.join(lean, 'marks.json.gz')), false);
+  assert.equal(fs.existsSync(path.join(full, 'marks.json.gz')), true);
   const stats = JSON.parse(fs.readFileSync(path.join(lean, 'stroke-stats.json'), 'utf8'));
   const fullStats = JSON.parse(fs.readFileSync(path.join(full, 'stroke-stats.json'), 'utf8'));
   assert.ok(stats.counts.paint > 0, 'strokes were measured');

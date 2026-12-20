@@ -2,9 +2,13 @@
 // Publish actual saved stages and their fixed named-form map, without inventing
 // intermediate frames. Run after a section-brush painting with --marks 1.
 import fs from 'node:fs/promises';import path from 'node:path';import crypto from 'node:crypto';import sharp from 'sharp';
+import { existsSync } from 'node:fs';
+import { readMarkTape } from '../../src/physics/mark-tape-read.mjs';
 const [run,receiptFile,title,maxWArg]=process.argv.slice(2);if(!run||!receiptFile||!title)throw Error('usage: build-layers-example.mjs RUN NAMED_SAM_RECEIPT TITLE [MAX_WIDTH]');
 const maxW=maxWArg?+maxWArg:960;
-const read=async f=>JSON.parse(await fs.readFile(f)),record=await read(path.join(run,'frames.json')),card=await read(path.join(run,'run-card.json')),receipt=await read(receiptFile),tape=await read(path.join(run,'marks.json'));
+const read=async f=>JSON.parse(await fs.readFile(f)),record=await read(path.join(run,'frames.json')),card=await read(path.join(run,'run-card.json')),receipt=await read(receiptFile);
+const plain = path.join(run, 'marks.json');
+const tape = await readMarkTape(existsSync(plain) ? plain : plain + '.gz');
 if(card.gpuBackend.backend!=='gpu'||card.gpuBackend.fallback||!tape.brushOpts.every(o=>o.model==='section'))throw Error('Requires a real GPU section-brush painting');
 const group=f=>f.stage==='paint'?`paint-${Math.min(2,Math.floor((f.pass-1)/Math.ceil(f.of/3)))}`:f.stage;
 const indices=new Set([0,record.frames.length-1]);

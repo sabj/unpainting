@@ -1,6 +1,7 @@
 import {DRY_TAIL_CHUNK_DT} from '../physics/time-chunks.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { constants, gzipSync, zstdCompressSync } from 'node:zlib';
 
 // Native Fast uses larger drying steps on both backends; it keeps the same transport and dry-admission rules.
 // The resulting transport/settling schedule differs from Full, so the two modes are not pixel-equivalent.
@@ -93,6 +94,25 @@ export function paperUnder() {
 }
 
 
+// Resolve the on-disk names once. Resumes keep an existing log in its original format.
+export function createPaintLog(options) {
+  const writer = createJSONLWriter(options);
+  const destinations = new Map();
+  const extensions = new Map([['passage-delivery.jsonl', '.zst'], ['value-commands.jsonl', '.gz']]);
+  return {
+    ...writer,
+    append(file, line) {
+      if (!destinations.has(file)) {
+        const suffix = extensions.get(path.basename(file));
+        const plain = suffix && fs.existsSync(file);
+        if (plain && fs.existsSync(file + suffix)) throw Error('Two copies of ' + file);
+        destinations.set(file, suffix && !plain ? file + suffix : file);
+      }
+      writer.append(destinations.get(file), line);
+    },
+  };
+}
+
 // Callers stringify at append time: records often contain live brush/path objects.
 // Bound the pending UTF-8 bytes across all files, and keep one append fd per file.
 export function createJSONLWriter({ maxBytes = 1024 * 1024 } = {}) {
@@ -102,13 +122,17 @@ export function createJSONLWriter({ maxBytes = 1024 * 1024 } = {}) {
     for (const [file, state] of files) {
       if (!state.parts.length) continue;
       state.fd ??= fs.openSync(file, 'a');
-      const data = Buffer.from(state.parts.join(''));
+      const raw = Buffer.from(state.parts.join(''));
+      // Independent checksummed frames keep prior flushes readable after an interruption.
+      const data = file.endsWith('.jsonl.zst') ? zstdCompressSync(raw, {
+        params: { [constants.ZSTD_c_compressionLevel]: 1, [constants.ZSTD_c_checksumFlag]: 1 },
+      }) : file.endsWith('.jsonl.gz') ? gzipSync(raw, { level: 2 }) : raw;
       while (state.offset < data.length) {
         const count = fs.writeSync(state.fd, data, state.offset, data.length - state.offset);
         if (!count) throw Error(`No progress writing ${file}`);
         state.offset += count;
       }
-      bytes -= data.length; state.parts.length = 0; state.offset = 0;
+      bytes -= raw.length; state.parts.length = 0; state.offset = 0;
     }
   };
   return {

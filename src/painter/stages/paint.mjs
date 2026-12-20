@@ -83,6 +83,7 @@ const { WASH_FLAT_SPLAY, JSONL, argv, OPTS_READ, opt, num, optTrack, NATIVE_PAIN
   AWARE_DIR, RESUME_DIR, RESUME_AT, shoot, WETFRAMES, PASSFRAMES, WET_STEPS, FILM_BY_PAINT, up, SEED, clock, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, brushMask, FILM_MASS, 
   FILM_FRAMES, used, TECHS, LAST, DRAWING, DRAW_LAST, SKY_WARM_RB, 
   PROVENANCE_TARGET_SHA, PREPF, fadePrep, mopLanes, setStage } = ctx;
+const deliveryPath = path.join(out, 'passage-delivery.jsonl');
 fs.writeFileSync(path.join(out, 'execution-settings.json'), JSON.stringify({
   integrator: NATIVE_PAINT_MODE, backend: GPU_INFO,
   playback: { requestedFrames: num('frames', 40), effectiveFilmFrames: FILM_FRAMES, video: num('video', 1) !== 0, framePolicy: FRAME_POLICY.all ? 'all' : 'checkpoints' },
@@ -873,7 +874,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   }
   if (PASS_DELIVERY_BEFORE && layer.shapes.length) {
     const passId = layer.shapes[0]?._valuePlan?.id ?? `pass-${L + 1}`;
-    const record = delivery => { if (delivery.cells.length) JSONL.append(path.join(out, 'passage-delivery.jsonl'), JSON.stringify({ ...delivery, cells: [...delivery.cells], deposits: delivery.deposits.map(a => Array.from(a)) }) + '\n'); };
+    const record = delivery => { if (delivery.cells.length) JSONL.append(deliveryPath, JSON.stringify({ ...delivery, cells: [...delivery.cells], deposits: delivery.deposits.map(a => Array.from(a)) }) + '\n'); };
     if (PASS_DELIVERY_BEFORE === 'gpu') ctx.sheet._gpu.deliveryCells(ctx.sheet, 'pass', PIGS.map((_, j) => j), d => record({ id: passId, ...d }));
     else { const passAfter = thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length); record(deliveryRecord(passId, PASS_DELIVERY_BEFORE, passAfter)); PASS_DELIVERY_BEFORE = passAfter.map(a => a.slice()); }
     ctx.sheet._gpu?.collect();

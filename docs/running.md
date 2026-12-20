@@ -38,6 +38,14 @@ node src/painter/paint-plate.mjs --image picture.jpg --width 540 --mode full \
 
 The folder gets `painting.png`, `ink.jpg` and `wash.jpg` layers, stage frames, and the target-guard record ([honesty](honesty.md)). `npm run doctor` checks Python, the SAM checkpoint and disk space.
 
+## Disk use
+
+New runs with `--marks 1` keep the complete stroke tape in `marks.json.gz`. The reader also opens older `marks.json` files. `gzip -dc marks.json.gz > tape.json` gives the original JSON. Keep both formats out of the same run folder.
+
+Commands use `value-commands.jsonl.gz`. Read them with `gzip -dc value-commands.jsonl.gz`. The per-cell pigment measurements use `passage-delivery.jsonl.zst`. Read them with `zstd -dc passage-delivery.jsonl.zst`. Each flush writes a complete compressed block. A resumed plain log stays plain.
+
+After a paint, the planner trims its cache from over 4 GiB to 3 GiB, oldest first. Below 24 GiB free it can evict more. Only hashed planner entries qualify. The default cache shares this budget across experiments in `work/cache`. An explicit cache directory gets its own budget. The stroke tape, commands, images, playback frames and plans stay in the run folder.
+
 ## Run the benchmark
 
 `npm run fetch-inputs` puts the benchmark's pictures in `data/`. Model sessions run on a Mac (macOS `sandbox-exec`). `prepare` and `paint` need a GPU, on this machine or a [cloud GPU](../harness/README.md#painting-on-a-cloud-vm).

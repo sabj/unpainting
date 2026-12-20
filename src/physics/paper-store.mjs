@@ -10,8 +10,9 @@ export function diskPaperStore(dir, code) {
   return {
     get(key) {
       const f = file(key);
-      if (!fs.existsSync(f)) return null;
-      const e = readEntry(f);
+      let e;
+      try { e = readEntry(f); }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
       if (e.reads?.[0]?.[1] !== key) throw new Error(`paper store: ${path.basename(f)} holds another paper`);
       return e.value;
     },
