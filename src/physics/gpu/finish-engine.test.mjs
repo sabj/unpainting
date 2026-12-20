@@ -191,7 +191,7 @@ test('resident delivery fold rounds signed f32 partials exactly as the ordered J
   } finally { p.op = 'init'; partials.destroy(); engine.destroy(); }
 });
 
-test('the changed-cell packet preserves exact deltas and cell order in sparse and full channel formats', async () => {
+test('the changed-cell packet preserves exact deltas and cell order in sparse, tiled, and full channel formats', async t => {
   const { FinishEngine } = await import('./finish-engine.mjs');
   const { instrumentDispatches } = await import('./dispatch-profile.mjs');
   const { device } = await getAuxGpuDevice('on');
@@ -204,15 +204,18 @@ test('the changed-cell packet preserves exact deltas and cell order in sparse an
     a[n*7+10] = -0;
     b[0] = 1; a[17] = .125;
     a[2*n+6] = b[2*n+6] = 10;
+    for (let i = 48; i < 64; i++) a[3*n+i] = i / 16;
     const upload = v => { const b = device.createBuffer({size:v.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST}); device.queue.writeBuffer(b,0,v); return b; };
     const now = upload(a), before = upload(b), op = `delivery-cells-test-${C}`;
     try {
       p.op = op;
       const got = await engine.changedCells({ gpu: { w, h, n } }, { now, before, C });
-      const expected = Uint32Array.of(0, 10, 17);
+      const expected = Uint32Array.of(0, 10, 17, ...Array.from({ length: 16 }, (_, k) => 48 + k));
       assert.deepEqual(got.cells, expected);
       for (let c = 0; c < C; c++) assert.deepEqual(got.deposits[c], Float32Array.from(expected, i => a[c*n+i] - b[c*n+i]), `exact delta plane ${c}`);
-      assert.deepEqual(p.readbacks[op], { n: 2, bytes: 16 + 4 * (C === 8 ? 8 : (C+1)*3) });
+      const sparseWords = 8, denseTileWords = 2 + C + 16;
+      assert.deepEqual(p.readbacks[op], { n: 2, bytes: 16 + 4 * (C === 8 ? sparseWords + denseTileWords : (C+1)*expected.length) });
+      t.diagnostic(`${C} channels: ${p.readbacks[op].bytes} bytes for ${expected.length} exact changed cells`);
     } finally { p.op = 'init'; now.destroy(); before.destroy(); }
   }
   engine.destroy();

@@ -147,6 +147,58 @@ fn C_(i: u32) -> f32 { return C[i]; }
     }
   }
 }
+// Consecutive changed cells share one tile index and channel-presence bitsets. For isolated
+// changes, keep the per-cell header when it is smaller. Both packet types copy the same f32 words.
+var<workgroup> tileMasks: array<u32, 32>;
+var<workgroup> tileOffset: array<u32, 32>;
+var<workgroup> tileAt: u32;
+var<workgroup> tileDense: u32;
+@compute @workgroup_size(32) fn changed_tile(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) wg: vec3u) {
+  let first = (wg.x + wg.y * 65535u) * 32u;
+  let i = first + lane;
+  var mask = 0u;
+  var activeCell = false;
+  if (i < u.n) {
+    for (var c = 0u; c < u.slot; c++) {
+      let a = A[c * u.n + i]; let b = C[c * u.n + i];
+      if (a != b) { activeCell = true; }
+      if (bitcast<u32>(a - b) != 0u) { mask |= 1u << c; }
+    }
+  }
+  tileMasks[lane] = select(0u, 0x80000000u | mask, activeCell);
+  workgroupBarrier();
+  if (lane == 0u) {
+    var changedBits = 0u;
+    for (var j = 0u; j < 32u; j++) { if (tileMasks[j] != 0u) { changedBits |= 1u << j; } }
+    let changedCount = countOneBits(changedBits);
+    if (changedCount > 0u) {
+      let dense = changedCount > u.slot + 2u;
+      var words = select(0u, u.slot + 2u, dense);
+      for (var j = 0u; j < 32u; j++) {
+        tileOffset[j] = words;
+        if (tileMasks[j] != 0u) { words += countOneBits(tileMasks[j] & 0x7fffffffu) + select(1u, 0u, dense); }
+      }
+      let at = atomicAdd(&BOX[0], words);
+      atomicAdd(&BOX[1], changedCount);
+      tileAt = at; tileDense = select(0u, 1u, dense);
+      if (dense) {
+        DST[at] = 0x80000000u | first; DST[at + 1u] = changedBits;
+        for (var c = 0u; c < u.slot; c++) {
+          var plane = 0u;
+          for (var j = 0u; j < 32u; j++) { plane |= ((tileMasks[j] >> c) & 1u) << j; }
+          DST[at + 2u + c] = plane;
+        }
+      }
+    }
+  }
+  workgroupBarrier();
+  if (!activeCell) { return; }
+  var at = tileAt + tileOffset[lane];
+  if (tileDense == 0u) { DST[at] = i | (mask << u.off); at++; }
+  for (var c = 0u; c < u.slot; c++) {
+    if ((mask & (1u << c)) != 0u) { DST[at] = bitcast<u32>(A[c * u.n + i] - C[c * u.n + i]); at++; }
+  }
+}
 // how much of the held lines (inkMoved, planner/drawing/ink-held.mjs) left their cells: for each of u.slot channels, each of
 // GROUPS workgroups sums the thickness before (C), now (A) and what each cell lost
 @compute @workgroup_size(256) fn held(@builtin(local_invocation_index) l: u32, @builtin(workgroup_id) wg: vec3<u32>) {
@@ -188,15 +240,15 @@ export class FinishEngine {
     const d = this.device = device, module = d.createShaderModule({ code: WGSL });
     this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
     const layout = d.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'delivery_fold', 'changed', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
+    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'delivery_fold', 'changed', 'changed_tile', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
     this.blank = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }); this.blankW = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE });
   }
-  pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW } = {}) {
+  pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW, workgroupSize = 256 } = {}) {
     const d = this.device, ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     d.queue.writeBuffer(ub, 0, new Uint32Array([...U, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)));
     const pass = enc.beginComputePass(); pass.setPipeline(this.p[name]);
     pass.setBindGroup(0, d.createBindGroup({ layout: this.layout, entries: [ub, a, b, c, dst, box].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
-    const groups = Math.ceil(n / 256); pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); pass.end();
+    const groups = Math.ceil(n / workgroupSize); pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); pass.end();
     d.queue.onSubmittedWorkDone().then(() => ub.destroy());
   }
   /** Boxes of planes [{ buffer, offset (floats) }] of a w x h sheet: [{ x0, x1, y0, y1 }], x1 < 0 when the plane is empty. */
@@ -330,6 +382,7 @@ export class FinishEngine {
   async changedCells(e, { now, before, C }) {
     const d = this.device, { w, h, n } = e.gpu;
     const indexBits = Math.max(1, 32 - Math.clz32(n - 1));
+    const tiled = C > 0 && indexBits + C <= 31;
     const packed = indexBits + C <= 32;
     const out = d.createBuffer({ size: Math.max(16, n * (C + 1) * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const count = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
@@ -337,12 +390,12 @@ export class FinishEngine {
     let data;
     try {
       const enc = d.createCommandEncoder(); enc.clearBuffer(count);
-      this.pass(enc, 'changed', [w, h, n, 0, C, packed ? indexBits : 0], n, { a: now, c: before, dst: out, box: count });
+      this.pass(enc, tiled ? 'changed_tile' : 'changed', [w, h, n, 0, C, packed ? indexBits : 0], n, { a: now, c: before, dst: out, box: count, workgroupSize: tiled ? 32 : 256 });
       enc.copyBufferToBuffer(count, 0, rb, 0, 16); d.queue.submit([enc.finish()]);
       await rb.mapAsync(GPUMapMode.READ);
       const [words, m] = new Uint32Array(rb.getMappedRange(), 0, 2); rb.unmap();
       if (!words) return { cells: new Uint32Array(0), deposits: Array.from({ length: C }, () => new Float32Array(0)) };
-      if (m > n || words < m || words > m * (C + 1)) throw new Error('invalid measured delivery cell count');
+      if (!m || m > n || words > m * (C + 1)) throw new Error('invalid measured delivery cell count');
       const bytes = words * 4;
       data = d.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const copy = d.createCommandEncoder(); copy.copyBufferToBuffer(out, 0, data, 0, bytes); d.queue.submit([copy.finish()]);
@@ -350,15 +403,25 @@ export class FinishEngine {
       const values = new Uint32Array(data.getMappedRange());
       const indices = new Uint32Array(m), headers = new Uint32Array(m), offsets = new Uint32Array(m);
       const indexMask = (2 ** indexBits - 1) >>> 0;
-      let at = 0;
-      for (let j = 0; j < m; j++) {
-        const head = values[at++];
-        const channels = packed ? head >>> indexBits : 0;
-        const index = packed ? head & indexMask : head;
-        indices[j] = index; headers[j] = channels; offsets[j] = at;
+      let at = 0, j = 0;
+      const add = (index, channels) => {
+        indices[j] = index; headers[j] = channels; offsets[j++] = at;
         for (let c = 0; c < C; c++) if (!packed || (channels & (1 << c))) at++;
+      };
+      while (at < words && j < m) {
+        const head = values[at++];
+        if (tiled && (head >>> 31)) {
+          const first = head & 0x7fffffff, changed = values[at++], planesAt = at; at += C;
+          for (let lane = 0; lane < 32; lane++) if (changed & (1 << lane)) {
+            let channels = 0;
+            for (let c = 0; c < C; c++) if (values[planesAt + c] & (1 << lane)) channels |= 1 << c;
+            add(first + lane, channels);
+          }
+        } else {
+          add(packed ? head & indexMask : head, packed ? head >>> indexBits : 0);
+        }
       }
-      if (at !== words) throw new Error('invalid measured delivery cell packet');
+      if (at !== words || j !== m) throw new Error('invalid measured delivery cell packet');
       const order = Uint32Array.from({ length: m }, (_, j) => j).sort((a, b) => indices[a] - indices[b]);
       const cells = order.map(j => indices[j]);
       const deposits = Array.from({ length: C }, () => new Uint32Array(m));
