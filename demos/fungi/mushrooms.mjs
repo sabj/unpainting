@@ -8,6 +8,7 @@
 // a real hand-drawn, hand-colored botanical plate. Failed plates remain failed;
 // an average, cherry-picked seed or functional test cannot satisfy that gate.
 import { coldPressField } from './cold-press-field.mjs';
+import { createNativeInkGpu } from './native-ink.mjs';
 import { DEFAULTS, createSheet, setClip, clipRuns } from '../lab/media/sheet.js';
 import { createBrush, dip, stroke } from '../lab/media/brush.js';
 import { layerRT } from '../lab/media/km.js';
@@ -7694,16 +7695,16 @@ export class Painter {
     this.handStrokes??=new WeakMap();let strokes=this.handStrokes.get(mark);
     if(!strokes){strokes=handInkStrokes(mark);this.handStrokes.set(mark,strokes);}
     const outlines=handStrokeOutlines(strokes,progress>=1?Infinity:pathLength(mark.points)*progress);if(!outlines.length)return;
-    const ribbon=new Path2D();for(const outline of outlines)ribbon.addPath(polygon(outline));
+    const ribbon=batches?.ribbons?null:new Path2D();if(ribbon)for(const outline of outlines)ribbon.addPath(polygon(outline));
     const box=bounds(outlines.flat()),footprint={x:box.x-1,y:box.y-1,w:box.w+2,h:box.h+2},alpha=Math.min(1,mark.opacity*(['cap-contour','stem-contour','ring'].includes(mark.role)?1.6:1.5));
     if(batches){
       const shapeId=shape=>{if(!shape)return 0;let id=this.inkShapeIds.get(shape);if(!id){id=++this.inkShapeCount;this.inkShapeIds.set(shape,id);}return id;};
       const opacity=mark.nativeSelected?alpha:Math.round(alpha*24)/24,key=[shapeId(mark.clip),shapeId(mark.clipRegions),...(mark.exclude??[]).map(shapeId),opacity].join(':');
-      let batch=batches.get(key);if(!batch){batch={path:new Path2D(),clip:mark.clip,clipRegions:mark.clipRegions,exclude:mark.exclude,opacity,footprint};batches.set(key,batch);}
+      let batch=batches.get(key);if(!batch){batch={...(ribbon?{path:new Path2D()}:{outlines:[]}),clip:mark.clip,clipRegions:mark.clipRegions,exclude:mark.exclude,opacity,footprint};batches.set(key,batch);}
       // Occlusion only matters where this batch deposits ink. Retain a one
       // unit antialias fringe; remote coral branches need no canvas clips.
       else {const b=batch.footprint,x=Math.min(b.x,footprint.x),y=Math.min(b.y,footprint.y);batch.footprint={x,y,w:Math.max(b.x+b.w,footprint.x+footprint.w)-x,h:Math.max(b.y+b.h,footprint.y+footprint.h)-y};}
-      batch.path.addPath(ribbon);return;
+      if(ribbon)batch.path.addPath(ribbon);else batch.outlines.push(...outlines);return;
     }
     c.save();if(mark.clip)c.clip(this.path(mark.clip));if(mark.clipRegions)c.clip(this.regionPath(mark.clipRegions));
     this.outside(c,mark.exclude,footprint);
@@ -8983,17 +8984,6 @@ export function nativeInkOrder(marks){
   return [...groups.values()].flat();
 }
 
-// Ink is accumulated in a transparent CPU canvas with cheap solid fills. Apply
-// the registered paper contact once to the composed prefix, then put paper below.
-// This keeps each real ink prefix sharp without repeating textured clip fills.
-function finishNativeInk(context,painter,quality='low'){
-  // Paper rasters are 1200 × 1000 (one per plate unit). Settled plates use the cubic
-  // resampler; streaming frames use bilinear, which costs far less per frame.
-  context.imageSmoothingEnabled=true;context.imageSmoothingQuality=quality;
-  context.globalAlpha=1;context.globalCompositeOperation='destination-in';context.drawImage(painter.inkPaper,0,0,1200,1000);
-  context.globalCompositeOperation='destination-over';context.drawImage(painter.paper,0,0,1200,1000);context.globalCompositeOperation='source-over';
-}
-function drawNativeInkBatches(context,painter,batches){for(const batch of batches.values()){context.save();if(batch.clip)context.clip(painter.path(batch.clip));if(batch.clipRegions)context.clip(painter.regionPath(batch.clipRegions));painter.outside(context,batch.exclude,batch.footprint);context.globalAlpha=batch.opacity;context.fillStyle=painter.inkPattern;context.fill(batch.path);context.restore();}}
 // Period plate caption: the name set in italic under the figures, closed with
 // a full stop as on engraved plates. The procedural disclosure stays on the
 // sheet, set small in the bottom margin, clear of the drawing.
@@ -9179,16 +9169,19 @@ let nativeDetailState=null;
 // edges and paper settling as the base plate.
 export async function renderNativeDetail(state,{x=0,y=0,w=1200,h=1000,width,height}){
   const {painter,inkMarks,study,genome,gpu}=state,started=performance.now(),region={x,y,w,h};
-  const canvas=newCanvas(width,height),c=canvas.getContext('2d',{willReadFrequently:true}),sx=width/w,sy=height/h;
-  c.setTransform(sx,0,0,sy,-x*sx,-y*sy);painter.ctx=c;
-  for(let index=0;index<inkMarks.length;index+=16){const batches=new Map();for(let i=index;i<Math.min(inkMarks.length,index+16);i++)painter.inkStroke(inkMarks[i],1,batches);drawNativeInkBatches(c,painter,batches);}
-  finishNativeInk(c,painter,'high');
-  const ink=c.getImageData(0,0,width,height),coverage=state.coverageWashes?nativeCoverageMask(state.coverageWashes,region,width,height):null,regions=state.coverageWashes?nativeRegionIds(planNativePassages({washes:state.coverageWashes}).flatMap(p=>p.marks),region,width,height):null;
-  const plate=plateCompositor(gpu.device,await fungiShared(gpu.device),{fields:gpu.fields,sw:gpu.sw,sh:gpu.sh,ink:ink.data,W:width,H:height,coverage,regions,region});
-  try{const enc=gpu.device.createCommandEncoder();plate.encode(enc);gpu.device.queue.submit([enc.finish()]);c.setTransform(1,0,0,1,0,0);c.putImageData(new ImageData(await plate.read(),width,height),0,0);c.setTransform(sx,0,0,sy,-x*sx,-y*sy);}
-  finally{plate.close();}
-  drawNativeLabels(c,study,genome);
-  return {canvas,ms:performance.now()-started};
+  const canvas=newCanvas(width,height),c=canvas.getContext('2d'),sx=width/w,sy=height/h;
+  const labels=newCanvas(width,height),lc=labels.getContext('2d');lc.setTransform(sx,0,0,sy,-x*sx,-y*sy);drawNativeLabels(lc,study,genome);
+  const ink=await createNativeInkGpu(gpu.device,{width,height,paper:painter.paper,contact:painter.inkPaper,region,present:false});
+  let plate;
+  try{
+    const batches=[];for(let i=0;i<inkMarks.length;i+=16)batches.push(...nativeRibbonBatches(painter,inkMarks,i,Math.min(inkMarks.length,i+16)));
+    ink.commit(batches);ink.finish();
+    const coverage=state.coverageWashes?nativeCoverageMask(state.coverageWashes,region,width,height):null,regions=state.coverageWashes?nativeRegionIds(planNativePassages({washes:state.coverageWashes}).flatMap(p=>p.marks),region,width,height):null;
+    plate=plateCompositor(gpu.device,await fungiShared(gpu.device),{fields:gpu.fields,sw:gpu.sw,sh:gpu.sh,ink,W:width,H:height,coverage,regions,region,labels:lc.getImageData(0,0,width,height).data});
+    const enc=gpu.device.createCommandEncoder();plate.encode(enc);gpu.device.queue.submit([enc.finish()]);
+    c.putImageData(new ImageData(await plate.read(),width,height),0,0);
+    return {canvas,ms:performance.now()-started};
+  }finally{plate?.close();await ink.close();}
 }
 
 export function nativePlateStudy({genome,scene,morph,fieldPlate=false,composition=null}){
@@ -9299,112 +9292,112 @@ export function serializePaintLabPlan(payload,options={}){
   return text;
 }
 
+// Group the original ribbon polygons exactly as Painter.inkStroke groups its canvas paths.
+function nativeRibbonBatches(painter,marks,first,end,progress=()=>1){
+  painter.inkShapeIds??=new WeakMap();painter.inkShapeCount??=0;
+  const batches=new Map();batches.ribbons=true;
+  for(let i=first;i<end;i++){const f=progress(i);if(f>0)painter.inkStroke(marks[i],f,batches);}
+  return Array.from(batches.values());
+}
+
 async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   const {genome,scene,morph,revision,fieldPlate=false,composition=null}=payload,started=performance.now();
   const device=await nativeGpuDevice(payload.physicsSearch??globalThis.location?.search??'');
   const unavailable=()=>emit({revision,nativeUnavailable:true,error:'Live painting needs WebGPU.'});
   if(!device){unavailable();return {complete:false,backend:'none'};}
-  // Raster at the display's device-pixel scale; plate geometry stays 1200 × 1000.
-  const scale=clamp(Number(payload.outputScale)||1,PLATE_RESOLUTION.minScale,PLATE_RESOLUTION.maxBaseScale),W=Math.round(1200*scale),H=Math.round(1000*scale);nativeDetailState?.gpu?.fields.destroy();nativeDetailState=null;
-  const study=nativePlateStudy(payload);
-  const renderTimings={planMs:performance.now()-started,inkMs:0,opticsMs:0,previewSampleMs:0,previewKmMs:0,finalOpticsMs:0,composeMs:0,encodeMs:0,frameWaitMs:0,transferMs:0,frames:0,fullFrames:0,fullFrameMs:0,fullFrameMaxMs:0};
-  let inkPaper=null;
-  if(payload.inkPaperRaster){const raster=payload.inkPaperRaster;inkPaper=newCanvas(raster.width,raster.height);inkPaper.getContext('2d').putImageData(raster,0,0);}
-  const canvas=newCanvas(W,H);canvas.getContext('2d',{willReadFrequently:true});const painter=new Painter(canvas,{paper:inkPaper}),c=painter.ctx;
-  // No raster from the page: this Worker built the default sheet, and the
-  // page takes an identical copy rather than building its own.
-  if(!inkPaper&&payload.sendPaper&&typeof createImageBitmap==='function'){const bitmap=await createImageBitmap(painter.paper);emit({kind:'paper-ready',revision,paperBitmap:bitmap},[bitmap]);}
-  // Stream sharp ink at output resolution; only the wet pigment optics remain
-  // downsampled. The existing two-bitmap acknowledgement budget is unchanged.
-  const preview=newCanvas(W,H),pc=preview.getContext('2d'),committed=newCanvas(W,H),ic=committed.getContext('2d',{willReadFrequently:true});
-  for(const context of [c,pc,ic])context.setTransform(scale,0,0,scale,0,0);
-  let frameIndex=0,lastFrame=-Infinity,paintCanvas,paintContext,paintSmooth,paintSmoothContext,white,rgba;const previewCache={};
-  const awaitFrame=async()=>{const t=performance.now();await waitForFrame();renderTimings.frameWaitMs+=performance.now()-t;};
-  let lastRecorded=-Infinity;
-  const send=async(stage,progress,complete,metrics={})=>{
-    await awaitFrame();let blob=null,frameBlob=null;renderTimings.frames++;
-    // A prepared plate records its painting sequence (ink, washes, glazes) so
-    // the page can replay it at natural pace when the plate is chosen.
-    if(payload.recordFrames&&!complete&&performance.now()-lastRecorded>=PREPARED_PLATE.recordEveryMs){lastRecorded=performance.now();frameBlob=await preview.convertToBlob({type:'image/webp',quality:PREPARED_PLATE.frameQuality});}
-    if(complete){const t=performance.now();blob=await canvas.convertToBlob({type:'image/png'});renderTimings.encodeMs+=performance.now()-t;}
-    const transferAt=performance.now(),bitmap=(complete?canvas:preview).transferToImageBitmap();renderTimings.transferMs+=performance.now()-transferAt;
-    emit({revision,native:true,index:frameIndex++,stage,progress,complete,blob,frameBlob,elapsed:performance.now()-started,bitmap,metrics:{...metrics,renderTimings:{...renderTimings},totalMs:performance.now()-started,fictionalConstruction:!!genome.correspondence}},[bitmap]);
-  };
-  painter.ctx=ic;painter.inkShapeIds=new WeakMap();painter.inkShapeCount=0;
-  const inkMarks=handChainMarks(nativePlateInk(study));
-  // The washes' plan and sheet are known before the ink.
-  const grounded=nativePlateWashes(study),washPassages=planNativePassages(grounded);
+  const scale=clamp(Number(payload.outputScale)||1,PLATE_RESOLUTION.minScale,PLATE_RESOLUTION.maxBaseScale),W=Math.round(1200*scale),H=Math.round(1000*scale);
+  nativeDetailState?.gpu?.fields.destroy();nativeDetailState=null;
+  const study=nativePlateStudy(payload),inkMarks=handChainMarks(nativePlateInk(study)),grounded=nativePlateWashes(study),washPassages=planNativePassages(grounded);
+  const renderTimings={planMs:performance.now()-started,inkMs:0,composeMs:0,encodeMs:0,frameWaitMs:0,frames:0,fullFrames:0,fullFrameMs:0,fullFrameMaxMs:0};
+  let paper=null;
+  if(payload.inkPaperRaster){const raster=payload.inkPaperRaster;paper=newCanvas(raster.width,raster.height);paper.getContext('2d').putImageData(raster,0,0);}
+  const painter=new Painter(newCanvas(1,1),{paper});
+  if(!paper&&payload.sendPaper&&typeof createImageBitmap==='function'){const bitmap=await createImageBitmap(painter.paper);emit({kind:'paper-ready',revision,paperBitmap:bitmap},[bitmap]);}
+  // Paper and lettering are static textures; no ink is drawn to either canvas.
+  const labels=newCanvas(W,H),lc=labels.getContext('2d');lc.setTransform(scale,0,0,scale,0,0);drawNativeLabels(lc,study,genome);
   const sheetWidth=nativeSheetWidth(NATIVE_PAINT_LIMITS.width,nativePalette(washPassages)),sheetHeight=Math.round(sheetWidth/1.2);
   const template=payload.paperTemplate,templateFits=template?.materialVersion===NATIVE_PAPER_VERSION&&template.w===sheetWidth&&template.h===sheetHeight;
-  // The plate's sheet goes on the GPU while the ink is drawn: device, paper
-  // (unless the page holds a copy) and the engine's shaders.
   const opening=openNativeSheet(device,washPassages,{paperTemplate:templateFits?template:null,onPaper:paper=>emit({revision,nativeMaterial:true,paper})}).catch(error=>{console.warn('No GPU sheet:',error);return null;});
-  const weights=inkMarks.map(m=>Math.max(6,pathLength(m.points))),total=weights.reduce((a,b)=>a+b,0),inkStarted=performance.now();let index=0,done=0;
-  // Paint playback: an artist's pace, the tool's state with every frame.
-  const playback=!!payload.playback,pacing=playback?nativePlaybackPacing({inkLength:total,washMm:nativeWashTravel(washPassages)*PLAYBACK.plateMm/1200}):null;
-  const settle=settlePacing({turned:!playback&&!!payload.turned}),inkMs=playback?pacing.inkMs:settle.inkMs;let cursorNow=null;
-  const drawBatches=(context,batches)=>drawNativeInkBatches(context,painter,batches);
-  // Fixed groups make overlapping alpha exactly independent of frame cadence.
-  // Completed groups are rasterized once; only the current group is transient.
-  while(index<inkMarks.length){
-    const frameAt=performance.now(),budget=total*Math.min(1,playback&&nativePlaybackSkip.on?1:(frameAt-inkStarted)/inkMs);
-    while(index<inkMarks.length){
-      const end=Math.min(inkMarks.length,index+16),weight=weights.slice(index,end).reduce((a,b)=>a+b,0);if(budget<total&&done+weight>budget+1e-7)break;
-      const batches=new Map();for(let i=index;i<end;i++)painter.inkStroke(inkMarks[i],1,batches);drawBatches(ic,batches);done+=weight;index=end;if(performance.now()-frameAt>8)break;
-    }
-    pc.globalCompositeOperation='source-over';pc.globalAlpha=1;pc.clearRect(0,0,1200,1000);pc.drawImage(committed,0,0,1200,1000);
-    if(index<inkMarks.length){
-      painter.ctx=pc;pc.save();const batches=new Map();let available=Math.max(0,budget-done);
-      for(let i=index;i<Math.min(inkMarks.length,index+16)&&available>0;i++){const f=clamp(available/weights[i]);painter.inkStroke(inkMarks[i],f,batches);available-=weights[i];if(playback&&f<1)cursorNow=nativeInkCursor(inkMarks[i],f);}
-      drawBatches(pc,batches);pc.restore();painter.ctx=ic;
-    }
-    finishNativeInk(pc,painter);drawNativeLabels(pc,study,genome);renderTimings.inkMs+=performance.now()-frameAt;
-    if(playback&&index>=inkMarks.length)cursorNow=null;
-    await send('Ink',.22*Math.min(1,budget/Math.max(1,total)),false,playback?{cursor:nativePlaybackSkip.on?null:cursorNow}:{});
-    await new Promise(r=>setTimeout(r,Math.max(0,PLAYBACK.frameMs-(performance.now()-frameAt))));
-  }
-  c.clearRect(0,0,1200,1000);c.drawImage(committed,0,0,1200,1000);finishNativeInk(c,painter,'high');const ink=c.getImageData(0,0,W,H);painter.ctx=c;
-  const pixelHash=data=>{let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data[i],16777619);return(h>>>0).toString(16).padStart(8,'0');};
-  const inkHash=pixelHash(ink.data);
-  // Coverage and region ids depend only on the plan: built once for every frame.
-  const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(washPassages.flatMap(p=>p.marks),undefined,W,H);
-  const native=await opening;
-  if(!native){unavailable();return {complete:false,backend:'none',totalMs:performance.now()-started};}
-  const gpuComposer=await createNativeGpuComposer({live:native.live,ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome});
-  let lastRecordedWash=-Infinity,lastShown=-Infinity;
-  const emitFrame=async(bitmap,frameBlob,stage,progress,metrics)=>{
-    await awaitFrame();renderTimings.frames++;
-    emit({revision,native:true,index:frameIndex++,stage,progress,complete:false,blob:null,frameBlob,elapsed:performance.now()-started,bitmap,metrics:{...metrics,renderTimings:{...renderTimings},totalMs:performance.now()-started,fictionalConstruction:!!genome.correspondence}},[bitmap]);
+  let ink,gpuComposer,frameIndex=0,lastRecorded=-Infinity,cursorNow=null;
+  let recordCanvas=null,recordCtx=null;
+  const awaitFrame=async()=>{const t=performance.now();await waitForFrame();renderTimings.frameWaitMs+=performance.now()-t;};
+  const recordFrame=async bitmap=>{
+    if(!recordCanvas){recordCanvas=newCanvas(W,H);recordCtx=recordCanvas.getContext('2d');}
+    recordCtx.drawImage(bitmap,0,0);return recordCanvas.convertToBlob({type:'image/webp',quality:PREPARED_PLATE.frameQuality});
   };
-  const frameMetrics=metrics=>({...metrics,inkHash,inkMarksPlanned:study.ink.length,inkMarksRendered:inkMarks.length,outputScale:scale,outputWidth:W,outputHeight:H,...(playback?{cursor:nativePlaybackSkip.on?null:cursorNow}:{})});
-  const onBrush=playback?({brush,segment,lifted,palette,sheet})=>{
-    const a=segment[0],b=segment.at(-1),l=Math.hypot(b.x-a.x,b.y-a.y)||1;
-    cursorNow=lifted?null:nativeBrushCursor(brush,b,{x:(b.x-a.x)/l,y:(b.y-a.y)/l},{sheetW:sheet.w,palette});
-  }:null;
-  let result;try{result=await paintNativePassages(grounded,native,{seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?PLAYBACK.frameMs:NATIVE_COMPOSED_FRAME_MS,onCheckpoint:async({live,stage,progress,complete,force,metrics})=>{
-    // After a turn the line drawing is already up: show each passage as it
-    // dries, not the strokes in between, so the plate is finished sooner.
-    if(settle.passageFramesOnly&&!complete&&!force)return;
-    if(playback&&nativePlaybackSkip.on&&!complete&&!force&&performance.now()-lastShown<PLAYBACK.refreshMs)return;
-    lastShown=performance.now();
-    await live.pending;
-    if(complete){
-      // The settled plate: its pixels come down once, for the PNG; its optics
-      // stay on the GPU for the zoomed detail views.
-      const t=performance.now(),pixels=await gpuComposer.readPixels();
-      c.putImageData(pixels,0,0);renderTimings.composeMs+=performance.now()-t;
-      nativeDetailState={painter,inkMarks,gpu:gpuComposer.keep(),study,genome,revision,scale,coverageWashes:grounded.washes};
+  const emitFrame=(bitmap,stage,progress,metrics,{blob=null,frameBlob=null,complete=false}={})=>{
+    renderTimings.frames++;
+    emit({revision,native:true,index:frameIndex++,stage,progress,complete,blob,frameBlob,elapsed:performance.now()-started,bitmap,metrics:{...metrics,renderTimings:{...renderTimings},totalMs:performance.now()-started,fictionalConstruction:!!genome.correspondence}},[bitmap]);
+  };
+  try{
+    ink=await createNativeInkGpu(device,{width:W,height:H,paper:painter.paper,contact:painter.inkPaper,labels});
+    const weights=inkMarks.map(m=>Math.max(6,pathLength(m.points))),total=weights.reduce((a,b)=>a+b,0),inkStarted=performance.now();
+    const playback=!!payload.playback,pacing=playback?nativePlaybackPacing({inkLength:total,washMm:nativeWashTravel(washPassages)*PLAYBACK.plateMm/1200}):null;
+    const settle=settlePacing({turned:!playback&&!!payload.turned}),inkMs=playback?pacing.inkMs:settle.inkMs;
+    let index=0,done=0;
+    // Commit only complete sixteen-mark groups. Partial prefixes are composed on a GPU copy so later frames never double ink.
+    while(index<inkMarks.length){
+      const frameAt=performance.now(),budget=total*Math.min(1,playback&&nativePlaybackSkip.on?1:(frameAt-inkStarted)/inkMs);
+      const committed=[];
+      while(index<inkMarks.length){
+        const end=Math.min(inkMarks.length,index+16),weight=weights.slice(index,end).reduce((a,b)=>a+b,0);
+        if(budget<total&&done+weight>budget+1e-7)break;
+        committed.push(...nativeRibbonBatches(painter,inkMarks,index,end));done+=weight;index=end;
+        if(performance.now()-frameAt>8)break;
+      }
+      ink.commit(committed);
+      let available=Math.max(0,budget-done);
+      const partial=nativeRibbonBatches(painter,inkMarks,index,Math.min(inkMarks.length,index+16),i=>{
+        if(available<=0)return 0;
+        const f=clamp(available/weights[i]);available-=weights[i];if(playback&&f<1)cursorNow=nativeInkCursor(inkMarks[i],f);return f;
+      });
+      if(playback&&index>=inkMarks.length)cursorNow=null;
+      renderTimings.inkMs+=performance.now()-frameAt;
       await awaitFrame();
-      await send(stage,progress,true,{...frameMetrics(metrics),finalPixelHash:pixelHash(pixels.data)});
-      return;
+      const uploadAt=performance.now(),bitmap=ink.frame(partial);
+      renderTimings.inkMs+=performance.now()-uploadAt;
+      const record=payload.recordFrames&&performance.now()-lastRecorded>=PREPARED_PLATE.recordEveryMs;
+      if(record)lastRecorded=performance.now();
+      const frameBlob=record?await recordFrame(bitmap):null;
+      emitFrame(bitmap,'Ink',.22*Math.min(1,budget/Math.max(1,total)),{backend:'gpu',inkBackend:'gpu',...(playback?{cursor:nativePlaybackSkip.on?null:cursorNow}:{})},{frameBlob});
+      await new Promise(r=>setTimeout(r,Math.max(0,PLAYBACK.frameMs-(performance.now()-frameAt))));
     }
-    const record=!!payload.recordFrames&&performance.now()-lastRecordedWash>=PREPARED_PLATE.recordEveryMs;if(record)lastRecordedWash=performance.now();
-    const {bitmap,frameBlob,ms}=await gpuComposer.frame(record);
-    renderTimings.fullFrames++;renderTimings.fullFrameMs+=ms;renderTimings.fullFrameMaxMs=Math.max(renderTimings.fullFrameMaxMs,ms);
-    await emitFrame(bitmap,frameBlob,stage,progress,frameMetrics(metrics));
-  }});
-  }finally{gpuComposer.close();native.live.destroy();}
-  return {...result,totalMs:performance.now()-started};
+    ink.finish();
+    const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(washPassages.flatMap(p=>p.marks),undefined,W,H);
+    const native=await opening;
+    if(!native){unavailable();return {complete:false,backend:'none',totalMs:performance.now()-started};}
+    gpuComposer=await createNativeGpuComposer({live:native.live,ink,W,H,coverage:frameCoverage,regions:frameRegions,labels});
+    let lastShown=-Infinity;
+    const pixelHash=data=>{let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data[i],16777619);return(h>>>0).toString(16).padStart(8,'0');};
+    const frameMetrics=metrics=>({...metrics,inkBackend:'gpu',inkMarksPlanned:study.ink.length,inkMarksRendered:inkMarks.length,outputScale:scale,outputWidth:W,outputHeight:H,...(playback?{cursor:nativePlaybackSkip.on?null:cursorNow}:{})});
+    const onBrush=playback?({brush,segment,lifted,palette,sheet})=>{
+      const a=segment[0],b=segment.at(-1),l=Math.hypot(b.x-a.x,b.y-a.y)||1;
+      cursorNow=lifted?null:nativeBrushCursor(brush,b,{x:(b.x-a.x)/l,y:(b.y-a.y)/l},{sheetW:sheet.w,palette});
+    }:null;
+    const result=await paintNativePassages(grounded,native,{seed:nativePlateSeed(genome,scene),maskFor:nativeMaskRasterizer(),onBrush,depositDurationMs:playback?0:settle.depositMs,travelMs:playback?pacing.washMs:0,skipPacing:()=>nativePlaybackSkip.on,checkpointIntervalMs:playback?PLAYBACK.frameMs:NATIVE_COMPOSED_FRAME_MS,onCheckpoint:async({live,stage,progress,complete,force,metrics})=>{
+      if(settle.passageFramesOnly&&!complete&&!force)return;
+      if(playback&&nativePlaybackSkip.on&&!complete&&!force&&performance.now()-lastShown<PLAYBACK.refreshMs)return;
+      lastShown=performance.now();await live.pending;
+      await awaitFrame();
+      if(complete){
+        // The settled RGBA frame comes down for PNG encoding. Ink and intermediate optics never do.
+        const t=performance.now(),pixels=await gpuComposer.readPixels();renderTimings.composeMs+=performance.now()-t;
+        const final=newCanvas(W,H);final.getContext('2d').putImageData(pixels,0,0);
+        const encodeAt=performance.now(),blob=await final.convertToBlob({type:'image/png'});renderTimings.encodeMs+=performance.now()-encodeAt;
+        nativeDetailState={painter,inkMarks,gpu:gpuComposer.keep(),study,genome,revision,scale,coverageWashes:grounded.washes};
+        emitFrame(final.transferToImageBitmap(),stage,progress,{...frameMetrics(metrics),finalPixelHash:pixelHash(pixels.data)},{blob,complete:true});
+        return;
+      }
+      const record=!!payload.recordFrames&&performance.now()-lastRecorded>=PREPARED_PLATE.recordEveryMs;if(record)lastRecorded=performance.now();
+      const {bitmap,frameBlob,ms}=await gpuComposer.frame(record);
+      renderTimings.fullFrames++;renderTimings.fullFrameMs+=ms;renderTimings.fullFrameMaxMs=Math.max(renderTimings.fullFrameMaxMs,ms);
+      emitFrame(bitmap,stage,progress,frameMetrics(metrics),{frameBlob});
+    }});
+    return {...result,totalMs:performance.now()-started};
+  }finally{
+    const native=await opening;
+    try{await device.queue.onSubmittedWorkDone();}finally{gpuComposer?.close();native?.live.destroy();await ink?.close();}
+  }
 }
 
 // WebGPU frame composer for Spore Studies: mirrors composeNativePixels (clamped
@@ -9416,7 +9409,7 @@ struct U {
   sw: u32, sh: u32, reach: i32, pitch: u32,
   n3: u32, n6: u32, hasCov: u32, hasReg: u32,
   kx: f32, ky: f32, invPlateW: f32, invPlateH: f32,
-  rw: f32, rh: f32, hasSettle: u32, pad0: u32,
+  rw: f32, rh: f32, hasSettle: u32, inkPitch: u32,
   rx: f32, ry: f32, pad1: u32, pad2: u32,
 }
 @group(0) @binding(0) var<uniform> u: U;
@@ -9497,7 +9490,7 @@ fn compose(@builtin(global_invocation_id) gid: vec3<u32>) {
     settle = (a + (b - a) * sfx) * (1.0 - sfy) + (d + (e - d) * sfx) * sfy;
   }
 
-  let inkWord = INK[idx];
+  let inkWord = INK[y * u.inkPitch + x];
   let baseRGB = vec3<f32>(f32(inkWord & 255u), f32((inkWord >> 8u) & 255u), f32((inkWord >> 16u) & 255u));
   var outRGB = baseRGB;
   var resolved = false;
@@ -9639,9 +9632,9 @@ export async function fungiShared(device){
 // pixels land in `out` (rows of `pitchBytes`).
 export function plateCompositor(device,shared,{fields,sw,sh,ink,W,H,coverage,regions,labels=null,region={x:0,y:0,w:PLATE_RESOLUTION.width,h:PLATE_RESOLUTION.height}}){
   const n=sw*sh,pitchBytes=Math.ceil(W*4/256)*256,mk=(bytes,usage=GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)=>device.createBuffer({size:Math.max(16,bytes),usage});
-  const inkBuf=mk(W*H*4),lblBuf=mk(W*H*4),covLen=Math.ceil(W*H/4)*4,covBuf=mk(covLen),regBuf=mk(W*H*4),cellIdsBuf=mk(n*4);
+  const ownedInk=!ink?.out,inkBuf=ownedInk?mk(W*H*4):ink.out,lblBuf=mk(W*H*4),covLen=Math.ceil(W*H/4)*4,covBuf=mk(covLen),regBuf=mk(W*H*4),cellIdsBuf=mk(n*4);
   const out=mk(pitchBytes*H,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),ubo=mk(96,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST);
-  device.queue.writeBuffer(inkBuf,0,ink);
+  if(ownedInk)device.queue.writeBuffer(inkBuf,0,ink);
   if(labels)device.queue.writeBuffer(lblBuf,0,labels);
   if(coverage){const pad=new Uint8Array(covLen);pad.set(coverage);device.queue.writeBuffer(covBuf,0,pad);}
   if(regions)device.queue.writeBuffer(regBuf,0,regions);
@@ -9657,7 +9650,7 @@ export function plateCompositor(device,shared,{fields,sw,sh,ink,W,H,coverage,reg
   I32[6]=Math.max(1,Math.round(3*W/region.w));U32[7]=pitchBytes/4;
   U32[8]=n*3;U32[9]=n*6;U32[10]=coverage?1:0;U32[11]=regions?1:0;
   F32[12]=kx;F32[13]=ky;F32[14]=1/PLATE_RESOLUTION.width;F32[15]=1/PLATE_RESOLUTION.height;
-  F32[16]=region.w;F32[17]=region.h;U32[18]=1;U32[19]=0;F32[20]=region.x;F32[21]=region.y;
+  F32[16]=region.w;F32[17]=region.h;U32[18]=1;U32[19]=ownedInk?W:ink.pitchBytes/4;F32[20]=region.x;F32[21]=region.y;
   device.queue.writeBuffer(ubo,0,uBuf);
   const group=device.createBindGroup({layout:shared.pipeline.getBindGroupLayout(0),entries:[ubo,inkBuf,lblBuf,covBuf,regBuf,cellIdsBuf,shared.settleBuf,fields,out].map((buffer,binding)=>({binding,resource:{buffer}}))});
   return {out,pitchBytes,
@@ -9670,7 +9663,7 @@ export function plateCompositor(device,shared,{fields,sw,sh,ink,W,H,coverage,reg
       for(let y=0;y<H;y++)px.set(src.subarray(y*pitchBytes,y*pitchBytes+W*4),y*W*4);
       rb.destroy();return px;
     },
-    close(){for(const b of [inkBuf,lblBuf,covBuf,regBuf,cellIdsBuf,out,ubo])b.destroy();}};
+    close(){if(ownedInk)inkBuf.destroy();for(const b of [lblBuf,covBuf,regBuf,cellIdsBuf,out,ubo])b.destroy();}};
 }
 // The paint's optics on the GPU for the live sheet as it is: compose-gpu
 // optics (R, B, T of the layers and the wet paint), smoothed by recon into
@@ -9689,15 +9682,12 @@ export function nativeOpticsGpu(live,shared){
 // optics, laid over the ink at output size, into a WebGPU canvas sent as an
 // ImageBitmap. The optics outlive the sheet (keep()): the zoomed detail views
 // are composed from them.
-async function createNativeGpuComposer({live,ink,W,H,scale,coverage,regions,study,genome}){
+async function createNativeGpuComposer({live,ink,W,H,coverage,regions,labels}){
   const device=live.device,sw=live.sheet.w,sh=live.sheet.h,shared=await fungiShared(device);
   const oc=new OffscreenCanvas(W,H),ctx=oc.getContext('webgpu');
   ctx.configure({device,format:'rgba8unorm',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT,alphaMode:'opaque'});
-  // Render static plate lettering once onto a transparent layer.
-  const lblCanvas=newCanvas(W,H),lc=lblCanvas.getContext('2d',{willReadFrequently:true});
-  lc.setTransform(scale,0,0,scale,0,0);drawNativeLabels(lc,study,genome);
   const optics=nativeOpticsGpu(live,shared),fields=optics.fields;
-  const plate=plateCompositor(device,shared,{fields,sw,sh,ink:ink.data,W,H,coverage,regions,labels:lc.getImageData(0,0,W,H).data});
+  const plate=plateCompositor(device,shared,{fields,sw,sh,ink,W,H,coverage,regions,labels:labels.getContext('2d').getImageData(0,0,W,H).data});
   // the sheet now, composed into the plate's pixels (and the canvas, with `canvas`)
   const encode=canvas=>{
     const enc=device.createCommandEncoder();optics.encode(enc);plate.encode(enc);
@@ -10954,7 +10944,7 @@ async function mount() {
         const uiNow=performance.now(),updateUI=message.complete||uiNow-lastNativeUI>=100;
         if(updateUI){lastNativeUI=uiNow;
         canvas.dataset.nativeBackend=message.metrics.backend??'cpu';canvas.dataset.nativeSteps=String(message.metrics.steps??0);canvas.dataset.nativeLayers=String(message.metrics.fixedLayers??0);canvas.dataset.nativeWater=String(message.metrics.water??0);
-        canvas.dataset.nativePaperReused=String(message.metrics.paperReused??false);canvas.dataset.nativeCells=String(message.metrics.nativeCells??0);canvas.dataset.nativeRenderMs=String(message.metrics.totalMs);canvas.dataset.nativeSnapMaxDiff=String(message.metrics.snapMaxDiff??'');canvas.dataset.nativeSnapOver1=String(message.metrics.snapOver1??'');canvas.dataset.nativeSnapBox=JSON.stringify(message.metrics.snapBox??null);canvas.dataset.nativeSnapSamples=JSON.stringify(message.metrics.snapSamples??null);canvas.dataset.nativeTimings=JSON.stringify({engine:message.metrics.timings,render:message.metrics.renderTimings});canvas.dataset.nativeCheckpoints=String(result.streamedFrames);canvas.dataset.nativePreviewOptics=message.metrics.previewOptics??'custom ink';canvas.dataset.nativeStrokeSegments=String(message.metrics.strokeSegments??0);canvas.dataset.nativeClearWaterStrokes=String(message.metrics.clearWaterStrokes??0);canvas.dataset.nativeCacheBytes=String(result.bytes);canvas.dataset.nativeInk='custom variable-pressure ink';if(message.metrics.inkHash)canvas.dataset.nativeInkHash=message.metrics.inkHash;if(message.metrics.inkMarksRendered)canvas.dataset.nativeInkMarks=String(message.metrics.inkMarksRendered);if(message.metrics.finalPixelHash)canvas.dataset.nativeFinalPixelHash=message.metrics.finalPixelHash;
+        canvas.dataset.nativePaperReused=String(message.metrics.paperReused??false);canvas.dataset.nativeCells=String(message.metrics.nativeCells??0);canvas.dataset.nativeRenderMs=String(message.metrics.totalMs);canvas.dataset.nativeSnapMaxDiff=String(message.metrics.snapMaxDiff??'');canvas.dataset.nativeSnapOver1=String(message.metrics.snapOver1??'');canvas.dataset.nativeSnapBox=JSON.stringify(message.metrics.snapBox??null);canvas.dataset.nativeSnapSamples=JSON.stringify(message.metrics.snapSamples??null);canvas.dataset.nativeTimings=JSON.stringify({engine:message.metrics.timings,render:message.metrics.renderTimings});canvas.dataset.nativeCheckpoints=String(result.streamedFrames);canvas.dataset.nativePreviewOptics=message.metrics.previewOptics??'custom ink';canvas.dataset.nativeStrokeSegments=String(message.metrics.strokeSegments??0);canvas.dataset.nativeClearWaterStrokes=String(message.metrics.clearWaterStrokes??0);canvas.dataset.nativeCacheBytes=String(result.bytes);canvas.dataset.nativeInk='custom variable-pressure ink';canvas.dataset.nativeInkBackend=message.metrics.inkBackend??'';if(message.metrics.inkMarksRendered)canvas.dataset.nativeInkMarks=String(message.metrics.inkMarksRendered);if(message.metrics.finalPixelHash)canvas.dataset.nativeFinalPixelHash=message.metrics.finalPixelHash;
         status.textContent=message.complete?'':message.stage;
         }
         if(message.complete){
