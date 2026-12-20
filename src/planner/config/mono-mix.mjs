@@ -13,6 +13,9 @@ const CHROMATIC = 5;
 const HUE_SHARE = 0.95, HUE_SPAN = 25;
 /** ... and one or two paints reach its colours at their own lightness within this mean distance in a*b*. */
 const FIT_AB = 6;
+/** A pair is mixed by value alone (monoAt), so two colours of one value get one mixture. The subject is not near-monochrome
+ * when two of its colours, each at least VALUE_SHARE of its cells, sit within VALUE_SPAN L* and more than VALUE_AB apart in a*b*. */
+const VALUE_SHARE = 0.03, VALUE_SPAN = 5, VALUE_AB = 10;
 /** Proportions of the second paint tried. */
 const RATIOS = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
 
@@ -46,6 +49,14 @@ export function monoPaints(rgb, w, h, pigments, paintedOn) {
   const mean = Math.atan2(sb, sa), near = hues.filter(hh => Math.abs(((hh - mean) * 180 / Math.PI + 540) % 360 - 180) <= HUE_SPAN).length / hues.length;
   if (near < HUE_SHARE) return { mono: false, note: `mono: no (${(100 * near).toFixed(0)}% of the coloured cells within ${HUE_SPAN} degrees of their mean hue); ${read}` };
   const colours = kmeans(Float32Array.from(rows), 3, COLOURS, 12).filter(c => c[0] < 97);
+  const share = colours.map(() => 0);
+  for (let i = 0; i < n; i++) { let q = 0, d = Infinity; colours.forEach((c, j) => { const v = (rows[i * 3] - c[0]) ** 2 + (rows[i * 3 + 1] - c[1]) ** 2 + (rows[i * 3 + 2] - c[2]) ** 2; if (v < d) { d = v; q = j; } }); if (rows[i * 3] < 97 && colours.length) share[q] += 1 / n; }
+  let apart = null;
+  for (let i = 0; i < colours.length; i++) for (let j = i + 1; j < colours.length; j++) {
+    const a = colours[i], b = colours[j], d = Math.hypot(a[1] - b[1], a[2] - b[2]);
+    if (share[i] >= VALUE_SHARE && share[j] >= VALUE_SHARE && Math.abs(a[0] - b[0]) <= VALUE_SPAN && d > VALUE_AB && d > (apart?.d ?? 0)) apart = { d, L: (a[0] + b[0]) / 2 };
+  }
+  if (apart) return { mono: false, note: `mono: hue held (${(100 * near).toFixed(0)}%) but two colours of one value (L* ${apart.L.toFixed(0)}) are ${apart.d.toFixed(1)} a*b* apart, and a pair is mixed by value alone; ${read}` };
   // every paint alone and every pair at each proportion: the mean a*b* distance to the colours at their own lightness
   const k = pigments.length, cand = [];
   for (let j = 0; j < k; j++) for (let q = j; q < k; q++) {

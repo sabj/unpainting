@@ -52,3 +52,17 @@ test('a picture with no paper in it is read against the sheet it is painted on',
   for (let i = 0; i < w * h; i++) rgb.set(i % 2 ? [150, 110, 80] : [140, 100, 70], i * 3);
   assert.match(monoPaints(rgb, w, h, pigments, PAPER).note, /no paper shows in the subject/);
 });
+
+test('warm washes beside greys of the same value are not near-monochrome: a pair mixed by value alone would paint both one colour', () => {
+  const box = ['rawsienna', 'ultramarine', 'rose', 'hansa'].map(key => ({ ...boxPigment(BOX.find(p => p.key === key)), name: key }));
+  const on = (blue, t) => Array.from(renderLayers([box.map((_, j) => Float32Array.of([(1 - blue) * t, blue * t][j] ?? 0))], box.map(q => ({ K: q.K, S: q.S ?? [0, 0, 0] })), Uint8ClampedArray.from(PAPER), 1, 1));
+  // raw sienna washes from pale to deep, and greys of raw sienna and ultramarine as light as the middle washes: both paints
+  // reach every colour, and no paper shows (a toned landscape painted to the edge)
+  const { rgb, w, h } = bands([on(0.15, 0.75), on(0.15, 1), on(0.15, 1.6), on(0.15, 2.2), on(0.5, 0.9), on(0.5, 1.45)]);
+  const m = monoPaints(rgb, w, h, box, PAPER);
+  assert.equal(m.mono, false, m.note);
+  assert.match(m.note, /two colours of one value/);
+  // the washes alone are near-monochrome
+  const alone = bands([on(0.15, 0.75), on(0.15, 1), on(0.15, 1.6), on(0.15, 2.2)]);
+  assert.ok(monoPaints(alone.rgb, alone.w, alone.h, box, PAPER).mono);
+});
