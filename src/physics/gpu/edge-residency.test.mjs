@@ -10,7 +10,6 @@ import {
   EF_BOX_FEED_WORDS,
 } from './edge-geometry-wgsl.mjs';
 import { edgeFeedWgsl, EF_BMAX } from './edge-feed-wgsl.mjs';
-import { filmLevelWgsl } from './film-level-wgsl.mjs';
 import { structuredPressureWgsl } from './drying-pressure-wgsl.mjs';
 import { wetBoxes, edgeGeometry } from './edge-geometry.mjs';
 import { dryingPressure } from '../drying-pressure.mjs';
@@ -306,9 +305,9 @@ test('late box merges restart to fixed point and never leave overlapping boxes o
   // Verify assertDisjointBoxes rejects overlapping boxes.
   assert.throws(() => assertDisjointBoxes([[65, 35, 85, 55], [25, 22, 140, 115]]), /overlapping boxes/);
 
-  // Verify both GPU merge shaders restart at i = 0u after any merge.
+  // The edge-discovery shader restarts at the first box. Film levelling uses a different
+  // merge loop, exercised directly by the hardware regression in film-level-safety.test.mjs.
   assert.match(efBoxDiscoveryWgsl, /if \(merged\) \{\s*i = 0u;\s*continue;\s*\}/);
-  assert.match(filmLevelWgsl(), /if \(merged\) \{ i = 0u; continue; \}/);
 });
 
 test('concurrent efRefresh calls coalesce without duplicate scheduling and recover cleanly on error', async () => {
@@ -612,12 +611,12 @@ test('96-bit fixed-point sum + double-single mean and ping-pong chamfer/geo matc
   }
 });
 
-test('Metal hardware parity: zero EFP paint-loop readback and CPU parity on disc, square, resist, and late-merge boxes', { timeout: 120000 }, async t => {
+test('Metal hardware parity: a square wash with a bay matches the CPU reference without EFP readback', { timeout: 120000 }, async t => {
   let device;
   try {
     const w = await import('webgpu');
     Object.assign(globalThis, w.globals);
-    ({ device } = await openGpu(w.create([])));
+    ({ device } = await openGpu(w.create([]), { hardware: true }));
   } catch (e) {
     if (process.env.GPU_REQUIRED === '1') throw e;
     t.skip(`GPU unavailable: ${e.message}`);
