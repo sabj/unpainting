@@ -50,7 +50,7 @@ test('each level starts fresh with its 0.5.1 inputs', () => {
   assert.deepEqual(handedAt(levelOf('L2'), {}), { ...blank, studiesOnly: true });
   assert.deepEqual(handedAt(levelOf('L3'), {}), prepared);
   assert.deepEqual(handedAt(levelOf('L4'), { work: 'session' }), { ...handedAt(levelOf('L3'), { work: 'rounds' }), plannerTools: true }, 'L4: L3\'s inputs plus plannerTools');
-  assert.deepEqual(handedAt(levelOf('L4b'), { work: 'session' }), { ...prepared, plannerTools: true, openBook: true }, 'only the explicit L4b side track is open book');
+  assert.deepEqual(handedAt(levelOf('L4b'), { work: 'session' }), { ...prepared, preparedDrawing: true, plannerTools: true, openBook: true }, 'the open book session starts with the prepared drawing');
   assert.deepEqual(Object.keys(LEVELS).filter(l => LEVELS[l].openBook), ['L4b']);
   assert.deepEqual(BENCHMARK_LEVELS.map(l => LEVELS[l].work), ['rounds', 'rounds', 'rounds', 'session'], 'L1 to L3 fixed rounds, L4 an open session with tools');
   assert.throws(() => handedAt(levelOf('L4'), { work: 'rounds' }), /L4 is an open session with tools \(--work session\)/); assert.throws(() => handedAt(levelOf('L3'), { work: 'session' }), /L3 is fixed rounds/);

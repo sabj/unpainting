@@ -37,7 +37,10 @@ test('an author is auto, a kept script, or a model of authors.json or the benchm
   // a Muse model is an author as a working session; for one reply it is not called
   const wonder = authorOf('wonderfull-m', AUTHORS, BENCH); assert.equal(wonder.cli, 'muse'); assert.equal(wonder.effort, 'medium');
   assert.throws(() => authorCall(wonder, { prompt: 'P', images: [], cwd: '/c' }), /is called as a working session only here/);
-  assert.throws(() => authorOf('gpt9', AUTHORS, BENCH), /auto, script:FILE.json, edit:FILE.json, or one of opus.*sonnet/);
+  const choices = [...new Set([...AUTHORS.map(a => a.key), 'sonnet'])];
+  assert.throws(() => authorOf('gpt9', AUTHORS, BENCH), {
+    message: '--author gpt9: auto, script:FILE.json, edit:FILE.json, or one of ' + choices.join(', '),
+  });
 });
 
 test('the committed brief is filled: sheet, pictures, drawing medium, wash brushes, paints, named forms; nothing left blank', () => {
