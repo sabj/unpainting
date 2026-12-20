@@ -255,6 +255,29 @@ test('choose_layin.py rejects obsolete --strip and unknown kind arguments instea
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('study_tone.py gives a pale hard-edged study the source\'s broad tone and keeps the study\'s edge', (t) => {
+  const PY = process.env.UNPAINT_PREP_PYTHON ?? path.join(ROOT, '.venv-seg/bin/python');
+  if (spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status !== 0) return t.skip('no preparation Python');
+  const r = spawnSync(PY, ['-B', '-c', `
+import json, numpy as np
+from skimage import color
+from study_tone import tone
+src = np.zeros((256, 320, 3), 'uint8'); src[:] = (205, 190, 160); src[:, 160:] = (90, 80, 70)      # a buff sky beside a dark mass
+study = np.zeros_like(src); study[:] = (255, 255, 255); study[:, 160:] = (170, 165, 160)            # bare paper, a pale mass, the same edge
+study[100:110, 40:50] = (60, 60, 60)                                                                 # a small mark only the study has
+out = tone(src, study)
+L = lambda im, y, x: float(color.rgb2lab(im[y:y+1, x:x+1] / 255.0)[0, 0, 0])
+print(json.dumps(dict(sky=[L(src, 30, 30), L(study, 30, 30), L(out, 30, 30)], mass=[L(src, 30, 290), L(study, 30, 290), L(out, 30, 290)],
+  edge=L(out, 128, 157) - L(out, 128, 162), studyEdge=L(study, 128, 157) - L(study, 128, 162), mark=L(out, 60, 45) - L(out, 105, 45))))
+`], { cwd: HERE, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.stdout);
+  assert.ok(Math.abs(m.sky[2] - m.sky[0]) < 3 && Math.abs(m.sky[1] - m.sky[0]) > 15, `the paper takes the source's sky: ${m.sky}`);
+  assert.ok(Math.abs(m.mass[2] - m.mass[0]) < 4 && Math.abs(m.mass[1] - m.mass[0]) > 25, `the pale mass takes the source's dark: ${m.mass}`);
+  assert.ok(m.edge > 0.8 * m.studyEdge, `the edge stays a step: ${m.edge} of ${m.studyEdge}`);
+  assert.ok(m.mark > 30, `the study's small mark stays: ${m.mark}`);
+});
+
 test('study_check.py passes a faithful middle study and rejects the 0.6 failure kinds (blotches, washed-out darks, hard-edged blobs), near-copies, stair-stepped fills and ladders that do not step', (t) => {
   const PY = process.env.UNPAINT_PREP_PYTHON ?? path.join(ROOT, '.venv-seg/bin/python');
   if (spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status !== 0) return t.skip('no preparation Python');

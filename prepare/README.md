@@ -17,6 +17,8 @@ The studies go from broad to fine: `study_1` the block-in, `study_2` soft washes
 
 The image model keeps almost all of a picture's detail whatever the prompt says, so `study_2` and `study_3` can be made from a source simplified first (`study_pre.py`).
 
+`study_tone.py SOURCE STUDY OUT` gives a study the source's broad value and colour and keeps the study's shapes; the flat-wash prompts (`s3`, `s1`, `s4`) keep forms and need it.
+
 A study must pass `study_check.py` before it is used. Against its source, its darks must not be washed out or crushed, its colour masses must keep their hue and chroma, and it must not add dark patches, white holes or hard edges. `study_select.py` then takes one passing candidate per level so that the three rise in measured detail.
 
 ```sh
