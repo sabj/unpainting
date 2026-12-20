@@ -25,7 +25,7 @@ import { expandRunSets, standardSheetOnly } from './run-sets.mjs';
 import { expandSubjects, pool, throughput, jobsNow, DEFAULT_JOBS, PLAN_JOBS } from './queue.mjs';
 import { machinePlace, machineGate } from './machine-gate.mjs';
 import { writeRunSheet, writeGridSheet, keepsRunSheet, runPictures, formsImage, drawingSvg } from './sheet.mjs';
-import { toolsBase, toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
+import { toolsBase, toolDefaults, toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
 import sharp from 'sharp';
 import { authorOf, authorLabel, briefName, readScript, checkAuthored, preparePacket, formBoxes, gridImage, askAuthor, retryPrompt, SCRIPT_PAINTS_MOST } from './author.mjs';
 import { regionStudies } from './region-studies.mjs';
@@ -298,10 +298,15 @@ function toolsOf(r, choice) {
 async function specWith(r, choice, sets = null) {
   const t = await toolsOf(r, choice);
   if (!choice.sets.length && !t && !sets) return r.spec;
-  // (a setting the tools ask for only as a default gives way to the choice's or the command's own: inkfast)
-  // (and where the choice names lines or a medium of its own, the drawing follows them: its drawing settings are not used; the plan answer says so)
-  // the pen's ink the choice names (choice.mjs "ink") is its own setting: a default the tools ask for gives way to it
-  const all = [...(sets ?? withChoice(req.sets, choice)), ...(choice.tools?.ink ? [['ink', choice.tools.ink]] : []), ...(choice.tools?.drawingStyle ? [['drawingstyle', choice.tools.drawingStyle]] : [])], drawn = new Set(t?.order ? ['drawing', 'drawingorder', 'drawinglast', 'drawinglastmin', 'outlinemedium'] : []), given = all.filter(([k]) => !drawn.has(k)), mine = (t?.sets ?? []).filter(([k]) => k !== 'inkfast' || !given.some(([g]) => g === 'inkfast' || g === 'ink'));
+  const all = [
+    ...(sets ?? withChoice(req.sets, choice)),
+    ...(choice.tools?.ink ? [['ink', choice.tools.ink]] : []),
+    ...(choice.tools?.drawingStyle ? [['drawingstyle', choice.tools.drawingStyle]] : []),
+  ];
+  // A lines edit owns the drawing order. Keep explicit ink and fill settings.
+  const drawn = new Set(t?.order ? ['drawing', 'drawingorder', 'drawinglast', 'drawinglastmin', 'outlinemedium'] : []);
+  const given = all.filter(([k]) => !drawn.has(k));
+  const mine = toolDefaults(t?.sets ?? [], given);
   return prepareDrawing(checkInputs(resolveSubject(registry, r.spec.id, { sets: [...given, ...mine], variant: r.spec.variant ? variants[r.spec.id]?.[r.spec.variant] : null, variantName: r.spec.variant })));
 }
 /** The run's record as a plan of this spec is measured: with the forms the choice made, when it made its own. */

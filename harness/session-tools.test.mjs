@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
+import { toolsStyle, toolDefaults, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
 import { linesListing } from './lines-edit.mjs';
+
+test('edited drawings preserve explicit ink settings', () => {
+  const base = [['drawingorder', 'last'], ['inkfill', 'default'], ['inkfast', '1']];
+  assert.deepEqual(toolDefaults(base, []), base);
+  assert.deepEqual(toolDefaults(base, [['inkfill', '0.4']]), [base[0], base[2]]);
+  for (const k of ['ink', 'inkfast']) {
+    assert.deepEqual(toolDefaults(base, [[k, 'default']]), base.slice(0, 2));
+  }
+});
 
 // a 20 x 10 pixel map on a 100 x 50 mm sheet: the face (1) is the left half, an eye (2) a patch in it
 const mask = { ids: Uint8Array.from({ length: 200 }, (_, i) => { const x = i % 20, y = (i / 20) | 0; return x >= 4 && x < 6 && y >= 4 && y < 6 ? 2 : x < 10 ? 1 : 0; }), width: 20, height: 10 };
