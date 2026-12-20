@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wetBoxes } from './edge-geometry.mjs';
-import { GpuSheet } from './stepfull.mjs';
-import { dryingPressure } from '../drying-pressure.mjs';
+import { GpuSheet, openGpu } from './stepfull.mjs';
 import { makePaper } from '../paper.mjs';
 import { createSheet, deposit, step, DEFAULTS } from '../sheet.mjs';
 
@@ -37,39 +36,37 @@ function makeThreeClusterSheet() {
   return { w, h, n, M, ever, s, cap, W };
 }
 
-function packEdgeBits({ n, M, ever, s, cap, W }) {
-  const bits = new Uint32Array(Math.ceil(n / 8));
-  for (let i = 0; i < n; i++) {
-    let b = 0;
-    if (M[i]) b = 5;
-    if (ever[i]) b |= 2;
-    if (s[i] > 0.02 * cap[i]) b |= 4;
-    if (W[i] > 0) b |= 8;
-    bits[i >>> 3] |= b << (4 * (i & 7));
+async function runProductionEfRefresh(t, state, o) {
+  let device;
+  try {
+    const w = await import('webgpu');
+    Object.assign(globalThis, w.globals);
+    ({ device } = await openGpu(w.create([]), { hardware: process.env.GPU_REQUIRED === '1' }));
+  } catch (error) {
+    if (process.env.GPU_REQUIRED === '1') throw error;
+    t.skip(`GPU unavailable: ${error.message}`);
+    return null;
   }
-  return bits;
-}
-
-// Run production GpuSheet.prototype.efRefreshNow against a stubbed queue and CPU dryingPressure.
-async function runProductionEfRefresh(state, o) {
-  const { w, h, n } = state;
-  const EFL = new Uint32Array(1 + 2 * n);
-  const b = { EFL: { name: 'EFL' }, EFG: { name: 'EFG' }, EFB: { name: 'EFB' }, EFP: null };
-  const g = Object.assign(new GpuSheet(), {
-    w, h, n, efOn: true, o, mmPerCell: 0.26, poreTime: { iters: 2 }, resistMask: null,
-    ef: { stale: true, scratch: {} }, b,
-    dryingPressure: { solve: async (...args) => dryingPressure(...args) },
-    device: {
-      limits: { maxStorageBufferBindingSize: 0, maxBufferSize: 0, maxComputeWorkgroupsPerDimension: 0 },
-      queue: {
-        writeBuffer(buf, byteOff, data, dataOff = 0, size = data.length - dataOff) {
-          if (buf === b.EFL) EFL.set(data.subarray(dataOff, dataOff + size), byteOff / 4);
-        },
-      },
-    },
-  });
-  await g.efRefreshNow(packEdgeBits(state));
-  return { EFL, count: g.ef.count, boxes: g.ef.boxes };
+  const mmPerCell = 0.26;
+  const sheet = createSheet(makePaper(state.w, state.h, { seed: 1, mmPerCell }), [{ K: [1, 0.5, 0.2], S: [0.02, 0.02, 0.02], rho: 0.05, omega: 1, gamma: 0.2 }]);
+  for (const name of ['M', 'ever', 's', 'W']) sheet[name].set(state[name]);
+  let g;
+  try {
+    device.pushErrorScope('validation');
+    g = await GpuSheet.create(device, sheet, { ...DEFAULTS, ...o, mmPerCell });
+    await g.efRefresh();
+    const { count, boxes } = g.ef;
+    // Only the test reads the schedule back; the production refresh builds it on device.
+    const EFL = new Uint32Array(await g.readWords('EFL', (1 + 2 * count) * 4));
+    const validation = await device.popErrorScope();
+    assert.equal(validation, null, validation?.message);
+    assert.equal(EFL[0], count);
+    return { EFL, count, boxes };
+  } finally {
+    await device.queue.onSubmittedWorkDone();
+    g?.destroy();
+    device.destroy();
+  }
 }
 
 test('wetBoxes merges transitive overlaps across three and four clusters', () => {
@@ -94,10 +91,12 @@ test('wetBoxes merges transitive overlaps across three and four clusters', () =>
   assert.deepEqual(boxes4, [[8, 8, 147, 147], [198, 8, 212, 22]]);
 });
 
-test('the edge feed schedules each cell once after a late merge', async () => {
+test('the edge feed schedules each cell once after a late merge', async t => {
   const state = makeThreeClusterSheet();
   const o = { edgeEvap: 0.02, edgeMm: 1.0, reachMm: 1.5, holeSpan: 0, wetEps: 0.004 };
-  const { EFL, count, boxes } = await runProductionEfRefresh(state, o);
+  const result = await runProductionEfRefresh(t, state, o);
+  if (!result) return;
+  const { EFL, count, boxes } = result;
   const cells = new Set();
   for (let q = 0; q < count; q++) cells.add(EFL[1 + 2 * q]);
   assert.ok(count > 0);

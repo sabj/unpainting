@@ -126,8 +126,8 @@ test('edge geometry survives an intervening dry footprint without repeating the 
     const geometry = [...g.ef.boxGeo.values()];
     assert.ok(geometry.some(Boolean));
     let solves = 0;
-    const solve = g.dryingPressure.solve.bind(g.dryingPressure);
-    g.dryingPressure.solve = (...args) => { solves++; return solve(...args); };
+    const solve = g.edgeGeometryGpu.solveBox.bind(g.edgeGeometryGpu);
+    g.edgeGeometryGpu.solveBox = (...args) => { solves++; return solve(...args); };
     const dry = wash('disc');
     for (const name of ['W', 's', 'M', 'ever']) dry[name].fill(0);
     g.upload(dry); await g.efRefresh();
@@ -138,6 +138,9 @@ test('edge geometry survives an intervening dry footprint without repeating the 
     assert.equal(solves, 0, 'water amount does not change footprint geometry');
     assert.deepEqual([...g.ef.boxGeo.values()], geometry);
     assert.ok(g.ef.geometryHistoryBytes <= 64 * 1024 * 1024);
+    for (let y = 9; y < 15; y++) for (let x = 9; x < 15; x++) deposit(glaze, y * N + x, .3, [.45]);
+    g.upload(glaze); await g.efRefresh();
+    assert.ok(solves > 0, 'a new wet footprint invokes the live GPU solve');
   } finally { g.destroy(); }
 });
 

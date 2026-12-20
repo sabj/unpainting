@@ -8,14 +8,12 @@ import { SheetEdits } from './sheet-edits.mjs';
 import { PigmentCells } from './pigment-cells.mjs';
 import {FINISH_WET_SCAN, FINISH_WET_SCAN_14} from './finish-wet-scan.mjs';
 import { edgeFeedWgsl, EF_RMAX, EF_BMAX, EF_TAIL } from './edge-feed-wgsl.mjs';
-import { boxGeometryKey, keepGeometry } from './edge-geometry-cache.mjs';
 import { filmLevelWgsl } from './film-level-wgsl.mjs';
 import { filmMixWgsl, FM_K } from './film-mix-wgsl.mjs';
 import { filmMixTime, FM_B, FM_MAX_COMP } from '../film-mix.mjs';
 import { levelOn, levelBudget, levelBuffers, levelUniforms, encodeLevel, adaptLevel, selectLevelRegime } from './film-level-host.mjs';
-import { wetBoxes, solveEdgeBoxGpu } from './edge-geometry.mjs';
-import { GpuContactDistance, contactGrid } from './contact-distance.mjs';
-import { GpuDryingPressure } from './drying-pressure-gpu.mjs';
+import { GpuEdgeGeometry, destroyCachedGeometry } from './edge-geometry-gpu.mjs';
+
 import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
@@ -28,7 +26,6 @@ import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { softwareAdapter } from './device-health.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
-const onesCache = new Map(), ONES = n => onesCache.get(n) ?? (onesCache.set(n, new Float32Array(n).fill(1)), onesCache.get(n));
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
 const EF_BATCH = 25;
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable or the GC frees them under the running device
@@ -203,7 +200,7 @@ function warmExtraPipelines(device, base, afterDone) {
       warmLv('lv_s2', { LVROUND: r });
     }
     for (let r = 0; r <= 16; r++) warmLv('lv_transport_continue', { LVROUND: r });
-    jobs.push(GpuDryingPressure.precompile(device), GpuContactDistance.precompile(device));
+    jobs.push(GpuEdgeGeometry.precompile(device));
     return Promise.allSettled(jobs).then(() => {});
   }).catch(() => {});
 }
@@ -374,8 +371,23 @@ export class GpuSheet {
 
   // ---- the pinned-edge feed (edge-geometry.mjs on the host, edge-feed-wgsl.mjs on the GPU) ----
   /** Its buffers: whole-sheet ones while the feed is on, 16-byte stubs while it is off (a sheet that never feeds pays nothing). */
+  efReleaseCache() {
+    const ef = this.ef;
+    if (!ef) return;
+    const seen = new Set();
+    if (ef.geometryHistory) {
+      for (const item of ef.geometryHistory.values()) if (item?.geo && !seen.has(item.geo)) { seen.add(item.geo); destroyCachedGeometry(item.geo); }
+      ef.geometryHistory.clear();
+      ef.geometryHistoryBytes = 0;
+    }
+    if (ef.boxGeo) {
+      for (const geo of ef.boxGeo.values()) if (geo && !seen.has(geo)) { seen.add(geo); destroyCachedGeometry(geo); }
+      ef.boxGeo.clear();
+    }
+  }
   efAlloc(on) {
     const d = this.device, n = this.n, B = this.b;
+    this.efReleaseCache();
     const mk = bytes => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     for (const k of ['EFL', 'EFG', 'EFS', 'EFC', 'EFB', 'EFP', 'EF_META', 'EF_ARGS']) B[k]?.destroy();
     B.EFL = mk(on ? (1 + 2 * n) * 4 : 16); B.EFG = mk(on ? n * 16 : 16); B.EFS = mk(on ? n * 16 : 16); B.EFC = mk(on ? n * 4 * this.K : 16); B.EFP = mk(on ? Math.ceil(n / 8) * 4 : 16);
@@ -396,154 +408,32 @@ export class GpuSheet {
     return this.p[key];
   }
   /**
-   * Bring the edge feed's geometry up to date with the sheet: read the wet mask, damp pores and water the GPU holds, find
-   * the boxes a CPU step would work in, and where their footprint changed solve the geometry again and upload it.
+   * Bring the edge feed's geometry up to date with the sheet entirely on the GPU: discover merged wet boxes,
+   * compute contact-line quadrature and Neumann drying pressure on-device, and populate EFL/EFG without
+   * reading back per-cell EFP masks or falling back to the CPU.
    */
-  async efRefresh(packedBits = null) {
-    try { return await this.efRefreshNow(packedBits); }
-    catch (error) {
-      // No physical step ran. Discard partially assembled host geometry, retain
-      // the previous GPU span so a later refresh clears every old GPU cell.
-      if (this.ef) { this.ef.stale = true; this.ef.key = null; this.ef.G?.fill(0); }
-      throw error;
+  async efRefresh() {
+    if (this.efInFlight) {
+      try { await this.efInFlight; } catch {}
+      if (!this.ef?.stale) return false;
     }
+    const run = (async () => {
+      try { return await this.efRefreshNow(); }
+      catch (error) {
+        // No physical step ran. Force the next refresh to recompute and clear EFG.
+        if (this.ef) { this.ef.stale = true; this.ef.key = null; }
+        throw error;
+      }
+    })();
+    this.efInFlight = run;
+    try { return await run; }
+    finally { if (this.efInFlight === run) this.efInFlight = null; }
   }
-  async efRefreshNow(packedBits = null) {
+  async efRefreshNow() {
     if (!this.efOn) return false;
-    const yieldControl = this.yieldControl;
-    if (yieldControl) await yieldControl();
-    const { n, w, h } = this, ef = this.ef;
-    const profile = this.device.dispatchProfile ? (ef.refreshProfile ??= { calls: 0, readMs: 0, geometryMs: 0, solves: 0, pressureMs: 0, pressure: {} }) : null;
-    if (profile) profile.calls++;
-    let bits = packedBits;
-    if (!bits) {
-      const started = profile ? performance.now() : 0;
-      // the mask, footprint and damp pores packed four bits a cell on the GPU (ef_pack): an eighth of one field to read
-      const encoder = this.device.createCommandEncoder(), pack = encoder.beginComputePass();
-      pack.setPipeline(this.p.ef_pack); pack.setBindGroup(0, this.bg.ef_pack); pack.dispatchWorkgroups(Math.ceil(n / 2048)); pack.end();
-      bits = new Uint32Array(await this.readWords('EFP', Math.ceil(n / 8) * 4, 0, encoder));
-      if (profile) profile.readMs += performance.now() - started;
-    }
-    // the unpacked fields are kept between refreshes; clear only the previously occupied span and unpack non-zero words
-    const U = ef.unpacked?.M.length === n ? ef.unpacked : (ef.unpacked = { M: new Uint8Array(n), ever: new Uint8Array(n), damp: new Uint8Array(n), water: new Uint8Array(n), span: null });
-    const { M, ever, damp, water } = U;
-    if (U.span) {
-      const [s0, s1] = U.span;
-      M.fill(0, s0, s1); ever.fill(0, s0, s1); damp.fill(0, s0, s1); water.fill(0, s0, s1);
-    }
-    // what ef_watch will compare each step against: the footprint's size and the box round the wet and damp cells
-    let foot = 0, footDamp = 0, bx0 = 0xffffffff, by0 = 0xffffffff, bx1 = 0, by1 = 0, loI = n, hiI = -1;
-    for (let q = 0, len = bits.length; q < len; q++) {
-      let word = bits[q];
-      if (!word) continue;
-      const base = q << 3, end = Math.min(n, base + 8);
-      if (base < loI) loI = base;
-      if (end > hiI) hiI = end;
-      for (let i = base; i < end && word; i++, word >>>= 4) {
-        const b = word & 15;
-        if (!b) continue;
-        const mi = b & 1, ei = (b >> 1) & 1, di = (b >> 2) & 1;
-        M[i] = mi; ever[i] = ei; damp[i] = di; water[i] = b >> 3;
-        if (mi || ei) { foot++; if (di) footDamp++; }
-        if (di) { const y = (i / w) | 0, x = i - y * w; if (x < bx0) bx0 = x; if (y < by0) by0 = y; if (x > bx1) bx1 = x; if (y > by1) by1 = y; }
-      }
-    }
-    U.span = hiI > loI ? [loI, hiI] : null;
-    // wetBoxes asks M[i] || s[i] > 0.02 capacity[i]: the packed bit answers it with a capacity of 1 and s of 1 or 0
-    const boxes = bx0 <= bx1 ? wetBoxes({ w, h, M: damp, s: damp, capacity: ONES(n) }, Math.max(2, this.poreTime.iters), [bx0, by0, bx1, by1]) : [];
-    if (boxes.length > EF_BMAX) throw new Error(`GPU edge feed: ${boxes.length} wet boxes, more than ${EF_BMAX}`);
-    const resist = this.resistMask, o = this.o, mm = o.mmPerCell > 0 ? o.mmPerCell : this.mmPerCell;
-    // the footprint the geometry depends on: each box, and the cells in it the wash has wet (edge-feed.mjs `key` and mask)
-    let hash = 0x811c9dc5;
-    const mix = v => { hash = Math.imul(hash ^ v, 16777619) >>> 0; };
-    mix(Math.round(mm * 1e6)); mix(Math.round((o.edgeMm ?? 1) * 1e6)); mix(Math.round(o.edgeEvap * 1e9)); mix(Math.round((o.reachMm ?? 1.5) * 1e6)); mix(o.holeSpan ?? 0);
-    // (edge-feed.mjs keeps its geometry while the mask is the same, however its box moved: the box only bounds the mask)
-    // A box with no surface water has no feed (edgeFeed returns before its geometry), so its footprint does not count.
-    const wetBox = ([x0, y0, x1, y1]) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (water[y * w + x]) return true; return false; };
-    const feeding = boxes.filter(wetBox);
-    for (const [x0, y0, x1, y1] of feeding) { mix(0xb0c5); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (M[i] || ever[i]) mix(resist?.[i] ? ~i : i); } }
-    this.device.queue.writeBuffer(this.b.EFB, 16, new Uint32Array([0, 0, 0xffffffff, 0xffffffff, 0, 0, foot, bx0, by0, bx1, by1]));
-    const fastWatch = boxes.length === 1 && feeding.length === 1 && foot > 0 && footDamp === foot ? 1 : 0;
-    this.device.queue.writeBuffer(this.b.EFB, EF_TAIL * 4, new Uint32Array([fastWatch, 0, footDamp]));
-    ef.stale = false;
-    const key = `${feeding.length}:${hash}`;
-    if (key === ef.key) return false;
-    // EFG holds the geometry of the cells the last refresh wrote (cells lo to hi) and zeros elsewhere: this one clears
-    // those, writes its own and sends the GPU only the span of cells either touched, not the whole 16 bytes a cell sheet
-    if (ef.G?.length !== 4 * n) { ef.G = new Float32Array(4 * n); ef.span = null; }
-    const L = ef.listBuf ??= new Uint32Array(1 + 2 * n), G = ef.G;
-    let length = 1;
-    const was = ef.span; if (was) G.fill(0, 4 * was[0], 4 * (was[1] + 1));
-    let b = 0, lo = Infinity, hi = -1;
-    // each box's geometry is kept by its key (edge-geometry-cache.mjs): only the boxes that changed are solved again
-    const opts = `${mm}:${o.edgeMm ?? 1}:${o.edgeEvap}:${o.reachMm ?? 1.5}:${o.holeSpan ?? 0}`, kept = ef.boxGeo ?? new Map(), seen = new Map();
-    // Geometry depends on the keyed footprint, not its current water. Keep a
-    // bounded history across temporarily dry boxes and later glazes as well
-    // as the current refresh's boxes. Values own their arrays (keepGeometry).
-    const history = ef.geometryHistory ??= new Map();
-    for (const box of feeding) {
-      if (yieldControl) await yieldControl();
-      const sheet = { w, h, M, ever, resist }, bkey = boxGeometryKey(sheet, box, opts, o.holeSpan ?? 0);
-      let geo = kept.get(bkey);
-      if (geo === undefined && history.has(bkey)) {
-        geo = history.get(bkey).geo;
-        if (profile) profile.historyHits = (profile.historyHits ?? 0) + 1;
-      }
-      if (geo === undefined) {
-        const grid = contactGrid(box, mm, o.edgeMm ?? 1, this.device.limits);
-        if (grid) this.contactDistance ??= new GpuContactDistance(this.device);
-        this.dryingPressure ??= new GpuDryingPressure(this.device);
-        const pressure = profile ? { solve: async (...args) => {
-          const start = performance.now();
-          const result = await this.dryingPressure.solve(...args);
-          const ms = performance.now() - start, backend = result.backend ?? 'unknown';
-          profile.pressureMs += ms;
-          const counts = profile.pressure[backend] ??= { calls: 0, ms: 0, cells: 0 };
-          counts.calls++; counts.ms += ms; counts.cells += args[1];
-          if (result.reason) {
-            const reason = (counts.reasons ??= {})[result.reason] ??= { calls: 0, ms: 0, cells: 0 };
-            reason.calls++; reason.ms += ms; reason.cells += args[1];
-          }
-          return result;
-        } } : this.dryingPressure;
-        const started = profile ? performance.now() : 0;
-        geo = await solveEdgeBoxGpu(sheet, o, box, mm, ef.scratch, {
-          contact: this.contactDistance, pressure, packed: this.b.EFP, grid, yieldControl,
-        });
-        if (profile) { profile.geometryMs += performance.now() - started; profile.solves++; }
-        if (grid) this.gpuDistanceBoxes = (this.gpuDistanceBoxes ?? 0) + 1;
-        if (geo?.solve) ef.pressureSolve = geo.solve;
-        geo = keepGeometry(geo);
-      }
-      seen.set(bkey, geo);
-      if (history.has(bkey)) history.delete(bkey);
-      else ef.geometryHistoryBytes = (ef.geometryHistoryBytes ?? 0) + (geo ? geo.order.byteLength + geo.ex.byteLength + geo.fx.byteLength + geo.fy.byteLength : 0);
-      history.set(bkey, { geo, bytes: geo ? geo.order.byteLength + geo.ex.byteLength + geo.fx.byteLength + geo.fy.byteLength : 0 });
-      while (history.size > 128 || ef.geometryHistoryBytes > 64 * 1024 * 1024) {
-        const oldest = history.keys().next().value;
-        ef.geometryHistoryBytes -= history.get(oldest).bytes; history.delete(oldest);
-      }
-      if (!geo) continue;
-      const { order, ex, fx, fy } = geo;
-      for (let q = 0; q < order.length; q++) { const i = order[q]; G[4 * i] = ex[q]; G[4 * i + 1] = fx[q]; G[4 * i + 2] = fy[q]; }
-      for (let q = 0; q < order.length; q++) {
-        const i = order[q];
-        if (fx[q] > 0) G[4 * i + 3] += fx[q]; else if (fx[q] < 0) G[4 * (i + 1) + 3] -= fx[q];
-        if (fy[q] > 0) G[4 * i + 3] += fy[q]; else if (fy[q] < 0) G[4 * (i + w) + 3] -= fy[q];
-      }
-      for (const i of order) { L[length++] = i; L[length++] = b; if (i < lo) lo = i; if (i + w > hi) hi = Math.min(n - 1, i + w); }
-      b++;
-    }
-    ef.boxGeo = seen;
-    L[0] = (length - 1) / 2;
-    const q = this.device.queue;
-    q.writeBuffer(this.b.EFL, 0, L, 0, length);
-    const now = hi >= lo ? [lo, hi] : null, from = Math.min(now?.[0] ?? Infinity, was?.[0] ?? Infinity), to = Math.max(now?.[1] ?? -1, was?.[1] ?? -1);
-    if (to >= from) q.writeBuffer(this.b.EFG, 16 * from, G, 4 * from, 4 * (to - from + 1));
-    ef.span = now;
-    q.writeBuffer(this.b.EFB, 0, new Uint32Array([b]));
-    ef.count = L[0]; ef.boxes = b; this.efWriteRounds(); ef.key = key;
-    return true;
+    this.flushStrokes();
+    this.edgeGeometryGpu ??= new GpuEdgeGeometry(this.device);
+    return await this.edgeGeometryGpu.refresh(this);
   }
   efWriteRounds() { this.device.queue.writeBuffer(this.b.EFB, 4, new Uint32Array([EF_RMAX])); }
   /** One step's feed, encoded in the step's pass: compact lists fuse into ef_small (1 dispatch); larger lists use parallel rounds. */
@@ -1006,19 +896,15 @@ export class GpuSheet {
         done += k;
         continue;
       }
-      let prevBatch = this.ef.batch ?? 1, packedBits = null;
-      const curLagging = allowLag && sinceMade < efLag;
+      let prevBatch = this.ef.batch ?? 1;
       if (batch || !this.ef.statusFresh) {
-        const packNow = this.ef.stale && !curLagging && Boolean(this.p?.ef_pack && this.b?.EFP);
-        const res = await this.readEdgeStatus(batch, packNow ? { pack: true } : undefined);
+        const st = await this.readEdgeStatus(batch);
         batch = undefined;
-        const st = packNow ? res.st : res;
-        if (packNow) packedBits = res.bits;
         prevBatch = await this.applyEdgeStatus(st);
       }
       const lagging = allowLag && (this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity) < efLag;
       if (this.ef.stale && !lagging) {
-        const changed = await this.efRefresh(packedBits);
+        const changed = await this.efRefresh();
         this.ef.madeAt = this.ef.steps ?? 0;
         if (changed === false && this.ef.batch === 1 && prevBatch >= 1) {
           this.ef.batch = Math.min(batchCap, 2 * prevBatch);
@@ -1068,28 +954,19 @@ export class GpuSheet {
 
   // Both solvers report on the same completed work. Copy their status together after the
   // preceding batch, before the host chooses the next batch length or changes either budget.
-  // With `pack: true`, also dispatch ef_pack and read EFP in the same submit/map (saving a GPU wait).
-  async readEdgeStatus(batch, { pack = false } = {}) {
-    const d = this.device, level = this.lvBig && levelOn(this.o), statusBytes = level ? 68 : 20;
-    const efpBytes = pack ? Math.ceil(this.n / 8) * 4 : 0, bytes = statusBytes + efpBytes;
-    const key = pack ? 'EDGE_PACK_RB' : 'EDGE_STATUS_RB';
-    const make = () => d.createBuffer({ size: Math.max(68, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    const cached = !pack ? (this.b[key] ??= make()) : (this.b[key]?.size >= bytes ? this.b[key] : (this.b[key]?.destroy?.(), this.b[key] = make()));
+  async readEdgeStatus(batch) {
+    const d = this.device, level = this.lvBig && levelOn(this.o), bytes = level ? 68 : 20;
+    const make = () => d.createBuffer({ size: 68, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const cached = this.b.EDGE_STATUS_RB ??= make();
     const rb = cached.mapState === 'unmapped' ? cached : make();
     try {
       const enc = batch ?? d.createCommandEncoder();
-      if (pack) {
-        const p = enc.beginComputePass();
-        p.setPipeline(this.p.ef_pack); p.setBindGroup(0, this.bg.ef_pack); p.dispatchWorkgroups(Math.ceil(this.n / 2048)); p.end();
-      }
       enc.copyBufferToBuffer(this.b.EFB, 0, rb, 0, 20);
       if (enc.clearBuffer) enc.clearBuffer(this.b.EFB, 12, 4);
       if (level) enc.copyBufferToBuffer(this.b.LVS, 0, rb, 20, 48);
-      if (pack) enc.copyBufferToBuffer(this.b.EFP, 0, rb, statusBytes, efpBytes);
       d.queue.submit([enc.finish()]);
       await rb.mapAsync(GPUMapMode.READ, 0, bytes);
-      const words = new Uint32Array(rb.getMappedRange(0, bytes).slice(0));
-      return pack ? { st: words.subarray(0, statusBytes / 4), bits: words.subarray(statusBytes / 4) } : words;
+      return new Uint32Array(rb.getMappedRange(0, bytes).slice(0));
     } finally {
       if (rb !== cached) rb.destroy();
       else if (rb.mapState === 'mapped') rb.unmap();
@@ -1665,7 +1542,7 @@ export class GpuSheet {
     this.device.queue.writeBuffer(this.b.RESIST, 0, u);
   }
 
-  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.contactDistance?.destroy(); this.contactDistance = null; this.dryingPressure?.destroy(); this.dryingPressure = null; this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.topRb?.destroy(); this.paperGate?.destroy();this.rectTransfer?.destroy();this.delta?.destroy();this.edits?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
+  destroy() { this.allocationGeneration=(this.allocationGeneration??0)+1;this.demandSetup=null; this.efReleaseCache(); this.edgeGeometryGpu?.destroy(); this.edgeGeometryGpu = null; this.sectionBrush?.destroy(); this.optical?.destroy(); this.timestamps.destroy(); this.flushStrokes(); this.batchStaging?.destroy(); this.fixQueue?.destroy(); this.brushReadbacks?.destroy(); this.snapshotRb?.destroy(); this.ctrRb?.destroy(); this.cbuf?.destroy(); this.rb?.destroy(); this.topRb?.destroy(); this.paperGate?.destroy();this.rectTransfer?.destroy();this.delta?.destroy();this.edits?.destroy();this.pigmentCells?.destroy(); for(const a of this.archives.values()) a.buffer.destroy(); for(const v of this.brushSlots.values()) v.buffer.destroy(); for (const k of Object.keys(this.b)) this.b[k].destroy(); }
 }
 
 // --- folded from permeability.mjs ---

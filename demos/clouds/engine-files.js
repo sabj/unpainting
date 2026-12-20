@@ -32,6 +32,8 @@ export const ENGINE_FILES = Object.freeze([
   '../lab/media/gpu/edge-feed-wgsl.js',
   '../lab/media/gpu/edge-geometry-cache.js',
   '../lab/media/gpu/edge-geometry.js',
+  '../lab/media/gpu/edge-geometry-gpu.js',
+  '../lab/media/gpu/edge-geometry-wgsl.js',
   '../lab/media/gpu/engine-core.js',
   '../lab/media/gpu/film-level-cg-wgsl.js',
   '../lab/media/gpu/film-level-host.js',
