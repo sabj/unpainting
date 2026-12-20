@@ -4,19 +4,47 @@ import crypto from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scriptText, readSeed, seedScript, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+import { scriptText, readSeed, seedScript, seedCommand, seedDrawing, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
 
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
-function seedFolder(t, { subject = 'pic', source = 'abc', change = null } = {}) {
+function seedFolder(t, { subject = 'pic', source = 'abc', change = null, drawingOrder = 'none', choice = SEED_CHOICE } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'l4b-seed-')), dir = join(root, subject); mkdirSync(dir);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const script = JSON.stringify({ format: 'painting-script 2', passages: [{ id: 's001' }] }), proof = Buffer.from('PNG');
   writeFileSync(join(dir, 'script.json'), script); writeFileSync(join(dir, 'proof.png'), proof);
   writeFileSync(join(dir, 'missing-forms.txt'), 'MISSING FORMS\n'); writeFileSync(join(dir, 'missing-forms.json'), JSON.stringify({ marks: { judged: 3 } }));
-  writeFileSync(join(dir, 'seed.json'), JSON.stringify({ format: SEED_FORMAT, subject, sourceSha256: source, script: { sha256: sha(script), strokes: 9, passages: 1 }, proof: { sha256: sha(proof), cells: 100 } }));
+  writeFileSync(join(dir, 'seed.json'), JSON.stringify({ format: SEED_FORMAT, subject, sourceSha256: source, choice, rounds: { chosen: 1 }, script: { sha256: sha(script), strokes: 9, passages: 1 }, proof: { sha256: sha(proof), drawingOrder, cells: 100 } }));
   if (change) change(dir);
   return root;
 }
+
+test('both steps of a script seed omit prepared lines without changing Auto', () => {
+  const spec = { options: [['drawing', 'first'], ['inkfill', '1']], otherSets: [],
+    source: { abs: '/src.png' }, sheet: { widthMm: 200, cells: 800 }, drawing: { abs: '/prepared' } };
+  for (const mode of ['plan', 'paint']) {
+    const { argv } = seedCommand(spec, { mode, out: '/proof', script: { file: '/seed.json', paints: ['rose'] } });
+    assert.equal(argv.filter(a => a === '--drawing').length, 1);
+    assert.equal(argv[argv.indexOf('--drawing') + 1], 'none');
+    assert.ok(!argv.includes('--inkfill'));
+  }
+  assert.deepEqual(spec.options, [['drawing', 'first'], ['inkfill', '1']]);
+});
+
+test('a seed and a resumed round must match the drawing on the sheet', t => {
+  const load = root => readSeed(root, 'pic', 'abc');
+  assert.throws(() => load(seedFolder(t, { choice: { ...SEED_CHOICE, medium: 'pen' } })), /wrong drawing medium/);
+  assert.throws(() => load(seedFolder(t, { drawingOrder: 'last' })), /drawing order last/);
+  const root = seedFolder(t, { drawingOrder: null });
+  const plate = join(root, 'pic/round-1/plate');
+  mkdirSync(plate, { recursive: true });
+  const card = order => writeFileSync(join(plate, 'run-card.json'), JSON.stringify({ drawing: { order }, paintingSHA256: sha('PNG') }));
+  assert.throws(() => load(root), /drawing order unknown/);
+  card('first');
+  assert.throws(() => load(root), /drawing order first/);
+  card('none');
+  assert.throws(() => seedDrawing(plate, sha('other')), /another painting/);
+  assert.deepEqual(load(root).choice, SEED_CHOICE);
+});
 
 test('a seed is read whole for its subject and picture, and no seed is null', t => {
   const root = seedFolder(t), got = readSeed(root, 'pic', 'abc');

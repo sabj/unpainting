@@ -46,16 +46,37 @@ import { catalogueFor, missingForms } from './l4b-catalogue.mjs';
 import { proofScore } from './l4b-score.mjs';
 
 export const SEED_FORMAT = 'l4b-seed 1';
-/** The choice a seed is painted as, and a seeded session starts with: the script alone, no drawing under it (L4B Auto lays none). */
 /** A script as text with one passage a line: a seed of written strokes stays a third of its indented size and still reads and diffs by passage. */
 export function scriptText(script) {
   const mark = '"@passages@"', text = JSON.stringify({ ...script, passages: '@passages@' }, null, 1);
   return text.replace(mark, () => `[\n${script.passages.map(x => '  ' + JSON.stringify(x)).join(',\n')}\n ]`) + '\n';
 }
+/** A seed opens with the script alone. The author can opt into prepared lines later. */
 export const SEED_CHOICE = Object.freeze({ kind: 'script', script: 'script.json', medium: 'none' });
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const shaFile = f => sha(fs.readFileSync(f));
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+// Auto keeps its own drawing decision. Only the imported script follows the seed choice.
+export function seedCommand(spec, run) {
+  const options = new Map(spec.options);
+  options.set('drawing', SEED_CHOICE.medium);
+  return buildCommand({ ...spec, options: [...options] }, run);
+}
+
+function checkDrawing(order, file) {
+  if (order !== SEED_CHOICE.medium) throw new Error(`L4b seed: ${file} has drawing order ${order ?? 'unknown'}. Rebuild the seed without prepared lines in a fresh folder.`);
+  return order;
+}
+
+// A resumed round can predate the drawing override. Check the actual dried sheet before scoring it.
+export function seedDrawing(plate, paintingSha256) {
+  const file = path.join(plate, 'run-card.json');
+  const card = fs.existsSync(file) ? readJson(file) : null;
+  const order = checkDrawing(card?.drawing?.order, file);
+  if (card.paintingSHA256 !== paintingSha256) throw new Error(`L4b seed: ${file} records another painting`);
+  return order;
+}
 
 /**
  * A subject's seed read from `root` (a folder of <subject id>/): {dir, record, script (as written), choice, proof (the
@@ -74,6 +95,11 @@ export function readSeed(root, subject, sourceSha256) {
     if (!fs.existsSync(path.join(dir, name))) throw new Error(`L4b seed: ${dir} has no ${name}`);
     if (shaFile(path.join(dir, name)) !== want) throw new Error(`L4b seed: ${path.join(dir, name)} is not the file seed.json records`);
   }
+  if (record.choice?.medium !== SEED_CHOICE.medium) throw new Error(`L4b seed: wrong drawing medium in ${file}`);
+  if (record.proof.drawingOrder == null && Number.isInteger(record.rounds?.chosen)) {
+    // Older seeds recorded only the requested medium. Use the chosen round's matching run card.
+    seedDrawing(path.join(dir, `round-${record.rounds.chosen}`, 'plate'), record.proof.sha256);
+  } else checkDrawing(record.proof.drawingOrder, file);
   return { dir, record, script: readJson(path.join(dir, 'script.json')), choice: { ...SEED_CHOICE }, proof: fs.readFileSync(path.join(dir, 'proof.png')),
     missing: { text: fs.readFileSync(path.join(dir, 'missing-forms.txt'), 'utf8'), data: readJson(path.join(dir, 'missing-forms.json')) } };
 }
@@ -212,7 +238,7 @@ async function main() {
     const scriptPlan = path.join(dir, 'plan');
     if (!(resume && fs.existsSync(path.join(scriptPlan, 'value-plan.json')))) {
       fs.rmSync(scriptPlan, { recursive: true, force: true });
-      run(buildCommand(spec, { mode: 'plan', out: scriptPlan, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-plan`);
+      run(seedCommand(spec, { mode: 'plan', out: scriptPlan, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-plan`);
     }
     const split = strokeSplit(rowsOf(scriptPlan), script), compiled = split.total;
     if (compiled > maxStrokes) throw new Error(`the seed script compiles to ${compiled} strokes, over the ceiling ${maxStrokes}`);
@@ -222,17 +248,19 @@ async function main() {
     if (!(resume && fs.existsSync(path.join(plate, 'painting.png')))) {
       fs.rmSync(plate, { recursive: true, force: true });
       say(`round ${round}: painting the proof at full size (${compiled} strokes)`);
-      run(buildCommand({ ...spec, otherSets: [...(spec.otherSets ?? []), ['video', '0']] }, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-proof`);
+      run(seedCommand({ ...spec, otherSets: [...(spec.otherSets ?? []), ['video', '0']] }, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-proof`);
     }
     const backend = readJson(path.join(plate, 'backend.json'));
     if (backend.backend !== 'gpu' || backend.fallback !== false) throw new Error(`the proof did not stay on the GPU (${JSON.stringify(backend).slice(0, 200)})`);
-    const proof = await sharp(path.join(plate, 'painting.png')).png().toBuffer(), counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
+    const painting = path.join(plate, 'painting.png');
+    const drawingOrder = seedDrawing(plate, shaFile(painting));
+    const proof = await sharp(painting).png().toBuffer(), counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
     if (Math.max(compiled, counts.paint) > maxStrokes) throw new Error(`the proof laid ${counts.paint} paint strokes, over the ceiling ${maxStrokes}`);
     // what the proof lacks, and its score
     const lacks = await missingForms({ catalogue: cat.catalogue, proof, original: spec.source.abs });
     const score = await proofScore({ proof, original: spec.source.abs, sheetWidthMm: spec.sheet.widthMm, marks: lacks.data.marks });
     const delivery = round < rounds ? deliveryFactors({ source, scriptIds: made.script.passages.map(q => q.id), autoPlate, plate, before: factors }) : null;
-    tried.push({ round, dir, made, script, scriptFile, split, compiled, plate, backend, proof, counts, lacks, score, factors: factors ? summary(factors) : null });
+    tried.push({ round, dir, made, script, scriptFile, split, compiled, plate, backend, proof, drawingOrder, counts, lacks, score, factors: factors ? summary(factors) : null });
     say(`round ${round}: score ${score.score} (colour ${score.colour}, marks lacking ${score.formsShare})${delivery ? `; delivered ${delivery.record.deliveredShare} of what L4B Auto's painting did` : ''}`);
     if (delivery) factors = delivery.factors;
   }
@@ -259,7 +287,7 @@ async function main() {
     script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
     choice: SEED_CHOICE,
     rounds: { settings: DELIVERY, chosen: best.round, of: tried.map(t => ({ round: t.round, score: t.score, strokes: t.compiled, painted: t.counts.paint, paintScaled: t.factors })) },
-    proof: { file: 'proof.png', sha256: sha(proof), cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
+    proof: { file: 'proof.png', sha256: sha(proof), drawingOrder: best.drawingOrder, cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
     catalogue: { from: cat.dir, built: cat.built },
     steps, seconds: Math.round((Date.now() - t0) / 1000),
   };
