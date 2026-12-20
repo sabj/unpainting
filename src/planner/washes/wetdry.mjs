@@ -65,12 +65,19 @@ export function measurePaperDry(sheet) {
 }
 
 export function measurePaper(sheet, cells, options = {}) {
-  if (!census) return measurePaperImpl(sheet, cells, options);
+  return observePaper(sheet, cells, options);
+}
+function observePaper(sheet, cells, options, enqueue) {
+  if (!census) return measurePaperImpl(sheet, cells, options, enqueue);
   const t = performance.now(); census.measurePaper.calls++; census.measurePaper.cells += cells.length;
-  try { return measurePaperImpl(sheet, cells, options); }
+  try { return measurePaperImpl(sheet, cells, options, enqueue); }
   finally { census.measurePaper.ms += performance.now() - t; }
 }
-function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bounds = null } = {}) {
+function paperResult(cells, bounds, measured) {
+  if (!measured) throw Error('GPU paper observation unavailable');
+  return Object.defineProperty({ cells: cells.length, bounds, ...measured }, MOIST_CENTER, { value: measured[MOIST_CENTER] });
+}
+function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bounds = null } = {}, enqueue) {
   if (!cells.length) return { cells: 0, waterMax: 0, saturationMax: 0, ...(stats === 'gate' ? {} : {waterP95: 0, waterP50: 0}), moistShare: 0, dry: true };
   const sw = sheet.w;
   let x0 = sw, x1 = 0, y0 = sheet.h, y1 = 0;
@@ -85,9 +92,9 @@ function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bound
   if (reach?.allZero) return {cells:cells.length, bounds:[x0,y0,x1,y1], waterMax:0, saturationMax:0, ...(stats === 'gate' ? {} : {waterP95:0, waterP50:0}), moistShare:0, dry:true};
   const freshRect = reach?.rect ?? [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
   if (sheet._gpu) {
-    const measured = sheet._gpu.measurePaper?.(sheet, cells, reach, stats === 'full');
-    if (!measured) throw Error('GPU paper observation unavailable');
-    return Object.defineProperty({ cells: cells.length, bounds: [x0, y0, x1, y1], ...measured }, MOIST_CENTER, { value: measured[MOIST_CENTER] });
+    const full = stats === 'full', bounds = [x0, y0, x1, y1];
+    if (enqueue) { enqueue({ cells, reach, full, bounds }); return null; }
+    return paperResult(cells, bounds, sheet._gpu.measurePaper?.(sheet, cells, reach, full));
   }
   const wetCells = reach?.wetCells, exactEpoch = reach?.exactEpoch, rBounds = reach?.bounds;
   const W = sheet.W, S = sheet.s, cap = sheet.paper.capacity;
@@ -139,7 +146,18 @@ function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bound
 // No material edit occurs between groups. Each keeps its own multiplicity,
 // denominator and percentiles, without copying the union of its physical planes.
 export function measurePaperBatch(sheet, groups, options = {}) {
-  return groups.map(({cells, stats = 'full', bounds}) => measurePaper(sheet,cells,{...options,stats,...(bounds ? {bounds} : {})}));
+  const pending = [];
+  const results = groups.map(({ cells, stats = 'full', bounds }, slot) => observePaper(sheet, cells,
+    { ...options, stats, ...(bounds ? { bounds } : {}) }, sheet._gpu ? q => pending.push({ slot, ...q }) : null));
+  if (pending.length) {
+    const started = census ? performance.now() : 0;
+    try {
+      const answers = sheet._gpu.measurePaperBatch?.(sheet, pending);
+      if (!answers || answers.length !== pending.length) throw Error('GPU paper observation unavailable');
+      pending.forEach(({ slot, cells, bounds }, i) => { results[slot] = paperResult(cells, bounds, answers[i]); });
+    } finally { if (census) census.measurePaper.ms += performance.now() - started; }
+  }
+  return results;
 }
 
 export function paperReady(state, technique) {

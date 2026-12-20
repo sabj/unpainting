@@ -17,15 +17,21 @@ test('uniform paper observation preserves all metrics, ties and material decisio
   }
 });
 
-test('uniform observation still reads fresh GPU state before deciding and rejects non-finite values', () => {
-  const calls = [], sheet = { w: 3, h: 2, W: new Float32Array(6), s: new Float32Array(6), paper: { capacity: new Float32Array(6).fill(1) },
-    _gpu: { measurePaper(target, asked) { calls.push(asked); target.W.fill(.02); return null; } } };
+test('uniform observation uses fresh GPU summaries and rejects a missing or non-finite answer without host fallback', () => {
+  const calls = [], device = { w: 3, h: 2, W: new Float32Array(6).fill(.02), s: new Float32Array(6), paper: { capacity: new Float32Array(6).fill(1) } };
+  const sheet = { ...device, W: new Float32Array(6).fill(NaN), s: new Float32Array(6).fill(NaN),
+    _gpu: { readPaper() { assert.fail('physical readback'); }, measurePaper(target, asked, reach, full) {
+      assert.equal(target, sheet); assert.equal(full, true); calls.push(asked);
+      const { cells, bounds, ...summary } = measurePaper(device, asked);
+      return summary;
+    } } };
   const cells = [1, 4, 5];
-  assert.deepEqual(measurePaper(sheet, cells, { uniform: true }), measurePaper(sheet, cells));
-  assert.deepEqual(calls, [cells, cells]);
-  sheet._gpu = null;
+  assert.deepEqual(measurePaper(sheet, cells, { uniform: true }), measurePaper(device, cells));
+  assert.deepEqual(calls, [cells]);
   for (const value of [NaN, Infinity, -Infinity]) {
-    sheet.W[4] = value;
+    device.W[4] = value;
     assert.throws(() => measurePaper(sheet, cells, { uniform: true }), /Non-finite paper state/);
   }
+  sheet._gpu.measurePaper = () => null;
+  assert.throws(() => measurePaper(sheet, cells, { uniform: true }), /GPU paper observation unavailable/);
 });

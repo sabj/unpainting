@@ -41,7 +41,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
+const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'paperGateBatch', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -379,6 +379,13 @@ export class GpuLink {
   /** Measure this instant on the device. Omitted reach cells are exactly dry; keep their multiplicity. */
   measurePaper(sheet, cells, reach, full) {
     this.paperStale(sheet);
+    const q = this.paperQuery(cells, reach, full);
+    if (q.result) return q.result;
+    const result = this.reducePaper(q.indices, q.total, q.full);
+    this.rememberPaper(q, result);
+    return result;
+  }
+  paperQuery(cells, reach, full) {
     const { w, paper } = this, wetCells = reach?.wetCells, epoch = reach?.exactEpoch, b = wetCells ? null : reach?.bounds;
     const all = new Uint32Array(cells.length), bounds = [w, this.h, -1, -1];
     let count = 0;
@@ -390,21 +397,50 @@ export class GpuLink {
       if (y < bounds[1]) bounds[1] = y; if (y > bounds[3]) bounds[3] = y;
       all[count++] = i;
     }
-    if (!count) return { waterMax: 0, saturationMax: 0, ...(full ? { waterP95: 0, waterP50: 0 } : {}), moistShare: 0, dry: true };
-    const reached = all.subarray(0, count);
-    let result = paper.answer(reached, cells.length, full);
-    if (result) { this.stats.paperGateReuse = (this.stats.paperGateReuse ?? 0) + 1; return result; }
-    result = this.reducePaper(reached, cells.length, full);
-    paper.remember({ cells: reached, total: cells.length, bounds, result, full });
-    return result;
+    if (!count) return { result: { waterMax: 0, saturationMax: 0, ...(full ? { waterP95: 0, waterP50: 0 } : {}), moistShare: 0, dry: true } };
+    const indices = all.subarray(0, count), total = cells.length;
+    const result = paper.answer(indices, total, full);
+    if (result) this.stats.paperGateReuse = (this.stats.paperGateReuse ?? 0) + 1;
+    return { indices, total, bounds, full, result };
   }
-  reducePaper(cells, total, full) {
-    const omitted = total - cells.length, p = this.rectData;
-    const ranks = full ? [.95, .5].map(q => Math.max(-1, Math.min(total - 1, Math.floor(q * total)) - omitted)) : null;
-    this.call({ op: 'paperGate', indices: cells, ranks });
+  rememberPaper({ indices, total, bounds, full }, result) {
+    this.paper.remember({ cells: indices, total, bounds, result, full });
+  }
+  paperRanks({ indices, total, full }) {
+    const omitted = total - indices.length;
+    return full ? [.95, .5].map(q => Math.max(-1, Math.min(total - 1, Math.floor(q * total)) - omitted)) : null;
+  }
+  notePaperTransfer(count) {
+    const bytes = count * PAPER_SUMMARY_BYTES;
     this.stats.paperGate = (this.stats.paperGate ?? 0) + 1;
-    this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + PAPER_SUMMARY_BYTES;
-    this.recordTransfer('paperGate', PAPER_SUMMARY_BYTES);
+    this.stats.paperGateSummaries = (this.stats.paperGateSummaries ?? 0) + count;
+    this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + bytes;
+    this.recordTransfer('paperGate', bytes);
+  }
+  measurePaperBatch(sheet, groups) {
+    this.paperStale(sheet);
+    const requests = groups.map(({ cells, reach, full }) => this.paperQuery(cells, reach, full));
+    const missing = requests.filter(q => !q.result);
+    if (missing.length) {
+      const words = PAPER_SUMMARY_BYTES / 4;
+      const out = new Uint32Array(new SharedArrayBuffer(missing.length * PAPER_SUMMARY_BYTES));
+      const queries = missing.map(q => ({ indices: q.indices, ranks: this.paperRanks(q) }));
+      this.call({ op:'paperGateBatch', queries, out });
+      this.notePaperTransfer(missing.length);
+      const p = new Float32Array(out.buffer);
+      for (const [i,q] of missing.entries()) {
+        q.result = this.decodePaper(p.subarray(i * words, (i + 1) * words), q.total, q.full);
+        this.rememberPaper(q, q.result);
+      }
+    }
+    return requests.map(q => q.result);
+  }
+  reducePaper(indices, total, full) {
+    this.call({ op: 'paperGate', indices, ranks: this.paperRanks({ indices, total, full }) });
+    this.notePaperTransfer(1);
+    return this.decodePaper(this.rectData, total, full);
+  }
+  decodePaper(p, total, full) {
     const u = new Uint32Array(p.buffer, p.byteOffset, PAPER_SUMMARY_BYTES / 4);
     if (u[4]) throw new Error('Non-finite paper state');
     const waterMax = p[0], saturationMax = p[1] / Math.max(1e-8, p[2]), moist = u[3];

@@ -52,3 +52,37 @@ test('hardware paper summaries preserve exact moisture thresholds, signed-f32 qu
     assert.equal(new Uint32Array(invalid.buffer)[4],1);
   } finally { await device.queue.onSubmittedWorkDone();gate.destroy();Object.values(sheet.b).forEach(b=>b.destroy());device.destroy(); }
 });
+
+test('one physical map transports independent compact Metal observations of same-instant groups', async t => {
+  const { makePaper } = await import('../paper.mjs');
+  const { createSheet, DEFAULTS } = await import('../sheet.mjs');
+  const { attachGpu, gpuStats } = await import('./link.mjs');
+  const { measurePaper, measurePaperBatch } = await import('../../planner/washes/wetdry.mjs');
+  const w=48,h=36,n=w*h, pigment={K:[.1,.2,.7],S:[.01,.03,.04],rho:.05,omega:1.4};
+  const sheet = createSheet(makePaper(w,h,{seed:9,mmPerCell:.26}),[pigment]);
+  for(let i=0;i<n;i++){sheet.W[i]=i%31===0 ? -0 : (i%19)/63; sheet.s[i]=sheet.paper.capacity[i]*(i%5)/5;}
+  const groups=[{cells:[8,4,4,1,0]}, {cells:[2,5,2,6],stats:'gate'}, {cells:[],stats:'gate'},
+    {cells:Array.from({length:363},(_,i)=>((i*13)%n))}];
+  const ref=groups.map(({cells,stats})=>measurePaper(sheet,cells,{stats}));
+  const saved=process.env.GPU_PROF; process.env.GPU_PROF='1';
+  let link;
+  try {
+    let info;
+    try { info=attachGpu(sheet,DEFAULTS,{mode:'on',log(){}}); }
+    catch(e){if(process.env.GPU_REQUIRED==='1')throw e;return t.skip(e.message);}
+    link=sheet._gpu; assert.equal(info.backend,'gpu');
+    // The main thread must not use these stale copies or populate them from the GPU.
+    sheet.W.fill(NaN); sheet.s.fill(NaN);
+    assert.deepEqual(measurePaperBatch(sheet,groups),ref);
+    assert.deepEqual(measurePaperBatch(sheet,groups),ref,'same-version repeats reuse compact answers');
+    assert.ok(sheet.W.every(Number.isNaN)&&sheet.s.every(Number.isNaN));
+    const stats=gpuStats(sheet), maps=stats.gpuProf.dispatchBatches.readbacks;
+    assert.deepEqual(maps.paperGateBatch,{n:1,bytes:3*44});
+    assert.equal(stats.paperGate,1);assert.equal(stats.paperGateSummaries,3);assert.equal(stats.paperGateBytes,132);
+    assert.equal(maps.paperCells,undefined);
+    t.diagnostic('3 independent nonempty groups, one actual 132-byte GPU map; no physical paper map');
+    // Turn an actual uploaded GPU cell nonfinite. A bad summary may not fall back to W/S.
+    sheet.W.fill(0);sheet.s.fill(0);sheet.W[4]=NaN;link.cpuWroteAll();
+    assert.throws(()=>measurePaperBatch(sheet,groups),/Non-finite paper state/);
+  } finally {link?.close();if(saved===undefined)delete process.env.GPU_PROF;else process.env.GPU_PROF=saved;}
+});

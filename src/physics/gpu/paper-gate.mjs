@@ -51,7 +51,7 @@ export class PaperGate {
     try{return new Float32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
   }
   // The ranks are indices within the reached cells, or -1 for an implicit zero beyond the wet reach.
-  read(sheet,indices,ranks=null){
+  encodeSummary(sheet,indices,ranks){
     const d=this.device,groups=Math.ceil(indices.length/256),b=sheet.b;
     const cells=this.buffer('cells',indices.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
     const partial=this.buffer('partial',groups*36,GPUBufferUsage.STORAGE);
@@ -74,7 +74,29 @@ export class PaperGate {
       }
       this.dispatch(enc,this.exportRanks,[null,null,null,null,null,null,output,null,state],1);
     }
+    return {enc,output};
+  }
+  read(sheet,indices,ranks=null){
+    const {enc,output}=this.encodeSummary(sheet,indices,ranks);
     return this.readback(enc,output,PAPER_SUMMARY_BYTES);
+  }
+  /** Measure all groups at the same sheet instant with one map of the compact records. */
+  async readMany(sheet,queries){
+    const d=this.device,bytes=queries.length*PAPER_SUMMARY_BYTES;
+    if(!bytes)return new Uint32Array(0);
+    const rb=this.buffer('rb',bytes,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST);
+    // Grow shared scratch before queueing any work. Each submit consumes its uploads
+    // and copies its answer before the next group reuses those buffers.
+    const largest=queries.reduce((n,q)=>Math.max(n,q.indices.length),0);
+    this.buffer('cells',largest*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+    this.buffer('partial',Math.ceil(largest/256)*36,GPUBufferUsage.STORAGE);
+    for(const [i,{indices,ranks}] of queries.entries()){
+      const {enc,output}=this.encodeSummary(sheet,indices,ranks);
+      enc.copyBufferToBuffer(output,0,rb,i*PAPER_SUMMARY_BYTES,PAPER_SUMMARY_BYTES);
+      d.queue.submit([enc.finish()]);
+    }
+    await rb.mapAsync(GPUMapMode.READ,0,bytes);
+    try{return new Uint32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
   }
   /** Explicit physical [W, S] copy for tools that need per-cell state, not for a gate observation. */
   gather(sheet,indices){

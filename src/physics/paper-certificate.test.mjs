@@ -53,7 +53,7 @@ test('dry-fixed proof skips GPU dispatch but zero water alone and watched dry do
 
 test('certified zero measurements need neither CPU planes nor GPU reads and preserve bounds and stats',()=>{
   const s=make();let reads=0;
-  s._gpu={version:0,readPaper(){reads++;},measurePaper(){reads++;return null;}};certifyZeroPaper(s);
+  s._gpu={version:0,readPaper(){assert.fail('physical paper readback');},measurePaper(){reads++;throw Error('Non-finite paper state');}};certifyZeroPaper(s);
   s.W[1]=NaN;s.s[1]=NaN; // poisoned stale CPU planes: a valid GPU proof must avoid them
   assert.deepEqual(measurePaperDry(s),{cells:s.n,bounds:[0,0,15,11],waterMax:0,saturationMax:0,moistShare:0,dry:true});
   assert.deepEqual(measurePaper(s,[1,17]),{cells:2,bounds:[1,0,1,1],waterMax:0,saturationMax:0,waterP95:0,waterP50:0,moistShare:0,dry:true});
