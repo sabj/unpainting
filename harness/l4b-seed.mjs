@@ -70,12 +70,25 @@ function checkDrawing(order, file) {
 }
 
 // A resumed round can predate the drawing override. Check the actual dried sheet before scoring it.
-export function seedDrawing(plate, paintingSha256) {
+export function seedDrawing(plate, paintingSha256, sourceSha256) {
   const file = path.join(plate, 'run-card.json');
   const card = fs.existsSync(file) ? readJson(file) : null;
   const order = checkDrawing(card?.drawing?.order, file);
   if (card.paintingSHA256 !== paintingSha256) throw new Error(`L4b seed: ${file} records another painting`);
+  if (card.targetSHA256 !== sourceSha256) throw new Error(`L4b seed: ${file} records another source`);
   return order;
+}
+
+// A saved plan or painting belongs to the script in its round. Leave that evidence intact on resume.
+export function prepareRound(dir, script, resume) {
+  const scriptFile = path.join(dir, 'script.json'), scriptPlan = path.join(dir, 'plan'), plate = path.join(dir, 'plate');
+  const keepPlan = resume && fs.existsSync(path.join(scriptPlan, 'value-plan.json'));
+  const keepProof = resume && fs.existsSync(path.join(plate, 'painting.png'));
+  const text = JSON.stringify(script, null, 1) + '\n';
+  if (keepPlan || keepProof) {
+    if (!fs.existsSync(scriptFile) || shaFile(scriptFile) !== sha(text)) throw new Error(`L4b seed: cannot reuse ${dir} with a different or missing script. Use a fresh folder.`);
+  } else fs.writeFileSync(scriptFile, text);
+  return { scriptFile, scriptPlan, plate, keepPlan, keepProof };
 }
 
 /**
@@ -98,7 +111,7 @@ export function readSeed(root, subject, sourceSha256) {
   if (record.choice?.medium !== SEED_CHOICE.medium) throw new Error(`L4b seed: wrong drawing medium in ${file}`);
   if (record.proof.drawingOrder == null && Number.isInteger(record.rounds?.chosen)) {
     // Older seeds recorded only the requested medium. Use the chosen round's matching run card.
-    seedDrawing(path.join(dir, `round-${record.rounds.chosen}`, 'plate'), record.proof.sha256);
+    seedDrawing(path.join(dir, `round-${record.rounds.chosen}`, 'plate'), record.proof.sha256, sourceSha256);
   } else checkDrawing(record.proof.drawingOrder, file);
   return { dir, record, script: readJson(path.join(dir, 'script.json')), choice: { ...SEED_CHOICE }, proof: fs.readFileSync(path.join(dir, 'proof.png')),
     missing: { text: fs.readFileSync(path.join(dir, 'missing-forms.txt'), 'utf8'), data: readJson(path.join(dir, 'missing-forms.json')) } };
@@ -229,14 +242,13 @@ async function main() {
   const rowsOf = dir => readJson(path.join(dir, 'value-plan.json')).passes.map(p => ({ id: p.script?.passage ?? p.id ?? null, strokes: p.strokes?.length ?? 0 }));
   let factors = null; const tried = [];
   for (let round = 0; round <= rounds; round++) {
-    const dir = path.join(out, `round-${round}`), scriptFile = path.join(dir, 'script.json'); fs.mkdirSync(dir, { recursive: true });
+    const dir = path.join(out, `round-${round}`); fs.mkdirSync(dir, { recursive: true });
     const made = seedScript(source, { subject: spec.id, from: `commit ${String(receipt.build?.commit).slice(0, 7)}`, factors });
     const { script } = checkAuthored(made.script, { sheetWidthMm: spec.sheet.widthMm });
-    fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
+    const { scriptFile, scriptPlan, plate, keepPlan, keepProof } = prepareRound(dir, script, resume);
     say(`round ${round}: ${script.passages.length} passages from ${source.washes.length} washes (${source.summary.plannedStrokes} strokes), ${script.palette.length} paints`);
     // compiled as a session's script is, and held to the session's limits
-    const scriptPlan = path.join(dir, 'plan');
-    if (!(resume && fs.existsSync(path.join(scriptPlan, 'value-plan.json')))) {
+    if (!keepPlan) {
       fs.rmSync(scriptPlan, { recursive: true, force: true });
       run(seedCommand(spec, { mode: 'plan', out: scriptPlan, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-plan`);
     }
@@ -244,8 +256,7 @@ async function main() {
     if (compiled > maxStrokes) throw new Error(`the seed script compiles to ${compiled} strokes, over the ceiling ${maxStrokes}`);
     if (split.scattered > MAX_SCATTER_SHARE * split.paint) throw new Error(`the seed script scatters ${split.scattered} of ${split.paint} paint strokes, over the share a session may`);
     // the proof: the script painted at full size, dried
-    const plate = path.join(dir, 'plate');
-    if (!(resume && fs.existsSync(path.join(plate, 'painting.png')))) {
+    if (!keepProof) {
       fs.rmSync(plate, { recursive: true, force: true });
       say(`round ${round}: painting the proof at full size (${compiled} strokes)`);
       run(seedCommand({ ...spec, otherSets: [...(spec.otherSets ?? []), ['video', '0']] }, { mode: 'paint', out: plate, known, dirty: code.dirty, segEnv: env, script: { file: scriptFile, paints: script.palette } }), `round-${round}-proof`);
@@ -253,7 +264,9 @@ async function main() {
     const backend = readJson(path.join(plate, 'backend.json'));
     if (backend.backend !== 'gpu' || backend.fallback !== false) throw new Error(`the proof did not stay on the GPU (${JSON.stringify(backend).slice(0, 200)})`);
     const painting = path.join(plate, 'painting.png');
-    const drawingOrder = seedDrawing(plate, shaFile(painting));
+    const drawingOrder = seedDrawing(plate, shaFile(painting), spec.source.sha256);
+    if ((keepPlan || keepProof) && shaFile(path.join(scriptPlan, 'value-plan.json')) !== shaFile(path.join(plate, 'value-plan.json')))
+      throw new Error(`L4b seed: ${plate} was painted from a different plan. Use a fresh folder.`);
     const proof = await sharp(painting).png().toBuffer(), counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
     if (Math.max(compiled, counts.paint) > maxStrokes) throw new Error(`the proof laid ${counts.paint} paint strokes, over the ceiling ${maxStrokes}`);
     // what the proof lacks, and its score

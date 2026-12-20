@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scriptText, readSeed, seedScript, seedCommand, seedDrawing, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+import { scriptText, readSeed, seedScript, seedCommand, seedDrawing, prepareRound, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
 
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
 function seedFolder(t, { subject = 'pic', source = 'abc', change = null, drawingOrder = 'none', choice = SEED_CHOICE } = {}) {
@@ -37,13 +37,33 @@ test('a seed and a resumed round must match the drawing on the sheet', t => {
   const root = seedFolder(t, { drawingOrder: null });
   const plate = join(root, 'pic/round-1/plate');
   mkdirSync(plate, { recursive: true });
-  const card = order => writeFileSync(join(plate, 'run-card.json'), JSON.stringify({ drawing: { order }, paintingSHA256: sha('PNG') }));
+  const card = order => writeFileSync(join(plate, 'run-card.json'), JSON.stringify({ drawing: { order }, paintingSHA256: sha('PNG'), targetSHA256: 'abc' }));
   assert.throws(() => load(root), /drawing order unknown/);
   card('first');
   assert.throws(() => load(root), /drawing order first/);
   card('none');
-  assert.throws(() => seedDrawing(plate, sha('other')), /another painting/);
+  assert.throws(() => seedDrawing(plate, sha('other'), 'abc'), /another painting/);
+  assert.throws(() => seedDrawing(plate, sha('PNG'), 'other'), /another source/);
   assert.deepEqual(load(root).choice, SEED_CHOICE);
+});
+
+test('resuming a plan or proof preserves its original script', t => {
+  const dir = seedFolder(t), script = { passages: [] };
+  const { scriptFile, scriptPlan, plate } = prepareRound(dir, script, false);
+  const original = readFileSync(scriptFile, 'utf8');
+  for (const [folder, name] of [[scriptPlan, 'value-plan.json'], [plate, 'painting.png']]) {
+    mkdirSync(folder);
+    writeFileSync(join(folder, name), 'saved');
+    assert.throws(() => prepareRound(dir, { passages: [{}] }, true), /different or missing script/);
+    assert.equal(readFileSync(scriptFile, 'utf8'), original);
+    const saved = prepareRound(dir, script, true);
+    assert.equal(saved.keepPlan, folder === scriptPlan);
+    assert.equal(saved.keepProof, folder === plate);
+    rmSync(join(folder, name));
+  }
+  writeFileSync(join(plate, 'painting.png'), 'saved');
+  rmSync(scriptFile);
+  assert.throws(() => prepareRound(dir, script, true), /different or missing script/);
 });
 
 test('a seed is read whole for its subject and picture, and no seed is null', t => {
