@@ -39,7 +39,8 @@ test('Chrome Metal: Paint Lab replaces a recently painted sheet and paints again
           super(...args);
           this.addEventListener('message', ({ data }) => {
             const a = window.__sheetAudit;
-            if (data.type === 'sheet') a.sheets++;
+            if (data.type === 'sheet') { a.sheets++; window.__sheetSize = [data.width, data.height]; }
+            if (data.type === 'snapshot') window.__snapshotSize = [data.width, data.height];
             if (data.type === 'frame' && data.strokes > 0) a.inked = a.sheets;
             if (['physics-failed', 'gpu-failed'].includes(data.type)) a.failures.push(data.reason);
           });
@@ -69,6 +70,13 @@ test('Chrome Metal: Paint Lab replaces a recently painted sheet and paints again
       await page.waitForFunction(n => window.__sheetAudit.sheets >= n, i + 2, { timeout: 12000 });
     }
     await draw();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save image' }).click();
+    const png = await readFile(await (await download).path());
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    const expected = await page.evaluate(() => window.__sheetSize.map(v => v * 2));
+    assert.deepEqual(await page.evaluate(() => window.__snapshotSize), expected, 'the fine finish ran, not the native-size fallback');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], expected);
     assert.deepEqual(await page.evaluate(() => window.__sheetAudit), { sheets: 3, inked: 3, failures: [] });
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
