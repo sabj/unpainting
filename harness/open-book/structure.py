@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 import copy
 import gzip
 import json
@@ -335,6 +335,32 @@ def _longest_skeleton_path(skel: np.ndarray) -> np.ndarray:
 
 def _gzip_size(obj: dict) -> int:
     return len(gzip.compress(json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), compresslevel=6))
+
+
+def _insert_at_dry_breaks(base: list[dict], additions: dict[int, list[dict]]) -> list[dict]:
+    """Keep each sitting in execution order, even when it spans several stage labels."""
+    merged = []
+    cursor = 0
+    for stage, group in sorted(additions.items()):
+        if not group:
+            continue
+        end = max((i + 1 for i, p in enumerate(base) if int(p.get("stage", 2)) <= stage),
+                  default=0)
+        end = max(cursor, end)
+        while end < len(base):
+            p = base[end]
+            if (p.get("wait", "dry") == "dry" and p.get("into") is None
+                    and p.get("kind") not in ("blot", "lift", "erase")):
+                break
+            end += 1
+        merged.extend(base[cursor:end])
+        cursor = end
+        for i, passage in enumerate(group):
+            if i == 0 or group[i - 1].get("paper") in ("wet", "damp", "glossy"):
+                passage = {**passage, "wait": "dry"}
+            merged.append(passage)
+    merged.extend(base[cursor:])
+    return merged
 
 
 def revise(script: dict, source: np.ndarray, proof: np.ndarray, plan: dict, budget: dict) -> dict:
@@ -721,7 +747,7 @@ def revise(script: dict, source: np.ndarray, proof: np.ndarray, plan: dict, budg
 
     for grp in sorted(stroke_groups.values(), key=lambda g: g["impact"], reverse=True)[:3]:
         stks = grp["strokes"]
-        dom_brush = max({s["brush"] for s in stks}, key=lambda bn: sum(1 for s in stks if s["brush"] == bn))
+        dom_brush = Counter(s["brush"] for s in stks).most_common(1)[0][0]
         passage = {
             "id": next_id(f"s{grp['stage']}_rev_accents"),
             "what": f"Stage {grp['stage']}: compact source-supported structural paths",
@@ -757,49 +783,23 @@ def revise(script: dict, source: np.ndarray, proof: np.ndarray, plan: dict, budg
     accepted_by_stage: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: [], 5: []}
     base_passages = list(out.get("passages", []))
 
-    original_ids = {p.get("id") for p in base_passages}
-
-    def assemble(by_stage: dict[int, list[dict]]) -> list[dict]:
-        merged: list[dict] = []
-        existing_by_stage: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: [], 5: []}
-        other: list[dict] = []
-        for p in base_passages:
-            s = int(p.get("stage", 1))
-            if s in existing_by_stage:
-                existing_by_stage[s].append(p)
-            else:
-                other.append(p)
-        for s in (1, 2, 3, 4, 5):
-            merged.extend(existing_by_stage[s])
-            merged.extend(by_stage[s])
-        merged.extend(other)
-        # Maintain all authored waits and joins. Each new group starts after
-        # a dry break unless it already follows a new dry mark.
-        for i, entry in enumerate(merged):
-            if entry.get("id") not in original_ids:
-                previous = merged[i-1] if i else {}
-                if (previous.get("stage") != entry["stage"] or previous.get("into")
-                        or previous.get("paper") in ("wet", "damp")):
-                    entry["wait"] = "dry"
-        return merged
-
     for _, est_s, passage in sorted(candidates, key=lambda x: x[0], reverse=True):
         if cur_strokes + est_s > stroke_cap:
             continue
         stg = int(passage["stage"])
         accepted_by_stage[stg].append(passage)
-        out["passages"] = assemble(accepted_by_stage)
+        out["passages"] = _insert_at_dry_breaks(base_passages, accepted_by_stage)
         if _gzip_size(out) <= max_gzip - 650:
             cur_strokes += est_s
         else:
             accepted_by_stage[stg].pop()
 
-    out["passages"] = assemble(accepted_by_stage)
+    out["passages"] = _insert_at_dry_breaks(base_passages, accepted_by_stage)
     while _gzip_size(out) > max_gzip and any(accepted_by_stage.values()):
         for s in (4, 5, 3, 2, 1):
             if accepted_by_stage[s]:
                 accepted_by_stage[s].pop()
                 break
-        out["passages"] = assemble(accepted_by_stage)
+        out["passages"] = _insert_at_dry_breaks(base_passages, accepted_by_stage)
 
     return out

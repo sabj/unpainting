@@ -9,6 +9,29 @@ def box(x, y, size):
 
 
 class WashTest(unittest.TestCase):
+    def test_insertions_respect_execution_order(self):
+        base = [
+            dict(id="a", stage=1, paper="wet"),
+            dict(id="b", stage=3, into="a"),
+            dict(id="c", stage=1, wait="none"),
+            dict(id="d", stage=4, kind="blot"),
+            dict(id="e", stage=4, wait="damp", into="c"),
+            dict(id="f", stage=5, wait="dry"),
+        ]
+        new = dict(id="x", stage=1, paper="dry", wait="none")
+        self.assertEqual(structure._insert_at_dry_breaks(base, {}), base)
+        merged = structure._insert_at_dry_breaks(base, {1: [new]})
+        self.assertEqual(merged, base[:5] + [dict(new, wait="dry")] + base[5:])
+        self.assertEqual(new["wait"], "none")
+
+    def test_keep_cross_stage_wet_passages_adjacent(self):
+        base = [dict(id="a", stage=1), dict(id="b", stage=2, into="a"),
+                dict(id="c", stage=3, wait="none")]
+        group = [dict(id="w", stage=1, paper="wet"), dict(id="d", stage=1, wait="none")]
+        merged = structure._insert_at_dry_breaks(base, {1: group})
+        self.assertEqual(merged[:3], base)
+        self.assertEqual([p["wait"] for p in merged[3:]], ["dry", "dry"])
+
     def test_loops_and_reserves(self):
         shapes = {2: [box(10, 10, 5)], 3: [box(50, 50, 30), box(60, 60, 10)]}
         passages = [
