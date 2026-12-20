@@ -45,6 +45,8 @@ export const ENGINE_FILES = Object.freeze([
   '../lab/media/gpu/finish-gpu-wgsl.js',
   '../lab/media/gpu/finish-gpu.js',
   '../lab/media/gpu/finish-live.js',
+  '../lab/media/gpu/fibre-throat-gpu.js',
+  '../lab/media/gpu/fibre-throat-wgsl.js',
   '../lab/media/gpu/finish-wet-scan.js',
   '../lab/media/gpu/frame-post-gpu.js',
   '../lab/media/gpu/gpu-timestamps.js',
