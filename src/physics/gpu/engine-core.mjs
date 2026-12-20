@@ -87,9 +87,13 @@ export class Engine {
     const { gpu } = this;
     if (this.options.ignoreSignedZero) data[35] = 0;
     else { this.fullBrushPigments ||= data[35] !== 0; if (this.fullBrushPigments) data[35] = 1; }
-    if (this.options.asyncDry) { this.wetMask |= (info.mask ?? 0) | (this.brushMasks.get(info.restore ?? info.state) ?? 0); this.setChannels(); this.brushMasks.set(info.state, (this.wetMask | this.topMask) >>> 0); }
+    const carried = info.cont === 2 && info.restore !== undefined ? (this.brushMasks.get(info.restore) ?? 0) : 0;
+    if (this.options.asyncDry) { this.wetMask |= (info.mask ?? 0) | carried; this.setChannels(); this.brushMasks.set(info.state, (this.wetMask | this.topMask) >>> 0); }
     // not awaited: the next op is handled while the GPU lays this stroke; its brush arrives when it is done
     const laid = gpu.runSectionStroke(data, { ...info, slot, seq }).then(state => { if (state !== null || info.noBrush) this.onBrush(slot, seq, state); });
+    const pending = this.pendingSectionStrokes ??= new Set();
+    pending.add(laid);
+    laid.finally(() => pending.delete(laid));
     if (this.options.profileSerial) return laid;
     this.later(laid);
     // a stroke laid in parts (its flows wait for the edge feed's geometry, section-brush-gpu.mjs strokeEncoding) holds the next op
@@ -122,6 +126,14 @@ export class Engine {
     return rowBrushAnswer(brush);
   }
   async brushState({ state, slot, seq }) { this.onBrush(slot, seq, await this.gpu.brushState(state, seq)); }
+  async brushReceipts({ count, K = this.gpu.K, out }) {
+    if (this.pendingSectionStrokes?.size) await Promise.all([...this.pendingSectionStrokes]);
+    this.gpu.flushStrokes();
+    if (!count) return;
+    if (!this.gpu.sectionBrush) throw new Error('no GPU section brush receipts available');
+    const data = await this.gpu.sectionBrush.readReceipts(count, K);
+    out.set(data);
+  }
 
   // --- drying and fixing
   // A pore-only dry tail keeps inert G outside M. Neither zero water nor a new top layer proves pigment zero, and the old

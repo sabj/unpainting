@@ -227,6 +227,7 @@ const awareBoundary = async at => {
   const go = await AWARE.boundary(info, { renderPng: awareSheetPng });
   if (go.action === 'save-exit') {
     const dir = path.join(AWARE_DIR, `state-${index ?? 'closing'}`);
+    ctx.sheet._gpu?.collect(true); await ctx.BRUSH_RECEIPTS?.resolve(); JSONL.flush();
     await awareSave(dir, at);
     await drainFrames(); if (ctx.FRAMER) ctx.FRAMER.close(); ctx.sheet._gpu?.close();
     fs.writeFileSync(path.join(AWARE_DIR, 'saved.json'), JSON.stringify({ dir, at, savedAt: new Date().toISOString() }));
@@ -856,14 +857,19 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   if (false) throw new Error('--bookfollow was removed with the per-cell follow pressure (anti-cheat rules)');
   if (WASH_BEFORE) {
     const head = { intent: sh._valuePlan.id, pass: L+1, thing: sh._valuePlan.thing, move: sh._valuePlan.move }, mask = MASK.slice(), mix = sh.mix, share = sh.laidShare ?? 1;
-    const tail = { ...ctx.WASH_RECEIPT, units:'sheet pigment cell-depth; brush reservoir deltas converted to the same units',overlapDivisor:sh._cover, calibration:sh._gcal, paper:measurePaperDry(ctx.sheet) };
+    const { _pendingDeltas: pendingBrushDeltas = [], ...washReceipt } = ctx.WASH_RECEIPT;
+    const tail = { ...washReceipt, units:'sheet pigment cell-depth; brush reservoir deltas converted to the same units',overlapDivisor:sh._cover, calibration:sh._gcal, paper:measurePaperDry(ctx.sheet) };
     // At each natural dry, measure the region again. Shared pigments from later
     // washes are explicitly a regional balance, not invented provenance.
     const pending = {intent:head.intent,mask,mix,share,before:null,cells:null}; (ctx.WASH_DRY_PENDING??=[]).push(pending);
     const receive = delivered => {
       const receipt = { ...head, ...delivered, ...tail };
-      JSONL.append(path.join(out,'wash-delivery.jsonl'),JSON.stringify(receipt)+'\n');
       pending.before = receipt.priorFootprintPigment; pending.cells = receipt.cells;
+      if (pendingBrushDeltas.length || ctx.BRUSH_RECEIPTS?.hasPendingWashReceipts()) {
+        ctx.BRUSH_RECEIPTS.deferWashReceipt(receipt, pendingBrushDeltas);
+      } else {
+        JSONL.append(path.join(out,'wash-delivery.jsonl'),JSON.stringify(receipt)+'\n');
+      }
     };
     // a GPU sheet sums it there and the receipt is written when the sums are back (GpuLink.later)
     if (WASH_BEFORE === 'gpu') ctx.sheet._gpu.deliveries(ctx.sheet, { before: 'wash', masks: [mask], SC, w: W2 / SC, channels: PIGS.map((_,j)=>j), drop: true }, ([d]) => receive(washDeliveryOf(d, mix, share)));
@@ -965,7 +971,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   ctx.NATIVE_CAPTURE?.('layer');
   if (boundaryShot) await shoot();
   if (CANARY_STOP === L + 1) await stopAtCanary({ out, pass: L + 1, passes: ctx.layers.length, value: layer.value, brushMarks: ctx.laid, backend: GPU_INFO,
-    writeImage: f => sharp(render(), { raw: { width: W2, height: H2, channels: 3 } }).png().toFile(f), close: async () => { await drainFrames(); ctx.FRAMER?.close(); ctx.sheet._gpu?.close(); } });
+    writeImage: f => sharp(render(), { raw: { width: W2, height: H2, channels: 3 } }).png().toFile(f), close: async () => { ctx.sheet._gpu?.collect(true); await ctx.BRUSH_RECEIPTS?.resolve(); JSONL.flush(); await drainFrames(); ctx.FRAMER?.close(); ctx.sheet._gpu?.close(); } });
   if (FILM_BY_PAINT) {
     // the pass's whole booking, whether or not every passage found a path, so the shares stay on the plan's mass
     ctx.filmPass += layer.shapes.reduce((a, sh) => a + (FILM_MASS.get(sh) ?? 0), 0); ctx.filmLaid = ctx.filmPass;
@@ -986,6 +992,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
 // the drawing's phases due after the last wash (detail no wash claims, a stage the plan does not have), then the record
 if (ctx.DRAWING_PHASE_RUN) { await ctx.DRAWING_PHASE_RUN.finish(); ctx.DRAWING_PHASE_RUN.write(); }
 ctx.sheet._gpu?.collect(true); // the passages' delivery logs still on their way
+await ctx.BRUSH_RECEIPTS?.resolve();
 if (PHASE_HELD) { clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 })); if (PHASE_HELD.k < Infinity) readPhaseHeld(); else PHASE_HELD = null; }
 // a painting of one pass never reached a second dry sheet: the drawing's hold is read on the finished sheet, dried
 if ((INK_HOLD && !INK_HOLD.checked) || (GRAPHITE_HOLD && !GRAPHITE_HOLD.checked)) { clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 })); checkInkHeld('the finished sheet, dried'); }

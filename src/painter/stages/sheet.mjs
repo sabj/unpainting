@@ -1,4 +1,5 @@
 import { installDrawingExecution } from './drawing-execution.mjs';
+import { createBrushReceiptJournal } from '../brush-receipt-spool.mjs';
 import { deliveryRecord, measuredUndercoat } from '../../planner/config/execution-delivery.mjs';
 import { prepareStudyLoads } from '../study-intake.mjs';
 import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
@@ -133,12 +134,19 @@ const stroke=(b,target,points,options)=>{
   // a wash plan's stroke says whether it is a round's (paint.mjs vectorPaths): a round turns with its path, a lane is swept
   if(ctx.VALUE_ACTIVE.shaped)options={...options,upright:ctx.VALUE_ACTIVE.script&&options?.upright===true?true:ctx.VALUE_ACTIVE.brush?.contact==='point'?false:washStrokeHold(points[0]?.round===true)};
   const fastMode=NATIVE_PAINT_MODE.mode==='fast',fastPaperOpts=fastMode?{uniform:SPEED_UNIFORM_PAPER,stats:'gate'}:{uniform:SPEED_UNIFORM_PAPER};
+  const gpuResidentSection=Boolean(target._gpu?.resident&&b.model==='section');
+  const canDeferReceipt=Boolean(ctx.WASH_RECEIPT&&gpuResidentSection&&ctx.BRUSH_RECEIPTS);
+  // An undipped brush may have lost its last pigment or picked some up. The actual
+  // continuation state decides the footprint and prewetting before the next stroke.
+  const pending=b._pend;
+  if(pending?.hairs&&gpuResidentSection&&(canDeferReceipt||pending.receiptIndex!==undefined))pending.link.settleBrush(b);
   const contactStarted=performance.now(),contact=candidateContact(b,target,points,{...options,clip:null,neighborRadius:3,includeTouched:false,workspace:SPEED_CONTACT?VALUE_CONTACT_WORK:null});
   SPEED_PROFILE?.add('painting:contact-prediction',performance.now()-contactStarted);
   // a wet-into-wet bed is read and prepared under the brush for every value-plan passage laid wet on wet, whether or not
   // the plan names its passage material (one bed rule: src/painter/wet-steps.mjs)
   const ownBed=Boolean(ctx.VALUE_ACTIVE.passageMaterial)||ctx.VALUE_ACTIVE.move==='wet on wet';
-  const cells=contact.cells.filter(i=>!target.resist?.[i]&&(!ownBed||((!target.clip||target.clip[i])&&contact.primaryMask[i]))),neighbors=contact.neighborIndices,load=measureBrush(b,{settle:false}),paint=load.pigmentMass.some(v=>v>0);
+  const load=measureBrush(b,{settle:false});
+  const cells=contact.cells.filter(i=>!target.resist?.[i]&&(!ownBed||((!target.clip||target.clip[i])&&contact.primaryMask[i]))),neighbors=contact.neighborIndices,paint=load.pigmentMass.some(v=>v>0);
   let _observationCells=null;
   const getObservationCells=()=>{if(!_observationCells)_observationCells=ownBed?cells:[...cells,...neighbors];return _observationCells;};
   const observe=()=>measurePaper(target,getObservationCells(),fastPaperOpts);
@@ -200,13 +208,22 @@ const stroke=(b,target,points,options)=>{
   if(!Number.isFinite(load.waterMass)||load.pigmentMass.some(v=>!Number.isFinite(v)))throw Error('value-plan nonfinite brush');
   const previousCommand=target._commandId; target._commandId=ctx.VALUE_COMMAND;
   const wetCells=target._gpu&&b.model==='section'?(target.clip?contact.cells.filter(i=>contact.primaryMask[i]&&target.clip[i]):contact.cells.filter(i=>contact.primaryMask[i])):null;
-  let result; try { result=physicalStroke(b,target,points,wetCells?{...options,_wetCells:wetCells}:options); } finally { target._commandId=previousCommand; }
+  const strokeOpts=wetCells||canDeferReceipt?{...options,...(wetCells?{_wetCells:wetCells}:{}),...(canDeferReceipt?{_recordReceipt:true}:{})}:options;
+  let result; try { result=physicalStroke(b,target,points,strokeOpts); } finally { target._commandId=previousCommand; }
   {const count=VALUE_COUNTS[ctx.VALUE_ACTIVE.valueBand-1];count.strokes++;count.contacts+=cells.length;}
   // Clean-water preparation belongs to this passage too. Otherwise the first
   // pigment stroke dries away the very wet bed prepared for merging its lanes.
   for(const i of contact.cells){ctx.VALUE_OWN_CONTACT.add(i);if(paint)ctx.VALUE_PIGMENT_CONTACT.add(i);}
-  const brushAfter=ctx.WASH_RECEIPT?measureBrush(b):b._pend?.hairs?null:measureBrush(b,{settle:false});
+  const afterIndex=canDeferReceipt&&b._pend?.hairs&&b._pend.link===target._gpu&&b._pend.receiptIndex!==undefined&&b._pend.receiptGen===target._gpu.receiptGen?b._pend.receiptIndex:null;
   const mm=target.paper.mmPerCell>0?target.paper.mmPerCell:REF_MM,brushToSheet=b.model==='section'?kappaOf(b,mm)/(mm*mm):1;
+  if(afterIndex!=null){
+    if(ctx.WASH_RECEIPT){
+      if(paint)ctx.WASH_RECEIPT.pigmentStrokes++;else ctx.WASH_RECEIPT.waterStrokes++;
+      (ctx.WASH_RECEIPT._pendingDeltas??=[]).push({paint,brushToSheet,beforePigment:load.pigmentMass,afterIndex});
+    }
+    ctx.BRUSH_RECEIPTS.recordStroke({record,afterIndex});return result;
+  }
+  const brushAfter=ctx.WASH_RECEIPT?measureBrush(b):b._pend?.hairs?null:measureBrush(b,{settle:false});
   if(paint&&ctx.WASH_RECEIPT&&brushAfter){ctx.WASH_RECEIPT.pigmentStrokes++;for(let j=0;j<PIGS.length;j++)ctx.WASH_RECEIPT.brushReleasedPigment[j]+=(load.pigmentMass[j]-brushAfter.pigmentMass[j])*brushToSheet;}
   if(!paint&&ctx.WASH_RECEIPT&&brushAfter){ctx.WASH_RECEIPT.waterStrokes++;for(let j=0;j<PIGS.length;j++)ctx.WASH_RECEIPT.waterBrushPigmentChange[j]+=(load.pigmentMass[j]-brushAfter.pigmentMass[j])*brushToSheet;}
   JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({...record,status:'EXECUTED',brushAfter})+'\n');return result;
@@ -462,6 +479,7 @@ if (opt('needcells', '') === '0') process.env.NEEDCELLS_OFF = '1'; // A/B: the d
 if (ctx.GPU_MODE !== 'on') throw new Error(`the sheet is about to be painted with --gpu ${ctx.GPU_MODE}: there is no CPU painter`);
 const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads }), nativePaintMode: NATIVE_PAINT_MODE };
 if (GPU_INFO.backend !== 'gpu' || !ctx.sheet._gpu) throw new Error('the GPU sheet did not attach; nothing is painted on the CPU');
+ctx.BRUSH_RECEIPTS = createBrushReceiptJournal({ out, JSONL, sheet: ctx.sheet });
 console.log(backendLine(GPU_INFO));
 const base = Buffer.alloc(N2 * 3);
 const SHADE = num('papershade', 0.04);

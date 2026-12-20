@@ -2,6 +2,8 @@
 // step, and the clip's bits behind them. brush.mjs sectionStrokeGpu fills the steps; link.mjs (the painter) and live-sheet.mjs
 // (a browser worker) post the plan to engine-core.mjs and take the brush back from it, both through these.
 
+import { SH_RECEIPT_IDX, SH_RECEIPT_FLOOR, RECEIPT_NONE, receiptFloor } from './brush-receipts.mjs';
+
 /** A new plan for `brush`, its header and hairs written. plan.mask holds the pigments the brush carries. */
 export function beginPlan(sheet, brush, { K, lanes, nClumps, capB, keep, Hb, g, kF, ka, relief, soft, tlo, tspan, ET, vr, ends }) {
   const HS = 4 + K, H0 = 64, S0 = H0 + (lanes + 1) * HS, SP = 32 + nClumps;
@@ -20,7 +22,7 @@ export function beginPlan(sheet, brush, { K, lanes, nClumps, capB, keep, Hb, g, 
   F[12] = relief; F[13] = soft; F[14] = tlo; F[15] = tspan;
   F[16] = ET; F[17] = vr; U[18] = ends.length; U[19] = 0;
   U[22] = brush.rs.s >>> 16; U[23] = brush.rs.s & 65535;
-  U[25] = 0; U[26] = SP; U[27] = H0; U[28] = S0; U[29] = HS;
+  U[25] = 0; U[26] = SP; U[27] = H0; U[28] = S0; U[29] = HS; U[SH_RECEIPT_IDX] = RECEIPT_NONE; F[SH_RECEIPT_FLOOR] = receiptFloor(brush.capacity);
   F[35] = brush.resP.some(v => Object.is(v, -0)) || brush.hairs.some(h => h.pig.some(v => Object.is(v, -0))) ? 1 : 0;
   for (let q = 0; q < ends.length && q < 2; q++) {
     const e = ends[q], b = 36 + 5 * q;

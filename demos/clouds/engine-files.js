@@ -68,6 +68,7 @@ export const ENGINE_FILES = Object.freeze([
   '../lab/media/gpu/section-brush-gpu.js',
   '../lab/media/gpu/section-brush-wgsl.js',
   '../lab/media/gpu/section-plan.js',
+  '../lab/media/gpu/brush-receipts.js',
   '../lab/media/gpu/shader-text.js',
   '../lab/media/gpu/sheet-edits.js',
   '../lab/media/gpu/stepfull.js',

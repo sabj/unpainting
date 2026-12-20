@@ -86,6 +86,10 @@ test('without --marks the painter still measures the stroke gate, writes no mark
   const fullStats = JSON.parse(fs.readFileSync(path.join(full, 'stroke-stats.json'), 'utf8'));
   assert.ok(stats.counts.paint > 0, 'strokes were measured');
   assert.ok(stats.composition.observations.observedDepositMarks > 0, 'fast runs retain measured brush pigment loss');
+  assert.equal(stats.composition.observations.estimatedDepositMarks, 0, 'resolved GPU brush receipts do not fall back to estimated deposits');
+  const backend = JSON.parse(fs.readFileSync(path.join(lean, 'backend.json'), 'utf8'));
+  assert.equal(backend.gpuStats.brushReads ?? 0, 0, 'resident GPU strokes do not issue per-stroke brushState host reads');
+  assert.ok((backend.gpuStats.brushReceiptReads ?? 0) >= 1, 'compact GPU brush receipts resolve in a post-painting readback');
   assert.deepEqual(stats.composition.observations, fullStats.composition.observations, 'compact and full tapes retain the same deposition evidence');
   assert.deepEqual(stats.counts, fullStats.counts);
   assert.deepEqual(stats.histograms, fullStats.histograms);

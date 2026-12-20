@@ -2,6 +2,7 @@
 // Keeps section brush execution GPU-resident on the existing GpuSheet buffers without CPU readbacks.
 import { WGSL, SMALL_CELLS, SMALL_LANES } from './section-brush-wgsl.mjs';
 import { strokePlanShader } from './stroke-plan-budget.mjs';
+import { RECEIPT_WGSL, receiptStride, SH_RECEIPT_IDX } from './brush-receipts.mjs';
 
 const FLOW_WORD = 27; // step record word offset for flow count (matches section-brush-wgsl.mjs)
 const X0_WORD = 28;
@@ -13,7 +14,31 @@ const OFFSHEET = 0xFFFFFFFE;
 const MAX_WG = 128;
 const SWORK_HDR_BYTES = 24576; // SWork fixed header (~19.5 KB) before trailing data[]
 const INIT_DATA_WORDS = 1048576; // 4 MB initial scratch (partials + compacted active cells)
+const INIT_RECEIPT_CAPACITY = 2048;
 const SECTION_PIPE_CACHE = new WeakMap();
+const RECEIPT_PIPE_CACHE = new WeakMap();
+
+function compileReceiptPipeline(d) {
+  let cached = RECEIPT_PIPE_CACHE.get(d);
+  if (cached) return cached;
+  const bglReceipt = d.createBindGroupLayout({
+    label: 'section-brush-receipt-bgl',
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+      { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+    ],
+  });
+  const layout = d.createPipelineLayout({ bindGroupLayouts: [bglReceipt] });
+  const module = d.createShaderModule({ label: 'section-brush-receipt', code: RECEIPT_WGSL });
+  const pReceipt = d.createComputePipeline({
+    label: 'section_receipt_append',
+    layout,
+    compute: { module, entryPoint: 'section_receipt_append' },
+  });
+  cached = { bglReceipt, pReceipt };
+  RECEIPT_PIPE_CACHE.set(d, cached);
+  return cached;
+}
 
 function sectionPipeLayouts(d) {
   // Two bind group layouts so every pipeline stays <= 10 storage buffers per compute stage:
@@ -180,6 +205,79 @@ export class SectionBrushGpu {
       layout: this.bglApply,
       entries: applyBufs.map(([binding, buffer]) => ({ binding, resource: { buffer } })),
     });
+    if (this.bReceipts && this.bglReceipt) {
+      this.bgReceipt = d.createBindGroup({
+        label: 'section-brush-receipt-bg',
+        layout: this.bglReceipt,
+        entries: [{ binding: 0, resource: { buffer: sh.b.BSTR } }, { binding: 1, resource: { buffer: this.bReceipts } }],
+      });
+    }
+  }
+
+  ensureReceipts(needCount, K) {
+    const sh = this.sheet, d = sh.device;
+    const stride = receiptStride(K);
+    if (!this.pReceipt) Object.assign(this, compileReceiptPipeline(d));
+    if (this.bReceipts && this.receiptStrideWords === stride && needCount <= this.receiptCapacity) return;
+    if (sh.batchEncoder) sh.flushStrokes();
+    const limits = d.limits ?? {};
+    const limit = Math.min(limits.maxStorageBufferBindingSize ?? Infinity, limits.maxBufferSize ?? Infinity);
+    const bytesPerReceipt = stride * 4;
+    const needBytes = needCount * bytesPerReceipt;
+    if (needBytes > limit) throw new Error(`SectionBrushGpu receipts ${needBytes} B exceeds device limit ${limit} B`);
+    let next = this.bReceipts && this.receiptStrideWords === stride ? this.receiptCapacity : INIT_RECEIPT_CAPACITY;
+    while (next < needCount) next *= 2;
+    const maxCount = Number.isFinite(limit) ? Math.floor(limit / bytesPerReceipt) : next;
+    next = Math.min(next, maxCount);
+    const nextBuf = d.createBuffer({
+      size: Math.max(16, next * bytesPerReceipt),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+    });
+    const oldBuf = this.bReceipts;
+    if (oldBuf) {
+      const copyBytes = this.receiptStrideWords === stride ? this.receiptCapacity * bytesPerReceipt : 0;
+      if (copyBytes > 0) {
+        const enc = d.createCommandEncoder();
+        enc.copyBufferToBuffer(oldBuf, 0, nextBuf, 0, copyBytes);
+        d.queue.submit([enc.finish()]);
+      }
+      if (typeof d.queue?.onSubmittedWorkDone === 'function') {
+        d.queue.onSubmittedWorkDone().finally(() => oldBuf.destroy());
+      } else {
+        oldBuf.destroy();
+      }
+    }
+    this.bReceipts = nextBuf;
+    this.receiptCapacity = next;
+    this.receiptStrideWords = stride;
+    this.bgReceipt = d.createBindGroup({
+      label: 'section-brush-receipt-bg',
+      layout: this.bglReceipt,
+      entries: [{ binding: 0, resource: { buffer: sh.b.BSTR } }, { binding: 1, resource: { buffer: this.bReceipts } }],
+    });
+  }
+
+  encodeReceipt(pass) {
+    pass.setBindGroup(0, this.bgReceipt);
+    pass.setPipeline(this.pReceipt);
+    pass.dispatchWorkgroups(1);
+  }
+
+  async readReceipts(count, K = this.sheet.K) {
+    const sh = this.sheet, d = sh.device;
+    sh.flushStrokes();
+    if (!count) return new Uint32Array(0);
+    const stride = receiptStride(K), bytes = count * stride * 4;
+    if (!this.bReceipts || this.receiptStrideWords !== stride || count > this.receiptCapacity) {
+      throw new Error(`SectionBrushGpu missing receipts buffer for ${count} strokes (capacity ${this.receiptCapacity ?? 0})`);
+    }
+    const rb = d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder();
+    enc.copyBufferToBuffer(this.bReceipts, 0, rb, 0, bytes);
+    d.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ, 0, bytes);
+    try { return new Uint32Array(rb.getMappedRange(0, bytes).slice(0)); }
+    finally { rb.unmap(); rb.destroy(); }
   }
 
   ensureScratch(U, nSteps, sp, s0) {
@@ -299,12 +397,16 @@ export class SectionBrushGpu {
   }
 
   // noBrush: the caller does not take the brush back (LiveSheet brushBack false), so the stroke is submitted and nothing is read
-  async runNow(data, { planFloats, nSteps, sp, s0, rect, cont, h0, onChunk = null, noBrush = false }, split) {
+  async runNow(data, { planFloats, nSteps, sp, s0, rect, cont, h0, onChunk = null, noBrush = false, receiptIndex }, split) {
     const sh = this.sheet, d = sh.device;
     if (sh.lv) sh.lv.light = false;
     const U32 = new Uint32Array(data.buffer, data.byteOffset, data.length);
     if (data.length > sh.SB) throw new Error('GpuSheet: the section stroke plan is too long');
     this.ensureScratch(U32, nSteps, sp, s0);
+    if (receiptIndex !== undefined) {
+      U32[SH_RECEIPT_IDX] = receiptIndex >>> 0;
+      this.ensureReceipts(receiptIndex + 1, U32[1]);
+    }
     const wr = (from, to) => { if (to > from) d.queue.writeBuffer(sh.b.BSTR, from * 4, data, from, to - from); };
     if (cont === 2) { wr(0, h0); wr(s0, data.length); }
     else wr(0, data.length);
@@ -336,6 +438,7 @@ export class SectionBrushGpu {
         enc = d.createCommandEncoder(); pass = sh.timestamps.begin(enc, 'runSectionStroke');
       }
     }
+    if (receiptIndex !== undefined) this.encodeReceipt(pass);
     pass.end();
     if (noBrush) { d.queue.submit([enc.finish()]); sh.readCountLater(false); return null; }
     const bytes = planFloats * 4;
@@ -363,18 +466,24 @@ export class SectionBrushGpu {
   destroy() {
     try { this.bSwork?.destroy(); } catch {}
     try { this.runReadback?.destroy(); } catch {}
+    try { this.bReceipts?.destroy(); } catch {}
     this.bSwork = null; this.runReadback = null;
+    this.bReceipts = null; this.bgReceipt = null; this.receiptCapacity = 0; this.receiptStrideWords = 0;
   }
 
   async queue(data, info) {
     const sh = this.sheet, d = sh.device;
     if (sh.lv) sh.lv.light = false;
     if (sh.ef) { sh.ef.stale = true; sh.ef.batch = 1; }
-    const { planFloats, nSteps, sp, s0, cont, h0, seq, state, restore } = info;
+    const { planFloats, nSteps, sp, s0, cont, h0, seq, state, restore, receiptIndex } = info;
     const split = !!sh.encoding;
     if (data.length > sh.SB || planFloats > 6144) throw new Error('section stroke exceeds GPU slot');
     const U = new Uint32Array(data.buffer, data.byteOffset, data.length);
     this.ensureScratch(U, nSteps, sp, s0);
+    if (receiptIndex !== undefined) {
+      U[SH_RECEIPT_IDX] = receiptIndex >>> 0;
+      this.ensureReceipts(receiptIndex + 1, U[1]);
+    }
     const bytes = data.byteLength, align = Math.ceil(bytes / 4) * 4, cap = 8 * 1024 * 1024;
     if ((sh.batchBytes ?? 0) + align > cap && sh.batchEncoder) sh.flushStrokes();
     let src, off = 0;
@@ -408,6 +517,7 @@ export class SectionBrushGpu {
         sh.stepsInPass(pass, flows);
       }
     }
+    if (receiptIndex !== undefined) this.encodeReceipt(pass);
     pass.end();
     const saved = sh.brushBuffer(state, planFloats * 4);
     enc.copyBufferToBuffer(sh.b.BSTR, 0, saved.buffer, 0, planFloats * 4);

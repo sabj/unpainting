@@ -494,7 +494,7 @@ export function stroke(brush, sheet, path, options = {}) {
   const p = brush._pend;
   if (p) {
     // A pending GPU stroke: continue on the GPU (_cont 2 when hairs and belly are still there, 1 for the generator only)
-    if (link.resident && p.link === link) { brush._cont = p.hairs ? 2 : 1; brush._restore = p.state; }
+    if (link.resident && p.link === link) { brush._cont = p.hairs ? 2 : 1; if (p.hairs) brush._restore = p.state; else delete brush._restore; }
     else if (link.lastPend === p && p.link === link) brush._cont = p.hairs ? 2 : 1;
     else p.link.settleBrush(brush);
   }
@@ -1060,7 +1060,7 @@ export function planRowStroke(brush, sheet, path, { spacing = 0.7, between, lift
 
 // The section brush's GPU stroke: plans compact per-step tuft geometry on CPU (zero per-cell CPU work)
 // and executes capillary feed, SDF footprint, edge breathing/tooth and per-lane exchange on Metal WebGPU.
-function sectionStrokeGpu(brush, sheet, path, { spacing = 0.7, between, lift = true, upright = false, speed, _wetCells = null } = {}) {
+function sectionStrokeGpu(brush, sheet, path, { spacing = 0.7, between, lift = true, upright = false, speed, _wetCells = null, _recordReceipt = false } = {}) {
   const link = sheet._gpu;
   const rec = tapeStroke(brush, sheet, path, { spacing, lift, upright, speed });
   land(brush, path); path = varyPath(brush, path, sheet.paper, lift);
@@ -1087,7 +1087,7 @@ function sectionStrokeGpu(brush, sheet, path, { spacing = 0.7, between, lift = t
   if (rec) collectFlows(rec, () => steps);
   sheet.clock = sheet.clock ?? 0;
   sheet._contactBrush = brush;
-  const plan = link.beginSectionPlan(sheet, brush, { K, lanes, nClumps, capB, keep, Hb, g, kF, ka, relief, soft, tlo, tspan, ET, vr, ends, wetCells: _wetCells });
+  const plan = link.beginSectionPlan(sheet, brush, { K, lanes, nClumps, capB, keep, Hb, g, kF, ka, relief, soft, tlo, tspan, ET, vr, ends, wetCells: _wetCells, recordReceipt: _recordReceipt });
   const rad = new Float64Array(S);
   const travelScale = mmc / (brush.streakLength * REF_MM);
   while (k < path.length) {

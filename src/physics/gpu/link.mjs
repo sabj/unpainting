@@ -2,6 +2,7 @@ import { recordWetCells, recordWetBox, syncWetReachVersion, invalidatePaperCerti
 import { poreTime } from '../flow-time.mjs';
 import { timeChunks } from '../time-chunks.mjs';
 import { beginPlan, markFlow, packPlan, planInfo, settleHairs } from './section-plan.mjs';
+import { decodeBrushReceipt, receiptStride, SH_RECEIPT_IDX } from './brush-receipts.mjs';
 // The painter's side of the GPU sheet backend. attachGpu(sheet, O, { mode }) starts a worker that holds the sheet on the
 // GPU and sets sheet._gpu; with it unset (mode 'off', no adapter, no `webgpu` package) sheet, brush and pen run on the CPU.
 // Keeps the GPU copy and the CPU copy agreed: strokes read and write back rectangles, whole-sheet readers call
@@ -40,7 +41,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
+const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -56,7 +57,7 @@ export class GpuLink {
     this.paper = new PaperCells(sheet.w, sheet.h); // what this side knows of the sheet's water and pores
     this.needFullUp = false;  // the CPU wrote the whole sheet
     this.resident = options.resident;
-    this.brushKeys = new WeakMap(); this.brushKey = 0; this.pendingLayers = [];
+    this.brushKeys = new WeakMap(); this.brushKey = 0; this.brushMasks = new Map(); this.receiptMeta = []; this.receiptGen = 0; this.pendingLayers = [];
     // dried layers the GPU holds (sheet.layers index -> archive id) whose CPU copy was also filled in; a CPU edit of one ends it
     this.gpuCopies = new Map(); this.answers = [];
     this.planning = null; this.seq = 0; this.owners = new Array(RING_SLOTS).fill(null);
@@ -471,9 +472,10 @@ export class GpuLink {
   beginSectionPlan(sheet, brush, p) {
     this.notPlanning('another stroke');
     if (this.needFullUp) this.fullUp(sheet);
-    const plan = beginPlan(sheet, brush, p); plan.wetRecorded = false;
+    const plan = beginPlan(sheet, brush, p); plan.wetRecorded = false; plan.recordReceipt = Boolean(p.recordReceipt);
     if (p.wetCells?.length) { recordWetCells(sheet, p.wetCells, p.wetCells.length); plan.wetRecorded = true; }
-    this.wetMask |= plan.mask;
+    const carried = brush._pend?.hairs && brush._pend.link === this ? (this.brushMasks.get(brush._pend.state) ?? 0) : 0;
+    this.wetMask |= plan.mask | carried;
     this.syncAct();
     syncWetReachVersion(sheet);
     return plan;
@@ -487,13 +489,21 @@ export class GpuLink {
     if (held && !this.resident) this.settleBrush(held);
     let state = this.brushKeys.get(brush);
     if (state === undefined) { state = ++this.brushKey; this.brushKeys.set(brush, state); }
-    const restore = brush._restore; delete brush._restore;
+    const restore = cont === 2 ? brush._restore : undefined; delete brush._restore;
+    const carried = cont === 2 && restore !== undefined ? (this.brushMasks.get(restore) ?? 0) : 0;
+    this.brushMasks.set(state, (plan.mask | carried | this.wetMask | this.topMask) >>> 0);
+    let receiptIndex;
+    if (this.resident && plan.recordReceipt) {
+      receiptIndex = this.receiptMeta.length;
+      this.receiptMeta.push({ brushK: brush.K, capacity: brush.capacity });
+      new Uint32Array(data.buffer, data.byteOffset, data.length)[SH_RECEIPT_IDX] = receiptIndex;
+    }
     if (!this.resident) this.owners[slot] = brush;
-    brush._pend = this.lastPend = { link: this, seq, slot, state, H0, HS, lanes, K, hairs: true, section: true };
+    brush._pend = this.lastPend = { link: this, seq, slot, state, H0, HS, lanes, K, hairs: true, section: true, ...(receiptIndex !== undefined ? { receiptIndex, receiptGen: this.receiptGen } : {}) };
     const plannedBytes = data.byteLength;
     const validRect = this.validRect(rect);
     const prevVer = this.version;
-    this.post({ op: 'sectionStroke', data, seq, slot, info: planInfo(plan, validRect, { cont, state, restore }) }, [data.buffer]);
+    this.post({ op: 'sectionStroke', data, seq, slot, info: planInfo(plan, validRect, { cont, state, restore, ...(receiptIndex !== undefined ? { receiptIndex } : {}) }) }, [data.buffer]);
     const postStrokeVer = this.version;
     if (this.strokePlanMiB > 16) {
       this.pendingPlanBytes = (this.pendingPlanBytes ?? 0) + plannedBytes;
@@ -533,6 +543,22 @@ export class GpuLink {
     }
     brush.rs.s = RU[o + 23] | (RU[o + 22] << 16);
     brush._pend = null; this.owners[slot] = null; this.stats.settleMs = (this.stats.settleMs || 0) + performance.now() - t0;
+  }
+  /** Resolve all GPU-appended compact per-stroke brush receipts in one host readback without per-stroke brushState reads. */
+  readBrushReceipts({ reset = true } = {}) {
+    const meta = this.receiptMeta, count = meta.length;
+    if (!count) return [];
+    const stride = receiptStride(this.K);
+    const out = new Uint32Array(new SharedArrayBuffer(Math.max(4, count * stride * 4)));
+    this.call({ op: 'brushReceipts', count, K: this.K, out });
+    this.stats.brushReceiptReads = (this.stats.brushReceiptReads ?? 0) + 1;
+    this.stats.brushReceiptBytes = (this.stats.brushReceiptBytes ?? 0) + out.byteLength;
+    const resolved = new Array(count);
+    for (let i = 0; i < count; i++) {
+      resolved[i] = decodeBrushReceipt(out, i, this.K, meta[i].brushK, meta[i].capacity);
+    }
+    if (reset) { this.receiptMeta = []; this.receiptGen++; }
+    return resolved;
   }
 
   step(sheet, o) {
