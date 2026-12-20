@@ -259,7 +259,8 @@ if (CP_MM) console.log(`paper: cold press relief in micrometres at ${CP_MM.toFix
 function aboveDensity(D, floor) { const o = new Float32Array(D.length); for (let i = 0; i < D.length; i++) o[i] = Math.max(0, D[i] - floor); return o; }
 // the paper's cache key: the code of both makers, and which one made it (the GPU's f32 paper is not the CPU's)
 const PAPER_CODE = ['src/physics/paper.mjs', 'src/physics/gpu/paper-gpu.mjs'], PAPER_BACKEND = AUX_GPU ? 'gpu' : 'cpu';
-const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS):makePaper(W2,H2,PAPER_OPTS))).value;
+const GPU_PAPER_OUTPUT = { reliefSamples: false }; // the painter uses the surface/height planes and only tests for physical relief
+const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS,GPU_PAPER_OUTPUT):makePaper(W2,H2,PAPER_OPTS))).value;
 
 {
  const shaped=num('shapedmarks',0)>0;
@@ -397,7 +398,7 @@ const PROBE = opt('probebox', '') ? (() => {
 if (PROBE) setClip(ctx.sheet, PROBE.clip);
 const ABLATE = new Set("".split(',').filter(Boolean));
 // --inkres N: the pens draw on their own sheet at N times the resolution and the output is N times as wide (src/planner/drawing/ink-res.mjs).
-const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...RUN_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts,backend:PAPER_BACKEND}},async()=>makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
+const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...RUN_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts,backend:PAPER_BACKEND}},async()=>makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts,GPU_PAPER_OUTPUT))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
 const PEN_STATE_GATE = true, PEN_STATE_AUDIT = [];
 
 const TARGET_EDGE_FILL=new Float32Array(N2);

@@ -403,7 +403,7 @@ export async function fineDeltaZFromHeightGpu(device, height, w, h, N, hollowUni
  * (mmPerCell / coldPress) and non-physical (Paint Lab surface presets) sheets.
  * Throws (before any GPU allocation) with no device or a sheet over the device's limits: there is no CPU paper here.
  */
-export async function makePaperGpu(device, w, h, options = {}) {
+export async function makePaperGpu(device, w, h, options = {}, { reliefSamples = true } = {}) {
   // Full-size planes dominate normal paper bindings. Check before pipelines or host arrays.
   const bytesNeeded = Math.max(64, w * h * 4);
   if (!device) throw new Error('makePaperGpu: no WebGPU device; the paper is made on the GPU only');
@@ -656,16 +656,19 @@ export async function makePaperGpu(device, w, h, options = {}) {
     const err = await device.popErrorScope();
     if (err) throw new Error(`paper-gpu makePaper validation error: ${err.message}`);
 
-    // Read back all paper planes in ONE parallel batched readback!
+    // CLI painting only needs the fact that this is physical relief (`zUm: true`,
+    // as in its GPU worker). Tools requesting the samples keep the full array.
     if (isPhys) {
       const toRead = [
-        [bZUm, bytes], [bHeight, bytes], [bGrainH, bytes], [bCap, bytes], [bProud, bytes],
+        [bHeight, bytes], [bGrainH, bytes], [bCap, bytes], [bProud, bytes],
         [bTooth, bytes], [bFdx, bytes], [bFdy, bytes], [bGrain, bytes], [bHollow, bytes],
         ...(hasSurface ? [[bSurface, bytes]] : []),
+        ...(reliefSamples ? [[bZUm, bytes]] : []),
       ];
       const bufsOut = await readFloatBufs(device, toRead);
-      const [zUm, height, grainH, capacity, proud, tooth, fdx, fdy, grain, hollow] = bufsOut;
-      const surface = hasSurface ? bufsOut[10] : null;
+      const [height, grainH, capacity, proud, tooth, fdx, fdy, grain, hollow] = bufsOut;
+      const surface = hasSurface ? bufsOut[9] : null;
+      const zUm = reliefSamples ? bufsOut.at(-1) : true;
       const valley = Float32Array.from(height);
       const full = fieldData.hollowRmsUm / HEIGHT_SPAN_UM;
       const reliefSpread = 2.56 * full;

@@ -117,3 +117,26 @@ test('relief-gpu makes the CPU reference relief: tiles, strength field, hollowRm
   }
   destroyAuxGpuDevice();
 });
+
+test('CLI relief marker saves one real map and leaves every used paper plane, including fibre throats, unchanged', async t => {
+  const { instrumentDispatches } = await import('./dispatch-profile.mjs');
+  const ctx = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
+  if (!ctx) { t.skip('no WebGPU adapter'); return; }
+  const { device } = ctx, p = instrumentDispatches(device);
+  const w = 72, h = 72, options = { seed: 19, mmPerCell: .26, coldPress: { mmPerCell: .26, relief: 'cold' } };
+  try {
+    // Warm up static relief on the same device so first-use calibration does not change the comparison.
+    await makePaperGpu(device, w, h, options);
+    p.op = 'startup-paper-all';
+    const { zUm, ...all } = await makePaperGpu(device, w, h, options);
+    p.op = 'startup-paper-cli';
+    const { zUm: physical, ...used } = await makePaperGpu(device, w, h, options, { reliefSamples: false });
+    assert.equal(physical, true);
+    assert.ok(zUm instanceof Float32Array && zUm.length === w * h);
+    assert.deepEqual(used, all, 'no measured paper field used for paint changed');
+    const full = p.readbacks['startup-paper-all'], cli = p.readbacks['startup-paper-cli'];
+    assert.equal(full.n - cli.n, 1);
+    assert.equal(full.bytes - cli.bytes, zUm.byteLength);
+    t.diagnostic(`${full.n} maps / ${full.bytes} bytes → ${cli.n} maps / ${cli.bytes} bytes`);
+  } finally { p.op = 'init'; }
+});
