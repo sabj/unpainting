@@ -57,7 +57,7 @@ test('initial pigment masks retain numeric semantics for signed zeros, NaNs, sub
 
 test('paper answers are kept for exactly the cells asked, eight at a time',()=>{
   const {sheet,link}=fixture();
-  link.stale=true;link.fresh.stale();link.paper.box=0; // every set is reduced on the GPU
+  link.stale=true;link.fresh.stale();
   let calls=0;
   link.call=msg=>{
     assert.equal(msg.op,'paperGate');calls++;

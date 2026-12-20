@@ -56,6 +56,7 @@ export const ENGINE_FILES = Object.freeze([
   '../lab/media/gpu/optical-gpu.js',
   '../lab/media/gpu/optical-gpu.wgsl',
   '../lab/media/gpu/paper-gate.js',
+  '../lab/media/gpu/paper-observe-wgsl.js',
   '../lab/media/gpu/paper-gpu-wgsl.js',
   '../lab/media/gpu/paper-gpu.js',
   '../lab/media/gpu/pen-gpu.js',

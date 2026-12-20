@@ -168,7 +168,7 @@ export class Engine {
   }
 
   // --- reductions and reads
-  paperGate({ indices, full }) { return this.gpu.readPaperGate(indices, full); }
+  paperGate({ indices, ranks }) { return this.gpu.readPaperGate(indices, ranks); }
   paperCells({ indices }) { return this.gpu.readPaperCells(indices); }
   /** G + D + P and the top layer into the caller's copies, the tiles that changed since its last read; returns bytes read. */
   delta({ sums = null, sumMask = 0, top = null, topMask = 0 }) { return this.gpu.readDelta(sums, sumMask, top, topMask); }

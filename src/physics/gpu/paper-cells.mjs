@@ -9,11 +9,11 @@ export function rectCells([x0, y0, rw, rh], width) {
   return cells;
 }
 
-const BOX = 16384, BESIDE = 4; // cells: the most a box may hold to come down whole, and its margin
+export const MOIST_CENTER = Symbol('moist cell centroid');
 
 export class PaperCells {
   constructor(w, h) {
-    Object.assign(this, { w, h, box: BOX, version: -1, epoch: 1, all: false, wet: null, gates: [] });
+    Object.assign(this, { w, h, version: -1, epoch: 1, all: false, wet: null, gates: [] });
     this.at = new Uint32Array(w * h); // the epoch each cell was last current in
   }
   forget(version) { this.epoch++; this.all = false; this.wet = null; this.gates = []; this.version = version; }
@@ -40,15 +40,6 @@ export class PaperCells {
     for (let y = y0; y < y1; y++) this.at.fill(0, y * w + x0, y * w + x1);
     this.gates = this.gates.filter(({ bounds: b }) => b[2] < x0 || b[0] >= x1 || b[3] < y0 || b[1] >= y1);
   }
-  /**
-   * The cells of the box `bounds` [x0, y0, x1, y1] and a margin, or null when it is large. A question about one spot is soon
-   * followed by another (the stroke's cells, then those beside it), and a round trip costs far more than these few bytes.
-   */
-  around([x0, y0, x1, y1]) {
-    x0 = Math.max(0, x0 - BESIDE); y0 = Math.max(0, y0 - BESIDE);
-    const rw = Math.min(this.w - 1, x1 + BESIDE) - x0 + 1, rh = Math.min(this.h - 1, y1 + BESIDE) - y0 + 1;
-    return rw * rh <= this.box ? rectCells([x0, y0, rw, rh], this.w) : null;
-  }
   /** Whether every one of `cells` is current in the host's copy. */
   has(cells) { return this.all || cells.every(i => this.at[i] === this.epoch); }
   /** The cells of `cells` not yet current, each once; they count as current from here on. */
@@ -64,7 +55,7 @@ export class PaperCells {
     const hit = this.gates.find(g => (g.full || !full) && g.total === total && g.cells.length === cells.length && g.cells.every((i, q) => i === cells[q]));
     if (!hit || full) return hit?.result;
     const { waterMax, saturationMax, moistShare, dry } = hit.result;
-    return { waterMax, saturationMax, moistShare, dry };
+    return Object.defineProperty({ waterMax, saturationMax, moistShare, dry }, MOIST_CENTER, { value: hit.result[MOIST_CENTER] });
   }
   remember(gate) { this.gates.push(gate); if (this.gates.length > 8) this.gates.shift(); }
 }

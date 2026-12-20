@@ -1141,10 +1141,10 @@ export class GpuSheet {
     this.rectPass(enc,'mark_rect',rect);
     this.device.queue.submit([enc.finish()]);this.bumpFor(rect);
   }
-  /** Observation only: packed W/s plus required wet-recipient M, no pigment/layer read or simulator arithmetic. */
-  async readPaperGate(indices, full = false) {
+  /** Observation only: exact regional moisture summaries, no physical planes returned. */
+  async readPaperGate(indices, ranks = null) {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
-    return this.paperGate.read(this,indices,full);
+    return this.paperGate.read(this,indices,ranks);
   }
   async readPaperCells(indices) {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);

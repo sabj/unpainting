@@ -1,5 +1,6 @@
-import { certifyZeroPaper, hasZeroPaperCertificate, validWetReachCertificate, queryWetReach } from '../../physics/paper-certificate.mjs';
+import { certifyZeroPaper, hasZeroPaperCertificate, queryWetReach } from '../../physics/paper-certificate.mjs';
 import { census } from '../../physics/census.mjs';
+import { MOIST_CENTER } from '../../physics/gpu/paper-cells.mjs';
 // Paper-state gates that hold a stroke until its paper is dry or moist enough. No physics overrides.
 import { DEFAULTS } from '../../physics/sheet.mjs';
 import { check } from '../../physics/checks.mjs';
@@ -69,7 +70,7 @@ export function measurePaper(sheet, cells, options = {}) {
   try { return measurePaperImpl(sheet, cells, options); }
   finally { census.measurePaper.ms += performance.now() - t; }
 }
-function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bounds = null, fresh = false } = {}) {
+function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bounds = null } = {}) {
   if (!cells.length) return { cells: 0, waterMax: 0, saturationMax: 0, ...(stats === 'gate' ? {} : {waterP95: 0, waterP50: 0}), moistShare: 0, dry: true };
   const sw = sheet.w;
   let x0 = sw, x1 = 0, y0 = sheet.h, y1 = 0;
@@ -83,10 +84,10 @@ function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bound
   const reach = queryWetReach(sheet, cells, [x0, y0, x1, y1]);
   if (reach?.allZero) return {cells:cells.length, bounds:[x0,y0,x1,y1], waterMax:0, saturationMax:0, ...(stats === 'gate' ? {} : {waterP95:0, waterP50:0}), moistShare:0, dry:true};
   const freshRect = reach?.rect ?? [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
-  if (!fresh && sheet._gpu) {
-    // reduced on the GPU, or (a handful of cells, a value on a threshold) read cell by cell into this copy and reduced below
-    const measured = sheet._gpu.measurePaper(sheet, cells, reach, stats === 'full');
-    if (measured) return { cells: cells.length, bounds: [x0, y0, x1, y1], ...measured };
+  if (sheet._gpu) {
+    const measured = sheet._gpu.measurePaper?.(sheet, cells, reach, stats === 'full');
+    if (!measured) throw Error('GPU paper observation unavailable');
+    return Object.defineProperty({ cells: cells.length, bounds: [x0, y0, x1, y1], ...measured }, MOIST_CENTER, { value: measured[MOIST_CENTER] });
   }
   const wetCells = reach?.wetCells, exactEpoch = reach?.exactEpoch, rBounds = reach?.bounds;
   const W = sheet.W, S = sheet.s, cap = sheet.paper.capacity;
@@ -135,19 +136,10 @@ function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bound
     dry: waterMax <= PAPER_STATE.dryWater && saturationMax <= PAPER_STATE.drySaturation };
 }
 
-// All groups belong to the same instant. One union readback, with each group's
-// multiplicity and statistics preserved; never reuse this across a material edit.
+// No material edit occurs between groups. Each keeps its own multiplicity,
+// denominator and percentiles, without copying the union of its physical planes.
 export function measurePaperBatch(sheet, groups, options = {}) {
-  if (hasZeroPaperCertificate(sheet) || validWetReachCertificate(sheet)) return groups.map(({cells, stats = 'full', bounds}) => measurePaper(sheet,cells,{...options,stats,...(bounds ? {bounds} : {})}));
-  const started = census ? performance.now() : 0;
-  try {
-    sheet._gpu?.readPaper(sheet, groups.flatMap(({cells}) => Array.from(cells)));
-  } finally {
-    // Batch preparation moved outside the per-group timer, but is still paper
-    // measurement cost (especially the GPU readback), not an apparent saving.
-    if (census) census.measurePaper.ms += performance.now() - started;
-  }
-  return groups.map(({cells, stats = 'full'}) => measurePaper(sheet, cells, {...options, stats, fresh:true}));
+  return groups.map(({cells, stats = 'full', bounds}) => measurePaper(sheet,cells,{...options,stats,...(bounds ? {bounds} : {})}));
 }
 
 export function paperReady(state, technique) {
@@ -196,15 +188,17 @@ export function enforcePaper({ sheet, cells, technique, step, dry, O, log, label
 // the state threshold. If no nearby footprint is moist, the gate still fails closed.
 export function fitMoistStroke(sheet, points, radius) {
   const original = strokeCells(sheet, points, radius), state = measurePaper(sheet, original);
-  if (state.moistShare >= PAPER_STATE.moistShare || !original.length)
+  if (state.moistShare >= PAPER_STATE.moistShare || !state.moistShare || !original.length)
     return { points, cells: original, adjustment: null };
+  const center = state[MOIST_CENTER];
+  if (sheet._gpu && !center) throw Error('GPU moist centroid unavailable');
   let ax = 0, ay = 0, wx = 0, wy = 0, wn = 0;
   for (const i of original) {
     const x = i % sheet.w + 0.5, y = Math.floor(i / sheet.w) + 0.5; ax += x; ay += y;
-    if (sheet.W[i] >= PAPER_STATE.moistWater || sheet.s[i] / Math.max(1e-8, sheet.paper.capacity[i]) >= PAPER_STATE.moistSaturation) { wx += x; wy += y; wn++; }
+    if (!center && (sheet.W[i] >= PAPER_STATE.moistWater || sheet.s[i] / Math.max(1e-8, sheet.paper.capacity[i]) >= PAPER_STATE.moistSaturation)) { wx += x; wy += y; wn++; }
   }
-  if (!wn) return { points, cells: original, adjustment: null };
-  let dx = wx / wn - ax / original.length, dy = wy / wn - ay / original.length;
+  if (!center && !wn) return { points, cells: original, adjustment: null };
+  let dx = (center?.[0] ?? wx / wn) - ax / original.length, dy = (center?.[1] ?? wy / wn) - ay / original.length;
   const length = Math.hypot(dx, dy), limit = radius;
   if (length > limit) { dx *= limit / length; dy *= limit / length; }
   const shifts = [[dx * 0.5, dy * 0.5], [dx, dy]];

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PaperCells,rectCells} from './paper-cells.mjs';
 import {attachGpu} from './link.mjs';
-import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
+import {fitMoistStroke,measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {createSheet,step,dry,DEFAULTS as SHEET_DEFAULTS} from '../sheet.mjs';
 // the GPU sheet has no pinned-edge feed (src/physics/edge-feed.mjs) and refuses one; these tests run both sheets without it
 const DEFAULTS = { ...SHEET_DEFAULTS, edgeEvap: 0 };
@@ -66,45 +66,65 @@ test('GPU incremental observations equal full W/S after strokes, flow, dry, uplo
     for(let i=0;i<128;i++)g.dry(sh,100,DEFAULTS,{analyticTail:false,dt:14});
     assert.equal(g.pendingPaperZero,false,'automatic metadata drain resolves its pending observation');
     compare();
-    // a small area comes down whole: the cells beside a stroke are answered without another round trip
+    // Adjacent small areas are independent summaries, without a speculative whole-box download.
     mark(50,40);const asked=g.stats.paperCells,spot=rectCells([48,38,8,8],sh.w);
-    assert.equal(g.measurePaper(sh,spot,null,true),null);assert.equal(g.measurePaper(sh,rectCells([45,35,14,14],sh.w),null,true),null);
-    assert.equal(g.stats.paperCells,asked+1);compare();
+    assert.ok(g.measurePaper(sh,spot,null,true));assert.ok(g.measurePaper(sh,rectCells([45,35,14,14],sh.w),null,true));
+    assert.equal(g.stats.paperCells,asked);compare();
   } finally {sh._gpu?.close();keys.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});}
 });
 
-test('GPU gates reduce arbitrary cell sets, reuse identical requests, and fall back at moisture thresholds',t=>{
+test('GPU gates reduce arbitrary cell sets exactly, including moisture thresholds, without a cell download',t=>{
   const sh=createSheet(makePaper(65,49,{seed:19}),[{K:[.3,.5,.8],S:[.02,.02,.02],rho:.05,omega:1,gamma:.2}]);
   for(let i=0;i<sh.n;i++){sh.W[i]=(i%23)/1000;sh.s[i]=sh.paper.capacity[i]*(i%11)/10;}
   try{
     const info=attachGpu(sh,DEFAULTS,{mode:'auto',log(){}});if(info.backend!=='gpu'){t.skip(info.reason);return;}
-    const g=sh._gpu;g.paper.box=0; // every set is reduced on the GPU
+    const g=sh._gpu;
     const cells=Uint32Array.from({length:1700},(_,i)=>(i*37)%sh.n);
     const forceStale=()=>{g.stale=true;g.fresh.stale();g.paper.forget(g.version);};forceStale();
     // Avoid the intentionally borderline 0.6 cells for this ordinary reduction.
     const ordinary=cells.filter(i=>i%11!==6);
     const expected=indices=>{let waterMax=0,saturationMax=0,moist=0;for(const i of indices){const water=sh.W[i],sat=sh.s[i]/Math.max(1e-8,sh.paper.capacity[i]);waterMax=Math.max(waterMax,water);saturationMax=Math.max(saturationMax,sat);if(water>=.015||sat>=.6)moist++;}return {waterMax,saturationMax,moistShare:moist/indices.length,dry:waterMax<=.004&&saturationMax<=.02};};
+    const cellReads=g.stats.paperCells;
     const a=g.measurePaper(sh,ordinary,null,false),b=expected(ordinary);
-    assert.equal(a.waterMax,b.waterMax);assert.ok(Math.abs(a.saturationMax-b.saturationMax)<1e-7);assert.equal(a.moistShare,b.moistShare);assert.equal(a.dry,b.dry);
+    assert.deepEqual(a,b);
     const reads=g.stats.paperGate;assert.deepEqual(g.measurePaper(sh,ordinary,null,false),a);assert.equal(g.stats.paperGate,reads);
     const changed=ordinary.slice();changed[0]=changed[1];g.measurePaper(sh,changed,null,false);assert.equal(g.stats.paperGate,reads+1,'same-sized mutable requests do not alias');
-    assert.equal(g.measurePaper(sh,cells,null,false),null,'borderline saturation requires exact CPU observation');
-    assert.ok(g.stats.paperGateFallback>0);
-    assert.ok(g.stats.paperGateBytes<ordinary.length*8*g.stats.paperGate/8);
+    assert.deepEqual(g.measurePaper(sh,cells,null,false),expected(cells),'borderline saturation stays exact on device');
+    assert.equal(g.stats.paperGateBytes,44*g.stats.paperGate);
     // Reach filtering preserves the original denominator and excludes dry cells.
     const wetCells=new Uint32Array(sh.n);for(const i of ordinary)if(i%2)wetCells[i]=3;
-    const reachable=ordinary.filter(i=>i%2),want=expected(reachable);forceStale(); // the fallback above left these cells current here
+    const reachable=ordinary.filter(i=>i%2),want=expected(reachable);forceStale();
     const actual=g.measurePaper(sh,ordinary,{wetCells,exactEpoch:3},false);
     assert.equal(actual.waterMax,want.waterMax);assert.equal(actual.moistShare,want.moistShare*reachable.length/ordinary.length);
     sh.W.fill(0);for(let i=0;i<sh.n;i++)sh.s[i]=sh.paper.capacity[i]*.5;
     g.cpuWroteAll();g.fullUp(sh);forceStale();
-    assert.equal(g.measurePaper(sh,ordinary,null,false),null,'prewet depth boundary uses exact observation');
+    assert.deepEqual(g.measurePaper(sh,ordinary,null,false),expected(ordinary),'prewet depth boundary stays exact');
     sh.s.fill(0);sh.W[ordinary[0]]=2**-149;
     g.cpuWroteAll();g.fullUp(sh);forceStale();
-    assert.equal(g.measurePaper(sh,ordinary,null,false),null,'subnormal water cannot become a false zero certificate');
-    assert.equal(sh.W[ordinary[0]],2**-149,'the cells come back as they are');
+    assert.equal(g.measurePaper(sh,ordinary,null,false).waterMax,2**-149,'subnormal water cannot become a false zero certificate');
+    assert.equal(g.stats.paperCells,cellReads,'no physical cell readback for any gate');
     // a whole-sheet check walks every cell: one wet cell in the middle is found
     sh.W.fill(0);sh.W[sh.n>>1]=.5;g.cpuWroteAll();g.fullUp(sh);forceStale();
     const whole=measurePaperDry(sh);assert.equal(whole.waterMax,.5);assert.equal(whole.dry,false);
   }finally{sh._gpu?.close();}
+});
+
+test('moist stroke refit takes its exact centroid from the resident sheet rather than stale host cells',t=>{
+  const w=14,h=14,points=[{x:7,y:4,p:1},{x:7,y:9,p:1}];
+  const make=()=>{
+    const s=createSheet(makePaper(w,h,{seed:8}),[{K:[.3,.5,.8],S:[.02,.02,.02],rho:.05,omega:1,gamma:.2}]);
+    for(let i=0;i<s.n;i++)if(i%w<7){s.W[i]=.05;s.s[i]=s.paper.capacity[i]*.8;}
+    return s;
+  };
+  const host=make(),resident=make(),want=fitMoistStroke(host,points,3);
+  assert.ok(want.adjustment);
+  try {
+    const info=attachGpu(resident,DEFAULTS,{mode:'auto',log(){}});
+    if(info.backend!=='gpu'){if(process.env.GPU_REQUIRED==='1')assert.fail(info.reason);return t.skip(info.reason);}
+    const g=resident._gpu;g.cpuWroteAll();g.fullUp(resident);
+    resident.W.fill(0);resident.s.fill(0);g.stale=true;g.paper.forget(g.version);
+    const actual=fitMoistStroke(resident,points,3);
+    assert.deepEqual(actual,want);assert.equal(g.stats.paperCells,undefined);
+    assert.ok(resident.W.every(water=>water===0));
+  } finally {resident._gpu?.close();}
 });

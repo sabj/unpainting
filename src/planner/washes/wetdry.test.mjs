@@ -4,12 +4,13 @@ import { setStrict, resetChecks, continuedSummary } from '../../physics/checks.m
 import { measureBrush, compoundClump, fitMoistStroke, measurePaper, enforcePaper, paperReady, strokeCells } from './wetdry.mjs';
 
 const sheet=()=>({w:3,h:3,n:9,W:new Float32Array(9),s:new Float32Array(9),paper:{capacity:new Float32Array(9).fill(1)}});
-test('GPU water is synchronized before a stroke; damp pores prevent a dry stroke',()=>{
- const s=sheet();let reads=0,dries=0;
- s._gpu={measurePaper:()=>{if(!reads++)s.s[4]=0.7;return null;}};
+test('GPU dampness summaries prevent a dry stroke without making the host planes current',()=>{
+ const s=sheet(),device=sheet();let reads=0,dries=0;device.s[4]=0.7;
+ s._gpu={measurePaper:(_s,cells,_reach,full)=>{reads++;return measurePaper(device,cells,{stats:full?'full':'gate'});}};
  const events=[];
- enforcePaper({sheet:s,cells:[4],technique:'dry layer',O:{},step:()=>{},dry:()=>{dries++;s.W.fill(0);s.s.fill(0);},record:e=>events.push(e)});
- assert.ok(reads>=3);assert.equal(dries,1);assert.ok(events[0].passed);assert.equal(events[0].saturationMax,0);
+ enforcePaper({sheet:s,cells:[4],technique:'dry layer',O:{},step:()=>{},dry:()=>{dries++;device.W.fill(0);device.s.fill(0);},record:e=>events.push(e)});
+ assert.ok(reads>=3);assert.equal(dries,1);assert.ok(events[0].passed);assert.equal(events[0].saturationMax,0);assert.equal(s.s[4],0);
+ assert.throws(()=>measurePaper({...sheet(),_gpu:{measurePaper:()=>null}},[4]),/GPU paper observation unavailable/);
 });
 test('wet blend waits out gloss without drying or silently accepting dry paper',()=>{
  const s=sheet();s.W[4]=0.5;s.s[4]=0.8;let steps=0;

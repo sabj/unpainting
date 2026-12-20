@@ -9,7 +9,8 @@ import { beginPlan, markFlow, packPlan, planInfo, settleHairs } from './section-
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { FreshMap } from './fresh.mjs';
-import { PaperCells } from './paper-cells.mjs';
+import { MOIST_CENTER, PaperCells } from './paper-cells.mjs';
+import { PAPER_SUMMARY_BYTES } from './paper-gate.mjs';
 import { waterStepsMost, checkWaterSteps } from './water-guard.mjs';
 // the resource guard of a session's painting (water-guard.mjs): Infinity unless the harness sets it
 const WATER_MOST = waterStepsMost();
@@ -374,13 +375,9 @@ export class GpuLink {
     this.down(sheet, need); this.fresh.mark(need);
   }
 
-  /**
-   * Statistics of the water and pores in `cells` (wetdry.mjs measurePaper), reduced on the GPU; with `reach`, cells the water
-   * cannot have reached count as dry. null when this side must reduce them itself (cells in a small box or under 32, too many
-   * to sort here, or a value on a threshold, where float32 could fall the other way): they are then current in its W and s.
-   */
+  /** Measure this instant on the device. Omitted reach cells are exactly dry; keep their multiplicity. */
   measurePaper(sheet, cells, reach, full) {
-    if (!this.paperStale(sheet)) return null;
+    this.paperStale(sheet);
     const { w, paper } = this, wetCells = reach?.wetCells, epoch = reach?.exactEpoch, b = wetCells ? null : reach?.bounds;
     const all = new Uint32Array(cells.length), bounds = [w, this.h, -1, -1];
     let count = 0;
@@ -394,34 +391,25 @@ export class GpuLink {
     }
     if (!count) return { waterMax: 0, saturationMax: 0, ...(full ? { waterP95: 0, waterP50: 0 } : {}), moistShare: 0, dry: true };
     const reached = all.subarray(0, count);
-    if (paper.has(reached)) { this.stats.paperReuse = (this.stats.paperReuse ?? 0) + 1; return null; }
     let result = paper.answer(reached, cells.length, full);
     if (result) { this.stats.paperGateReuse = (this.stats.paperGateReuse ?? 0) + 1; return result; }
-    const box = paper.around(bounds);
-    if (box) { this.readPaper(sheet, box); return null; }
-    if (cells.length >= 32 && !(full && cells.length > 131072)) result = this.reducePaper(reached, cells.length, full);
-    if (result) paper.remember({ cells: reached, total: cells.length, bounds, result, full });
-    else this.readPaper(sheet, reached);
-    return result ?? null;
+    result = this.reducePaper(reached, cells.length, full);
+    paper.remember({ cells: reached, total: cells.length, bounds, result, full });
+    return result;
   }
   reducePaper(cells, total, full) {
-    const count = cells.length, groups = Math.ceil(count / 256), p = this.rectData, bytes = (groups * 8 + (full ? count : 0)) * 4;
-    this.call({ op: 'paperGate', indices: cells, full });
-    this.stats.paperGate = (this.stats.paperGate ?? 0) + 1; this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + bytes; this.recordTransfer('paperGate', bytes);
-    let waterMax = 0, saturationMax = 0, moist = 0, uncertain = false;
-    for (let at = 0; at < groups * 8; at += 8) {
-      if (p[at + 6]) throw new Error('Non-finite paper state');
-      waterMax = Math.max(waterMax, p[at]); saturationMax = Math.max(saturationMax, p[at + 1] / Math.max(1e-8, p[at + 2])); moist += p[at + 3]; uncertain ||= p[at + 5] !== 0;
-    }
-    // the prewet brush's depth also branches on saturationMax >= 0.5
-    if (uncertain || Math.abs(saturationMax - .5) < 1e-6) { this.stats.paperGateFallback = (this.stats.paperGateFallback ?? 0) + 1; return null; }
-    let percentiles = {};
-    if (full) {
-      const sorted = p.subarray(groups * 8, groups * 8 + count).sort(), zeros = total - count;
-      const at = q => { const i = Math.min(total - 1, Math.floor(q * total)); return i < zeros ? 0 : sorted[i - zeros]; };
-      percentiles = { waterP95: at(.95), waterP50: at(.5) };
-    }
-    return { waterMax, saturationMax, ...percentiles, moistShare: moist / total, dry: waterMax <= .004 && saturationMax <= .02 };
+    const omitted = total - cells.length, p = this.rectData;
+    const ranks = full ? [.95, .5].map(q => Math.max(-1, Math.min(total - 1, Math.floor(q * total)) - omitted)) : null;
+    this.call({ op: 'paperGate', indices: cells, ranks });
+    this.stats.paperGate = (this.stats.paperGate ?? 0) + 1;
+    this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + PAPER_SUMMARY_BYTES;
+    this.recordTransfer('paperGate', PAPER_SUMMARY_BYTES);
+    const u = new Uint32Array(p.buffer, p.byteOffset, PAPER_SUMMARY_BYTES / 4);
+    if (u[4]) throw new Error('Non-finite paper state');
+    const waterMax = p[0], saturationMax = p[1] / Math.max(1e-8, p[2]), moist = u[3];
+    const result = { waterMax, saturationMax, ...(full ? { waterP95: p[5], waterP50: p[6] } : {}), moistShare: moist / total, dry: waterMax <= .004 && saturationMax <= .02 };
+    const center = moist ? [(u[7]+u[8]*2**32+moist*.5)/moist, (u[9]+u[10]*2**32+moist*.5)/moist] : null;
+    return Object.defineProperty(result, MOIST_CENTER, { value: center });
   }
   /** Bring the water and pores of `cells` into sheet.W and sheet.s, those not there already. */
   readPaper(sheet, cells) {
