@@ -288,7 +288,7 @@
 </head>
 <body data-debug="false">
   <header class="site-head"><a class="site-mark" href="./">Spore Studies</a><nav class="site-links"><a href="../">All demos</a><a href="https://github.com/sabj/unpainting/tree/main/demos/fungi" aria-label="Source code">↗</a></nav></header>
-  <main>
+  <main id="live-study">
     <aside id="drawing-controls" class="studio" aria-label="Drawing controls">
       <details id="more-controls" class="more-controls"><summary aria-label="Options"><svg class="wrench" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M21.7 6.3a5.5 5.5 0 0 1-7.4 6.9L6.6 21a2.1 2.1 0 0 1-3-3l7.8-7.7a5.5 5.5 0 0 1 6.9-7.4l-3.4 3.4 2.6 2.6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="options-label">Options</span></summary>
         <div class="advanced-content">
@@ -358,6 +358,10 @@
       </div>
     </section>
   </main>
+  <figure id="recorded-study" hidden style="width:min(600px,calc(100% - 32px));margin:24px auto">
+    <img data-src="../thumbs/fungi-paint.webp" width="600" height="500" alt="A recorded mushroom painting, from the ink drawing through the watercolor washes" style="display:block;width:100%;height:auto">
+    <figcaption>Recorded example. Live painting needs WebGPU.</figcaption>
+  </figure>
   <noscript><p class="no-script">JavaScript is required.</p></noscript><script type="module" src="./mushrooms.mjs?v=20261022-review"></script>
 </body>
 </html>

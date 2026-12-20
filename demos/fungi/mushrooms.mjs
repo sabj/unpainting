@@ -9301,6 +9301,9 @@ export function serializePaintLabPlan(payload,options={}){
 
 async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   const {genome,scene,morph,revision,fieldPlate=false,composition=null}=payload,started=performance.now();
+  const device=await nativeGpuDevice(payload.physicsSearch??globalThis.location?.search??'');
+  const unavailable=()=>emit({revision,nativeUnavailable:true,error:'Live painting needs WebGPU.'});
+  if(!device){unavailable();return {complete:false,backend:'none'};}
   // Raster at the display's device-pixel scale; plate geometry stays 1200 × 1000.
   const scale=clamp(Number(payload.outputScale)||1,PLATE_RESOLUTION.minScale,PLATE_RESOLUTION.maxBaseScale),W=Math.round(1200*scale),H=Math.round(1000*scale);nativeDetailState?.gpu?.fields.destroy();nativeDetailState=null;
   const study=nativePlateStudy(payload);
@@ -9335,7 +9338,7 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   const template=payload.paperTemplate,templateFits=template?.materialVersion===NATIVE_PAPER_VERSION&&template.w===sheetWidth&&template.h===sheetHeight;
   // The plate's sheet goes on the GPU while the ink is drawn: device, paper
   // (unless the page holds a copy) and the engine's shaders.
-  const opening=nativeGpuDevice(payload.physicsSearch??globalThis.location?.search??'').then(device=>device&&openNativeSheet(device,washPassages,{paperTemplate:templateFits?template:null,onPaper:paper=>emit({revision,nativeMaterial:true,paper})})).catch(error=>{console.warn('No GPU sheet:',error);return null;});
+  const opening=openNativeSheet(device,washPassages,{paperTemplate:templateFits?template:null,onPaper:paper=>emit({revision,nativeMaterial:true,paper})}).catch(error=>{console.warn('No GPU sheet:',error);return null;});
   const weights=inkMarks.map(m=>Math.max(6,pathLength(m.points))),total=weights.reduce((a,b)=>a+b,0),inkStarted=performance.now();let index=0,done=0;
   // Paint playback: an artist's pace, the tool's state with every frame.
   const playback=!!payload.playback,pacing=playback?nativePlaybackPacing({inkLength:total,washMm:nativeWashTravel(washPassages)*PLAYBACK.plateMm/1200}):null;
@@ -9366,11 +9369,7 @@ async function renderNativePainting(payload,emit,waitForFrame=async()=>{}){
   // Coverage and region ids depend only on the plan: built once for every frame.
   const frameCoverage=nativeCoverageMask(grounded.washes,undefined,W,H),frameRegions=nativeRegionIds(washPassages.flatMap(p=>p.marks),undefined,W,H);
   const native=await opening;
-  if(!native){
-    // No WebGPU: the washes are not painted; the ink plate is the plate.
-    await send('Ink · the washes paint with WebGPU',1,true,{inkHash,backend:'none'});
-    return {complete:false,backend:'none',totalMs:performance.now()-started};
-  }
+  if(!native){unavailable();return {complete:false,backend:'none',totalMs:performance.now()-started};}
   const gpuComposer=await createNativeGpuComposer({live:native.live,ink,W,H,scale,coverage:frameCoverage,regions:frameRegions,study,genome});
   let lastRecordedWash=-Infinity,lastShown=-Infinity;
   const emitFrame=async(bitmap,frameBlob,stage,progress,metrics)=>{
@@ -10140,7 +10139,26 @@ export function mountPlateViewport({viewport,canvas,onOrbitStart=()=>{},onOrbit=
     destroy:()=>{cancelGesture({settle:false});events.abort();observer?.disconnect();}};
 }
 
+async function hasNativeAdapter(search) {
+  if(!nativeWebGpuEnabled(search)||!globalThis.navigator?.gpu)return false;
+  try {
+    const adapter=await navigator.gpu.requestAdapter();
+    if(!adapter)return false;
+    const {softwareAdapter}=await import('../lab/media/gpu/device-health.js');
+    return !softwareAdapter(adapter);
+  } catch {return false;}
+}
+
+function showRecordedStudy() {
+  const figure=document.getElementById('recorded-study'), live=document.getElementById('live-study');
+  const film=figure.querySelector('img');
+  if(!film.hasAttribute('src'))film.src=film.dataset.src;
+  live.hidden=true;
+  figure.hidden=false;
+}
+
 async function mount() {
+  if(!await hasNativeAdapter(location.search)){showRecordedStudy();return;}
   const $ = id => document.getElementById(id), state = parseState(location.search),colonyParam=new URLSearchParams(location.search).get('colony');
   if(colonyParam==='0'||colonyParam==='1')setHabitColonyAtRest(colonyParam==='1');
   const canvas = $('painting'), status = $('status');
@@ -10907,6 +10925,7 @@ async function mount() {
       settledWorker.onmessage=event=>{
         const message=event.data;
         if(!current()||message.revision!==revision){message.bitmap?.close();return;}
+        if(message.nativeUnavailable){fail(message.error);cancelPrefetch();cancelPrepared({keepComplete:false});showRecordedStudy();return;}
         if(message.error){fail(message.error);return;}
         if(message.nativeMaterial){nativePaperTemplate=message.paper;return;}
         if(message.kind==='paper-ready'){painter.adoptPaper(message.paperBitmap);message.paperBitmap.close();return;}
