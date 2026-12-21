@@ -203,7 +203,9 @@ const stroke=(b,target,points,options)=>{
   // Preparation has already measured the requested bed's material window.
   // Waiting again can carry a glossy bed past that accepted wet state.
   if(paint&&!intoOwnWash&&!tinyTouch&&!adaptedTouch&&!preparedBed&&cells.length&&['wet on wet','dry on wet'].includes(ctx.VALUE_ACTIVE.move)){const observeWet=()=>measurePaper(target,getObservationCells(),{uniform:false});const rewet=()=>{const prepOpts={upright:options.upright,lift:false,spacing:options.spacing};const bedPoints=ctx.VALUE_ACTIVE.markEdge?.edge==='soft'?chargeBedPoints(points):points;const preparation=prepareWetBed({settings:brushSettings(b),bristles:b.hairs.length,seed:7919+ctx.VALUE_COMMAND,pigments:SHEET_PIGS.length,target,points:bedPoints,prepOpts,observe:observeBed,gate:()=>measurePaper(target,getObservationCells(),{stats:'gate'}),advance:()=>ctx.clock('flow',()=>step(target,{...O,dt:2})),createBrush,dip,thirsty,stroke,glossy:isGlossy});ctx.REWETS=(ctx.REWETS??0)+1;console.log(`WET BED RE-WET: ${ctx.VALUE_ACTIVE.id}: its bed went patchy before the stroke (${cells.length} cells); wetted again with clean water (${ctx.REWETS} so far)`);JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'rewet',intent:ctx.VALUE_ACTIVE.id,cells:cells.length,preparation})+'\n');return observeWet();};({paper,wetWaits}=layIntoWetBed({paper:observeWet(),observe:observeWet,step:o=>step(target,o),O,info:{id:ctx.VALUE_ACTIVE.id,band:ctx.VALUE_ACTIVE.valueBand,cells:cells.length},glossy:isGlossy,rewet}));}
-  const [primary,neighborPaper]=NATIVE_PAINT_MODE.mode==='fast'?[null,null]:measurePaperBatch(target,[{cells},{cells:neighbors}],{uniform:SPEED_UNIFORM_PAPER});
+  // Sample before physicalStroke. Only the log waits for the checkpoint.
+  const paperRefs=canDeferReceipt&&target===ctx.sheet?[]:null;
+  const [primary,neighborPaper]=NATIVE_PAINT_MODE.mode==='fast'?[null,null]:measurePaperBatch(target,[{cells},{cells:neighbors}],{uniform:SPEED_UNIFORM_PAPER},paperRefs);
   const id='value-contact-'+(++ctx.VALUE_COMMAND),record={id,commandId:ctx.VALUE_COMMAND,intent:ctx.VALUE_ACTIVE.id,phase:ctx.VALUE_ACTIVE.phase,valueBand:ctx.VALUE_ACTIVE.valueBand,regions:ctx.VALUE_ACTIVE.regions,crossesRegions:ctx.VALUE_ACTIVE.crossesRegions,kind:paint?'pigment':'clean-water',sitting:ctx.VALUE_ACTIVE.sitting??null,edge:ctx.VALUE_ACTIVE.markEdge?.edge??null,dampParent:ctx.VALUE_ACTIVE.dampParent??null,glazeRound:ctx.VALUE_ACTIVE.glazeRound??null,ownWetEdge:own,paper,wetWaits,primary,neighbors:neighborPaper,brushBefore:load,geometry:points,options};
   if(!Number.isFinite(load.waterMass)||load.pigmentMass.some(v=>!Number.isFinite(v)))throw Error('value-plan nonfinite brush');
   const previousCommand=target._commandId; target._commandId=ctx.VALUE_COMMAND;
@@ -221,11 +223,14 @@ const stroke=(b,target,points,options)=>{
       if(paint)ctx.WASH_RECEIPT.pigmentStrokes++;else ctx.WASH_RECEIPT.waterStrokes++;
       (ctx.WASH_RECEIPT._pendingDeltas??=[]).push({paint,brushToSheet,beforePigment:load.pigmentMass,afterIndex});
     }
-    ctx.BRUSH_RECEIPTS.recordStroke({record,afterIndex});return result;
+    ctx.BRUSH_RECEIPTS.recordStroke({record,afterIndex,paperRefs});return result;
   }
   const brushAfter=ctx.WASH_RECEIPT?measureBrush(b):b._pend?.hairs?null:measureBrush(b,{settle:false});
   if(paint&&ctx.WASH_RECEIPT&&brushAfter){ctx.WASH_RECEIPT.pigmentStrokes++;for(let j=0;j<PIGS.length;j++)ctx.WASH_RECEIPT.brushReleasedPigment[j]+=(load.pigmentMass[j]-brushAfter.pigmentMass[j])*brushToSheet;}
   if(!paint&&ctx.WASH_RECEIPT&&brushAfter){ctx.WASH_RECEIPT.waterStrokes++;for(let j=0;j<PIGS.length;j++)ctx.WASH_RECEIPT.waterBrushPigmentChange[j]+=(load.pigmentMass[j]-brushAfter.pigmentMass[j])*brushToSheet;}
+  if(paperRefs?.length){
+    ctx.BRUSH_RECEIPTS.recordStroke({record,afterIndex:null,brushAfter,paperRefs});return result;
+  }
   JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({...record,status:'EXECUTED',brushAfter})+'\n');return result;
  }
 

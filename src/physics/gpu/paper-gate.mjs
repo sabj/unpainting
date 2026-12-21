@@ -1,6 +1,7 @@
 import { PAPER_REDUCE, PAPER_ORDER } from './paper-observe-wgsl.mjs';
 
 export const PAPER_SUMMARY_BYTES = 44;
+const PAGE_ROWS = 65536;
 
 // W and S of the cells asked for, as the words they are: subnormals and signed zeros arrive untouched
 const GATHER = `
@@ -16,6 +17,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
 }`;
 
 export class PaperGate {
+  receipts = [];
+  receiptCount = 0;
   constructor(device) {
     this.device=device;
     this.count=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
@@ -82,22 +85,55 @@ export class PaperGate {
   }
   /** Measure all groups at the same sheet instant with one map of the compact records. */
   async readMany(sheet,queries){
-    const d=this.device,bytes=queries.length*PAPER_SUMMARY_BYTES;
+    const bytes=queries.length*PAPER_SUMMARY_BYTES;
     if(!bytes)return new Uint32Array(0);
     const rb=this.buffer('rb',bytes,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST);
-    // Grow shared scratch before queueing any work. Each submit consumes its uploads
-    // and copies its answer before the next group reuses those buffers.
+    this.copySummaries(sheet,queries,rb,0);
+    await rb.mapAsync(GPUMapMode.READ,0,bytes);
+    try{return new Uint32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
+  }
+  // Each submit consumes its uploads and copies its answer before the next
+  // group or the next stroke can reuse those buffers.
+  copySummaries(sheet,queries,buffer,first){
+    const d=this.device;
     const largest=queries.reduce((n,q)=>Math.max(n,q.indices.length),0);
     this.buffer('cells',largest*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
     this.buffer('partial',Math.ceil(largest/256)*36,GPUBufferUsage.STORAGE);
     for(const [i,{indices,ranks}] of queries.entries()){
       const {enc,output}=this.encodeSummary(sheet,indices,ranks);
-      enc.copyBufferToBuffer(output,0,rb,i*PAPER_SUMMARY_BYTES,PAPER_SUMMARY_BYTES);
+      enc.copyBufferToBuffer(output,0,buffer,(first+i)*PAPER_SUMMARY_BYTES,PAPER_SUMMARY_BYTES);
       d.queue.submit([enc.finish()]);
     }
-    await rb.mapAsync(GPUMapMode.READ,0,bytes);
-    try{return new Uint32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
   }
+  // A paper receipt describes the instant before its stroke. Its only reader
+  // is the command log at a checkpoint. Live gates still use read or readMany.
+  record(sheet,queries,first){
+    if(first!==this.receiptCount)throw Error('Paper receipt order changed');
+    for(let i=0;i<queries.length;){
+      const offset=this.receiptCount%PAGE_ROWS;
+      if(!offset)this.receipts.push(this.device.createBuffer({
+        size:PAGE_ROWS*PAPER_SUMMARY_BYTES,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}));
+      const n=Math.min(queries.length-i,PAGE_ROWS-offset);
+      this.copySummaries(sheet,queries.slice(i,i+n),this.receipts.at(-1),offset);
+      this.receiptCount+=n;
+      i+=n;
+    }
+  }
+  async readReceipts(out){
+    if(out.byteLength!==this.receiptCount*PAPER_SUMMARY_BYTES)throw Error('Paper receipt count mismatch');
+    let offset=0;
+    try{
+      for(const page of this.receipts){
+        const bytes=Math.min(page.size,out.byteLength-offset);
+        await page.mapAsync(GPUMapMode.READ,0,bytes);
+        try{out.set(new Uint32Array(page.getMappedRange(0,bytes)),offset/4);}
+        finally{page.unmap();}
+        offset+=bytes;
+      }
+      if(offset!==out.byteLength)throw Error('Incomplete GPU paper receipts');
+    }finally{this.clearReceipts();}
+  }
+  clearReceipts(){for(const p of this.receipts)p.destroy();this.receipts.length=0;this.receiptCount=0;}
   /** Explicit physical [W, S] copy for tools that need per-cell state, not for a gate observation. */
   gather(sheet,indices){
     const d=this.device,groups=Math.ceil(indices.length/256),bytes=indices.length*8;
@@ -107,5 +143,5 @@ export class PaperGate {
     const enc=d.createCommandEncoder();this.dispatch(enc,this.gatherPipeline,[sheet.b.W,sheet.b.S,null,cells,output,this.count],groups);
     return this.readback(enc,output,bytes);
   }
-  destroy(){for(const key of ['cells','partial','output','rb','count','hist','rankState','config'])this[key]?.destroy();}
+  destroy(){this.clearReceipts();for(const key of ['cells','partial','output','rb','count','hist','rankState','config'])this[key]?.destroy();}
 }

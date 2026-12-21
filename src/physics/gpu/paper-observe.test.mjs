@@ -73,16 +73,39 @@ test('one physical map transports independent compact Metal observations of same
     link=sheet._gpu; assert.equal(info.backend,'gpu');
     // The main thread must not use these stale copies or populate them from the GPU.
     sheet.W.fill(NaN); sheet.s.fill(NaN);
+    const pending=[];
+    const delayed=measurePaperBatch(sheet,groups,{},pending);
+    assert.deepEqual(pending.map(r=>r.slot),[0,1,3]);
+    assert.deepEqual(delayed,[null,null,ref[2],null]);
     assert.deepEqual(measurePaperBatch(sheet,groups),ref);
     assert.deepEqual(measurePaperBatch(sheet,groups),ref,'same-version repeats reuse compact answers');
+    const hit=[];
+    assert.deepEqual(measurePaperBatch(sheet,groups,{},hit),ref);
+    assert.deepEqual(hit,[]);
     assert.ok(sheet.W.every(Number.isNaN)&&sheet.s.every(Number.isNaN));
     const stats=gpuStats(sheet), maps=stats.gpuProf.dispatchBatches.readbacks;
     assert.deepEqual(maps.paperGateBatch,{n:1,bytes:3*44});
     assert.equal(stats.paperGate,1);assert.equal(stats.paperGateSummaries,3);assert.equal(stats.paperGateBytes,132);
     assert.equal(maps.paperCells,undefined);
+    assert.equal(maps.recordPaper,undefined);
+    assert.equal(maps.paperReceipts,undefined);
+    // Change the device state before joining. The first rows must keep their original values.
+    sheet.W.fill(0);sheet.s.fill(0);link.cpuWroteAll();
+    const second=[];
+    const zero=measurePaperBatch(sheet,groups.slice(0,1),{},second);
+    assert.equal(second[0].index,3);
+    const read=link.readPaperReceipts();
+    for(const r of pending) delayed[r.slot]=read(r);
+    zero[0]=read(second[0]);
+    assert.deepEqual(delayed,ref);
+    assert.equal(zero[0].waterMax,0);
+    assert.equal(link.paperReceiptCount,0);
+    assert.deepEqual(gpuStats(sheet).gpuProf.dispatchBatches.readbacks.paperReceipts,{n:1,bytes:4*44});
     t.diagnostic('3 independent nonempty groups, one actual 132-byte GPU map; no physical paper map');
     // Turn an actual uploaded GPU cell nonfinite. A bad summary may not fall back to W/S.
     sheet.W.fill(0);sheet.s.fill(0);sheet.W[4]=NaN;link.cpuWroteAll();
+    measurePaperBatch(sheet,groups,{},[]);
+    assert.throws(()=>link.readPaperReceipts(),/Non-finite paper state/);
     assert.throws(()=>measurePaperBatch(sheet,groups),/Non-finite paper state/);
   } finally {link?.close();if(saved===undefined)delete process.env.GPU_PROF;else process.env.GPU_PROF=saved;}
 });

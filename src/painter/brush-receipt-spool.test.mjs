@@ -354,6 +354,37 @@ test('createBrushReceiptJournal preserves exact command order, joins continuatio
   assert.ok(Math.abs(washes[0].waterBrushPigmentChange[1] - (-0.4)) < 1e-12);
 });
 
+test('paper samples keep their stroke, field, and order across a journal flush', async t => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-receipts-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const JSONL = createPaintLog();
+  t.after(() => JSONL.close());
+  const brushAfter = { waterMass: 2 };
+  const link = {
+    receiptMeta: [{}],
+    readBrushReceipts() { this.receiptMeta = []; return [brushAfter]; },
+    paperReceiptCount: 2,
+    readPaperReceipts() { this.paperReceiptCount = 0; return ({ index }) => ({ cells: 7 + index }); },
+  };
+  const journal = createBrushReceiptJournal({ out, JSONL, sheet: { _gpu: link } });
+  const record = { brushBefore: { waterMass: 3 }, primary: { cells: 0 }, neighbors: null };
+  journal.recordStroke({ record, afterIndex: 0, paperRefs: [{ slot: 1, index: 0 }] });
+  journal.recordStroke({ record: { ...record, primary: null, neighbors: { cells: 1 } },
+    afterIndex: null, brushAfter, paperRefs: [{ slot: 0, index: 1 }] });
+  assert.equal(journal.hasPending(), true);
+  assert.deepEqual(await journal.resolve(), { resolved: 1, commands: 2, washes: 0 });
+  assert.equal(journal.hasPending(), false);
+  JSONL.flush();
+  const commands = readGzLines(path.join(out, 'value-commands.jsonl.gz'));
+  assert.deepEqual(commands, [
+    { ...record, neighbors: { cells: 7 }, status: 'EXECUTED', brushAfter },
+    { ...record, primary: { cells: 8 }, neighbors: { cells: 1 }, status: 'EXECUTED', brushAfter },
+  ]);
+  link.paperReceiptCount = 1;
+  journal.recordStroke({ record, afterIndex: null, brushAfter, paperRefs: [{ slot: 1, index: 1 }] });
+  await assert.rejects(journal.resolve(), /out-of-order GPU paper receipt/);
+});
+
 test('createBrushReceiptJournal propagates GPU receipt faults without writing corrupted receipts', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brush-receipt-fault-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -52,12 +52,13 @@ export function createBrushReceiptJournal({ out, JSONL, sheet }) {
   };
 
   return {
-    recordStroke({ record, beforeIndex = null, afterIndex }) {
-      if (!Number.isInteger(afterIndex) || afterIndex < 0) {
+    recordStroke({ record, beforeIndex = null, afterIndex, paperRefs, brushAfter }) {
+      const paperOnly = afterIndex === null && paperRefs?.length && brushAfter;
+      if (!paperOnly && (!Number.isInteger(afterIndex) || afterIndex < 0)) {
         throw new RangeError(`Deferred brush receipt requires non-negative integer afterIndex, got ${afterIndex}`);
       }
       ensureSpool();
-      spoolWriter.append(spoolPath, `\t${JSON.stringify({ record, beforeIndex, afterIndex })}\n`);
+      spoolWriter.append(spoolPath, `\t${JSON.stringify({ record, beforeIndex, afterIndex, paperRefs, brushAfter })}\n`);
       pendingCommands++;
     },
     deferWashReceipt(receipt, deltas = []) {
@@ -67,15 +68,18 @@ export function createBrushReceiptJournal({ out, JSONL, sheet }) {
       return pendingWash.length > 0;
     },
     hasPending() {
-      return pendingCommands > 0 || pendingWash.length > 0 || (sheet?._gpu?.receiptMeta?.length ?? 0) > 0;
+      return pendingCommands > 0 || pendingWash.length > 0 || (sheet?._gpu?.receiptMeta?.length ?? 0) > 0 ||
+        (sheet?._gpu?.paperReceiptCount ?? 0) > 0;
     },
     async resolve() {
       const gpuPending = sheet?._gpu?.receiptMeta?.length ?? 0;
-      if (!spoolWriter && !pendingWash.length && !gpuPending) {
+      const paperPending = sheet?._gpu?.paperReceiptCount ?? 0;
+      if (!spoolWriter && !pendingWash.length && !gpuPending && !paperPending) {
         return { resolved: 0, commands: 0, washes: 0 };
       }
       const resolved = gpuPending ? sheet._gpu.readBrushReceipts({ reset: true }) : [];
-      let joinedCommands = 0;
+      const decodePaper = paperPending ? sheet._gpu.readPaperReceipts() : null;
+      let joinedCommands = 0, joinedPaper = 0;
       const file = closeSpool({ unlink: false });
       if (file) {
         try {
@@ -87,9 +91,17 @@ export function createBrushReceiptJournal({ out, JSONL, sheet }) {
               origAppend(commandsFile, `${line}\n`);
               continue;
             }
-            const { record, beforeIndex, afterIndex } = JSON.parse(line.slice(1));
+            const { record, beforeIndex, afterIndex, paperRefs, brushAfter: immediate } = JSON.parse(line.slice(1));
+            for (const ref of paperRefs ?? []) {
+              const field = ['primary', 'neighbors'][ref.slot];
+              if (!decodePaper || !field || record[field] !== null || ref.index !== joinedPaper) {
+                throw Error(`Missing or out-of-order GPU paper receipt for ${record.id} at ${joinedPaper}`);
+              }
+              record[field] = decodePaper(ref);
+              joinedPaper++;
+            }
             const brushBefore = beforeIndex != null ? resolved[beforeIndex] : record.brushBefore;
-            const brushAfter = resolved[afterIndex];
+            const brushAfter = afterIndex === null ? immediate : resolved[afterIndex];
             if (!brushBefore || !brushAfter) {
               throw new Error(`Missing resolved GPU brush receipt (before=${beforeIndex}, after=${afterIndex}, resolved=${resolved.length})`);
             }
@@ -100,6 +112,7 @@ export function createBrushReceiptJournal({ out, JSONL, sheet }) {
           try { fs.rmSync(file, { force: true }); } catch {}
         }
       }
+      if (joinedPaper !== paperPending) throw Error(`Joined ${joinedPaper} of ${paperPending} GPU paper receipts`);
       const washes = pendingWash.splice(0);
       for (const { receipt, deltas } of washes) {
         for (const { paint, brushToSheet, beforePigment, beforeIndex, afterIndex } of deltas) {

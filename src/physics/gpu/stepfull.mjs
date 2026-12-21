@@ -1173,6 +1173,10 @@ export class GpuSheet {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.readMany(this,queries);
   }
+  recordPaper(queries, first) {
+    this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
+    this.paperGate.record(this, queries, first);
+  }
   async readPaperCells(indices) {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.gather(this,indices);

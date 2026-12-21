@@ -41,7 +41,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'paperGateBatch', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
+const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'paperGateBatch', 'recordPaper', 'paperReceipts', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -417,14 +417,26 @@ export class GpuLink {
     this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + bytes;
     this.recordTransfer('paperGate', bytes);
   }
-  measurePaperBatch(sheet, groups) {
+  measurePaperBatch(sheet, groups, receipts = null) {
     this.paperStale(sheet);
     const requests = groups.map(({ cells, reach, full }) => this.paperQuery(cells, reach, full));
     const missing = requests.filter(q => !q.result);
     if (missing.length) {
       const words = PAPER_SUMMARY_BYTES / 4;
-      const out = new Uint32Array(new SharedArrayBuffer(missing.length * PAPER_SUMMARY_BYTES));
       const queries = missing.map(q => ({ indices: q.indices, ranks: this.paperRanks(q) }));
+      if (receipts) {
+        const first = this.paperReceiptCount ?? 0;
+        this.post({ op: 'recordPaper', queries, first }, queries.map(q => q.indices.buffer));
+        let index = first;
+        for (const [i, q] of requests.entries()) {
+          if (q.result) continue;
+          const { slot, bounds } = groups[i];
+          receipts.push({ slot, bounds, cells: q.total, full: q.full, index: index++ });
+        }
+        this.paperReceiptCount = index;
+        return requests.map(q => q.result ?? null);
+      }
+      const out = new Uint32Array(new SharedArrayBuffer(missing.length * PAPER_SUMMARY_BYTES));
       this.call({ op:'paperGateBatch', queries, out });
       this.notePaperTransfer(missing.length);
       const p = new Float32Array(out.buffer);
@@ -434,6 +446,22 @@ export class GpuLink {
       }
     }
     return requests.map(q => q.result);
+  }
+  readPaperReceipts() {
+    const count = this.paperReceiptCount;
+    if (!count) throw Error('No pending paper receipts');
+    const out = new Uint32Array(new SharedArrayBuffer(count * PAPER_SUMMARY_BYTES));
+    this.call({ op: 'paperReceipts', out });
+    this.paperReceiptCount = 0;
+    this.stats.paperReceipts = (this.stats.paperReceipts ?? 0) + count;
+    this.stats.paperReceiptBytes = (this.stats.paperReceiptBytes ?? 0) + out.byteLength;
+    this.recordTransfer('paperReceipt', out.byteLength);
+    const p = new Float32Array(out.buffer), words = PAPER_SUMMARY_BYTES / 4;
+    for (let i = 4; i < out.length; i += words) if (out[i]) throw Error('Non-finite paper state in receipt');
+    return ({ index, cells, full, bounds }) => {
+      if (!Number.isInteger(index) || index < 0 || index >= count) throw Error('Missing GPU paper receipt');
+      return { cells, bounds, ...this.decodePaper(p.subarray(index*words, (index+1)*words), cells, full) };
+    };
   }
   reducePaper(indices, total, full) {
     this.call({ op: 'paperGate', indices, ranks: this.paperRanks({ indices, total, full }) });

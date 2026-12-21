@@ -145,16 +145,20 @@ function measurePaperImpl(sheet, cells, { uniform = false, stats = 'full', bound
 
 // No material edit occurs between groups. Each keeps its own multiplicity,
 // denominator and percentiles, without copying the union of its physical planes.
-export function measurePaperBatch(sheet, groups, options = {}) {
+// Only the command journal supplies receipts. Decision callers need every result immediately.
+export function measurePaperBatch(sheet, groups, options = {}, receipts = null) {
   const pending = [];
   const results = groups.map(({ cells, stats = 'full', bounds }, slot) => observePaper(sheet, cells,
     { ...options, stats, ...(bounds ? { bounds } : {}) }, sheet._gpu ? q => pending.push({ slot, ...q }) : null));
   if (pending.length) {
     const started = census ? performance.now() : 0;
     try {
-      const answers = sheet._gpu.measurePaperBatch?.(sheet, pending);
+      const answers = sheet._gpu.measurePaperBatch?.(sheet, pending, receipts);
       if (!answers || answers.length !== pending.length) throw Error('GPU paper observation unavailable');
-      pending.forEach(({ slot, cells, bounds }, i) => { results[slot] = paperResult(cells, bounds, answers[i]); });
+      pending.forEach(({ slot, cells, bounds }, i) => {
+        if (answers[i] === null && receipts?.some(r => r.slot === slot)) return;
+        results[slot] = paperResult(cells, bounds, answers[i]);
+      });
     } finally { if (census) census.measurePaper.ms += performance.now() - started; }
   }
   return results;
