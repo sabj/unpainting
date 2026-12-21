@@ -1,9 +1,25 @@
 import test from 'node:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import assert from 'node:assert/strict';
 import { GpuSheet } from './stepfull.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { instrumentDispatches } from './dispatch-profile.mjs';
 import { BrushReadbacks } from './stepfull.mjs';
+test('deferred cell reads keep their originating op across worker messages', async () => {
+  const d = device(), profile = instrumentDispatches(d, new AsyncLocalStorage());
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const deferred = profile.run('deliveryCells', async () => {
+    await d.createBuffer({ size: 16 }).mapAsync(1);
+    await gate;
+    await d.createBuffer({ size: 124 }).mapAsync(1);
+  });
+  await profile.run('step', () => d.createBuffer({ size: 8 }).mapAsync(1));
+  release();
+  await deferred;
+  assert.deepEqual(profile.snapshot().readbacks, { deliveryCells: { n: 2, bytes: 140 }, step: { n: 1, bytes: 8 } });
+});
+
 function device() {
   globalThis.GPUBufferUsage = { COPY_SRC: 1, COPY_DST: 2, MAP_READ: 4 };
   globalThis.GPUMapMode = { READ: 1 };

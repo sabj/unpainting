@@ -2,6 +2,7 @@
 // for those it waits on, the answer goes into shared memory and the wait ends (Atomics.wait there, ack here). Rectangles,
 // layers and sums travel in the SharedArrayBuffers named in workerData.
 import { parentPort, workerData } from 'node:worker_threads';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { openGpu } from './stepfull.mjs';
 import { Engine } from './engine-core.mjs';
 import { writeAdapterEvidence } from './link.mjs';
@@ -48,6 +49,7 @@ async function start(m) {
   };
   try {
     engine = await Engine.create(device, { ...m, options, layer,
+      profileContext: options.profile || options.timestamps ? new AsyncLocalStorage() : undefined,
       onBrush(slot, seq, state) { ring.set(state, slot * RING_FLOATS); Atomics.store(done, slot, seq); Atomics.notify(done, slot); },
       onError(text, device) { console.error('[gpu]', text); if (device) markBroken(health, device); fail(text); } });
   } catch (e) { return fail(`the GPU sheet could not start (${e.message})`); }

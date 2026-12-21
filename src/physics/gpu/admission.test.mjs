@@ -38,7 +38,9 @@ test('wash admission measures fresh section deposits on hardware', t=>{
     assert.equal(trial.contact(commands,[0,0,96,72],true),expected.length>0);
     assert.equal(trial.contact(commands,[0,0,1,1],true),false);
   }
-  const {transfers}=trial.report();
+  const {transfers,readbacks}=trial.report();
+  if(process.env.GPU_PROF==='1')assert.deepEqual(readbacks.takeAdmission,
+    {n:transfers.maps,bytes:transfers.anyBytes+transfers.contactBytes+transfers.filmBytes});
   assert.equal(transfers.planeUpBytes,0);
   assert.equal(transfers.planeDownBytes,0);
   assert.equal(transfers.anyBytes,48);

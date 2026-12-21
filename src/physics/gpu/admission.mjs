@@ -2,7 +2,7 @@
 // within one measurement. Nothing from this sheet belongs on the mark tape.
 import { createSheet, DEFAULTS } from '../sheet.mjs';
 import { layTracer } from '../brush.mjs';
-import { attachGpu } from './link.mjs';
+import { attachGpu, gpuStats } from './link.mjs';
 import { assertDeviceHealthy } from './device-health.mjs';
 
 export function admissionSheet(paper) {
@@ -70,6 +70,7 @@ export function admissionSheet(paper) {
 
   return {measure, contact, close:()=>link.close(), report:()=>({
     backend:info.backend, calls, strokes:link.stats.sectionGpuStrokes ?? 0,
+    readbacks: link.options.profile ? gpuStats(sheet).gpuProf.dispatchBatches.readbacks : undefined,
     transfers:{...transfers, planeUpBytes:link.stats.upBytes ?? 0, planeDownBytes:link.stats.downBytes ?? 0}
   })};
 }

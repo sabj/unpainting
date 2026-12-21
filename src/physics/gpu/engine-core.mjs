@@ -26,12 +26,12 @@ export class Engine {
    * for or done; `onError(text, deviceText, error)` a device error, or a failure in work nobody awaited (with its error). `layer` is room for K planes: a fix
    * that cannot leave the superseded layer on the GPU puts it there.
    */
-  static async create(device, { sheet, top = null, O, options = {}, onBrush, onError, layer }) {
+  static async create(device, { sheet, top = null, O, options = {}, onBrush, onError, layer, profileContext }) {
     const e = new Engine();
     Object.assign(e, { options, onBrush, onError, layer, chain: Promise.resolve(), pendingSteps: 0, queuedDrys: [], queuedZero: null, wetMask: 0, topMask: 0,
       brushMasks: new Map(), opticalChain: Promise.resolve(), timings: options.profile ? {} : null });
     e.watcher = watchDevice(device, text => { e.broken = text; onError(`GPU device error: ${text}`, text); }, options);
-    if (e.timings || options.timestamps) instrumentDispatches(device);
+    if (e.timings || options.timestamps) instrumentDispatches(device, profileContext);
     sheet.layers = top ? [top] : [];
     e.fullBrushPigments = [...sheet.G, ...sheet.D, ...sheet.P, ...(top ?? [])].some(negativeZero);
     const gpu = e.gpu = await GpuSheet.create(device, sheet, O, options); await gpu.idle();
@@ -62,15 +62,15 @@ export class Engine {
     // Consecutive steps are laid in one go: they matter only when something reads or writes the sheet, and one submit a
     // step costs more than the step does on a small wet area.
     if (m.op === 'step') { this.pendingSteps += m.n; return; }
-    if (record) record.op = 'step';
     if (this.pendingSteps) {
-      const n = this.pendingSteps, start = performance.now(); this.pendingSteps = 0; await gpu.advance(n);
+      const n = this.pendingSteps, start = performance.now(); this.pendingSteps = 0;
+      if (record) await record.run('step', () => gpu.advance(n));
+      else await gpu.advance(n);
       if (timings) { if (this.options.profileSerial) await gpu.idle(); this.time('advance', start, n); }
     }
-    if (record) record.op = m.op;
     const start = performance.now();
     try {
-      const result = await this[m.op](m);
+      const result = record ? await record.run(m.op, () => this[m.op](m)) : await this[m.op](m);
       if (this.options.profileSerial && !without.has(m.op)) await gpu.idle();
       return result;
     } finally { if (timings && m.op !== 'prof') this.time(m.op, start); }
