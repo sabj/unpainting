@@ -1,4 +1,5 @@
 import {DRY_TAIL_CHUNK_DT} from '../physics/time-chunks.mjs';
+import {sheetBaseRevision} from '../planner/washes/sheet-tone.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { constants, gzipSync, zstdCompressSync } from 'node:zlib';
@@ -81,15 +82,16 @@ export function recordGraphiteBatch({sheet,strokes,pigment,options,material,sour
 
 
 // The optical composite holds every dried layer, the first too: under it is only the paper, as reflectance.
-// One reflectance per base (the ordinary paper and the --relief/--papergrain look), so frames and marks taking turns
-// keep their own: each stays the same object, which the link sends once.
+// A fill changes the paper in place. The GPU link identifies immutable reflectance by
+// object identity, so give each fill a new array and reuse it across frames and marks.
 export function paperUnder() {
  const memo=new WeakMap();
  return base=>{
-  if(memo.has(base))return memo.get(base);
+  const revision=sheetBaseRevision(base), cached=memo.get(base);
+  if(cached?.revision===revision)return cached.under;
   // a plain loop: Float64Array.from with a map function walks the Buffer as an iterator (3 s for a 1086 x 1448 sheet)
   const under=new Float64Array(base.length);for(let i=0;i<base.length;i++)under[i]=base[i]/255;
-  under._immutable=true;memo.set(base,under);return under;
+  under._immutable=true;memo.set(base,{revision,under});return under;
  };
 }
 

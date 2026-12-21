@@ -17,6 +17,10 @@ export function detectSheetTone(rgb,w,h,opts={}) {
     candidate:sheet.candidate,reason:sheet.reason,difference};
 }
 
+// The paper and tone stages reuse one buffer. Optical readers cache its contents.
+const revisions = new WeakMap();
+export const sheetBaseRevision = base => revisions.get(base) ?? 0;
+
 /** Fill `base` (N * 3 bytes) with `rgb` shaded by the cold-press `height` field. */
 export function fillSheetBase(base, height, rgb, shade = 0.04) {
   const n = height.length;
@@ -24,5 +28,6 @@ export function fillSheetBase(base, height, rgb, shade = 0.04) {
     const t = 1 - shade + shade * height[i];
     for (let c = 0; c < 3; c++) base[i * 3 + c] = Math.min(255, rgb[c] * t);
   }
+  revisions.set(base, sheetBaseRevision(base) + 1);
   return base;
 }
