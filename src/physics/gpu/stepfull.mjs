@@ -1143,6 +1143,11 @@ export class GpuSheet {
     const enc = d.createCommandEncoder(); this.rectPass(enc, 'pack_rect', rect); enc.copyBufferToBuffer(this.b.PACK, 0, rb, 0, bytes); d.queue.submit([enc.finish()]);
     await rb.mapAsync(GPUMapMode.READ, 0, bytes); const out = new Float32Array(rb.getMappedRange(0, bytes).slice(0)); rb.unmap(); return out;
   }
+  takeAdmission(rect,crop,any) {
+    this.flushStrokes();
+    this.rectTransfer ??= new RectTransfer(this.device);
+    return this.rectTransfer.takeAdmission(this,rect,crop,any);
+  }
   async readRects(rects, mask) {
     this.flushStrokes();
     this.rectTransfer ??= new RectTransfer(this.device);

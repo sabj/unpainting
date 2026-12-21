@@ -7,7 +7,7 @@ import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { cellsBend } from './wash-form.mjs';
 import { spineFill } from './sweep-fill.mjs';
 import { shapeGeometry, markFor } from './marks-index.mjs';
-import { executableStroke, depositedContactCells, strokeContactCells } from './wash-coverage.mjs';
+import { executableStroke, hasDepositedContact, strokeContactCells } from './wash-coverage.mjs';
 
 const FATTEST = 1.3;
 const MOST_LANES = 4;
@@ -739,7 +739,7 @@ function verifyWorldStrokes(worldStrokes, field, barred, w, h, mm, water, finalW
       if (paper) {
         const a = c.points[0], b = c.points[c.points.length - 1];
         if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 2 * c.radiusMm) {
-          if (!depositedContactCells([c], paper, { water, finalWidth }).length) continue;
+          if (!hasDepositedContact([c], paper, { water, finalWidth })) continue;
         }
       }
       verified.push(c);

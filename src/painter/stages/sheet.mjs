@@ -311,7 +311,7 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
    if (!AUX_GPU) throw Error('Planning from studies measures pigment deposits. Use --gpu on.');
    const tracer = admissionSheet(paper);
    try {
-     const executionPaper = {...paper, measureDeposits:tracer.measure};
+     const executionPaper = {...paper, measureDeposits:tracer.measure, measureContact:tracer.contact};
      const plan = planStudyWashes({...valueOptions,executionPaper});
      return {plan, admission:tracer.report()};
    } finally { tracer.close(); }

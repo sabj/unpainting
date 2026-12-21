@@ -2,7 +2,7 @@
 // The outline is a constraint on the motion, never a clip on the paint.
 import {createBrush,dip,candidateContact,ContactWorkspace} from '../../physics/brush.mjs';
 import {roundHalfWidth,roundPressure} from '../../physics/round-width.mjs';
-import {depositedContactCells} from '../washes/wash-coverage.mjs';
+import {hasDepositedContact} from '../washes/wash-coverage.mjs';
 
 const project=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return [a[0]+t*dx,a[1]+t*dy];};
 export function heldContactField(loops,w,h,mm,edges=null) {
@@ -81,7 +81,7 @@ export function fitHeldStrokes(strokes,field,w,h,mm,{water=.76,kitMm=[],barred=n
       const hits=cells.map(q=>[q,collision(q)]).filter(e=>e[1]);
       if(!hits.length&&cells.length){
         const a=st.points[0],b=st.points.at(-1);
-        if(paper&&Math.hypot(b[0]-a[0],b[1]-a[1])<=2*st.radiusMm&&!depositedContactCells([st],paper,{water,finalWidth}).length)cells=[];
+        if(paper&&Math.hypot(b[0]-a[0],b[1]-a[1])<=2*st.radiusMm&&!hasDepositedContact([st],paper,{water,finalWidth}))cells=[];
         else return [st];
       }
       if(!cells.length && !st.points.some(p=>(p[2]??1)>=.02))return [st];
@@ -156,7 +156,7 @@ export function fitHeldStrokes(strokes,field,w,h,mm,{water=.76,kitMm=[],barred=n
         const candidate={...original,flat:false,radiusMm:r,variety:0,seed:st.seed,points:[[x-dx,y-dy,p],[x,y,p],[x+dx,y+dy,p]]};
         const cells=contact(candidate);
         if(!cells.length||cells.some(collision))continue;
-        if(paper&&!depositedContactCells([candidate],paper,{water,finalWidth}).length)continue;
+        if(paper&&!hasDepositedContact([candidate],paper,{water,finalWidth}))continue;
         return [candidate];
       }
     }

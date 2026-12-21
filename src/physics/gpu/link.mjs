@@ -523,7 +523,8 @@ export class GpuLink {
     if (cont && brush._pend) { this.owners[brush._pend.slot] = null; brush._pend = null; }
     const seq = ++this.seq, slot = this.resident ? 0 : seq % RING_SLOTS, held = this.owners[slot];
     if (held && !this.resident) this.settleBrush(held);
-    let state = this.brushKeys.get(brush);
+    // A tracer is discarded at lift. Every new one can reuse the same device slot.
+    let state = this.options.admission ? 0 : this.brushKeys.get(brush);
     if (state === undefined) { state = ++this.brushKey; this.brushKeys.set(brush, state); }
     const restore = cont === 2 ? brush._restore : undefined; delete brush._restore;
     const carried = cont === 2 && restore !== undefined ? (this.brushMasks.get(restore) ?? 0) : 0;
@@ -1112,11 +1113,12 @@ export class GpuLink {
  * Put `sheet` on the GPU if the mode allows and a GPU is there. mode: 'off' | 'auto' | 'on'. Returns
  * { backend: 'gpu' | 'cpu', mode, adapter?, reason? }. A missing GPU always throws; CPU requires explicit off.
  */
-export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m), edgeThreads = 1 } = {}) {
+export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m), edgeThreads = 1, admission = false } = {}) {
   if (!['auto', 'on', 'off'].includes(mode)) throw Error(`GPU mode must be on, auto or off: ${mode}`);
   const note = { mode };
   if (mode === 'off') return sheet._gpuInfo = { ...note, backend: 'cpu', fallback: false, reason: '--gpu off' };
-  const options = engineOptions(process.env); // once: what the sheet starts with holds until it is closed
+  const defaults = engineOptions(process.env);
+  const options = admission ? Object.freeze({...defaults, admission, resident:true}) : defaults;
   const K = sheet.K, n = sheet.n, ctrlSab = new SharedArrayBuffer(64), errSab = new SharedArrayBuffer(512);
   const adapterMetadata = new SharedArrayBuffer(4096),strokePlanMetadata=new SharedArrayBuffer(32);
   const rectSab = new SharedArrayBuffer(4 * PLANES(K) * n), layerSab = new SharedArrayBuffer(4 * K * n);

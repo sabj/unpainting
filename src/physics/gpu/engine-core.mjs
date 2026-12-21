@@ -187,6 +187,10 @@ export class Engine {
   delta({ sums = null, sumMask = 0, top = null, topMask = 0 }) { return this.gpu.readDelta(sums, sumMask, top, topMask); }
   down({ rect }) { return this.gpu.readRect(rect); }
   downRects({ rects, mask }) { return this.gpu.readRects(rects, mask); }
+  takeAdmission({ rect, crop, any }) {
+    if (!this.options.admission) throw Error('Only a tracer sheet can be reset during admission');
+    return this.gpu.takeAdmission(rect,crop,any);
+  }
   lower({ ids, out, keep = false }) { return this.gpu.readArchives(ids, out, keep); }
   dropLayer({ id }) { const item = this.gpu.archives.get(id); if (item) { this.gpu.archives.delete(id); this.gpu.device.queue.onSubmittedWorkDone().then(() => item.buffer.destroy()); } }
 

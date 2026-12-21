@@ -140,26 +140,34 @@ export function reserveSafeStrokes(strokes, barred, w, h, mm, { origin = [0,0], 
 
 /** Positive pigment laid by the commanded loaded brush on an integer crop of
  * the execution paper. Integer translation retains native relief and phase. */
-export function depositedContactCells(strokes,paper,{water=.76,technique=null,finalWidth=paper.w}={}) {
-  if(!strokes.length)return [];
+export function depositedContactCells(strokes,paper,options) {
+  return depositedContact(strokes,paper,options,false);
+}
+
+export function hasDepositedContact(strokes,paper,options) {
+  return depositedContact(strokes,paper,options,true);
+}
+
+function depositedContact(strokes,paper,{water=.76,technique=null,finalWidth=paper.w}={},any) {
+  if(!strokes.length)return any ? false : [];
   const mm=paper.mmPerCell;
   let ax=Infinity,ay=Infinity,bx=-Infinity,by=-Infinity,radius=0;
   for(const s of strokes){radius=Math.max(radius,s.radiusMm);for(const p of s.points){ax=Math.min(ax,p[0]/mm);ay=Math.min(ay,p[1]/mm);bx=Math.max(bx,p[0]/mm);by=Math.max(by,p[1]/mm);}}
   const pad=4*radius/mm+4,x0=Math.max(0,Math.floor(ax-pad)),y0=Math.max(0,Math.floor(ay-pad));
   const w=Math.max(1,Math.min(paper.w,Math.ceil(bx+pad))-x0),h=Math.max(1,Math.min(paper.h,Math.ceil(by+pad))-y0);
-  if (paper.measureDeposits) {
-    // The GPU keeps the full paper resident. Read only the same padded crop.
+  if (paper.measureContact || paper.measureDeposits) {
     const commands = paperCommands(strokes,paper,water,technique);
     for (const [i,c] of commands.entries()) {
       c.settings.seed = strokes[i].seed ?? 3;
       c.spacing = .7 * Math.max(1,finalWidth/540);
     }
+    if (paper.measureContact) return paper.measureContact(commands,[x0,y0,w,h],any);
     const film = paper.measureDeposits(commands), cells = [];
     for (let y=y0; y<y0+h; y++) for (let x=x0; x<x0+w; x++) {
       const q = y*paper.w+x;
       if (film[q]>1e-12) cells.push(q);
     }
-    return cells;
+    return any ? cells.length>0 : cells;
   }
   const crop={...paper,w,h,n:w*h};
   for(const [key,v] of Object.entries(paper))if(ArrayBuffer.isView(v)&&v.length===paper.w*paper.h){const a=new v.constructor(w*h);for(let y=0;y<h;y++)a.set(v.subarray((y+y0)*paper.w+x0,(y+y0)*paper.w+x0+w),y*w);crop[key]=a;}
@@ -167,5 +175,5 @@ export function depositedContactCells(strokes,paper,{water=.76,technique=null,fi
   for(const [i,c]of commands.entries()){c.settings.seed=strokes[i].seed??3;c.spacing=.7*Math.max(1,finalWidth/540);}
   const film=measureStrokeDeposits(commands,crop),cells=[];
   for(let q=0;q<film.length;q++)if(film[q]>1e-12)cells.push((Math.floor(q/w)+y0)*paper.w+q%w+x0);
-  return cells;
+  return any ? cells.length>0 : cells;
 }
