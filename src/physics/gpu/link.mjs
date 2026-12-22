@@ -386,19 +386,58 @@ export class GpuLink {
     return result;
   }
   paperQuery(cells, reach, full) {
-    const { w, paper } = this, wetCells = reach?.wetCells, epoch = reach?.exactEpoch, b = wetCells ? null : reach?.bounds;
-    const all = new Uint32Array(cells.length), bounds = [w, this.h, -1, -1];
-    let count = 0;
-    for (const i of cells) {
-      if (wetCells && wetCells[i] !== epoch) continue;
-      const y = (i / w) | 0, x = i - y * w;
-      if (b && (x < b[0] || y < b[1] || x > b[2] || y > b[3])) continue;
-      if (x < bounds[0]) bounds[0] = x; if (x > bounds[2]) bounds[2] = x;
-      if (y < bounds[1]) bounds[1] = y; if (y > bounds[3]) bounds[3] = y;
-      all[count++] = i;
+    const { w, paper } = this, wetCells = reach?.wetCells, epoch = reach?.exactEpoch;
+    const bounds = [w, this.h, -1, -1];
+    let all = null, count = 0;
+    if (cells.fullSheet && cells.length === w * this.h && reach?.bounds?.every(Number.isFinite)) {
+      const rb = reach.bounds;
+      const bx0 = Math.max(0, Math.ceil(rb[0])), by0 = Math.max(0, Math.ceil(rb[1]));
+      const bx1 = Math.min(w - 1, Math.floor(rb[2])), by1 = Math.min(this.h - 1, Math.floor(rb[3]));
+      if (bx0 <= bx1 && by0 <= by1) {
+        if (wetCells) {
+          for (let y = by0; y <= by1; y++) {
+            const row = y * w;
+            for (let x = bx0; x <= bx1; x++) {
+              if (wetCells[row + x] !== epoch) continue;
+              if (x < bounds[0]) bounds[0] = x; if (x > bounds[2]) bounds[2] = x;
+              if (y < bounds[1]) bounds[1] = y; if (y > bounds[3]) bounds[3] = y;
+              count++;
+            }
+          }
+          if (count) {
+            all = new Uint32Array(count);
+            let k = 0;
+            for (let y = bounds[1]; y <= bounds[3]; y++) {
+              const row = y * w;
+              for (let x = bounds[0]; x <= bounds[2]; x++) {
+                const i = row + x;
+                if (wetCells[i] === epoch) all[k++] = i;
+              }
+            }
+          }
+        } else {
+          all = new Uint32Array((bx1 - bx0 + 1) * (by1 - by0 + 1));
+          bounds[0] = bx0; bounds[1] = by0; bounds[2] = bx1; bounds[3] = by1;
+          for (let y = by0; y <= by1; y++) {
+            const row = y * w;
+            for (let x = bx0; x <= bx1; x++) all[count++] = row + x;
+          }
+        }
+      }
+    } else {
+      const b = wetCells ? null : reach?.bounds;
+      all = new Uint32Array(cells.length);
+      for (const i of cells) {
+        if (wetCells && wetCells[i] !== epoch) continue;
+        const y = (i / w) | 0, x = i - y * w;
+        if (b && (x < b[0] || y < b[1] || x > b[2] || y > b[3])) continue;
+        if (x < bounds[0]) bounds[0] = x; if (x > bounds[2]) bounds[2] = x;
+        if (y < bounds[1]) bounds[1] = y; if (y > bounds[3]) bounds[3] = y;
+        all[count++] = i;
+      }
     }
     if (!count) return { result: { waterMax: 0, saturationMax: 0, ...(full ? { waterP95: 0, waterP50: 0 } : {}), moistShare: 0, dry: true } };
-    const indices = all.subarray(0, count), total = cells.length;
+    const indices = count < all.length ? all.slice(0, count) : all, total = cells.length;
     const result = paper.answer(indices, total, full);
     if (result) this.stats.paperGateReuse = (this.stats.paperGateReuse ?? 0) + 1;
     return { indices, total, bounds, full, result };
@@ -410,12 +449,20 @@ export class GpuLink {
     const omitted = total - indices.length;
     return full ? [.95, .5].map(q => Math.max(-1, Math.min(total - 1, Math.floor(q * total)) - omitted)) : null;
   }
-  notePaperTransfer(count) {
-    const bytes = count * PAPER_SUMMARY_BYTES;
-    this.stats.paperGate = (this.stats.paperGate ?? 0) + 1;
-    this.stats.paperGateSummaries = (this.stats.paperGateSummaries ?? 0) + count;
-    this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + bytes;
-    this.recordTransfer('paperGate', bytes);
+  notePaperTransfer(count, indexBytes = 0) {
+    if (count > 0) {
+      const bytes = count * PAPER_SUMMARY_BYTES;
+      this.stats.paperGate = (this.stats.paperGate ?? 0) + 1;
+      this.stats.paperGateSummaries = (this.stats.paperGateSummaries ?? 0) + count;
+      this.stats.paperGateBytes = (this.stats.paperGateBytes ?? 0) + bytes;
+      this.recordTransfer('paperGate', bytes);
+    }
+    const ipc = typeof this.worker?.postMessage === 'function' && !this.direct && !this.worker.direct && !this.options?.direct && this.mode !== 'direct' && this.options?.mode !== 'direct';
+    if (indexBytes > 0 && ipc) {
+      this.stats.paperGateIndex = (this.stats.paperGateIndex ?? 0) + 1;
+      this.stats.paperGateIndexBytes = (this.stats.paperGateIndexBytes ?? 0) + indexBytes;
+      this.recordTransfer('paperGateIndex', indexBytes);
+    }
   }
   measurePaperBatch(sheet, groups, receipts = null) {
     this.paperStale(sheet);
@@ -424,9 +471,12 @@ export class GpuLink {
     if (missing.length) {
       const words = PAPER_SUMMARY_BYTES / 4;
       const queries = missing.map(q => ({ indices: q.indices, ranks: this.paperRanks(q) }));
+      let indexBytes = 0;
+      for (const q of queries) indexBytes += q.indices.buffer.byteLength;
       if (receipts) {
         const first = this.paperReceiptCount ?? 0;
         this.post({ op: 'recordPaper', queries, first }, queries.map(q => q.indices.buffer));
+        this.notePaperTransfer(0, indexBytes);
         let index = first;
         for (const [i, q] of requests.entries()) {
           if (q.result) continue;
@@ -438,7 +488,7 @@ export class GpuLink {
       }
       const out = new Uint32Array(new SharedArrayBuffer(missing.length * PAPER_SUMMARY_BYTES));
       this.call({ op:'paperGateBatch', queries, out });
-      this.notePaperTransfer(missing.length);
+      this.notePaperTransfer(missing.length, indexBytes);
       const p = new Float32Array(out.buffer);
       for (const [i,q] of missing.entries()) {
         q.result = this.decodePaper(p.subarray(i * words, (i + 1) * words), q.total, q.full);
@@ -464,8 +514,10 @@ export class GpuLink {
     };
   }
   reducePaper(indices, total, full) {
-    this.call({ op: 'paperGate', indices, ranks: this.paperRanks({ indices, total, full }) });
-    this.notePaperTransfer(1);
+    const exact = indices.byteLength < indices.buffer.byteLength ? indices.slice() : indices;
+    const indexBytes = exact.buffer.byteLength;
+    this.call({ op: 'paperGate', indices: exact, ranks: this.paperRanks({ indices: exact, total, full }) });
+    this.notePaperTransfer(1, indexBytes);
     return this.decodePaper(this.rectData, total, full);
   }
   decodePaper(p, total, full) {
