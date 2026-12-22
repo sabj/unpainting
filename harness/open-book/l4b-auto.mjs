@@ -35,7 +35,7 @@ import { scanOptions } from '../../src/planner/config/option-ledger.mjs';
 import { codeState } from '../../src/planner/config/code-state.mjs';
 import sharp from 'sharp';
 import { checkPlanEdit } from '../../src/planner/script/plan-edit.mjs';
-import { marksEdit, drawingMarks, asMeasured, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
+import { marksEdit, measuredMarks, drawingMarks, asMeasured, MARK_SETTINGS, RESERVE_SETTINGS } from './l4b-auto-marks.mjs';
 import { correctionsFrom, originalReader, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
 import { washPassages, washCorrections, softBorderShare, proofScore, WASH_SETTINGS } from './l4b-auto-washes.mjs';
 
@@ -208,7 +208,7 @@ if (withMarks && washMode === 'catalogue') {
       const missingRead = path.join(out, `missing-${round}-measured.json`);
       execFileSync(python, [path.join(ROOT, 'harness/open-book/l4b_auto_measure.py'), '--original', spec.source.abs, '--width-mm', String(spec.sheet.widthMm), '--marks', missingFile, '--out', missingRead], { cwd: ROOT, stdio: 'ignore' });
       const readAt = JSON.parse(fs.readFileSync(missingRead, 'utf8')).marks, lacking = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => { const g = asMeasured(m, readAt[m.id]); return g && { ...g, surround_rgb: m.surround_rgb }; }).filter(Boolean);
-      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: base === 'auto' ? plan.listing : null, washAims: autoAims, onlyLighter: true, leftOut: base === 'auto' ? new Set() : new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: lacking, markBefore: markCorr?.markAim ?? null, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
+      const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: base === 'auto' ? plan.listing : null, washAims: autoAims, onlyLighter: true, leftOut: base === 'auto' ? new Set() : new Set(plan.listing.washes.map(v => v.wash)), marks: measuredMarks({ catalogue, colourAt: plan.colourAt, measured: plan.measured, settings: MARK_SETTINGS }).crisp, missing: lacking, markBefore: markCorr?.markAim ?? null, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
       for (const c of mc.washes) if (c.colour) autoAims.set(c.wash, c.colour);
       aims = wc.aims; pale = wc.pale; markCorr = { washes: [], markAim: mc.markAim, edgeDeficit: mc.edgeDeficit, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();

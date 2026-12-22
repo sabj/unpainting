@@ -1,6 +1,7 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MARK_SETTINGS, asMeasured, drawingMarks, edgeAsRidge, marksEdit } from './l4b-auto-marks.mjs';
+import { MARK_SETTINGS, asMeasured, drawingMarks, edgeAsRidge, marksEdit, measuredMarks } from './l4b-auto-marks.mjs';
 import { CORRECT_SETTINGS, correctionsFrom, rgb2lab, lab2rgb } from './l4b-auto-correct.mjs';
 
 const SHEET = { widthMm: 100, heightMm: 80, cellMm: 0.5 };
@@ -377,4 +378,204 @@ test('admitted step-edges sample ground_rgb along shifted dark-side path and spl
     settings: { ...MARK_SETTINGS, mixesPerSitting: 2 },
   });
   assert.equal(res.counts.passages, 2);
+});
+
+test('catalogue correction loop shares measuredMarks pre-join classification and dark_rgb with marksEdit', async () => {
+  const w = 200, h = 160, k = w / SHEET.widthMm;
+  const ridgeRgb = lab2rgb([35, 0, 0]);
+  const ridgeDarkSideRgb = lab2rgb([54, 0, 0]);
+  const ridgeLightSideRgb = lab2rgb([75, 0, 0]);
+  const washDarkRgb = lab2rgb([52, 2, 6]);
+  const washLightRgb = lab2rgb([78, 0, 0]);
+
+  // Raw catalogue edge records carry dark_side and raw rgb without dl_line or dark_rgb.
+  const rawPromotedEdge = {
+    id: 'e_promoted',
+    kind: 'edge',
+    polarity: 'dark',
+    dark_side: 'right',
+    path: [[25, 65], [25, 40], [25, 15]],
+    width_mm: 0.6,
+    length_mm: 50,
+    rgb: ridgeDarkSideRgb,
+    surround_rgb: ridgeLightSideRgb,
+    contrast_de: 35,
+    salience: 0.6,
+  };
+  // Collinear ridge segment that joins into e_promoted inside marksEdit while keeping both pre-join IDs in crisp.
+  const rawTailRidge = {
+    id: 'r_tail',
+    kind: 'ridge',
+    polarity: 'dark',
+    path: [[25, 78], [25, 66]],
+    width_mm: 0.6,
+    length_mm: 12,
+    rgb: ridgeRgb,
+    surround_rgb: ridgeLightSideRgb,
+    contrast_de: 35,
+    salience: 0.55,
+  };
+  const rawWashEdge = {
+    id: 'e_wash',
+    kind: 'edge',
+    polarity: 'dark',
+    dark_side: 'right',
+    path: [[60, 65], [60, 40], [60, 15]],
+    width_mm: 0.6,
+    length_mm: 50,
+    rgb: lab2rgb([65, 2, 6]),
+    surround_rgb: washLightRgb,
+    contrast_de: 26,
+    salience: 0.5,
+  };
+  const rawSoftEdge = {
+    id: 'e_soft',
+    kind: 'edge',
+    polarity: 'dark',
+    dark_side: 'right',
+    path: [[90, 65], [90, 40], [90, 15]],
+    width_mm: 0.6,
+    length_mm: 50,
+    rgb: lab2rgb([52, 0, 0]),
+    surround_rgb: washLightRgb,
+    contrast_de: 26,
+    salience: 0.5,
+  };
+  const softDrawing = {
+    id: 'd_soft',
+    source: 'contour',
+    dark_side: 'right',
+    path: [[86, 65], [86, 40], [86, 15]],
+    softness_mm: 0.6,
+    length_mm: 50,
+    contrast_de: 22,
+    salience: 0.45,
+  };
+
+  const catalogue = {
+    paper: { lab: [95, 0, 0] },
+    marks: [rawPromotedEdge, rawTailRidge, rawWashEdge, rawSoftEdge],
+    drawing: [softDrawing],
+  };
+
+  const measured = new Map([
+    ['e_promoted', { dl: 40, dl_line: 19, edge_mm: 0.35, fwhm_mm: 0.6, on_rgb: ridgeRgb, light_rgb: ridgeLightSideRgb, dark_rgb: ridgeDarkSideRgb }],
+    ['r_tail', { dl: 40, dl_line: 19, edge_mm: 0.35, fwhm_mm: 0.6, on_rgb: ridgeRgb, light_rgb: ridgeLightSideRgb, dark_rgb: ridgeDarkSideRgb }],
+    ['e_wash', { dl: 26, dl_line: 0.8, edge_mm: 0.4, fwhm_mm: 99, on_rgb: lab2rgb([51.2, 2, 6]), light_rgb: washLightRgb, dark_rgb: washDarkRgb }],
+    ['e_soft', { dl: 26, dl_line: 0.6, edge_mm: 2.2, fwhm_mm: 99, on_rgb: lab2rgb([52, 0, 0]), light_rgb: washLightRgb, dark_rgb: lab2rgb([52, 0, 0]) }],
+    ['d_soft', { dl: 24, dl_line: 0.5, edge_mm: 1.9, fwhm_mm: 99, on_rgb: lab2rgb([54, 0, 0]), light_rgb: washLightRgb, dark_rgb: lab2rgb([54, 0, 0]) }],
+  ]);
+
+  const colourAt = x => {
+    if (x < 40) return Math.abs(x - 25) <= 0.25 ? ridgeRgb : x < 25 ? ridgeLightSideRgb : ridgeDarkSideRgb;
+    if (x < 80) return x < 60 ? washLightRgb : washDarkRgb;
+    return x < 86 ? washLightRgb : lab2rgb([52, 0, 0]);
+  };
+
+  const preJoin = measuredMarks({ catalogue, colourAt, measured });
+  assert.equal(preJoin.all.length, 5);
+  assert.deepEqual(preJoin.crisp.map(m => m.id), ['e_promoted', 'r_tail', 'e_wash']);
+  const promoted = preJoin.crisp.find(m => m.id === 'e_promoted');
+  assert.equal(promoted.kind, 'ridge');
+  assert.equal(promoted.dark_side, undefined);
+  assert.equal(promoted.dl_line, 19);
+  const washEdge = preJoin.crisp.find(m => m.id === 'e_wash');
+  assert.equal(washEdge.dark_side, 'right');
+  assert.equal(washEdge.dl_line, 0.8);
+  assert.deepEqual(washEdge.dark_rgb, washDarkRgb);
+
+  // Skips drawingMarks when contours is false and keeps raw marks when measured is omitted.
+  let contourReads = 0;
+  const noContours = measuredMarks({
+    catalogue,
+    colourAt: (x, y) => { contourReads++; return colourAt(x, y); },
+    measured,
+    settings: { ...MARK_SETTINGS, contours: false },
+  });
+  assert.equal(contourReads, 0);
+  assert.equal(noContours.all.length, 4);
+  const unmeasured = measuredMarks({ catalogue, colourAt });
+  assert.equal(unmeasured.crisp.length, 5);
+  assert.equal(unmeasured.crisp.find(m => m.id === 'e_promoted').dark_side, 'right');
+
+  // In Round 1 the promoted ridge and tail join along x=25 while the wash edge and soft marks emit 0 strokes.
+  const r1 = marksEdit({
+    catalogue,
+    listing: LISTING,
+    washStrokes: 40,
+    budget: BUDGET,
+    sheet: SHEET,
+    corrections: null,
+    colourAt,
+    measured,
+  });
+  assert.equal(r1.counts.marksRead, 5);
+  assert.equal(r1.counts.marksCrisp, 3);
+  assert.equal(r1.counts.marksJoined, 1);
+  assert.equal(r1.counts.byKind.ridge, 1);
+  assert.equal(r1.counts.byKind.edge, 0);
+  const r1RidgeL = rgb2lab(...r1.edit.patch[0].own.colour)[0];
+
+  // At x=25 (pixel X=50), a 1-cell crisp ridge L*=35 lies between L*=75 and L*=54 washes (3x3 mean tPath=54.67 > tDark=54,
+  // which fooled raw classification into step=true), and dried pale at L*=52 in the proof.
+  // At x=60 (pixel X=120), the wash step-edge drops L*=78 to L*=52 while the proof dark side washed out at L*=66.
+  // At x>=80, the proof stays flat L*=78 while soft marks e_soft and d_soft remain filtered out.
+  const T = makeLabPlane(w, h, x => {
+    if (x < 80) return x === 50 ? [35, 0, 0] : x < 50 ? [75, 0, 0] : [54, 0, 0];
+    if (x < 160) return x < 120 ? [78, 0, 0] : [52, 2, 6];
+    return x < 172 ? [78, 0, 0] : [52, 0, 0];
+  });
+  const P = makeLabPlane(w, h, x => {
+    if (x < 80) return x === 50 ? [52, 0, 0] : x < 50 ? [75, 0, 0] : [54, 0, 0];
+    if (x < 160) return x < 120 ? [78, 0, 0] : [66, 2, 6];
+    return [78, 0, 0];
+  });
+
+  const mc = await correctionsFrom({
+    labImages: { w, h, P, T },
+    passes: [],
+    catalogue,
+    marks: preJoin.crisp,
+    sheet: SHEET,
+    paperL: 95,
+    belief: 'original',
+  });
+
+  assert.equal(mc.record.marksMeasured, 3);
+  assert.equal(mc.record.edgeDeficits, 1);
+  assert.equal(mc.edgeDeficit.has('e_wash'), true);
+  assert.equal(mc.edgeDeficit.has('e_promoted'), false);
+  assert.equal(mc.edgeDeficit.has('e_soft'), false);
+  assert.equal(mc.edgeDeficit.has('d_soft'), false);
+  assert.ok((mc.markAim.get('e_promoted') ?? 1) < 0.85, `expected promoted ridge aim deepened, got ${mc.markAim.get('e_promoted')}`);
+  assert.ok((mc.markAim.get('r_tail') ?? 1) < 0.85, `expected pre-join tail ridge aim deepened, got ${mc.markAim.get('r_tail')}`);
+  assert.ok((mc.markAim.get('e_wash') ?? 1) >= 0.98, `expected wash edge aim calibrated by dark_rgb, got ${mc.markAim.get('e_wash')}`);
+
+  const markCorr = { washes: [], markAim: mc.markAim, edgeDeficit: mc.edgeDeficit, missing: mc.missing };
+  const r2 = marksEdit({
+    catalogue,
+    listing: LISTING,
+    washStrokes: 40,
+    budget: BUDGET,
+    sheet: SHEET,
+    corrections: markCorr,
+    colourAt,
+    measured,
+  });
+
+  assert.equal(r2.counts.byKind.ridge, 1);
+  assert.equal(r2.counts.byKind.edge, 1);
+  const passages = r2.edit.patch.map(op => op.own);
+  const ridgePassage = passages.find(p => p.strokes.every(st => st.points.every(([px]) => Math.abs(px - 25) < 0.1)));
+  const edgePassage = passages.find(p => p.strokes.every(st => st.points.every(([px]) => px > 60.1 && px < 62)));
+  assert.ok(ridgePassage, 'expected deepened ridge passage at x=25');
+  assert.ok(edgePassage, 'expected restated wash step-edge passage shifted onto dark side x>60');
+  const r2RidgeL = rgb2lab(...ridgePassage.colour)[0];
+  const r2EdgeL = rgb2lab(...edgePassage.colour)[0];
+  assert.ok(r2RidgeL < r1RidgeL - 2, `expected Round 2 ridge aim (${r2RidgeL.toFixed(2)}) deeper than Round 1 (${r1RidgeL.toFixed(2)})`);
+  assert.ok(r2EdgeL >= 50.5 && r2EdgeL <= 53.5, `expected Round 2 wash step-edge aim L* ~ 52, got ${r2EdgeL.toFixed(2)}`);
+
+  const autoSrc = fs.readFileSync(new URL('./l4b-auto.mjs', import.meta.url), 'utf8');
+  assert.match(autoSrc, /measuredMarks\(\{\s*catalogue,\s*colourAt:\s*plan\.colourAt,\s*measured:\s*plan\.measured/);
+  assert.doesNotMatch(autoSrc, /\.\.\.drawingMarks\(catalogue,\s*plan\.colourAt\)/);
 });

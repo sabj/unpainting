@@ -189,6 +189,15 @@ export function drawingMarks(catalogue, colourAt, S = MARK_SETTINGS) {
   return out;
 }
 
+/** Catalogued marks and enabled drawing contours read in the original before end-to-end joining. */
+export function measuredMarks({ catalogue, colourAt = null, measured = null, settings = MARK_SETTINGS } = {}) {
+  const S = settings;
+  const all = [...(catalogue?.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
+  const at = id => (typeof measured.get === 'function' ? measured.get(id) : measured[id]);
+  const crisp = measured ? all.map(m => (m.polarity === 'dark' && Array.isArray(m.rgb) ? asMeasured(m, at(m.id), S) : m)).filter(Boolean) : all;
+  return { all, crisp };
+}
+
 /** Dark written marks that lie end to end in one direction, alike in width and colour, joined into one long stroke. */
 export function joined(marks, S = MARK_SETTINGS) {
   const ok = m => m.polarity === 'dark' && m.kind === 'ridge' && !m.dark_side && m.path?.length >= 2 && Array.isArray(m.rgb);
@@ -257,8 +266,7 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const SS = { ...S, kitMm: kit };
   // every mark is first read in the original at its own place: the soft and the faint are left to the washes, the
   // rest take the original's colour there
-  const all = [...(catalogue.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
-  const crisp = measured ? all.map(m => (m.polarity === 'dark' && Array.isArray(m.rgb) ? asMeasured(m, measured.get(m.id), S) : m)).filter(Boolean) : all;
+  const { all, crisp } = measuredMarks({ catalogue, colourAt, measured, settings: S });
   const made = joined(crisp, S);
   const own = made.marks.filter(m => !isStepEdge(m, S) || (m.path?.length >= 2 && corrections !== null && hasEdgeDeficit(m.id, corrections, S)));
   // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
