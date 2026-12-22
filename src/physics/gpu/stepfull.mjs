@@ -25,7 +25,7 @@ import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { softwareAdapter } from './device-health.mjs';
 import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
-import { encodeEfWatch } from './active-tile-dispatch.mjs';
+import { encodeEfWatch, encodeFilmMixWake } from './active-tile-dispatch.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -1397,11 +1397,7 @@ export class GpuSheet {
     let c;if(this.resident&&S.lastCounters&&S.lastEpoch===this.epoch)c=S.lastCounters;else{const readStarted=performance.now();c=await this.counters();S.counterReads++;S.counterReadMs+=performance.now()-readStarted;} this.lastStillWet = 0; if (c[1] !== 0) { if (!S.allowWet) throw new Error(`Sheet is still wet after dry() limit of ${S.max} steps`); this.lastStillWet = c[1]; this.evaporateInPlace(); }
     // the dry over, the film wakes: what stands counts as the last step's, none of it fresh (film-mix.mjs filmMixWake)
     this.fmStill = false;
-    if (this.bg?.fmix_wake && this.K) {
-      const nc = Math.ceil(this.w / FM_B) * Math.ceil(this.h / FM_B), e = this.device.createCommandEncoder(), pass = e.beginComputePass();
-      pass.setPipeline(this.p.fmix_wake ?? this.pipe('fmix_wake')); pass.setBindGroup(0, this.bg.fmix_wake); pass.dispatchWorkgroups(Math.ceil(this.K * nc / 64)); pass.end();
-      this.device.queue.submit([e.finish()]);
-    }
+    encodeFilmMixWake(this);
     this.lastDryZero = !!(S.analyticTailUsed || c[1] !== 0);
     this.glossyPossible = false; this.glossyArmed = false;
     this.chunkDt = undefined; this.setOptions({ dt: S.oLevel });

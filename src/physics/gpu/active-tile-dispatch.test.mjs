@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { GpuSheet, SRC, analyse } from './stepfull.mjs';
 import { FINISH_WET_SCAN } from './finish-wet-scan.mjs';
 import { edgeFeedWgsl, EF_TAIL } from './edge-feed-wgsl.mjs';
-import { encodeEfWatch, EF_FOOT_DIRTY_OFFSET } from './active-tile-dispatch.mjs';
+import { encodeEfWatch, encodeFilmMixWake, EF_FOOT_DIRTY_OFFSET } from './active-tile-dispatch.mjs';
+import { FM_STILL } from '../film-mix.mjs';
 
 const TILE = 16;
 const EF_NONE = 0xffffffff;
@@ -271,4 +272,214 @@ test('ef_watch_tiles handles an empty active set and synthetic M=1 EVER=0 drying
   assert.equal(sim.tl().length, 0);
   assert.equal(sim.watchActiveTiles(dryBase), false);
   assert.equal(sim.watchActiveTiles(dryBase), sim.watchWholeSheet(dryBase));
+});
+
+// Mirror film-mix-wgsl.mjs fmix_tick / fmix_begin / fmix_end and compare whole-sheet fmix_wake
+// against CTR[15]-bump + active-tile fmix_wake_tiles.
+function makeFilmMixSim(w, h, K) {
+  const f32 = Math.fround, still = f32(FM_STILL);
+  const n = w * h, tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE);
+  const wc = Math.ceil(w / 4), hc = Math.ceil(h / 4), nc = wc * hc, PB = K * nc;
+  const makeState = () => ({ ctr15: 0, FR: new Float32Array(PB), GE: new Float32Array(PB), ST: new Float32Array(PB) });
+  const whole = makeState(), active = makeState(), naiveNoBump = makeState();
+  const M = new Uint32Array(n);
+  const G = Array.from({ length: K }, () => new Float32Array(n));
+
+  function blockSum(k, b) {
+    const x0 = (b % wc) * 4, y0 = Math.floor(b / wc) * 4;
+    let s = 0;
+    for (let y = y0; y < y0 + 4 && y < h; y++) {
+      for (let x = x0; x < x0 + 4 && x < w; x++) {
+        const i = y * w + x;
+        if (M[i] === 1) s = f32(s + G[k][i]);
+      }
+    }
+    return s;
+  }
+
+  function stepBlocks(st, tl, act, keep = f32(0.9)) {
+    st.ctr15 += 1;
+    const id = f32(st.ctr15);
+    const outF = new Map();
+    for (const t of tl) {
+      const tx = (t % tw) * 4, ty = Math.floor(t / tw) * 4;
+      for (let by = ty; by < ty + 4 && by < hc; by++) {
+        for (let bx = tx; bx < tx + 4 && bx < wc; bx++) {
+          const b = by * wc + bx;
+          for (const k of act) {
+            const o = k * nc + b, s = blockSum(k, b), ge = st.GE[o];
+            let F = 0;
+            if (st.ST[o] !== f32(id - 1)) F = s;
+            else {
+              const gain = f32(s - ge);
+              if (gain > 0) F = f32(st.FR[o] + gain);
+              else if (ge > 0) F = f32(st.FR[o] * f32(s / ge));
+            }
+            if (F > s) F = s;
+            if (F < f32(still * s)) F = 0;
+            st.FR[o] = F; st.ST[o] = -1;
+            outF.set(`${k}:${b}`, F);
+          }
+        }
+      }
+    }
+    // fmix_end
+    for (const t of tl) {
+      const tx = (t % tw) * 4, ty = Math.floor(t / tw) * 4;
+      for (let by = ty; by < ty + 4 && by < hc; by++) {
+        for (let bx = tx; bx < tx + 4 && bx < wc; bx++) {
+          const b = by * wc + bx;
+          for (const k of act) {
+            const o = k * nc + b;
+            if (st.ST[o] !== -1) continue;
+            const s = blockSum(k, b);
+            const F = st.FR[o] > s ? s : st.FR[o];
+            st.FR[o] = f32(F * keep); st.GE[o] = s; st.ST[o] = id;
+          }
+        }
+      }
+    }
+    return outF;
+  }
+
+  function wakeWhole(st) {
+    const id = f32(st.ctr15);
+    for (let k = 0; k < K; k++) for (let b = 0; b < nc; b++) {
+      const o = k * nc + b;
+      st.FR[o] = 0; st.GE[o] = blockSum(k, b); st.ST[o] = id;
+    }
+  }
+
+  function wakeActive(st, tl, act, { bump = true } = {}) {
+    if (bump) st.ctr15 += 1;
+    const id = f32(st.ctr15);
+    for (const t of tl) {
+      const tx = (t % tw) * 4, ty = Math.floor(t / tw) * 4;
+      for (let by = ty; by < ty + 4 && by < hc; by++) {
+        for (let bx = tx; bx < tx + 4 && bx < wc; bx++) {
+          const b = by * wc + bx;
+          for (const k of act) {
+            const o = k * nc + b;
+            st.FR[o] = 0; st.GE[o] = blockSum(k, b); st.ST[o] = id;
+          }
+        }
+      }
+    }
+  }
+
+  const tileOf = (x, y) => Math.floor(y / TILE) * tw + Math.floor(x / TILE);
+  const paint = (x, y, m, g) => { const i = y * w + x; M[i] = m; for (let k = 0; k < K; k++) G[k][i] = f32(g[k] ?? 0); };
+
+  return { whole, active, naiveNoBump, stepBlocks, wakeWhole, wakeActive, tileOf, paint };
+}
+
+test('fmix_wake and fmix_wake_tiles bindings fit Metal limit and encodeFilmMixWake uses 1 + indirect dispatch', () => {
+  const info = analyse(SRC);
+  for (const name of ['fmix_wake', 'fmix_wake_tiles']) {
+    const storage = info.uses(name).filter(b => b !== 0);
+    assert.ok(storage.length <= 10, `${name} uses ${storage.length} storage buffers`);
+  }
+  assert.deepEqual(info.uses('fmix_wake').filter(b => b !== 0), [33, 34], 'fmix_wake binds only CTR and ARGS');
+  assert.ok(info.uses('fmix_wake_tiles').includes(30), 'fmix_wake_tiles reads TL');
+
+  const calls = [], submits = [];
+  const pass = {
+    setPipeline(name) { this.cur = name; },
+    setBindGroup() {},
+    dispatchWorkgroups(...args) { calls.push([this.cur, 'direct', args]); },
+    dispatchWorkgroupsIndirect(buf, off) { calls.push([this.cur, 'indirect', buf, off]); },
+    end() { calls.push(['end']); },
+  };
+  const device = {
+    createCommandEncoder: () => ({ beginComputePass: () => pass, finish: () => 'cmd' }),
+    queue: { submit(batch) { submits.push(batch); } },
+  };
+  const sheet = {
+    device, K: 3, act: [0, 2], b: { ARGS: 'ARGS' },
+    p: { fmix_wake: 'fmix_wake', fmix_wake_tiles: 'fmix_wake_tiles' },
+    bg: { fmix_wake: {}, fmix_wake_tiles: {} },
+  };
+  encodeFilmMixWake(sheet);
+  assert.deepEqual(calls, [['fmix_wake', 'direct', [1]], ['fmix_wake_tiles', 'indirect', 'ARGS', 84], ['end']]);
+  assert.equal(submits.length, 1);
+
+  // Empty active pigment list still bumps CTR[15] with 1 workgroup and skips tile dispatch
+  calls.length = 0; sheet.act = [];
+  encodeFilmMixWake(sheet);
+  assert.deepEqual(calls, [['fmix_wake', 'direct', [1]], ['end']]);
+
+  // Zero pigments submits nothing
+  calls.length = 0; sheet.K = 0;
+  encodeFilmMixWake(sheet);
+  assert.deepEqual(calls, []);
+});
+
+test('fmix_wake matches whole-sheet wake on a tile leaving the active set and proves CTR[15] bump is required', () => {
+  const sim = makeFilmMixSim(64, 64, 2);
+  const t0 = sim.tileOf(4, 4), t1 = sim.tileOf(50, 50);
+  sim.paint(4, 4, 1, [0.4, 0.2]);
+  sim.paint(50, 50, 1, [0.3, 0.1]);
+
+  // Pre-dry step stamps FR > 0, GE > 0, ST = 1 on both tiles
+  for (const st of [sim.whole, sim.active, sim.naiveNoBump]) sim.stepBlocks(st, [t0, t1], [0, 1]);
+
+  // During dry(), tile t0 dries early and LEAVES TL; tile t1 dries on the final step (still in TL)
+  sim.paint(4, 4, 0, [0, 0]);
+  sim.paint(50, 50, 0, [0, 0]);
+  sim.wakeWhole(sim.whole);
+  sim.wakeActive(sim.active, [t1], [0, 1], { bump: true });
+  sim.wakeActive(sim.naiveNoBump, [t1], [0, 1], { bump: false });
+
+  // After dry(), fresh paint is laid into t0 (smaller than pre-dry GE!) and t1
+  sim.paint(4, 4, 1, [0.1, 0.05]);
+  sim.paint(50, 50, 1, [0.1, 0.05]);
+  const fWhole = sim.stepBlocks(sim.whole, [t0, t1], [0, 1]);
+  const fActive = sim.stepBlocks(sim.active, [t0, t1], [0, 1]);
+  const fNaive = sim.stepBlocks(sim.naiveNoBump, [t0, t1], [0, 1]);
+
+  assert.deepEqual(fActive, fWhole, 'CTR[15]-bumped active wake matches whole-sheet wake bit-for-bit');
+  const b0 = Math.floor(4 / 4) * Math.ceil(64 / 4) + Math.floor(4 / 4);
+  assert.notEqual(fNaive.get(`0:${b0}`), fWhole.get(`0:${b0}`), 'without CTR[15] bump, tile leaving TL keeps stale ST and corrupts F');
+});
+
+test('fmix_wake matches whole-sheet wake across tile borders, two separate puddles, empty set and inactive pigments', () => {
+  // Non-multiple-of-16 sheet (37 x 29) with puddles straddling tile border x=15/16 and y=15/16
+  const sim = makeFilmMixSim(37, 29, 2);
+  const borderTiles = [sim.tileOf(15, 15), sim.tileOf(16, 15), sim.tileOf(15, 16), sim.tileOf(16, 16)];
+  const farTile = sim.tileOf(36, 28);
+  sim.paint(15, 15, 1, [0.25, 0.15]);
+  sim.paint(16, 15, 1, [0.25, 0.15]);
+  sim.paint(15, 16, 1, [0.25, 0.15]);
+  sim.paint(36, 28, 1, [0.35, 0.05]);
+  const all = [...borderTiles, farTile];
+  sim.stepBlocks(sim.whole, all, [0, 1]);
+  sim.stepBlocks(sim.active, all, [0, 1]);
+
+  // Empty-set wake: all tiles dry and left TL (tl = []), and pigment 1 temporarily inactive
+  for (const [x, y] of [[15, 15], [16, 15], [15, 16], [36, 28]]) sim.paint(x, y, 0, [0, 0]);
+  sim.wakeWhole(sim.whole);
+  sim.wakeActive(sim.active, [], [0], { bump: true });
+
+  // Re-wet across tile border and far puddle with both pigments active again
+  sim.paint(15, 15, 1, [0.08, 0.04]);
+  sim.paint(16, 15, 1, [0.12, 0.06]);
+  sim.paint(36, 28, 1, [0.05, 0.02]);
+  assert.deepEqual(
+    sim.stepBlocks(sim.active, all, [0, 1]),
+    sim.stepBlocks(sim.whole, all, [0, 1]),
+    'tile borders, two puddles, empty TL and inactive pigment all match bit-for-bit',
+  );
+
+  // Partial-wet wake: one puddle dried and left TL, second puddle still wet in TL
+  sim.paint(15, 15, 0, [0, 0]);
+  sim.paint(16, 15, 0, [0, 0]);
+  sim.wakeWhole(sim.whole);
+  sim.wakeActive(sim.active, [farTile], [0, 1], { bump: true });
+  sim.paint(15, 15, 1, [0.04, 0.02]);
+  sim.paint(36, 28, 1, [0.09, 0.02]); // adds +0.04 to still-wet puddle
+  assert.deepEqual(
+    sim.stepBlocks(sim.active, all, [0, 1]),
+    sim.stepBlocks(sim.whole, all, [0, 1]),
+    'still-wet puddle in TL keeps exact incremental freshness while dried puddle resets',
+  );
 });
