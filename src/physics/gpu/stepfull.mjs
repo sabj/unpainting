@@ -25,6 +25,7 @@ import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { softwareAdapter } from './device-health.mjs';
 import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
+import { canSkipSurfacePasses, dryPoreMode } from './dry-surface-gate.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -730,14 +731,20 @@ export class GpuSheet {
       else { go('p5c'); go(scan ? 'wetscan' : 'wetfrontier'); }
       this.wetCountersDirty = !scan;
     };
-    // Once M is empty, no wet front can form without a stamped source. Keep
-    // capillary transport and pore drying, but skip the surface-only passes.
-    if (this.resident && this.dryS?.dampOnly) {
-      for(let s=0;s<steps;s++) {
-        if (this.cfg?.sparseAll !== false) go('sparse_all',0,[1]); else { go('sparse_start',0,[1]); go('sparse_build',24); go('tiles_args',0,[1]); }
+    // Once M is empty (dampOnly) or surface water is exact +0.0 during an unwatched
+    // dry (surfaceDry), no surface transport or wet front onto dry paper can occur.
+    // Keep capillary transport and pore drying (plus p5b while M still holds cells
+    // waiting for pores to fall below capSigma) and skip all surface-only passes.
+    const poreMode = dryPoreMode(this.resident, this.dryS);
+    if (poreMode !== 'none') {
+      const clearWetMask = poreMode === 'surfaceDry';
+      for (let s = 0; s < steps; s++) {
+        if (this.cfg?.sparseAll !== false) go('sparse_all', 0, [1]); else { go('sparse_start', 0, [1]); go('sparse_build', 24); go('tiles_args', 0, [1]); }
         if (fmIters > 0) go('fmix_tick', 0, [1]);
         pores();
-        go('p5a'); finish(s === steps - 1);
+        if (clearWetMask) { if (this.p.p5ab) go('p5ab'); else { go('p5a'); go('p5b'); } }
+        else go('p5a');
+        finish(s === steps - 1);
       }
       return;
     }
@@ -1305,7 +1312,7 @@ export class GpuSheet {
       const onCheck = plan && !S.warmup
         ? (S.t >= levelAt && (S.t >= levelMaxAt || (S.t - levelAt) % plan.postCheckEvery === 0))
         : (S.t >= levelAt && (S.t >= levelMaxAt || S.t % S.every === 0));
-      if (!S.fast && onCheck && (S.t >= levelMaxAt || this.lv?.light || (nextSurface ?? await this.surfaceLevel()) < S.levelTol)) { S.fast = true; S.fastAt = S.t; S.fastBy = this.lv?.light ? 'no film' : 'level'; if (S.analyticTail) this.chunkDt = DRY_TAIL_CHUNK_DT; this.setOptions({ dt: S.dt }); }
+      if (!S.fast && onCheck && (S.t >= levelMaxAt || this.lv?.light || S.surfaceDry || (nextSurface ?? await this.surfaceLevel()) < S.levelTol)) { S.fast = true; S.fastAt = S.t; S.fastBy = (this.lv?.light || S.surfaceDry) ? 'no film' : 'level'; if (S.analyticTail) this.chunkDt = DRY_TAIL_CHUNK_DT; this.setOptions({ dt: S.dt }); }
       let stop = S.max;
       if (!S.fast) {
         if (S.warmup) stop = Math.min(stop, S.t + S.warmup.steps);
@@ -1337,11 +1344,12 @@ export class GpuSheet {
       const nextCheck = plan && !S.warmup
         ? (nextT >= levelAt && nextT < levelMaxAt && (nextT - levelAt) % plan.postCheckEvery === 0)
         : (nextT >= levelAt && nextT < levelMaxAt && nextT % S.every === 0);
-      const needLevel = this.resident && !S.fast && nextCheck;
+      const needLevel = this.resident && !S.fast && !S.surfaceDry && nextCheck;
       let c, glossySeen = null;
       if (this.resident && this.b?.CTR) {
-        const useEf = this.efOn && !S.dampOnly;
-        const readLevel = !S.dampOnly && this.lvBig && levelOn(this.o);
+        const poreOnly = !!(S.dampOnly || S.surfaceDry);
+        const useEf = this.efOn && !poreOnly;
+        const readLevel = !poreOnly && this.lvBig && levelOn(this.o);
         let enc = null;
         if (useEf) enc = await this.efSteps(chunk, true, { deferSubmit: true });
         else { this.flushStrokes(); enc = this.device.createCommandEncoder(); this.encodeSteps(enc, chunk, true); this.gpuAhead = true; }
@@ -1371,6 +1379,7 @@ export class GpuSheet {
       else if (glossySeen === true) this.glossyArmed = true;
       else if (glossySeen === false && this.glossyArmed) this.glossyArmed = false;
       if (this.resident && c[6] === 0) S.dampOnly = true;
+      if (this.resident && this.b?.CTR && canSkipSurfacePasses(c, this.o, until)) S.surfaceDry = true;
       if (S.analyticTail && until === Infinity && c[6] === 0 && c[7] === 0 && (S.quietBlocked === undefined ? await finishQuietDryTail(this) : S.quietBlocked === 0)) {
         if (S.quietBlocked === 0) this.evaporateInPlace(true);
         c[1] = 0; c[6] = 0; c[7] = 0; S.lastEpoch = this.epoch; S.done = true;
@@ -1403,6 +1412,7 @@ export class GpuSheet {
       pass.setPipeline(this.p.fmix_wake ?? this.pipe('fmix_wake')); pass.setBindGroup(0, this.bg.fmix_wake); pass.dispatchWorkgroups(Math.ceil(this.K * nc / 64)); pass.end();
       this.device.queue.submit([e.finish()]);
     }
+    if (S.surfaceDry && this.ef) { this.ef.stale = true; this.ef.batch = 1; }
     this.lastDryZero = !!(S.analyticTailUsed || c[1] !== 0);
     this.glossyPossible = false; this.glossyArmed = false;
     this.chunkDt = undefined; this.setOptions({ dt: S.oLevel });
