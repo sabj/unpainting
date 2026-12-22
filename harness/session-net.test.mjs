@@ -5,6 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { viewersOf } from './eyes-only.mjs';
 import { execFileSync } from 'node:child_process';
 import { PROVIDER_HOSTS, allowed, startGate, makeToolbox, proxyEnv, toolsText, INSTALLERS } from './session-net.mjs';
 import { seatbelt, sessionCall } from './session.mjs';
@@ -75,7 +76,7 @@ test('a gated session\'s profile lets out only to loopback; its command gets the
 test('a gated Claude session: the whole command under the profile with its own sandbox off, out only through the gate, of the home folder only its program and the login keychain', () => {
   const toolbox = { dir: '/tb', python: '/venv/bin/python', readable: ['/tb', '/venv'], env: { PATH: '/tb/bin:/bin' } };
   const c = sessionCall({ key: 'sonnet-m', cli: 'claude', id: 'claude-sonnet-5-5', effort: 'medium' }, { prompt: 'P', cwd: '/c', deny: ['/repo'], gate: { url: 'http://127.0.0.1:9' }, toolbox, home: '/home/x' });
-  assert.equal(c.cmd, 'sandbox-exec'); assert.equal(c.args[2], 'claude'); assert.equal(c.env.HTTPS_PROXY, 'http://127.0.0.1:9'); assert.equal(c.gated, true);
+  assert.equal(c.cmd, 'sandbox-exec'); assert.equal(c.args[2], viewersOf('claude').at(-1), 'the program by its real path, the one the eyes-only rule names'); assert.equal(c.env.HTTPS_PROXY, 'http://127.0.0.1:9'); assert.equal(c.gated, true);
   assert.ok(c.args.includes('--dangerously-skip-permissions')); // headless, a permission prompt is a refusal: the harness's profile holds it
   assert.deepEqual(JSON.parse(c.args[c.args.indexOf('--settings') + 1]).sandbox, { enabled: false });
   assert.match(c.profile, /\(deny file-read\* \(subpath "\/home\/x"\)/); assert.match(c.profile, /\(allow file-read\* \(subpath "\/home\/x\/Library\/Keychains"\)\)/); assert.doesNotMatch(c.profile, /\.claude/);
