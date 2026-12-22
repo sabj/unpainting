@@ -210,7 +210,7 @@ if (withMarks && washMode === 'catalogue') {
       const readAt = JSON.parse(fs.readFileSync(missingRead, 'utf8')).marks, lacking = JSON.parse(fs.readFileSync(missingFile, 'utf8')).marks.map(m => { const g = asMeasured(m, readAt[m.id]); return g && { ...g, surround_rgb: m.surround_rgb }; }).filter(Boolean);
       const mc = await correctionsFrom({ plate: dir, planDir: plan.dir, catalogue, listing: base === 'auto' ? plan.listing : null, washAims: autoAims, onlyLighter: true, leftOut: base === 'auto' ? new Set() : new Set(plan.listing.washes.map(v => v.wash)), marks: [...(catalogue.marks ?? []), ...drawingMarks(catalogue, plan.colourAt)], missing: lacking, markBefore: markCorr?.markAim ?? null, sheet: plan.sheet, paperL: catalogue.paper?.lab?.[0] ?? 90, belief: 'original' });
       for (const c of mc.washes) if (c.colour) autoAims.set(c.wash, c.colour);
-      aims = wc.aims; pale = wc.pale; markCorr = { washes: [], markAim: mc.markAim, missing: mc.missing };
+      aims = wc.aims; pale = wc.pale; markCorr = { washes: [], markAim: mc.markAim, edgeDeficit: mc.edgeDeficit, missing: mc.missing };
       record.rounds.push({ round, planned: made.counts, script: made.script, washStrokes: washCount, score: scored, washes: wc.record, marks: mc.record }); keep();
       say(`round ${round} read: score ${scored.score} ${JSON.stringify(scored.byScaleMm)} ${JSON.stringify(wc.record)}`);
     }

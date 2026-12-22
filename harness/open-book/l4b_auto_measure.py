@@ -6,8 +6,8 @@
 For every mark (the catalogue's marks and drawing, or a proof's missing forms) the original is read across the
 mark's path: how much darker than its lighter side the mark is (dl, L*), how much darker than its darker side
 (dl_line), how wide the passage from the mark to its lighter side is (edge_mm: a written edge is a few tenths of a
-millimetre, a wet gradation several), how wide the dark itself is (fwhm_mm), and its colour (on_rgb) and its lighter
-side's (light_rgb). For every wash of the code planner's plan, the share of its outline along which the original has
+millimetre, a wet gradation several), how wide the dark itself is (fwhm_mm), and its colour (on_rgb), its lighter
+side's (light_rgb) and its darker side's (dark_rgb). For every wash of the code planner's plan, the share of its outline along which the original has
 no crisp border (soft: a passage wider than SOFT_MM, or fainter than FAINT_L). For every catalogue region, the share
 of it the original shows as near paper. One fixed parameter set; nothing is keyed to a subject.
 """
@@ -70,11 +70,14 @@ def main():
             if c < P['LEAST_DL']: sides.append((c, 99.0, np.inf, sgn)); continue
             t = lambda f: float(np.argmax(r >= lc + f * c)) * P['OFF_MM']                      # the first place that light, going out
             sides.append((c, 2 * (t(0.75) - t(0.25)), t(0.5), sgn))
-        hi = max(sides, key=lambda v: v[0]); lo = min(sides, key=lambda v: v[0])
-        if hi[0] < P['LEAST_DL']: return dict(dl=round(hi[0], 1), dl_line=round(lo[0], 1), edge_mm=99.0, fwhm_mm=99.0, on_rgb=[int(v) for v in np.median(np.asarray(on), 0)[::-1]], light_rgb=[int(v) for v in np.median(np.asarray(on), 0)[::-1]])
+        hi = max(sides, key=lambda v: v[0]); lo = sides[0] if hi[3] > 0 else sides[1]
+        dk = mid + lo[3] * np.arange(near, max(near + 1, far))
+        dark = img[np.clip(np.round(y[:, dk]).astype(int), 0, h - 1), np.clip(np.round(x[:, dk]).astype(int), 0, w - 1)].reshape(-1, 3)
+        dark_rgb = [int(v) for v in reversed(np.median(dark, 0).tolist())]
+        if hi[0] < P['LEAST_DL']: return dict(dl=round(hi[0], 1), dl_line=round(lo[0], 1), edge_mm=99.0, fwhm_mm=99.0, dark_rgb=dark_rgb, on_rgb=[int(v) for v in np.median(np.asarray(on), 0)[::-1]], light_rgb=[int(v) for v in np.median(np.asarray(on), 0)[::-1]])
         j = mid + hi[3] * (near + (far - near) // 2); light = img[np.clip(np.round(y[:, j]).astype(int), 0, h - 1), np.clip(np.round(x[:, j]).astype(int), 0, w - 1)]
         cap = lambda v: round(float(min(v, 99.0)), 2)
-        return dict(dl=round(hi[0], 1), dl_line=round(lo[0], 1), edge_mm=cap(hi[1]), fwhm_mm=cap(hi[2] + lo[2]),
+        return dict(dl=round(hi[0], 1), dl_line=round(lo[0], 1), edge_mm=cap(hi[1]), fwhm_mm=cap(hi[2] + lo[2]), dark_rgb=dark_rgb,
                     on_rgb=[int(v) for v in np.median(np.asarray(on), 0)[::-1]], light_rgb=[int(v) for v in np.median(light, 0)[::-1]])
 
     out = dict(format='l4b-auto measured 1', params=P, marks={}, washes={}, regions={})
