@@ -385,4 +385,61 @@ fn ef_apply_parallel(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(loc
   }
   efPublish(li, ROUND + 1u);
 }
+// Active-tile edge-feed watch: scans only TL[0..TL[ntiles]) for damp bounds (EFB[6..9]) and damp footprint count
+// (EFB[EF_TAIL+1]). Dry tiles outside TL have isDamp == false; footprint membership changes (M == 1 || EVER == 1)
+// happen only in p5c_tile and set CTR[14], cleared when ef_box_finalize records the new baseline.
+fn ef_watch_accum_tile(wid: vec3<u32>, lid: vec3<u32>) {
+  let c = cx(wid, lid);
+  if (c.ok && !efHalted()) {
+    let i = c.i;
+    if (M[i] == 1u || S[i] > 0.02 * PAPER[i].x) {
+      if (M[i] == 1u || EVER[i] == 1u) { atomicAdd(&efWa[5], 1u); }
+      atomicMin(&efWa[1], c.x); atomicMin(&efWa[2], c.y);
+      atomicMax(&efWa[3], c.x); atomicMax(&efWa[4], c.y);
+    }
+  }
+}
+@compute @workgroup_size(16, 16)
+fn ef_watch_tiles(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+  if (li == 0u) {
+    atomicStore(&efWa[1], 0xffffffffu); atomicStore(&efWa[2], 0xffffffffu);
+    atomicStore(&efWa[3], 0u); atomicStore(&efWa[4], 0u); atomicStore(&efWa[5], 0u);
+    if (u.p3 == 2u) { passTileCount = TL[u.ntiles]; }
+  }
+  workgroupBarrier();
+  if (u.p3 != 2u) {
+    ef_watch_accum_tile(wid, lid);
+  } else {
+    let count = workgroupUniformLoad(&passTileCount);
+    for (var tile = wid.x; tile < count; tile += u32(u.padB)) {
+      ef_watch_accum_tile(vec3<u32>(tile, wid.y, wid.z), lid);
+    }
+  }
+  workgroupBarrier();
+  if (li == 0u) {
+    if (arrayLength(&EFB) >= EF_TAIL + 3u) {
+      let fd = atomicLoad(&efWa[5]); if (fd > 0u) { atomicAdd(&EFB[EF_TAIL + 1u], fd); }
+    }
+    if (atomicLoad(&efWa[1]) != 0xffffffffu) {
+      atomicMin(&EFB[6], atomicLoad(&efWa[1])); atomicMin(&EFB[7], atomicLoad(&efWa[2]));
+      atomicMax(&EFB[8], atomicLoad(&efWa[3])); atomicMax(&EFB[9], atomicLoad(&efWa[4]));
+    }
+  }
+}
+@compute @workgroup_size(1)
+fn ef_watch_tiles_end() {
+  if (efHalted()) { return; }
+  var moved = atomicLoad(&CTR[14]) != 0u;
+  let hasTail = arrayLength(&EFB) >= EF_TAIL + 3u;
+  if (hasTail && atomicLoad(&EFB[EF_TAIL]) == 1u) {
+    if (atomicLoad(&EFB[EF_TAIL + 1u]) != atomicLoad(&EFB[EF_TAIL + 2u])) { moved = true; }
+  } else {
+    for (var k = 1u; k < 5u; k++) {
+      if (atomicLoad(&EFB[5u + k]) != atomicLoad(&EFB[10u + k])) { moved = true; }
+    }
+  }
+  if (moved) { atomicStore(&EFB[4], 1u); }
+  atomicStore(&EFB[5], 0u); atomicStore(&EFB[6], 0xffffffffu); atomicStore(&EFB[7], 0xffffffffu); atomicStore(&EFB[8], 0u); atomicStore(&EFB[9], 0u);
+  if (hasTail) { atomicStore(&EFB[EF_TAIL + 1u], 0u); }
+}
 `;

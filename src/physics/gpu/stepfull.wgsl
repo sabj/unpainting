@@ -441,9 +441,13 @@ fn p5c_tile(wid: vec3<u32>, lid: vec3<u32>) {
   let c = cx(wid, lid); if (!c.ok) { return; }
   let i = c.i; let f = u32(S[2u * u.n + i]);
   S[i] = S[u.n + i];
-  if (f == 1u) { M[i] = 1u; EVER[i] = 1u; }
+  if (f == 1u) {
+    if (EVER[i] != 1u && atomicLoad(&CTR[14]) == 0u) { atomicStore(&CTR[14], 1u); }
+    M[i] = 1u; EVER[i] = 1u;
+  }
   if (f == 2u) {
     for (var ka = 0u; ka < u.nAct; ka++) { let q = klAt(ka) * u.n + i; D[q] += G[q]; G[q] = 0.0; }
+    if (EVER[i] != 1u && atomicLoad(&CTR[14]) == 0u) { atomicStore(&CTR[14], 1u); }
     M[i] = 0u;
   }
   S[2u * u.n + i] = 0.0;

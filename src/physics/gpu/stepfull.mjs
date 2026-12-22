@@ -25,6 +25,7 @@ import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { softwareAdapter } from './device-health.mjs';
 import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
+import { encodeEfWatch } from './active-tile-dispatch.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -98,7 +99,7 @@ function analyse(src) {
 
 // Entry points only needed by the non-parallel edge feed. In async browser mode these compile lazily on first use
 // instead of delaying startup.
-const LAZY_BROWSER_ENTRIES = new Set(['ef_begin', 'ef_prep', 'ef_apply', 'ef_continue', 'ef_round_prep']);
+const LAZY_BROWSER_ENTRIES = new Set(['ef_begin', 'ef_prep', 'ef_apply', 'ef_continue', 'ef_round_prep', 'ef_watch', 'ef_watch_end']);
 const PIPE_CACHE = new WeakMap();
 
 // The fused finishing kernels need ten (FINISH_WET_SCAN) and fourteen (FINISH_WET_SCAN_14) storage buffers a stage; a
@@ -477,9 +478,7 @@ export class GpuSheet {
    *  reads the answer once a batch and remakes the geometry from the state the batch left, so the steps before the last
    *  need no look of their own (a whole-sheet pass each, 12 s of GPU on full-size Mittens). */
   efWatch(pass) {
-    if (!this.efOn || this.efWatchSkip) return;
-    pass.setPipeline(this.p.ef_watch); pass.setBindGroup(0, this.bg.ef_watch); pass.dispatchWorkgroups(Math.ceil(this.n / 256));
-    pass.setPipeline(this.p.ef_watch_end); pass.setBindGroup(0, this.bg.ef_watch_end); pass.dispatchWorkgroups(1);
+    encodeEfWatch(this, pass);
   }
   /** Water the feed has evaporated (since the sheet was made or last fixed), summed in double precision. */
   async edgeEvaporated() {
