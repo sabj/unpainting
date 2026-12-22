@@ -34,7 +34,7 @@ export function readPaintingStyle({
   guide = null,
 }) {
   const pn = pw * ph;
-  const reserve = { name: 'planned-reserve-mask', basis: reserveBasis, ...measureReserve(reserveMask) };
+  const reserve = { name: 'planned-reserve-mask', basis: reserveBasis, studyOnly: true, ...measureReserve(reserveMask) };
 
   // Value and chroma distributions across painted (non-reserve) cells of s1
   const paintedL = [];

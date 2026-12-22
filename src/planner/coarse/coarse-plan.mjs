@@ -1000,36 +1000,17 @@ export function planCoarseWashes({
     share: s1Study.read?.whites ?? 0.7, smallLightCells: washBellyMm2 / cellMm2,
   });
 
-  // A reviewed region containing only measured paper lights can distinguish
-  // a pale tint from the surrounding sheet. Its name does not enter the read.
-  const paleMask = new Uint8Array(pn);
+  // A form ID can split a uniform light field along a source contour.
+  // Keep the single-study paper read independent of those IDs. Enclosed
+  // tints measured in the study itself still take precedence below.
   if (authored && studies.length === 1) {
-    const hasPaint = new Set();
-    const pale = new Uint8Array(pn);
-    for (let q=0; q<pn; q++) {
-      const [l,a,b] = labOf(gS1,q,valueRef);
-      pale[q] = l >= PAPER_L && Math.hypot(a,b) <= PAPER_CHROMA;
-      if (!pale[q] && named) hasPaint.add(named.ids[q]);
-    }
-    for (let q=0; q<pn; q++) {
-      if (!pale[q] || paperMask[q]) continue;
-      if (named?.ids[q] && hasPaint.size && !hasPaint.has(named.ids[q])) paleMask[q] = 1;
-      else paperMask[q] = 1;
+    for (let q = 0; q < pn; q++) {
+      if (paperMask[q]) continue;
+      const [l, a, b] = labOf(gS1, q, valueRef);
+      if (l >= PAPER_L && Math.hypot(a, b) <= PAPER_CHROMA) paperMask[q] = 1;
     }
   }
   const observed = enclosedStudyFeatures(studies, s1Idx, w, h, pw, ph, valueRef, paperCol);
-  if (paleMask.some(Boolean)) {
-    const cc = components(paleMask,pw,ph,4);
-    const groups = Array.from({length:cc.count},()=>[]);
-    for (let q=0;q<pn;q++) if (cc.labels[q]) groups[cc.labels[q]-1].push(q);
-    for (const coarse of groups) {
-      const colour=[0,1,2].map(c => {
-        const values=coarse.map(q=>gS1[3*q+c]).sort((a,b)=>a-b);
-        return values[values.length>>1];
-      });
-      observed.tints.push({coarse,colour});
-    }
-  }
   for (let q = 0; q < pn; q++) if (observed.paper[q]) paperMask[q] = 1;
   const lightAt = new Int32Array(pn);
   if ((read.whites ?? 0.7) <= 1) for (const [i, tint] of observed.tints.entries()) {

@@ -136,3 +136,29 @@ test('a saved Auto plan cannot add or move highlights after the study', t => {
   save();
   assert.throws(load, /saved mask differs from the study reserve/);
 });
+
+test('a saved single study with named forms must have chosen paper independently of the forms', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-named-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const full = plan([wash('light/s1/m0/big', 0, 0, 5, 3)]);
+  full.protectedCells = new Uint8Array(W * H);
+  full.summary.files = ['opening'];
+  full.summary.namedForms = { forms: [{ id: 1 }] };
+  const sha256 = createHash('sha256').update(full.protectedCells).digest('hex');
+  full.summary.reserve = { cells: 0, totalCells: W * H, sha256 };
+  function roundTrip() {
+    writePlanFile(dir, { plan: full, w: W, h: H, sheetWidthMm: 80, pigments: [] });
+    return readPlanFile(path.join(dir, PLAN_FILE)).plan;
+  }
+  assert.throws(roundTrip, /named forms.*Recompile/);
+  full.summary.files.push('second');
+  assert.deepEqual(roundTrip().protectedCells, full.protectedCells);
+  full.summary.files.pop();
+  full.summary.reserve.studyOnly = true;
+  assert.deepEqual(roundTrip().protectedCells, full.protectedCells);
+  delete full.summary.reserve.sha256;
+  assert.throws(roundTrip, /saved mask differs/);
+  full.summary.reserve.sha256 = sha256;
+  full.protectedCells = null;
+  assert.throws(roundTrip, /saved mask differs/);
+});

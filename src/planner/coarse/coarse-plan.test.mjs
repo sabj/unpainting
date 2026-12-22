@@ -230,6 +230,30 @@ test('a dark connected region on a white surround produces a wash', () => {
   assert.ok(plan.summary.paintedShare > 0.14, `region must be painted (got ${plan.summary.paintedShare})`);
 });
 
+test('a named form cannot cut a silhouette out of the paper in a single study', () => {
+  const w = 80, h = 60;
+  const rgb = makeRgb(w, h, (_, y) => y < 40 ? [235, 235, 235] : [108, 122, 140]);
+  const read = left => {
+    const ids = Uint8Array.from({ length: w * h }, (_, i) => {
+      const x = i % w, y = Math.floor(i / w);
+      return x >= left && x < left + 18 && y >= 6 && y < 30 ? 1 : 0;
+    });
+    return planCoarseWashes({
+      w, h, studies: [{ rgb: rgb.slice(), file: 'pale.png' }], paperRGB: PAPER,
+      pigments: PIGMENTS, k: PIGMENTS.length, sheetWidthMm: 60, washBrushMm: 5, washKitMm: KIT,
+      thingMasks: left ? { width: w, height: h, ids, names: ['area'] } : null,
+    });
+  };
+  const plain = read(0);
+  assert.ok(plain.protectedCells[0] && !plain.protectedCells[w * h - 1]);
+  for (const left of [6, 48]) {
+    const labeled = read(left);
+    assert.ok(labeled.summary.namedForms);
+    assert.equal(labeled.summary.reserve.sha256, plain.summary.reserve.sha256);
+    assert.deepEqual(labeled.protectedCells, plain.protectedCells);
+  }
+});
+
 test('reserve measurement is single, named, repeatable, and separates bare paper from pale painted tones', () => {
   const w = 100, h = 100;
   // The finer study keeps 4% paper and tints the remainder of the pale opening region.

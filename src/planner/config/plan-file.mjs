@@ -44,6 +44,12 @@ export function readPlanFile(file, { requireGpu = false } = {}) {
       ![note.admission.calls, note.admission.strokes].every(v => Number.isSafeInteger(v) && v >= 0))) {
     throw Error('--planfile: missing GPU wash admission record. Recompile the study plan with --gpu on.');
   }
+  // Older single studies could cut a named silhouette out of pale paper
+  // before taking the reserve measurement. Its digest would still match.
+  if (plan.summary?.files?.length === 1 && (plan.summary.namedForms || plan.studyShapes?.named) &&
+      plan.summary.reserve?.studyOnly !== true) {
+    throw Error('--planfile: older single study with named forms. Recompile the study plan.');
+  }
   if (!matchesReserve(plan.protectedCells, plan.summary?.reserve, note.w, note.h)) {
     throw Error('--planfile: saved mask differs from the study reserve. Recompile the study plan.');
   }
