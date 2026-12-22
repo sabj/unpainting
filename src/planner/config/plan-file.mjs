@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { matchesReserve } from './study-reserve.mjs';
 import { writeEntry, readEntry } from './run-cache.mjs';
 
 export const PLAN_FILE = 'final-plan.bin';
@@ -42,6 +43,9 @@ export function readPlanFile(file, { requireGpu = false } = {}) {
   if (requireGpu && (note.admission?.backend !== 'gpu' ||
       ![note.admission.calls, note.admission.strokes].every(v => Number.isSafeInteger(v) && v >= 0))) {
     throw Error('--planfile: missing GPU wash admission record. Recompile the study plan with --gpu on.');
+  }
+  if (!matchesReserve(plan.protectedCells, plan.summary?.reserve, note.w, note.h)) {
+    throw Error('--planfile: saved mask differs from the study reserve. Recompile the study plan.');
   }
   return { note, plan };
 }

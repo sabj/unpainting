@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { blocks, shrinkPlan } from './plan-shrink.mjs';
@@ -109,4 +110,29 @@ test('a reduced boundary stays on its wash and reserve counts follow the reduced
   assert.deepEqual(look.instructions[0].edges.hardCells, [0]);
   assert.deepEqual(look.instructions[0].edges.boundaries[0].cells, [0]);
   assert.equal(look.summary.reserve.share, .5);
+  assert.equal(look.summary.reserve.sha256, createHash('sha256').update(look.protectedCells).digest('hex'));
+});
+
+test('a saved Auto plan cannot add or move highlights after the study', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-reserve-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const full = plan([wash('light/s1/m0/big', 0, 0, 5, 3)]);
+  full.summary.reserve = {cells:1, totalCells:W*H};
+  full.protectedCells = new Uint8Array(W*H);
+  full.protectedCells[0] = 1;
+  const save = () => writePlanFile(dir, {plan:full, w:W, h:H, sheetWidthMm:80, pigments:[]});
+  const load = () => readPlanFile(path.join(dir, PLAN_FILE));
+  save();
+  assert.deepEqual(load().plan.protectedCells, full.protectedCells);
+  full.protectedCells[3] = 1;
+  save();
+  assert.throws(load, /saved mask differs from the study reserve/);
+  full.protectedCells[3] = 0;
+  full.summary.reserve.sha256 = createHash('sha256').update(full.protectedCells).digest('hex');
+  save();
+  assert.deepEqual(load().plan.protectedCells, full.protectedCells);
+  full.protectedCells[0] = 0;
+  full.protectedCells[3] = 1;
+  save();
+  assert.throws(load, /saved mask differs from the study reserve/);
 });

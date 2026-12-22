@@ -60,7 +60,7 @@ export function smallLights(D, w, h, { radius = 3, depth = 0.25, white = 0.12, r
 }
 
 /** The share of each of the sheet's cells that a fine mask covers. */
-export function cellShare(fine, fw, fh, w, h) {
+function cellShare(fine, fw, fh, w, h) {
   const hit = new Float32Array(w * h), all = new Float32Array(w * h);
   for (let y = 0; y < fh; y++) {
     const cy = Math.min(h - 1, Math.floor(y * h / fh));
@@ -94,27 +94,4 @@ export function fillReserved(mask, reserve, w, h, { reach = 3 } = {}) {
     if ((left && right) || (up && down)) out[i] = 1;
   }
   return out;
-}
-
-/** Keep the largest 4-connected lights with at least min cells, up to max components.
- * Dropping small specks avoids fragmented reserves.
- * @returns {mask, kept, dropped}; mask is a new Uint8Array and counts refer to components. */
-export function keepLargestLights(mask, w, h, { min = 2, max = 24 } = {}) {
-  const n = w * h, label = new Int32Array(n).fill(-1), groups = [];
-  for (let i = 0; i < n; i++) {
-    if (!mask[i] || label[i] >= 0) continue;
-    const id = groups.length, cells = [i]; label[i] = id;
-    for (let k = 0; k < cells.length; k++) {
-      const c = cells[k], x = c % w, y = (c / w) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const q = yy * w + xx; if (mask[q] && label[q] < 0) { label[q] = id; cells.push(q); }
-      }
-    }
-    groups.push(cells);
-  }
-  const big = groups.filter(g => g.length >= min).sort((a, b) => b.length - a.length).slice(0, max);
-  const out = new Uint8Array(n);
-  for (const g of big) for (const i of g) out[i] = 1;
-  return { mask: out, kept: big.length, dropped: groups.length - big.length };
 }

@@ -57,6 +57,10 @@ For a narrow unbranched shape, try one pull along its length. Press into the wid
 
 ## Review
 
+Show the reserved paper alone beside the study. Each protected light needs a reason in the study. Reject a mask that traces source details or cuts a wash to fit its passage. Let the width, load and lift of the brush make the edge.
+
+Repeated strokes can look mechanical. Check separately for tiny dabs that reconstruct local values from the original. Try replacing overlapping passes with one continuous wash. Keep the change only if the dry result holds the shapes, lights and quiet gaps. Stroke count measures effort.
+
 Judge each checkpoint (drawing, first washes, dried layers, final accents) by its job, at whole-picture and close-up scale. A final score cannot show the sequence was plausible. When comparing attempts, keep target and settings fixed and name what changed. Fix the earliest stage at fault before adding detail.
 
 Check for clutter at the intended viewing size. Find the first dried stage where a broad plane breaks into unrelated marks. Compare it with the preceding pause. Keep accents that explain an edge or turn a form. Try leaving an entire secondary passage out on a fresh sheet. Check for lost structure before accepting the simpler plan.

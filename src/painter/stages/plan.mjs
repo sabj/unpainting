@@ -29,7 +29,6 @@ import {planLinework} from '../../planner/drawing/linework-plan.mjs';
 import {inkCapOnScrap} from '../../planner/drawing/ink-scrap.mjs';
 import {eraseWeights, eraserDabs, ERASER_MM} from '../../planner/drawing/pencil-erase.mjs';
 import {planLines as planLineChoice} from '../../planner/drawing/drawing-plan.mjs';
-import {preparedSourceReserves} from './prepared-source-reserves.mjs';
 import {sourcePenShare} from '../../planner/drawing/pen-share.mjs';
 import {inkKFromSource} from '../../planner/drawing/ink-hue.mjs';
 import {loadStructuralVectors} from '../../planner/drawing/structural-guide.mjs';
@@ -94,17 +93,15 @@ ctx.D_SOURCE = channelDensity(STUDY_RGB, n, paperRGB);
 const D_AIM = ctx.D_SOURCE;
 const STYLE = 0;
 if (opt('accents', '0') !== '0') throw new Error('--accents was removed by the anti-cheat rules (keep-if-closer against the target)');
-const LIGHT_CELLS = num('lightcells', 4);
 const GOUACHE_LIGHTS = false, LIGHT_SHARE = null;
-// The physical film is resolved once from the study plan's geometry in sheet.mjs.
-const SOURCE_RESERVES = ctx.PREPARED.script ? null : await preparedSourceReserves({image:path.resolve(root,opt('image')),rgb:ctx.PX_SOURCE,w,h,paperRGB,num});
-const SMALL = SOURCE_RESERVES?.mask ?? null;
-if (SOURCE_RESERVES) console.log(`prepared source reserves: ${SOURCE_RESERVES.smallKept} small lights and ${SOURCE_RESERVES.enclosedKept} enclosed highlights`);
 ctx.HOLD = null; ctx.FUR_HOLD = null;
 const ART_DENSITY = () => { const pl0 = 0.2126 * paperRGB[0] + 0.7152 * paperRGB[1] + 0.0722 * paperRGB[2]; return Float32Array.from({ length: n }, (_, i) => Math.max(0, -Math.log(Math.max(0.02, Math.min(1, lum(i) / pl0))))); };
 const combinedClipCache=new WeakMap();
 let clipBaseSource=null, clipBaseWidth=0, clipBaseHeight=0, clipBase=null;
 const setClip=(target,mask,box=null)=>{
+  // A diagnostic crop limits the whole sheet. A passage may never cut its own silhouette.
+  if(target===ctx.sheet && mask && !ctx.AUTHORED_SCRIPT && mask!==ctx.PROBE?.clip)
+    throw Error('Auto cannot clip a wash to a passage. Paint the edge with brush strokes.');
   const excluded=target===ctx.sheet?(ctx.VALUE_PLAN?.protectedCells):null;
   if(!excluded)return physicalSetClip(target,box?stableClipMask(mask):mask);
   if(clipBaseSource!==excluded||clipBaseWidth!==target.w||clipBaseHeight!==target.h){
@@ -327,8 +324,8 @@ const GRAPHITE_AT = PIGS.length + (INK ? 1 : 0);
 ctx.DRAW_STAGE='opening';
 const EARLY_DRY_VALUE=num('earlydryvalue',0);earlyDryBoundary({minValue:EARLY_DRY_VALUE,value:0,fullBoundary:false});
 if(EARLY_DRY_VALUE)fs.writeFileSync(path.join(out,'early-dry-before.json'),JSON.stringify({minValue:EARLY_DRY_VALUE,scope:'completed original full numeric pan/value dry boundaries; firstwash and intentional connected wet passages unchanged',order:'ordinary physical dry before baseline idle settle, not perstroke dry',water:'original unchanged',pigment:'original requested load and planned demand unchanged'},null,2));ctx.EARLY_DRY_CAPTURED=false;
-Object.assign(ctx, { PALETTE, PIGS, COLOUR_BUDGET, STYLE, D_AIM, LIGHT_CELLS, GOUACHE_LIGHTS, LIGHT_SHARE,
-  SMALL, setClip, COLOUR_TRACE,
+Object.assign(ctx, { PALETTE, PIGS, COLOUR_BUDGET, STYLE, D_AIM, GOUACHE_LIGHTS, LIGHT_SHARE,
+  setClip, COLOUR_TRACE,
   EDGE, maskBox, FULLBOX,
   FINISH, SEP, OUTLINE, PREP_ERASE, STAGE_PLAN, FACE_INK, REQUESTED_DRAW_MEDIUM, STYLE_ON,
   INKLOAD, INK_WIDTH_FLOOR_MM, INK_DAMP, STYLE_INK_DEFAULT, INK_PROFILE, GRAPHITE_PROFILE, OUTLINE_MEDIUM, INK,

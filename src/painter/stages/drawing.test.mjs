@@ -48,8 +48,6 @@ function makeFixture(dir, vectorsDoc, extraOpts = {}) {
     ANCHORS: null,
     paperRGB: [252, 251, 248],
     PIGS: pigs,
-    LIGHT_CELLS: 0,
-    SMALL: null,
     setClip() {},
     SEP: { ink: new Uint8Array(n) },
     PREP_ERASE: null,

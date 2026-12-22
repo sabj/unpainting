@@ -80,7 +80,7 @@ const { WASH_FLAT_SPLAY, JSONL, argv, OPTS_READ, opt, num, optTrack, NATIVE_PAIN
   dry, dip, dipLoad, productionDip, stroke, SC, W2, H2, N2, PB, CP_MM, SHADE, GFLOOR, GCHUNK, PAPER_OPTS, PROBE, INKRES, OUT_W, OUT_H, O,
   GPU_INFO, render, view, picture, colourTrace, traceCells, colourMass, BRUSH, UPRIGHT, highlights,
   expected, DCAL, TCAL, marks, PENDING_IO, drainFrames, mark,   WET, MIX, washBridge, CAL, instrumentOf, FRAMES, snap, MARKTAPE, 
-  AWARE_DIR, RESUME_DIR, RESUME_AT, shoot, WETFRAMES, PASSFRAMES, WET_STEPS, FILM_BY_PAINT, up, SEED, clock, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, brushMask, FILM_MASS, 
+  AWARE_DIR, RESUME_DIR, RESUME_AT, shoot, WETFRAMES, PASSFRAMES, WET_STEPS, FILM_BY_PAINT, up, SEED, clock, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, FILM_MASS,
   FILM_FRAMES, used, TECHS, LAST, DRAWING, DRAW_LAST, SKY_WARM_RB, 
   PROVENANCE_TARGET_SHA, PREPF, fadePrep, mopLanes, setStage } = ctx;
 const deliveryPath = path.join(out, 'passage-delivery.jsonl');
@@ -340,7 +340,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     const m = sh.mask, cut = new Uint8Array(n); let area = 0;
     for (let i = 0; i < n; i++) if (m[i] && PROBE.m[i]) { cut[i] = 1; area++; }
     if (!area) continue;
-    if (area !== sh.area) { sh.mask = cut; sh.area = area; sh._brushMask = null; }
+    if (area !== sh.area) { sh.mask = cut; sh.area = area; }
   }
   if (FINISH) {
     const clipped = clipToFinish(sh.mask, FINISH, (layer.value - 1) / Math.max(1, ctx.steps - 1));
@@ -354,7 +354,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   const WASH_BEFORE = !sh._valuePlan ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'wash', PIGS.map((_,j)=>j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length).map(a=>a.slice());
   ctx.WASH_RECEIPT = WASH_BEFORE ? { brushReleasedPigment: PIGS.map(()=>0), waterBrushPigmentChange:PIGS.map(()=>0), pigmentStrokes: 0, waterStrokes:0 } : null;
   const MB = sh._mbox = sh.box ?? sh._mbox ?? maskBox(MASK); // the loops below (and the ledger update that follows the pass) stay inside the passage's rows and columns
-  if (process.env.FW_DUMP && L < 3) { const g = Buffer.alloc(n), bm = brushMask(sh); for (let i = 0; i < n; i++) g[i] = MASK[i] ? 255 : bm[i] ? 128 : 0; fs.mkdirSync(process.env.FW_DUMP, { recursive: true }); await sharp(g, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(process.env.FW_DUMP, `L${L + 1}-v${layer.value}-p${layer.pigment}-s${layer.shapes.indexOf(sh)}.png`)); }
+  if (process.env.FW_DUMP && L < 3) { const g = Buffer.alloc(n), bm = sh.mask; for (let i = 0; i < n; i++) g[i] = MASK[i] ? 255 : bm[i] ? 128 : 0; fs.mkdirSync(process.env.FW_DUMP, { recursive: true }); await sharp(g, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(process.env.FW_DUMP, `L${L + 1}-v${layer.value}-p${layer.pigment}-s${layer.shapes.indexOf(sh)}.png`)); }
   // --trace: every pigment's mass on the sheet before the passage, so a mixed passage is counted whole
   const TRACE_MASS = opt('trace', '0') !== '0' ? thicknessTotals(ctx.sheet) : null;
   // The plan's move is final: every passage comes from the wash plan (valueTechnique). No switch replaces a planned move.
@@ -447,11 +447,11 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // lanes it would then paint with gaps or pile-ups between them
   const FLOOR = (() => { const f = 0; if ((f <= 0 && !PB) || detail) return 0; if (through > 0.85) return PB ? Math.max(SC, PB.detailR) : 0; const base = Math.max(SC, PB ? PB.floorR : f * W2 / 1086); if (PB && FOCUS && 0 > 0) { const thr = 0.5; let a = 0, c = 0; for (let i = 0; i < n; i++) if (sh.mask[i]) { a++; if (FOCUS[i] > thr) c++; } const q = a ? c / a : 0; return Math.max(SC, base + (Math.max(SC, PB.detailR) - base) * q); } return base; })();
   let _floorMask = null;
-  const getFloorMask = () => (_floorMask ??= up(brushMask(sh)));
+  const getFloorMask = () => (_floorMask ??= up(sh.mask));
   let FLOOR_R = FLOOR;
   const floorPaths = rr => {
    const baseOpts = { pad: num('pad', 1.5) * SC, padShare: num('padshare', 0), minRadius: rr, minLength: 2 * rr, maxRadius: Math.max(rr, BRUSH), seed: 17 + ctx.laid + SEED, overlap: 0.15, walk: opt('walk', '1') !== '0' && gradedAngle == null, outerDrift: num('outerdrift', 1.5) * SC, angle: gradedAngle };
-   const bm = brushMask(sh), row0 = MB.y0 * w, row1 = (MB.y1 + 1) * w;
+   const bm = sh.mask, row0 = MB.y0 * w, row1 = (MB.y1 + 1) * w;
    // Cache geometry only; paper observation, charge, contact and drying still execute.
    return prof('floor lanes', () => cachedStepSync({...RUN_CACHE,name:'floor-paths',code:CODE_HASH,track:optTrack,
      inputs:{mask:bm === MASK ? bm.subarray(row0, row1) : bm,box:[MB.y0,MB.y1,w,h,W2,H2,SC],field:shapeLoad ? shapeLoad.subarray(row0, row1) : [SHAPE_LACK, bm === MASK ? null : MASK.subarray(row0, row1)],rr,options:baseOpts}},()=>{
@@ -465,18 +465,18 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     : (detail
     ? detailMarks(getShapeLoad(), w, h, { length: num('marklen', 11), spacing: num('markgap', 6), seed: 7 + ctx.laid + SEED, coverage: num('markcover', 0.3) })
         .map(m => m.map(p => ({ x: (p.x + 0.5) * SC, y: (p.y + 0.5) * SC, r: Math.max(SC * 0.6, num('markr', 1.6) * SC), p: 1 })))
-    : brushedWashPaths(up(brushMask(sh)), W2, H2, { pad: num('pad', 1.5) * SC, padShare: num('padshare', 0), minRadius: SC, minLength: 3 * SC, maxRadius: layer._detail ? Math.max(SC, Math.round(num('detailbrush', 0.3) * BRUSH)) : BRUSH, field: getShapeLoad(), seed: 17 + ctx.laid + SEED, ...(sh._washAngle != null ? { angle: sh._washAngle, walk: false } : {}), fallbackAngle: null, jitter: (handAngle(ctx.laid + 7919) - 0.35) / 1.4 * 0, overlap: 0.15, walk: opt('walk', '1') !== '0' && gradedAngle == null, outerDrift: num('outerdrift', 1.5) * SC, angle: gradedAngle })).slice());
+    : brushedWashPaths(up(sh.mask), W2, H2, { pad: num('pad', 1.5) * SC, padShare: num('padshare', 0), minRadius: SC, minLength: 3 * SC, maxRadius: layer._detail ? Math.max(SC, Math.round(num('detailbrush', 0.3) * BRUSH)) : BRUSH, field: getShapeLoad(), seed: 17 + ctx.laid + SEED, ...(sh._washAngle != null ? { angle: sh._washAngle, walk: false } : {}), fallbackAngle: null, jitter: (handAngle(ctx.laid + 7919) - 0.35) / 1.4 * 0, overlap: 0.15, walk: opt('walk', '1') !== '0' && gradedAngle == null, outerDrift: num('outerdrift', 1.5) * SC, angle: gradedAngle })).slice());
   // --contain: the brush disc held inside its passage at every point (see containPaths). Rescued passages below get
   // the same treatment, since a small brush can overhang a narrow passage just as a mop overhangs a ragged one.
   if (!shapedPaths && 1 !== '0' && !detail && paths.length && !FLOOR) {
     // --washfloor in: the main wash sweep is never narrowed below this on a 9-inch-wide sheet (wash.mjs).
     const floorOpt = num('washfloor', 0) * W2 / 9;
-    const held = containPaths(paths, distanceToZero(up(brushMask(sh)), W2, H2), W2, H2, { minRadius: 0.8 * SC, minLength: 2 * SC, slack: num('slack', 0.5) * SC, segments: false, floor: floorOpt });
+    const held = containPaths(paths, distanceToZero(up(sh.mask), W2, H2), W2, H2, { minRadius: 0.8 * SC, minLength: 2 * SC, slack: num('slack', 0.5) * SC, segments: false, floor: floorOpt });
     paths.length = 0; paths.push(...held);
   }
   // --cutin 0|1: run a small brush along the inside of the passage's edge before filling it, as a painter cuts in. Default 1.
   if (!shapedPaths && !FLOOR && 1 !== '0' && !detail && paths.length) {
-    const M = up(brushMask(sh)), dist = distanceToZero(M, W2, H2), band = new Uint8Array(N2);
+    const M = up(sh.mask), dist = distanceToZero(M, W2, H2), band = new Uint8Array(N2);
     // --cutband n (default 2): the cut-in band.
     const cellMmHigh = num('sheetmm', DEFAULT_SHEET_MM) / W2;
     const cutMm = "" !== '' ? 3.175 : ("" !== '' ? 2 * (num('sheetmm', DEFAULT_SHEET_MM) / 270) : 3.175);
@@ -532,7 +532,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // the plan's reserved lights; the edge is where the strokes end, not the mask
   const P = ctx.VALUE_PLAN?.protectedCells;
   if (crispHere) {
-    const baseMask=brushMask(sh),reach=sh._strokePlan?.reachCells??0;
+    const baseMask=sh.mask,reach=sh._strokePlan?.reachCells??0;
     const clipMask=reach>0?(()=>{const g=dilate(baseMask,w,h,Math.ceil(reach*.8)+1);return P?Uint8Array.from(g,(v,i)=>v&&!P[i]?1:0):g;})():baseMask;
     // --softclipmm r: along the plan's soft boundary cells the clip opens r mm past the passage (graded-demand.mjs
     // softClipMask), so the bead runs out there and the edge takes the brush's own fall-off; hard boundary cells and
@@ -554,7 +554,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   let SOFT_RING = null;
   if (SOFT_WET_MM > 0 && crispHere && !detail && !(sh._strokePlan?.reachCells > 0) && sh._valuePlan && !sh._valuePlan.texture && sh._valuePlan.edges?.softCells?.length && paths.length && opt('softwetphases', 'light,mid,shadow').split(',').includes(sh._valuePlan.phase)) {
     const rc = SOFT_WET_MM / (num('sheetmm', DEFAULT_SHEET_MM) / w);
-    const ring = softRing(brushMask(sh), sh._valuePlan.edges.softCells, sh._valuePlan.edges.hardCells, w, h, rc, ctx.VALUE_PLAN?.protectedCells);
+    const ring = softRing(sh.mask, sh._valuePlan.edges.softCells, sh._valuePlan.edges.hardCells, w, h, rc, ctx.VALUE_PLAN?.protectedCells);
     if (ring.some(v => v)) {
       setClip(ctx.sheet, up(ring));
       const rad = Math.max(1, rc * SC);
@@ -564,7 +564,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
         dip(water, { water: num('softwetwater', 1), conc: SHEET_PIGS.map(() => 0) });
         stroke(water, ctx.sheet, pts, { upright: false, lift: true });
       }
-      const baseM = brushMask(sh);
+      const baseM = sh.mask;
       const relaxedClip = P
         ? Uint8Array.from(baseM, (v, i) => (v || ring[i]) && !P[i] ? 1 : 0)
         : Uint8Array.from(baseM, (v, i) => v || ring[i] ? 1 : 0);
@@ -844,7 +844,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     const rS=softenBrushCells(halves,{ownCells:washR,supportCells:(sh._valuePlan.resolution?.estimatedSupportWidthCells??Infinity)*SC,cap:num('softmm',Infinity)/(2*mmc)}),reach=Math.ceil(rS/SC)+1;
     const reserve=ctx.VALUE_PLAN?.protectedCells,near=reserve&&rS>0?((ctx._softReserve??=new Map()).get(reach)??(ctx._softReserve.set(reach,growReserve(reserve,w,h,reach)),ctx._softReserve.get(reach))):null;
     const where=rS>0?softenWhere({softCells:sh._valuePlan.edges.softCells,hardCells:sh._valuePlan.edges.hardCells,nearReserve:near,w,h,reach}):null;
-    const strokes=where?softenEdge({mask:up(brushMask(sh)),where:up(where),W:W2,H:H2,r:rS,upright:UPRIGHT,stroke:(b,path,o)=>stroke(b,ctx.sheet,path,o),damp:()=>{const b=createBrush({flat:false,radius:rS,bristles:Math.max(12,Math.ceil(rS*2)),capacity:100,belly:12,feed:.4,give:.9,free:.4,film:.25,stiffness:8,seed:SEED+ctx.laid});dip(b,{water:1,conc:SHEET_PIGS.map(()=>0)});return thirsty(b,{water:SOFTEN_WATER});}}):0;
+    const strokes=where?softenEdge({mask:up(sh.mask),where:up(where),W:W2,H:H2,r:rS,upright:UPRIGHT,stroke:(b,path,o)=>stroke(b,ctx.sheet,path,o),damp:()=>{const b=createBrush({flat:false,radius:rS,bristles:Math.max(12,Math.ceil(rS*2)),capacity:100,belly:12,feed:.4,give:.9,free:.4,film:.25,stiffness:8,seed:SEED+ctx.laid});dip(b,{water:1,conc:SHEET_PIGS.map(()=>0)});return thirsty(b,{water:SOFTEN_WATER});}}):0;
     if(strokes)used['soft edge, damp brush']=(used['soft edge, damp brush']||0)+strokes;
     JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'selected-edge-softening',intent:sh._valuePlan.id,softCells:sh._valuePlan.edges.softCells.length,softened:where?where.reduce((a,v)=>a+v,0):0,strokes,radiusMm:rS*mmc,operation:'actual clean damp physical brush along soft-classified boundary cells; hard cells and reserved lights keep the cut; no optical blur'})+'\n');
   }
@@ -960,7 +960,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   if(ctx.VALUE_PLAN&&checkpoint.image){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:checkpoint.image,imageMeaning:checkpoint.imageMeaning,paper:checkpointPaper,preview:checkpoint.preview,previewMeaning:'reconstructed preview: generated relief, grain and subcell spread; not native brush delivery evidence'})+'\n');fs.writeFileSync(path.join(out,'value-executed-counts.json'),JSON.stringify({scope:'all actual value-pass stroke calls and summed observed footprint contact cells; includes clean water and finite reloads',bands:VALUE_COUNTS,total:VALUE_COUNTS.reduce((a,b)=>({strokes:a.strokes+b.strokes,contacts:a.contacts+b.contacts}),{strokes:0,contacts:0})},null,2));const bandRgb=Buffer.from(render());PENDING_IO.push(sharp(bandRgb,{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,checkpoint.image)));const bandSub=Math.round(num('subgrid',0))>=2&&INKRES?INKRES.N:Math.round(num('subgrid',0));if(bandSub>=2&&CP_MM){const FW=W2*bandSub,FH=H2*bandSub,FN=FW*FH,gain=SUBCELL_GAIN*num('subgridgain',1);const subRes=ctx.sheet._gpu?ctx.sheet._gpu.finish(ctx.sheet,{N:bandSub,gain,shade:SHADE,paperRGB,relief:{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold',mm:CP_MM},wantCoarse:false,ink:INKRES&&bandSub===INKRES.N?INKRES.version():null}):(()=>{const sheetLayers=layersOf(ctx.sheet);const hF=paperRelief(FW,FH,CP_MM/bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'}).height,spread=subcellSpread(SHEET_PIGS,ctx.sheet.paper,bandSub,{gain}),fbase=new Uint8Array(FN*3),p0=paperRGB[0],p1=paperRGB[1],p2=paperRGB[2],s0=1-SHADE;for(let i=0;i<FN;i++){const sh=s0+SHADE*hF[i],o=i*3,r=p0*sh,g=p1*sh,b=p2*sh;fbase[o]=Math.round(r>255?255:r);fbase[o+1]=Math.round(g>255?255:g);fbase[o+2]=Math.round(b>255?255:b);}return renderSubgridLayers({sheetLayers,spread,pigments:SHEET_PIGS,fbase,W2,H2,N:bandSub,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})();if(subRes?.fine){const fineOut=INKRES&&!ctx.sheet._gpu?INKRES.composeFine(subRes.fine):subRes.fine;PENDING_IO.push(sharp(Buffer.from(fineOut),{raw:{width:FW,height:FH,channels:3}}).jpeg({quality:92}).toFile(path.join(out,checkpoint.preview)));}}}
   // Nothing after a pass reads its passages again (the ledger holds what it laid), so its sheet-sized fields are freed.
   SCRIPT_CHECK?.queue(layer);
-  for (const sh of layer.shapes) { sh.mask = null; sh.graded = null; sh._prewet = null; sh._brushMask = null; sh.ids = null; }
+  for (const sh of layer.shapes) { sh.mask = null; sh.graded = null; sh._prewet = null; sh.ids = null; }
   layer.mask = null; layer.ids = null;
   // Playback follows physical sitting boundaries and records whether the sheet is dry.
   const forceStageFrame = endOfValue && !AWARE_DIR && !RESUME_DIR;

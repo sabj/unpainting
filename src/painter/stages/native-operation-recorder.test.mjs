@@ -340,7 +340,7 @@ function makeVectorStageFixture(inputsDir,outDir,{recording='medium',resumestate
   SOFT_WET_MM:0,WASH_SESSION:0,phaseMark(){},PX_RAW:new Uint8Array(n*3).fill(248),
   TARGET_GUARD:{mode:'off',beginPaint(){},assertCleanContext(){},exportState:()=>({looks:{count:0}}),importState(){}},
   paintingLook:()=>null,STEP_BACKS:null,w,h,n,createBrush,candidateContact:()=>null,ANCHORS:null,paperRGB:[248,248,248],
-  planContentHashes:()=>({}),CODE_HASH:'test-code',PIGS,COLOUR_BUDGET:null,GOUACHE_LIGHTS:false,LIGHT_CELLS:0,SMALL:null,setClip(){},
+  planContentHashes:()=>({}),CODE_HASH:'test-code',PIGS,COLOUR_BUDGET:null,GOUACHE_LIGHTS:false,setClip(){},
   COLOUR_TRACE:false,maskBox:null,FULLBOX:null,FINISH:null,SEP:{ink:new Uint8Array(n)},PREP_ERASE:null,STAGE_PLAN:null,
   STYLE_ON:()=>false,INKLOAD:()=>1,OUTLINE_MEDIUM:'ink',INK:inkPig,PENCIL:false,PENCIL_STAGE:false,GRAPHITE:true,SHEET_PIGS,GRAPHITE_AT,
   dry:(sh,...rest)=>{const r=dry(sh,...rest);if(sh===ctx.sheet)ctx.NATIVE_CAPTURE?.('dry');return r;},

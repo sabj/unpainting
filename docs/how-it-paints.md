@@ -24,7 +24,7 @@ Auto picks the few it needs from a box of 16. `src/palette/boxpick.mjs`
 
 ### 5. Plan the washes
 
-The studies get cut into shapes along the named forms. Whites stay bare paper, and small lights get masking fluid. Each wash gets a mix. Mittens has 189 shapes and 770 washes. `src/planner/coarse/coarse-plan.mjs`
+The studies get cut into shapes along the named forms. Auto reserves white paper once from the study. On the open paper, the brush and the spread of wet paint form the edges. Each wash gets a mix. Mittens has 189 shapes and 770 washes. `src/planner/coarse/coarse-plan.mjs`
 
 <img src="img/how-it-paints/3-plan.webp" width="45%" alt="Every planned wash of Mittens as a flat shape of its mix, without water">
 

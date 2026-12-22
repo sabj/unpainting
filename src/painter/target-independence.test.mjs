@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
+import { createHash } from 'node:crypto';
+import { clipRuns } from '../physics/sheet.mjs';
 import { gpuSlot } from '../../scripts/gpu-test-slot.mjs';
 
 const root = path.resolve(import.meta.dirname,'../..');
@@ -20,6 +22,7 @@ const run = (args, env = {}) => new Promise((resolve,reject) => {
 
 const STAGE_RUNNER = `
 import path from 'node:path';
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const sharp = createRequire('${rootUrl}/package.json')('sharp');
 import { createJSONLWriter } from '${rootUrl}/src/painter/runtime.mjs';
@@ -43,6 +46,11 @@ try {
   await setup(ctx);
   await plan(ctx);
   await sheetAndBrushes(ctx);
+  if (!ctx.AUTHORED_SCRIPT) {
+    const passage = new Uint8Array(ctx.sheet.n);
+    passage[0] = 1;
+    assert.throws(() => ctx.setClip(ctx.sheet, passage), /cannot clip a wash/);
+  }
   await penPlan(ctx);
   if (process.env.SWAP_TARGET_AFTER_PLAN === '1') {
     let seed = 7;
@@ -164,12 +172,52 @@ for (const finishing of [false,true]) test(`study-planned execution seals target
   const resist=tape.marks.filter(m=>m.k==='r');
   assert.equal(resist.length,1,'exactly one physical masking-fluid map is applied');
   assert.deepEqual(resist[0].m,maps.protected,'physical film and planning use the identical reserve');
+  const open = clipRuns(Uint8Array.from(maps.protected, v => v ? 0 : 1));
+  for (const clip of tape.marks.filter(m => m.k === 'c' && m.r)) {
+    assert.deepEqual(clip.r, open, 'a wash can use only the shared study reserve');
+  }
   const rgb=await sharp(path.join(a,'painting.png')).removeAlpha().raw().toBuffer();
   let painted=0;
   for(let y=6;y<28;y++)for(let x=6;x<42;x++)if(rgb[3*(y*w+x)]<230)painted++;
   assert.ok(painted>25,'pigment reaches the sheet away from the prepared ink line');
   const laid=JSON.parse(await fs.readFile(path.join(a,'drawing-laid.json')));
   assert.deepEqual(laid.laidIds,[0],'the fixture ink stroke executes');
+});
+
+test('Auto reserves follow the study when highlight shapes change in the source', {timeout:120000}, async t => {
+  if (!await gpuSlot(t)) return;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'reserve-origin-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const w = 64, h = 64, study = path.join(dir, 'study.png'), image = path.join(dir, 'source.png');
+  const write = (file, rgb) => sharp(rgb, {raw:{width:w,height:h,channels:3}}).png().toFile(file);
+  const pixels = Buffer.alloc(w*h*3, 60);
+  const plan = Buffer.from(pixels);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (y*w+x)*3;
+    plan.set(y < 14 ? [255,255,255] : x < 32 ? [184,153,115] : [114,95,75], p);
+  }
+  await write(study, plan);
+  async function reserve(name) {
+    const out = path.join(dir,name);
+    await write(image,pixels);
+    const result = await run(['--recipe','none','--image',image,'--washplan',study,'--drawing','none',
+      '--width','64','--sheetmm','64','--paperrgb','252,251,248','--paints','ultramarine,umber,ochre',
+      '--palettewide','1','--paintsextend','0','--runcache','0','--segments','off','--thingmasks','none',
+      '--gpu','on','--allowdirty','1','--valuemaps','1','--valuepreviewonly','1','--out',out]);
+    assert.equal(result.status,0,result.log.slice(-1600));
+    const mask = JSON.parse(gunzipSync(await fs.readFile(path.join(out,'value-maps.json.gz')))).protected;
+    const {summary} = JSON.parse(await fs.readFile(path.join(out,'value-plan.json')));
+    assert.equal(createHash('sha256').update(Uint8Array.from(mask)).digest('hex'), summary.reserve.sha256);
+    return mask;
+  }
+  const before = await reserve('flat');
+  for (const [x0,y0,size] of [[20,20,10],[40,40,2]]) {
+    for (let y=y0; y<y0+size; y++) pixels.fill(255,(y*w+x0)*3,(y*w+x0+size)*3);
+  }
+  const after = await reserve('highlights');
+  assert.ok(before.some(Boolean), 'the light in the study should survive');
+  assert.equal(before[25*w+25]+before[40*w+40],0);
+  assert.equal(after.filter((v,i)=>v!==before[i]).length,0,'source lights leaked into the physical mask');
 });
 
 for (const request of ['missing palette','source paper']) test(`plate intake fails loudly for ${request}`, async t => {

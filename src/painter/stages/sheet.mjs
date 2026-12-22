@@ -5,6 +5,7 @@ import { prepareStudyLoads } from '../study-intake.mjs';
 import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
 import {paperUnder} from '../runtime.mjs';
 import {studyReserve} from '../study-intake.mjs';
+import {matchesReserve} from '../../planner/config/study-reserve.mjs';
 import {planSwatchJobs,swatchJobKey} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
 import {createCalibrationPool} from '../calibration.mjs';
@@ -109,7 +110,7 @@ const { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, opt, num, optTrack, NATIVE_PAINT_MOD
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, VALUE_CONTACT_WORK,
   SPEED_PROFILE, SPEED_COVERAGE, root, out, RUN_CACHE, VALUE_CONFIG, VALUE_COUNTS,
   WASH_SESSION, phaseMark, w, h, n, FINAL_W, createBrush, physicalStroke: untracedStroke, candidateContact, TONE_MODE,
-  SHEET_TONE, CALIBRATED_PLAN, PAPER_RULE, paperRGB, lum, WASH_SPLAT_SETTINGS, CODE_HASH, PIGS, SMALL,
+  SHEET_TONE, CALIBRATED_PLAN, PAPER_RULE, paperRGB, lum, WASH_SPLAT_SETTINGS, CODE_HASH, PIGS,
   setClip, COLOUR_TRACE, OUTLINE, STAGE_PLAN, REQUESTED_DRAW_MEDIUM, INK_WIDTH_FLOOR_MM, INK_DAMP,
   STYLE_INK_DEFAULT, INK_PROFILE, GRAPHITE_PROFILE, INK, GRAPHITE, SHEET_PIGS, GRAPHITE_AT, AUX_GPU } = ctx;
 Object.assign(ctx, { colourMass });
@@ -345,7 +346,8 @@ const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[]
  if (admission) console.log('wash admission',JSON.stringify(admission));
  if(WASH_PLAN&&!SCRIPT&&PLAN_FROM==='own')ctx.VALUE_PLAN=planEditStep({plan:ctx.VALUE_PLAN,file:PLAN_EDIT?path.resolve(root,PLAN_EDIT):null,out,ctx:{w,h,k:PIGS.length,pigments:PIGS,paperRGB,sheetWidthMm:valueOptions.sheetWidthMm,kitMm:valueOptions.washKitMm,mono:valueOptions.mono,seed:num('seed',0)}});
  ctx.VALUE_PLAN.protectedCells = studyReserve(ctx.VALUE_PLAN, w, h);
- if (SMALL) for (let i=0;i<n;i++) if (SMALL[i]) ctx.VALUE_PLAN.protectedCells[i]=1;
+ if (!SCRIPT && !matchesReserve(ctx.VALUE_PLAN.protectedCells, ctx.VALUE_PLAN.summary?.reserve, w, h))
+  throw Error('Auto paper mask differs from the study reserve.');
  SPEED_PROFILE?.add('setup:value-plan',performance.now()-valueStarted);
  ctx.layers=ctx.VALUE_PLAN.layers;ctx.steps=5;
  // --washsession 2: within each band step, a region's pigment passes follow one another, so its wash is charged with
@@ -400,6 +402,7 @@ const PROBE = opt('probebox', '') ? (() => {
   const clip = new Uint8Array(W2 * H2); for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) clip[y * W2 + x] = m[((y / SC) | 0) * w + ((x / SC) | 0)];
   return { m, clip };
 })() : null;
+ctx.PROBE = PROBE;
 if (PROBE) setClip(ctx.sheet, PROBE.clip);
 const ABLATE = new Set("".split(',').filter(Boolean));
 // --inkres N: the pens draw on their own sheet at N times the resolution and the output is N times as wide (src/planner/drawing/ink-res.mjs).
@@ -625,10 +628,10 @@ const BRUSH = PB ? Math.max(3 * SC, Math.round(PB.washR)) : Math.max(3 * SC, Mat
 // --heading sweep|sheet: hold a wash brush square to its sweep (default) or to the sheet (brush.mjs, stroke's upright).
 const UPRIGHT = opt('heading', 'sweep') === 'sheet' ? true : 'sweep';
 
-// The combined prepared reserve governs planning clips and physical masking fluid.
+// The planned reserve governs planning clips and physical masking fluid.
 const highlights = ctx.VALUE_PLAN.protectedCells ?? new Uint8Array(n);
 ctx.masked = highlights.reduce((sum, v) => sum + v, 0);
-console.log(`masking ${(100 * ctx.masked / n).toFixed(1)}% of the sheet from prepared study and source lights`);
+console.log(`masking ${(100 * ctx.masked / n).toFixed(1)}% of the sheet from the wash plan`);
 
 // What the plan says the sheet should hold at each point, so each pass is marked against its own job.
 const expected = new Float32Array(n * PIGS.length);
@@ -893,7 +896,7 @@ if (ctx.VALUE_PLAN) {
  }
 }
 
-Object.assign(ctx, { dry, dip, dipLoad, productionDip, stroke, pencilDraw, SC, H2, N2, GFLOOR, GCHUNK, CP_MM, paper, PROBE,
+Object.assign(ctx, { dry, dip, dipLoad, productionDip, stroke, pencilDraw, SC, H2, N2, GFLOOR, GCHUNK, CP_MM, paper,
   ABLATE, INKRES, PEN_STATE_GATE, PEN_STATE_AUDIT, TARGET_DRAW_EDGE, sourceInkDrawing, drawingCapsFor, penDraw,
   OUT_W, OUT_H, O, GPU_INFO, base, SHADE, TONE_STAGE, render, LOOK_RES, view, picture, renderFine,
   colourTrace, traceBox, traceCells, BRUSH, UPRIGHT, highlights, expected, DCAL, TCAL,

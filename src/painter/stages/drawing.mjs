@@ -26,7 +26,6 @@ import {components, removeSmall, dilate, erode} from '../../planner/config/raste
 import {gaussian} from '../../planner/config/density.mjs';
 import {applyResist} from '../../physics/sheet.mjs';
 const longShare = (gs, sw) => { const t = gs.reduce((a, g) => a + g.length, 0); return t ? gs.filter(g => g.length > sw * 0.1).reduce((a, g) => a + g.length, 0) / t : 0; };
-import {fillReserved} from '../../planner/coarse/lights.mjs';
 import {erasePrep} from '../../planner/drawing/pencil-erase.mjs';
 import {followErase} from '../../planner/drawing/fine-erase.mjs';
 import {strokesToLay} from '../../planner/drawing/drawing-default.mjs';
@@ -39,7 +38,7 @@ import {sealAtBirth, sealTargetMaps} from '../../../bench/guard/seal-maps.mjs';
 export async function drawing(ctx) {
 const { JSONL, opt, num, measurePaper, liftResist, SPEED_PROFILE, root, out, 
   VALUE_CONFIG, phaseMark, PX_RAW, TARGET_GUARD, w, h, n, createBrush, 
-  ANCHORS, paperRGB, PIGS, LIGHT_CELLS, SMALL, setClip, SEP, 
+  ANCHORS, paperRGB, PIGS, SEP,
   PREP_ERASE, STAGE_PLAN, STYLE_ON, INKLOAD, OUTLINE_MEDIUM, INK, PENCIL, PENCIL_STAGE, GRAPHITE, SHEET_PIGS, 
   GRAPHITE_AT, dry, dip, stroke, pencilDraw, SC, W2, H2, N2, PB, paper, INKRES, 
   PEN_STATE_AUDIT, drawingCapsFor, penDraw, OUT_W, OUT_H, O, GPU_INFO, base, render, view, picture, BRUSH, UPRIGHT,
@@ -82,9 +81,6 @@ const handAngle = k => { let s = (k * 2654435761 + 97) >>> 0; s = (s ^ (s >>> 13
 const flowEvery = sweeps => Math.max(24, Math.round(24 * num('flowmul', 1) * Math.sqrt(Math.max(1, sweeps))));
 const SHAPE_LOAD_BUFFER = new Float32Array(n);
 ctx.laid = 0; ctx.dropped = 0; ctx.droppedMass = 0; ctx.plannedMass = 0;
-// --lightfill: under --smalllights the brush follows each passage with its reserved lights filled back (fillReserved),
-// and goes over the masking fluid on them rather than round them
-const brushMask = sh => (SMALL && opt('lightfill', '1') !== '0' ? (sh._brushMask ??= fillReserved(sh.mask, SMALL, w, h, { reach: LIGHT_CELLS })) : sh.mask);
 for (const L2 of ctx.layers) for (const sh of L2.shapes) ctx.plannedMass += sh.amount * sh.area * (sh._loadShare ?? 1);
 // each passage's booking as planned, before the finish field clips it, so the film's shares add up to the plan's mass
 const FILM_MASS = new WeakMap(); for (const L2 of ctx.layers) for (const sh of L2.shapes) FILM_MASS.set(sh, sh.amount * sh.area * (sh._loadShare ?? 1));
@@ -551,7 +547,7 @@ const fadePrep = () => {
 };
 const mopLanes = makeMopLanes({ num });
 const setStage = s => { ctx.STAGE = s; };
-Object.assign(ctx, { up, t0, spent, PROF, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, brushMask, FILM_MASS, 
+Object.assign(ctx, { up, t0, spent, PROF, prof, handAngle, flowEvery, SHAPE_LOAD_BUFFER, FILM_MASS,
   FILM_FRAMES, used, TECHS, LAST, DRAWING, SKY_WARM_RB, PROVENANCE_TARGET_SHA, PREPF, 
   fadePrep, mopLanes, setStage });
 }

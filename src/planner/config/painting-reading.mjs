@@ -1,6 +1,7 @@
 // Read the painting from prepared helpers (s1 study Lab planes, edge ramp widths,
 // planned bare-paper reserve mask, drawing medium, monochrome check, substrate colour).
 // Never reads target pixels or branches on semantic form names/archetypes.
+import { measureReserve } from './study-reserve.mjs';
 import { labOf } from '../../palette/colour.mjs';
 import { TECHNIQUES } from '../../physics/brush-kit.mjs';
 import { valueRefOf } from '../washes/value-mix.mjs';
@@ -33,16 +34,7 @@ export function readPaintingStyle({
   guide = null,
 }) {
   const pn = pw * ph;
-  let reserveCells = 0;
-  for (const cell of reserveMask) reserveCells += Number(Boolean(cell));
-  const reserveShare = reserveMask.length > 0 ? reserveCells / reserveMask.length : 0;
-  const reserve = {
-    name: 'planned-reserve-mask',
-    share: reserveShare,
-    cells: reserveCells,
-    totalCells: reserveMask.length,
-    basis: reserveBasis,
-  };
+  const reserve = { name: 'planned-reserve-mask', basis: reserveBasis, ...measureReserve(reserveMask) };
 
   // Value and chroma distributions across painted (non-reserve) cells of s1
   const paintedL = [];

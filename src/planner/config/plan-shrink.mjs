@@ -5,6 +5,7 @@
 // brushes are in millimetres and are kept as they are; only what is told cell by cell (each wash's cells, the value and
 // region maps, the kept paper) is brought down, and each wash's area and planned paint with it.
 // Nothing here reads the sheet or the target.
+import { measureReserve } from './study-reserve.mjs';
 import { passage } from '../coarse/blockin.mjs';
 
 /** What a wash holds of its grid (blockin.mjs passage): rebuilt here, never copied. */
@@ -122,8 +123,7 @@ export function shrinkPlan(plan, from, to) {
     for (let i = 0; i < n; i++) kept[i] = m[i];
     out.protectedCells = kept;
     if (plan.summary?.reserve) {
-      const cells = kept.reduce((count, v) => count + Number(Boolean(v)), 0);
-      const reserve = { ...plan.summary.reserve, cells, totalCells: n, share: cells / n };
+      const reserve = { ...plan.summary.reserve, ...measureReserve(kept) };
       out.summary = { ...plan.summary, reserve, reservedShare: reserve.share };
       if (plan.summary.reading) out.summary.reading = { ...plan.summary.reading, reserve };
     }
