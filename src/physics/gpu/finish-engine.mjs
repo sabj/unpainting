@@ -235,7 +235,44 @@ var<workgroup> tileDense: u32;
   atomicMin(&BOX[b], x); atomicMax(&BOX[b + 1u], x + 1u); atomicMin(&BOX[b + 2u], y); atomicMax(&BOX[b + 3u], y + 1u);
 }`;
 
+const BYTE_VIEW_ITERATOR = Uint8Array.prototype[Symbol.iterator];
+const encodeBit = v => (v ? 1 : 0);
+
+function isOrdinaryByteView(mask) {
+  if (!ArrayBuffer.isView(mask)) return false;
+  const proto = Object.getPrototypeOf(mask);
+  if (proto !== Uint8Array.prototype && proto !== Uint8ClampedArray.prototype) return false;
+  if (Object.hasOwn(mask, Symbol.iterator) || proto[Symbol.iterator] !== BYTE_VIEW_ITERATOR) return false;
+  return !mask.buffer.detached && !(mask.buffer.resizable && mask.length === 0);
+}
+
+function isSafeScratch(scratch, n, maskBuffer) {
+  if (scratch === undefined || !ArrayBuffer.isView(scratch) || Object.getPrototypeOf(scratch) !== Float32Array.prototype) return false;
+  if (scratch.buffer.detached || (scratch.buffer.resizable && scratch.length === 0)) return false;
+  return scratch.byteOffset === 0 && scratch.length >= n && scratch.buffer !== maskBuffer;
+}
+
+export function encodeDeliveryMask(mask, scratch) {
+  if (isOrdinaryByteView(mask)) {
+    const n = mask.length;
+    const out = isSafeScratch(scratch, n, mask.buffer) ? new Float32Array(scratch.buffer, 0, n) : new Float32Array(n);
+    if (Object.getPrototypeOf(mask) === Uint8Array.prototype) {
+      for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
+    } else {
+      for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
+    }
+    return out;
+  }
+  const encoded = Float32Array.from(mask, encodeBit);
+  const maskBuffer = ArrayBuffer.isView(mask) ? mask.buffer : null;
+  if (!isSafeScratch(scratch, encoded.length, maskBuffer)) return encoded;
+  const out = new Float32Array(scratch.buffer, 0, encoded.length);
+  out.set(encoded);
+  return out;
+}
+
 export class FinishEngine {
+  #maskScratch = null;
   constructor(device) {
     const d = this.device = device, module = d.createShaderModule({ code: WGSL });
     this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
@@ -310,7 +347,9 @@ export class FinishEngine {
     const P = d.createBuffer({ size: R * part, usage: GPUBufferUsage.STORAGE });
     const enc = d.createCommandEncoder();
     masks.forEach((mask, r) => {
-      const B = d.createBuffer({ size: Math.ceil(mask.length / 4) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(B, 0, Float32Array.from(mask, v => (v ? 1 : 0)));
+      const encoded = encodeDeliveryMask(mask, this.#maskScratch);
+      if (!this.#maskScratch || this.#maskScratch.buffer.detached || encoded.length > this.#maskScratch.length) this.#maskScratch = encoded;
+      const B = d.createBuffer({ size: Math.ceil(encoded.length / 4) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(B, 0, encoded);
       const ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(ub, 0, Uint32Array.of(w, h, n, SC, C, before ? 1 : 0, pw, 0));
       owned.push(B, ub);
       const pass = enc.beginComputePass(); pass.setPipeline(this.p.delivery);
@@ -464,5 +503,5 @@ export class FinishEngine {
       d.queue.onSubmittedWorkDone().then(release, release);
     }
   }
-  destroy() { this.blank.destroy(); this.blankW.destroy(); }
+  destroy() { this.#maskScratch = null; this.blank.destroy(); this.blankW.destroy(); }
 }
