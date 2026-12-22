@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { machinePlace, machineGate, tryLock, tickets, gateFolder, TICKET_STALE_MS } from './machine-gate.mjs';
+import { pool } from './queue.mjs';
 
 const folder = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'unpaint-gate-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -162,4 +163,42 @@ test('a running painter crash frees its machine-gate slot for the next waiting j
   assert.equal(got.running, 0);
   assert.deepEqual(waits, [1]);
   got.release();
+});
+
+test('one command with five sessions uses all four machine-gate places without exceeding the cap or blocking finals', { timeout: 30000 }, async t => {
+  const dir = folder(t);
+  const lookSlot = pool(16);
+  let active = 0, peak = 0;
+  const startedOrder = [];
+  const runJob = (id, { kind, est, holdMs }) => lookSlot(async () => {
+    let release;
+    ({ release } = await machinePlace({ dir, most: 4, running: () => active, kind, est, everyMs: 15 }));
+    try {
+      active++;
+      peak = Math.max(peak, active);
+      startedOrder.push(id);
+    } finally { release(); }
+    await nap(holdMs);
+    active--;
+  });
+
+  // Launch 5 previews from one command simultaneously (the old LOOK_JOBS=2 cap would hold peak at 2)
+  const jobs = [
+    runJob('p0', { kind: 'preview', est: 300, holdMs: 120 }),
+    runJob('p1', { kind: 'preview', est: 300, holdMs: 120 }),
+    runJob('p2', { kind: 'preview', est: 300, holdMs: 120 }),
+    runJob('p3', { kind: 'preview', est: 300, holdMs: 120 }),
+    runJob('p4-long', { kind: 'preview', est: 500, holdMs: 40 }),
+  ];
+  // While all 4 slots are busy and p4-long is waiting, submit a short preview and a final
+  await nap(45);
+  jobs.push(runJob('p5-short', { kind: 'preview', est: 60, holdMs: 40 }));
+  jobs.push(runJob('final', { kind: 'final', est: null, holdMs: 40 }));
+  await Promise.all(jobs);
+
+  assert.equal(peak, 4, `expected single command to use all 4 machine-gate places, saw peak=${peak}`);
+  assert.equal(active, 0);
+  const afterInitial4 = startedOrder.slice(4);
+  assert.equal(afterInitial4[0], 'final', `final must not be blocked by waiting previews: ${afterInitial4}`);
+  assert.equal(afterInitial4[1], 'p5-short', `short preview must run ahead of long preview: ${afterInitial4}`);
 });

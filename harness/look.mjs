@@ -10,8 +10,6 @@
 
 /** The share of the run's cells across a look is painted at, and the least cells a sheet is painted on. */
 export const LOOK_SHARE = 0.5, LEAST_CELLS = 16;
-/** Look paintings at once in one command; with the machine's other GPU paintings they wait for a place (--jobs). */
-export const LOOK_JOBS = 2;
 /** Plans, looks and paintings at once in one plan-mode command: each holds 13 to 18 GB. */
 export const HEAVY_JOBS = 4;
 
