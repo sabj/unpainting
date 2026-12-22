@@ -235,38 +235,75 @@ var<workgroup> tileDense: u32;
   atomicMin(&BOX[b], x); atomicMax(&BOX[b + 1u], x + 1u); atomicMin(&BOX[b + 2u], y); atomicMax(&BOX[b + 3u], y + 1u);
 }`;
 
-const BYTE_VIEW_ITERATOR = Uint8Array.prototype[Symbol.iterator];
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype);
+const BYTE_VIEW_ITERATOR = TYPED_ARRAY_PROTO[Symbol.iterator];
+const bindGetter = (proto, key) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(proto, key).get);
+const taTag = bindGetter(TYPED_ARRAY_PROTO, Symbol.toStringTag);
+const taBuffer = bindGetter(TYPED_ARRAY_PROTO, 'buffer');
+const taByteOffset = bindGetter(TYPED_ARRAY_PROTO, 'byteOffset');
+const taLength = bindGetter(TYPED_ARRAY_PROTO, 'length');
+const dvBuffer = bindGetter(DataView.prototype, 'buffer');
+const abDetached = bindGetter(ArrayBuffer.prototype, 'detached');
+const abResizable = bindGetter(ArrayBuffer.prototype, 'resizable');
 const encodeBit = v => (v ? 1 : 0);
 
-function isOrdinaryByteView(mask) {
-  if (!ArrayBuffer.isView(mask)) return false;
-  const proto = Object.getPrototypeOf(mask);
-  if (proto !== Uint8Array.prototype && proto !== Uint8ClampedArray.prototype) return false;
-  if (Object.hasOwn(mask, Symbol.iterator) || proto[Symbol.iterator] !== BYTE_VIEW_ITERATOR) return false;
-  return !mask.buffer.detached && !(mask.buffer.resizable && mask.length === 0);
+function isLiveArrayBuffer(buf, n) {
+  try {
+    return !abDetached(buf) && !(abResizable(buf) && n === 0);
+  } catch {
+    return false;
+  }
 }
 
-function isSafeScratch(scratch, n, maskBuffer) {
-  if (scratch === undefined || !ArrayBuffer.isView(scratch) || Object.getPrototypeOf(scratch) !== Float32Array.prototype) return false;
-  if (scratch.buffer.detached || (scratch.buffer.resizable && scratch.length === 0)) return false;
-  return scratch.byteOffset === 0 && scratch.length >= n && scratch.buffer !== maskBuffer;
+function viewedDataViewBuffer(value) {
+  if (!ArrayBuffer.isView(value)) return null;
+  try {
+    return dvBuffer(value);
+  } catch {
+    return null;
+  }
+}
+
+function isOrdinaryByteView(mask, tag) {
+  if (tag !== 'Uint8Array' && tag !== 'Uint8ClampedArray') return false;
+  const proto = Object.getPrototypeOf(mask);
+  if (proto !== (tag === 'Uint8Array' ? Uint8Array.prototype : Uint8ClampedArray.prototype)) return false;
+  if (Object.hasOwn(mask, Symbol.iterator) || Object.hasOwn(proto, Symbol.iterator) || Object.getPrototypeOf(proto) !== TYPED_ARRAY_PROTO) return false;
+  const iterDesc = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.iterator);
+  return iterDesc !== undefined && iterDesc.value === BYTE_VIEW_ITERATOR;
+}
+
+function getSafeScratchBuffer(scratch, n, maskBuffer) {
+  if (taTag(scratch) !== 'Float32Array' || Object.getPrototypeOf(scratch) !== Float32Array.prototype) return null;
+  if (taByteOffset(scratch) !== 0) return null;
+  const cap = taLength(scratch);
+  if (cap < n) return null;
+  const buf = taBuffer(scratch);
+  if (buf === maskBuffer || !isLiveArrayBuffer(buf, cap)) return null;
+  return buf;
 }
 
 export function encodeDeliveryMask(mask, scratch) {
-  if (isOrdinaryByteView(mask)) {
-    const n = mask.length;
-    const out = isSafeScratch(scratch, n, mask.buffer) ? new Float32Array(scratch.buffer, 0, n) : new Float32Array(n);
-    if (Object.getPrototypeOf(mask) === Uint8Array.prototype) {
-      for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
-    } else {
-      for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
+  const tag = taTag(mask);
+  if (isOrdinaryByteView(mask, tag)) {
+    const maskBuf = taBuffer(mask);
+    const n = taLength(mask);
+    if (isLiveArrayBuffer(maskBuf, n)) {
+      const scratchBuf = getSafeScratchBuffer(scratch, n, maskBuf);
+      const out = scratchBuf !== null ? new Float32Array(scratchBuf, 0, n) : new Float32Array(n);
+      if (tag === 'Uint8Array') {
+        for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
+      } else {
+        for (let i = 0; i < n; i++) out[i] = mask[i] === 0 ? 0 : 1;
+      }
+      return out;
     }
-    return out;
   }
   const encoded = Float32Array.from(mask, encodeBit);
-  const maskBuffer = ArrayBuffer.isView(mask) ? mask.buffer : null;
-  if (!isSafeScratch(scratch, encoded.length, maskBuffer)) return encoded;
-  const out = new Float32Array(scratch.buffer, 0, encoded.length);
+  const maskBuf = tag !== undefined ? taBuffer(mask) : viewedDataViewBuffer(mask);
+  const scratchBuf = getSafeScratchBuffer(scratch, encoded.length, maskBuf);
+  if (scratchBuf === null) return encoded;
+  const out = new Float32Array(scratchBuf, 0, encoded.length);
   out.set(encoded);
   return out;
 }
@@ -348,7 +385,7 @@ export class FinishEngine {
     const enc = d.createCommandEncoder();
     masks.forEach((mask, r) => {
       const encoded = encodeDeliveryMask(mask, this.#maskScratch);
-      if (!this.#maskScratch || this.#maskScratch.buffer.detached || encoded.length > this.#maskScratch.length) this.#maskScratch = encoded;
+      if (!this.#maskScratch || abDetached(taBuffer(this.#maskScratch)) || encoded.length > taLength(this.#maskScratch)) this.#maskScratch = encoded;
       const B = d.createBuffer({ size: Math.ceil(encoded.length / 4) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(B, 0, encoded);
       const ub = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(ub, 0, Uint32Array.of(w, h, n, SC, C, before ? 1 : 0, pw, 0));
       owned.push(B, ub);

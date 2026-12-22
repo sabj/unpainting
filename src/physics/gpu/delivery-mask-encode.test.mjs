@@ -139,7 +139,52 @@ test('encodeDeliveryMask preserves JS truthiness and f32 bit patterns for non-by
       return Reflect.get(target, prop, receiver);
     },
   });
-  assertBitwiseMatch(encodeDeliveryMask(proxied), refEncode(proxied), 'Proxy Uint8Array');
+  let refProxyErr, gotProxyErr;
+  assert.throws(() => refEncode(proxied), err => {
+    assert.ok(err instanceof TypeError);
+    refProxyErr = err;
+    return true;
+  });
+  const proxyScratch = new Float32Array(8).fill(7);
+  assert.throws(() => encodeDeliveryMask(proxied, proxyScratch), err => {
+    assert.ok(err instanceof TypeError);
+    gotProxyErr = err;
+    return true;
+  });
+  assert.equal(gotProxyErr.constructor, refProxyErr.constructor);
+  assert.equal(gotProxyErr.message, refProxyErr.message);
+  assert.ok(proxyScratch.every(v => v === 7), 'failed Proxy leaves scratch unmodified');
+  assert.throws(() => encodeDeliveryMask(proxied), { name: refProxyErr.name, message: refProxyErr.message });
+
+  const traps = [];
+  const iterableProxy = new Proxy(new Uint8Array([0, 0, 2]), {
+    get(target, prop, receiver) {
+      traps.push(['get', prop]);
+      if (prop === '1') return -5;
+      if (prop === Symbol.iterator) {
+        return function* () {
+          for (let i = 0; i < target.length; i++) yield receiver[String(i)];
+          yield -0;
+          yield NaN;
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+    getPrototypeOf(target) { traps.push(['getPrototypeOf']); return Reflect.getPrototypeOf(target); },
+    getOwnPropertyDescriptor(target, prop) { traps.push(['getOwnPropertyDescriptor', prop]); return Reflect.getOwnPropertyDescriptor(target, prop); },
+    has(target, prop) { traps.push(['has', prop]); return Reflect.has(target, prop); },
+    ownKeys(target) { traps.push(['ownKeys']); return Reflect.ownKeys(target); },
+  });
+  const refIterableProxy = refEncode(iterableProxy);
+  const refTraps = traps.splice(0);
+  const gotIterableProxy = encodeDeliveryMask(iterableProxy);
+  const gotTraps = traps.splice(0);
+  assertBitwiseMatch(gotIterableProxy, refIterableProxy, 'custom iterable Proxy');
+  assert.deepEqual(wordsOf(gotIterableProxy), Uint32Array.of(0, 0x3f800000, 0x3f800000, 0, 0));
+  assert.deepEqual(gotTraps, refTraps, 'custom iterable Proxy invokes no extra traps');
+  const gotIterableProxyScratch = encodeDeliveryMask(iterableProxy, proxyScratch);
+  assert.equal(gotIterableProxyScratch.buffer, proxyScratch.buffer);
+  assertBitwiseMatch(gotIterableProxyScratch, refIterableProxy, 'custom iterable Proxy with scratch');
 });
 
 test('encodeDeliveryMask and FinishEngine protect scratch lifecycle, aliasing, offsets, and stale tails', async () => {
@@ -278,10 +323,270 @@ test('encodeDeliveryMask and FinishEngine protect scratch lifecycle, aliasing, o
     maskUploads.length = 0;
     await engine.deliveries(fakeSheet, { now: device.createBuffer({ size: 16, usage: 128 }), masks: [makePattern(17)], SC: 1, w: 16, C: 3 });
     assert.notEqual(maskUploads[0].buffer, lastScratchBuffer, 'destroy releases scratch reference');
+
+    const detachedEngineBuf = maskUploads[0].buffer;
+    detachedEngineBuf.transfer();
+    Object.defineProperty(detachedEngineBuf, 'detached', { value: false });
+    maskUploads.length = 0;
+    await engine.deliveries(fakeSheet, { now: device.createBuffer({ size: 16, usage: 128 }), masks: [makePattern(8), makePattern(4)], SC: 1, w: 16, C: 3 });
+    assert.notEqual(maskUploads[0].buffer, detachedEngineBuf, 'engine replaces disguised detached scratch');
+    assert.equal(maskUploads[1].buffer, maskUploads[0].buffer, 'engine reuses replacement scratch');
   } finally {
     for (const [k, v] of Object.entries(savedGlobals)) {
       if (v === undefined) delete globalThis[k];
       else globalThis[k] = v;
     }
+  }
+});
+
+test('encodeDeliveryMask resists shadowed metadata, side-effecting getters, shrunk RABs, and disguised aliasing', () => {
+  for (const View of [Uint8Array, Uint8ClampedArray]) {
+    const shrunkLen = Object.defineProperty(View.of(1, 2), 'length', { value: 1 });
+    assertBitwiseMatch(encodeDeliveryMask(shrunkLen), refEncode(shrunkLen), `${View.name} shadowed length=1`);
+    assert.deepEqual(wordsOf(encodeDeliveryMask(shrunkLen)), Uint32Array.of(0x3f800000, 0x3f800000));
+
+    const inflatedLen = Object.defineProperty(View.of(0, 3), 'length', { value: 99 });
+    assertBitwiseMatch(encodeDeliveryMask(inflatedLen), refEncode(inflatedLen), `${View.name} shadowed length=99`);
+
+    const nullBuf = Object.defineProperty(View.of(1, 0, 2), 'buffer', { value: null });
+    assertBitwiseMatch(encodeDeliveryMask(nullBuf), refEncode(nullBuf), `${View.name} shadowed buffer=null`);
+
+    const decoyBuf = Object.defineProperty(View.of(0, 4, 0), 'buffer', { value: new ArrayBuffer(32) });
+    assertBitwiseMatch(encodeDeliveryMask(decoyBuf), refEncode(decoyBuf), `${View.name} shadowed decoy buffer`);
+
+    const raw = new ArrayBuffer(16);
+    new Uint8Array(raw).fill(0xff);
+    const sub = new View(raw, 5, 4);
+    sub.set([0, 9, 0, 2]);
+    Object.defineProperty(sub, 'byteOffset', { value: 0 });
+    Object.defineProperty(sub, 'byteLength', { value: 1 });
+    Object.defineProperty(sub, Symbol.toStringTag, { value: 'Float64Array' });
+    assertBitwiseMatch(encodeDeliveryMask(sub), refEncode(sub), `${View.name} shadowed byteOffset/byteLength/toStringTag`);
+  }
+
+  const taBuf = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'buffer').get);
+  let getterHits = 0;
+  const poison = name => ({
+    configurable: true,
+    get() {
+      getterHits++;
+      throw new Error(`unexpected getter ${name}`);
+    },
+  });
+  for (const [viewLabel, view] of [
+    ['Uint8Array', Uint8Array.of(0, 5, 0, 1)],
+    ['Uint8ClampedArray', Uint8ClampedArray.of(2, 0, 0, 9)],
+    ['Int8Array', Int8Array.of(0, -1, 2)],
+    ['Float32Array', Float32Array.of(0, -0, NaN, 0.25)],
+  ]) {
+    const viewAb = taBuf(view);
+    Object.defineProperties(view, {
+      length: poison('length'),
+      buffer: poison('buffer'),
+      byteOffset: poison('byteOffset'),
+      byteLength: poison('byteLength'),
+      BYTES_PER_ELEMENT: poison('BYTES_PER_ELEMENT'),
+      constructor: poison('constructor'),
+      [Symbol.toStringTag]: poison('toStringTag'),
+    });
+    Object.defineProperties(viewAb, {
+      detached: poison('ab.detached'),
+      resizable: poison('ab.resizable'),
+      byteLength: poison('ab.byteLength'),
+    });
+    const scratch = new Float32Array(8).fill(3);
+    const scratchAb = taBuf(scratch);
+    Object.defineProperties(scratch, {
+      length: poison('scratch.length'),
+      buffer: poison('scratch.buffer'),
+      byteOffset: poison('scratch.byteOffset'),
+      byteLength: poison('scratch.byteLength'),
+      [Symbol.toStringTag]: poison('scratch.toStringTag'),
+    });
+    Object.defineProperties(scratchAb, {
+      detached: poison('scratchAb.detached'),
+      resizable: poison('scratchAb.resizable'),
+      byteLength: poison('scratchAb.byteLength'),
+    });
+    const ref = refEncode(view);
+    const got = encodeDeliveryMask(view, scratch);
+    for (const prop of ['detached', 'resizable', 'byteLength']) {
+      delete viewAb[prop];
+      delete scratchAb[prop];
+    }
+    assert.equal(got.buffer, scratchAb);
+    assertBitwiseMatch(got, ref, `${viewLabel} poisoned metadata`);
+  }
+  const poisonedDv = new DataView(new ArrayBuffer(8), 2, 4);
+  Object.defineProperties(poisonedDv, {
+    buffer: poison('dv.buffer'),
+    byteOffset: poison('dv.byteOffset'),
+    byteLength: poison('dv.byteLength'),
+    [Symbol.toStringTag]: poison('dv.toStringTag'),
+  });
+  const dvScratch = new Float32Array(4);
+  const gotPoisonedDv = encodeDeliveryMask(poisonedDv, dvScratch);
+  assert.equal(gotPoisonedDv.buffer, dvScratch.buffer);
+  assertBitwiseMatch(gotPoisonedDv, refEncode(poisonedDv), 'DataView poisoned metadata');
+  assert.equal(getterHits, 0, 'no metadata getters invoked');
+
+  let iterGetterCalls = 0;
+  const iterGetterMask = Uint8Array.of(1, 0, 2);
+  Object.defineProperty(iterGetterMask, Symbol.iterator, {
+    get() {
+      iterGetterCalls++;
+      return function* () { yield 0; yield -3; };
+    },
+  });
+  const refIterGetter = refEncode(iterGetterMask);
+  assert.equal(iterGetterCalls, 1);
+  const gotIterGetter = encodeDeliveryMask(iterGetterMask);
+  assert.equal(iterGetterCalls, 2, 'own Symbol.iterator getter runs once');
+  assertBitwiseMatch(gotIterGetter, refIterGetter, 'own Symbol.iterator getter');
+
+  const arrayLikeFallback = Uint8Array.of(1, 2);
+  arrayLikeFallback[Symbol.iterator] = undefined;
+  Object.defineProperty(arrayLikeFallback, 'length', { value: 1 });
+  assertBitwiseMatch(encodeDeliveryMask(arrayLikeFallback), refEncode(arrayLikeFallback), 'Symbol.iterator=undefined respects shadowed length');
+  assert.deepEqual(wordsOf(encodeDeliveryMask(arrayLikeFallback)), Uint32Array.of(0x3f800000));
+
+  const badIter = Uint8Array.of(1, 2);
+  badIter[Symbol.iterator] = 42;
+  assert.throws(() => refEncode(badIter), TypeError);
+  assert.throws(() => encodeDeliveryMask(badIter), TypeError);
+
+  for (const makeAliased of [
+    ab => new Uint8Array(ab, 0, 7),
+    ab => new Uint8ClampedArray(ab, 1, 7),
+    ab => new Int8Array(ab, 0, 7),
+    ab => new Float32Array(ab, 4, 5),
+    ab => Object.assign(new DataView(ab, 0, 8), { length: 3, 0: 1, 1: 0, 2: 5 }),
+  ]) {
+    const shared = new ArrayBuffer(64);
+    new Uint8Array(shared).fill(0xaa);
+    const scratch = new Float32Array(shared);
+    const mask = makeAliased(shared);
+    if (ArrayBuffer.isView(mask) && !(mask instanceof DataView)) {
+      for (let i = 0; i < mask.length; i++) mask[i] = i % 2 === 0 ? 1 : 0;
+    }
+    const expectedInput = Buffer.from(shared.slice(0));
+    const expectedOut = refEncode(mask);
+    Object.defineProperty(mask, 'buffer', { value: null });
+    Object.defineProperty(scratch, 'buffer', { value: new ArrayBuffer(64) });
+    const got = encodeDeliveryMask(mask, scratch);
+    assert.notEqual(taBuf(got), shared, 'disguised alias allocates separate buffer');
+    assertBitwiseMatch(got, expectedOut, 'disguised alias output');
+    assert.equal(Buffer.compare(Buffer.from(shared), expectedInput), 0, 'disguised alias input untouched');
+  }
+
+  const backing = new Float32Array(16).fill(77);
+  const disguisedOffsetScratch = backing.subarray(2);
+  Object.defineProperty(disguisedOffsetScratch, 'byteOffset', { value: 0 });
+  const gotDisguisedOffset = encodeDeliveryMask(Uint8Array.of(1, 0, 1), disguisedOffsetScratch);
+  assert.notEqual(gotDisguisedOffset.buffer, backing.buffer);
+  assertBitwiseMatch(gotDisguisedOffset, Float32Array.of(1, 0, 1), 'disguised scratch byteOffset rejected');
+  assert.ok(backing.every(v => v === 77));
+
+  const prefixScratch = backing.subarray(0, 3);
+  const gotOverCap = encodeDeliveryMask(Uint8Array.of(1, 0, 1, 1, 0), prefixScratch);
+  assert.notEqual(gotOverCap.buffer, backing.buffer);
+  assertBitwiseMatch(gotOverCap, Float32Array.of(1, 0, 1, 1, 0), 'subarray scratch at offset 0 over capacity');
+  assert.ok(backing.every(v => v === 77), 'subarray scratch at offset 0 is not overrun past its length');
+
+  const tinyScratch = new Float32Array(2).fill(55);
+  Object.defineProperty(tinyScratch, 'length', { value: 64 });
+  Object.defineProperty(tinyScratch, 'byteLength', { value: 256 });
+  const gotTiny = encodeDeliveryMask(Uint8Array.of(1, 0, 2, 3), tinyScratch);
+  assert.notEqual(taBuf(gotTiny), taBuf(tinyScratch));
+  assertBitwiseMatch(gotTiny, Float32Array.of(1, 0, 1, 1), 'inflated scratch length rejected');
+  assert.equal(tinyScratch[0], 55);
+  assert.equal(tinyScratch[1], 55);
+
+  const detScratchAb = new ArrayBuffer(32);
+  const disguisedDetScratch = new Float32Array(detScratchAb);
+  detScratchAb.transfer();
+  Object.defineProperty(detScratchAb, 'detached', { value: false });
+  assertBitwiseMatch(encodeDeliveryMask(Uint8Array.of(1, 0), disguisedDetScratch), Float32Array.of(1, 0), 'disguised detached scratch n=2');
+  assertBitwiseMatch(encodeDeliveryMask(new Uint8Array(0), disguisedDetScratch), new Float32Array(0), 'disguised detached scratch n=0');
+
+  const detMaskAb = new ArrayBuffer(8);
+  const disguisedDetMask = new Uint8Array(detMaskAb);
+  detMaskAb.transfer();
+  Object.defineProperty(detMaskAb, 'detached', { value: false });
+  assert.throws(() => refEncode(disguisedDetMask), TypeError);
+  assert.throws(() => encodeDeliveryMask(disguisedDetMask), TypeError);
+
+  let scratchProxyTraps = 0;
+  const proxiedScratch = new Proxy(new Float32Array(16), new Proxy({}, {
+    get(_, trap) {
+      return () => { scratchProxyTraps++; throw new Error(`unexpected scratch trap ${trap}`); };
+    },
+  }));
+  class SubFloat32 extends Float32Array {}
+  const fakeProtoScratch = Object.create(Float32Array.prototype, {
+    buffer: poison('fake.buffer'),
+    byteOffset: poison('fake.byteOffset'),
+    length: poison('fake.length'),
+  });
+  for (const bogusScratch of [proxiedScratch, fakeProtoScratch, new SubFloat32(16), new Float32Array(new SharedArrayBuffer(64))]) {
+    const gotBogus = encodeDeliveryMask(Uint8Array.of(0, 2, 0, 1), bogusScratch);
+    assertBitwiseMatch(gotBogus, Float32Array.of(0, 1, 0, 1), 'bogus scratch rejected');
+  }
+  assert.equal(scratchProxyTraps, 0);
+  assert.equal(getterHits, 0);
+
+  const sab = new SharedArrayBuffer(32);
+  const sabMask = new Uint8Array(sab, 0, 5);
+  sabMask.set([0, 3, 0, 255, 1]);
+  const sabSnap = Uint8Array.from(sabMask);
+  const gotSab = encodeDeliveryMask(sabMask, new Float32Array(sab));
+  assert.notEqual(gotSab.buffer, sab);
+  assertBitwiseMatch(gotSab, refEncode(sabMask), 'SharedArrayBuffer mask');
+  assert.deepEqual(Uint8Array.from(sabMask), sabSnap);
+  const normalScratchForSab = new Float32Array(8);
+  const gotSabReused = encodeDeliveryMask(sabMask, normalScratchForSab);
+  assert.equal(gotSabReused.buffer, normalScratchForSab.buffer);
+  assertBitwiseMatch(gotSabReused, refEncode(sabMask), 'SharedArrayBuffer mask with ArrayBuffer scratch');
+
+  const rab = new ArrayBuffer(16, { maxByteLength: 32 });
+  const rabFixed = new Uint8Array(rab, 4, 6);
+  rabFixed.set([1, 0, 2, 0, 3, 0]);
+  const rabTracking = new Uint8Array(rab, 4);
+  assertBitwiseMatch(encodeDeliveryMask(rabFixed), refEncode(rabFixed), 'in-bounds fixed RAB view');
+  assertBitwiseMatch(encodeDeliveryMask(rabTracking), refEncode(rabTracking), 'in-bounds tracking RAB view');
+  assertBitwiseMatch(encodeDeliveryMask(new Uint8Array(rab, 16, 0)), new Float32Array(0), 'in-bounds empty RAB view');
+  rab.resize(6);
+  assert.throws(() => refEncode(rabFixed), TypeError);
+  assert.throws(() => encodeDeliveryMask(rabFixed), TypeError);
+  assertBitwiseMatch(encodeDeliveryMask(rabTracking), refEncode(rabTracking), 'shrunk tracking RAB view');
+  rab.resize(2);
+  assert.throws(() => refEncode(rabTracking), TypeError);
+  assert.throws(() => encodeDeliveryMask(rabTracking), TypeError);
+
+  const rabScratchBuf = new ArrayBuffer(32, { maxByteLength: 64 });
+  const rabScratch0 = new Float32Array(rabScratchBuf, 0, 4);
+  const rabScratchOff = new Float32Array(rabScratchBuf, 8, 2);
+  rabScratchBuf.resize(4);
+  assertBitwiseMatch(encodeDeliveryMask(Uint8Array.of(1, 0), rabScratch0), Float32Array.of(1, 0), 'out-of-bounds RAB scratch n=2');
+  assertBitwiseMatch(encodeDeliveryMask(new Uint8Array(0), rabScratch0), new Float32Array(0), 'out-of-bounds RAB scratch n=0');
+  assertBitwiseMatch(encodeDeliveryMask(new Uint8Array(0), rabScratchOff), new Float32Array(0), 'out-of-bounds offset RAB scratch n=0');
+
+  const midDetachAb = new ArrayBuffer(32);
+  const midDetachScratch = new Float32Array(midDetachAb);
+  const detachingGen = {
+    *[Symbol.iterator]() {
+      yield 1;
+      midDetachAb.transfer();
+      yield 0;
+      yield 5;
+    },
+  };
+  assertBitwiseMatch(encodeDeliveryMask(detachingGen, midDetachScratch), Float32Array.of(1, 0, 1), 'mid-iteration scratch detach');
+
+  const genericScratch = new Float32Array(12).fill(NaN);
+  for (const genericInput of [[1, 0, -0, NaN, 'x'], Int16Array.of(0, -4), []]) {
+    const gotGeneric = encodeDeliveryMask(genericInput, genericScratch);
+    assert.equal(gotGeneric.buffer, genericScratch.buffer);
+    assertBitwiseMatch(gotGeneric, refEncode(genericInput), 'generic scratch shrinking tail safety');
   }
 });
