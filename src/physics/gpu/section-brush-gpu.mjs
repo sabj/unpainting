@@ -3,6 +3,7 @@
 import { WGSL, SMALL_CELLS, SMALL_LANES } from './section-brush-wgsl.mjs';
 import { strokePlanShader } from './stroke-plan-budget.mjs';
 import { RECEIPT_WGSL, receiptStride, SH_RECEIPT_IDX } from './brush-receipts.mjs';
+import { invalidateDryState } from './dry-state.mjs';
 
 const FLOW_WORD = 27; // step record word offset for flow count (matches section-brush-wgsl.mjs)
 const X0_WORD = 28;
@@ -523,7 +524,7 @@ export class SectionBrushGpu {
     enc.copyBufferToBuffer(sh.b.BSTR, 0, saved.buffer, 0, planFloats * 4);
     Object.assign(saved, { seq, bytes: planFloats * 4 });
     sh.batchCount = (sh.batchCount ?? 0) + 1; sh.batchBytes = (sh.batchBytes ?? 0) + align;
-    sh.epoch++; sh.knownDry = false; sh.gpuAhead = true;
+    sh.epoch++; invalidateDryState(sh); sh.gpuAhead = true;
     if (sh.batchCount >= 32 || sh.batchBytes >= 8 * 1024 * 1024) sh.flushStrokes();
     return null;
   }
