@@ -4,7 +4,7 @@ import {scriptBrushOptions, scriptWaterLoad} from '../planner/script/script-brus
 import {strokeLoadCellsFor} from '../planner/config/brushes.mjs';
 import {measurePaper as rawMeasurePaper} from '../planner/washes/wetdry.mjs';
 import {calibrateDryMark, SWATCH, swatchMask, swatchLanes, scrapDelivery} from '../planner/config/scrap-swatch.mjs';
-import {markLayout, markDelivery, markRadiusGroup, pressedRadius, isMarkPassage, representativeMarksByGroup, swatchDepth, markKey, representativeMarks} from '../planner/washes/mark-swatch.mjs';
+import {markLayout, markDelivery, markRadiusGroup, pressedRadius, isMarkPassage, representativeMarksByGroup, swatchDepth, markKey, representativeMarks, washPatch, patchDepth} from '../planner/washes/mark-swatch.mjs';
 import {dampScrap, liftShare, DAMP_CHANNEL, isDampPassage} from '../planner/config/damp-swatch.mjs';
 import {createBrush as rawBrush, dip as rawDip, stroke as rawStroke, candidateContact as rawContact, thirsty, setWashSplat} from '../physics/brush.mjs';
 import {washPaths, brushedWashPaths, sweepCover, footprintSpread, containPaths, setSweepIntervals} from '../physics/wash.mjs';
@@ -104,7 +104,10 @@ const scrapSwatches = (techniques, drySwatch = (scrap,max,o,options)=>physicalDr
       // changes, turns and finite reloads. Sum conserved pigment mass; a dry
       // cannot change that sum, so there is no need to dry this scrap merely
       // to measure how much the instrument released.
-      const r=scrapMark(T,{...T.sample,damp}),plain={delivered:r.mass,all:r.mass,escape:1-r.whole/r.mass,edge:null,lift:r.lift??0,...(r.nativeFootprintCells?{nativeFootprintCells:r.nativeFootprintCells}: {})};
+      const r=scrapMark(T,{...T.sample,damp});
+      // a patch is read for the film its overlapping lanes leave where they reach (mark-swatch.mjs washPatch)
+      if(T.sample.patch)return {technique:T,plain:{delivered:r.covered,all:r.covered,escape:0,edge:null,lift:0},graded:null};
+      const plain={delivered:r.mass,all:r.mass,escape:1-r.whole/r.mass,edge:null,lift:r.lift??0,...(r.nativeFootprintCells?{nativeFootprintCells:r.nativeFootprintCells}: {})};
       return {technique:T,plain,graded:null};
     }
     const env = envOf(squareOf(T));
@@ -195,12 +198,19 @@ export function createCalibrationPool(config, cache, size = Math.max(1, Math.min
 
 export const swatchJob=job=>({...job,T:swatchTechnique(job.T),...(job.mark?{mark:{...job.mark,depth:swatchDepth(job.mark.depth)}}:{})});
 export const swatchJobKey=job=>{job=swatchJob(job);return job.kind==='mark'?`mark|${instrumentKey(job.T)}|${markKey(job.mark)}`:inputHash(job);};
+/** How many of a script wash's lanes lie over each cell of it, counted as the painter counts the overlap it divides the charge by. */
+function washDepth(sh,{SC,W2,H2,w,sheetMm,splay}) {
+  const paths=scriptStrokePaths(sh._valuePlan.strokes,{scale:SC,cellsPerMm:W2/sheetMm,splay});
+  return sweepCover(paths.flatMap(path=>contactSweeps(path,{pressed:false,separate:false})),sheetMask(sh.mask,{SC,W2,H2,w}),W2,H2);
+}
+const sheetMask=(coarse,{SC,W2,H2,w})=>{if(SC===1)return coarse;const mask=new Uint8Array(W2*H2);for(let y=0;y<H2;y++)for(let x=0;x<W2;x++)mask[y*W2+x]=coarse[((y/SC)|0)*w+((x/SC)|0)];return mask;};
 export function planSwatchJobs(layers,{SC,W2,H2,w,sheetMm,cover=true,coverPower=1,markCount=3,dampShare=.5,splay=.03}) {
- const N2=W2*H2;
  const jobs=new Map(),planned=new Map(),add=job=>{job=swatchJob(job);const key=swatchJobKey(job);if(!jobs.has(key))jobs.set(key,job);};
  for(const layer of layers)for(const sh of layer.shapes??[]){
   if(!sh._valuePlan)continue;
-  const baseT=valueTechnique(sh._valuePlan),T=washInstrument(baseT,sh);if(!chargedFromOwnSwatch(T,{instrumentOn:true,authored:false}))continue;
+  const baseT=valueTechnique(sh._valuePlan);
+  if(sh._valuePlan.script&&!isMarkPassage(sh)&&Array.isArray(sh._valuePlan.strokes)&&!isDampPassage(sh,dampShare))sh._washDepth=patchDepth(washDepth(sh,{SC,W2,H2,w,sheetMm,splay}));
+  const T=washInstrument(baseT,sh);if(!chargedFromOwnSwatch(T,{instrumentOn:true,authored:false}))continue;
   planned.set(instrumentKey(T),T);add({kind:'wash',T});
   const damp=isDampPassage(sh,dampShare);
   if(damp)add({kind:'damp',T});
@@ -210,8 +220,7 @@ export function planSwatchJobs(layers,{SC,W2,H2,w,sheetMm,cover=true,coverPower=
    continue;
   }
   const paths=scriptStrokePaths(sh._valuePlan.strokes,{scale:SC,cellsPerMm:W2/sheetMm,splay});
-  let mask=sh.mask;
-  if(SC!==1){const coarse=mask;mask=new Uint8Array(N2);for(let y=0;y<H2;y++)for(let x=0;x<W2;x++)mask[y*W2+x]=coarse[((y/SC)|0)*w+((x/SC)|0)];}
+  const mask=sheetMask(sh.mask,{SC,W2,H2,w});
   const coverPaths=paths.flatMap(pts=>contactSweeps(pts,{separate:true}));
   const depth=sh._cover??(!cover?1:Math.pow(Math.max(1,sweepCover(coverPaths,mask,W2,H2)),coverPower));
   if(layer._sitting)sh._cover=depth;
@@ -249,7 +258,16 @@ export function washCalibration(reading, st) {
   return reading.cal;
 }
 
+/** A script's dry wash is tried as a patch of itself (mark-swatch.mjs washPatch): the depth its lanes overlap to is
+ *  counted when the swatches are planned. A wash laid into wet or damp paint keeps the lane swatch of its technique. */
+const patchOf = (T, sh, mark) => (sh?._washDepth > 0 && !T.intoWet && !sh._valuePlan.dampParent && mark && !mark.flat ? washPatch(mark, sh._washDepth) : null);
+const patched = (T, sample) => ({ ...T, sample, sampleKey: inputHash(sample) });
+
 export function washInstrument(T, sh) {
+  if(!isMarkPassage(sh)&&sh?._valuePlan?.script&&Array.isArray(sh._valuePlan.strokes)){
+    const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1),sample=patchOf(T,sh,mark);
+    return sample?patched(T,sample):T;
+  }
   if(isMarkPassage(sh)||sh?._valuePlan?.script||!Array.isArray(sh?._valuePlan?.strokes))return T;
   const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1);
   return techniqueForMark(T,mark)??T;
@@ -258,7 +276,8 @@ export function washInstrument(T, sh) {
 /** A mixed-size wash passage (e.g. 13 mm belly + 7 mm + 3 mm edge refinement)
  * needs each distinct brush shape/size calibrated with its own physical swatch. */
 export function washInstrumentsByGroup(T, sh) {
-  if(isMarkPassage(sh)||sh?._valuePlan?.script||!Array.isArray(sh?._valuePlan?.strokes))return [];
+  const script=Boolean(sh?._valuePlan?.script);
+  if(isMarkPassage(sh)||(script&&!(sh._washDepth>0&&!T.intoWet&&!sh._valuePlan.dampParent))||!Array.isArray(sh?._valuePlan?.strokes))return [];
   const buckets = new Map();
   for (const s of sh._valuePlan.strokes) {
     const normalized = { ...s, flat: s.kind === 'lane' || Boolean(s.flat) };
@@ -272,7 +291,7 @@ export function washInstrumentsByGroup(T, sh) {
       out.push({ group, technique: T });
     } else {
       const [mark] = representativeMarks(list, 1);
-      const tech = techniqueForMark(T, mark);
+      const tech = script ? (mark && patchOf(T, sh, mark) ? patched(T, patchOf(T, sh, mark)) : null) : techniqueForMark(T, mark);
       if (tech) out.push({ group, technique: tech });
     }
   }

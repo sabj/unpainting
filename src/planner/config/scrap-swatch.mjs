@@ -120,11 +120,12 @@ function laneCells(pts, r, w, h) {
 /** The cells of a lane the water brush actually wetted: those whose standing water rose under its stroke. */
 const wettedCells = (scrap, before, cells) => cells.filter(i => scrap.W[i] > before[i]);
 
-/** Maximum planned film multiple allowed in a dry separate mark's covered core.
- * Charging solely by total planned mass (1 / mass) drives a mark that covers less than its planned footprint to
- * 1 / coverage times planned pigment inside the painted stroke; capping the covered core to 0.8x planned film keeps
- * the core near plan over dried under-washes while still allowing up to 48x on truly lean fine or dry-brush hairlines. */
-const DRY_MARK_CORE_LIMIT = 0.8;
+/** The planned film a dry separate mark's covered core is charged to: the mix's own. Charging by total planned mass
+ * alone (1 / mass) drives a mark that covers less than its planned footprint to 1 / coverage times the planned pigment
+ * inside the painted stroke, so the core is held to the plan, while a lean fine or dry-brush hairline may still be
+ * charged up to 48x. It was held to 0.8 of the plan, and every stroke dried pale: a 3 mm stroke mixed for L* 20 dried
+ * at 30, a 5 mm one at 23. */
+const DRY_MARK_CORE_LIMIT = 1;
 
 /** A positive swatch reading charges to its own ceiling. Failed delivery cannot calibrate a brush.
  * Washes and damp marks stop at 16x; a dry separate mark may reach 48x (near tube strength), capped by its covered-core

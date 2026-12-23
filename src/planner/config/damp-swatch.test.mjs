@@ -94,9 +94,10 @@ test('the wash goes down first in its own channel and is waited on; the passage 
 test('a mark is tried over the damp wash the same way', () => {
   const { calls, env } = instruments();
   const L = markLayout(representativeMark([{ radiusMm: 2, points: [[0, 0, 1], [8, 0, 1]] }]), 0.26);
-  const scrap = dampScrap({ pigment: env.pigment, paperOptions: env.paperOptions, lay: s => scrapDelivery({ name: 'wet on wet', water: 0.88, passes: 1 }, { ...env, mask: swatchMask(), paths: swatchLanes(6), charge: 3, scrap: s, channel: DAMP_CHANNEL.under, finish: false }), wait: () => {} });
+  const at = { width: L.width, height: L.height, mask: L.mask };
+  const scrap = dampScrap({ ...at, pigment: env.pigment, paperOptions: env.paperOptions, lay: s => scrapDelivery({ name: 'wet on wet', water: 0.88, passes: 1 }, { ...env, ...at, paths: L.paths, charge: 3, scrap: s, channel: DAMP_CHANNEL.under, finish: false }), wait: () => {} });
   const before = calls.length;
-  const r = markDelivery({ name: 'wet on dry', water: 0.62, passes: 1 }, { ...env, mask: L.mask, paths: L.paths, charge: SWATCH.want * 10, scrap, channel: DAMP_CHANNEL.own });
+  const r = markDelivery({ name: 'wet on dry', water: 0.62, passes: 1 }, { ...env, ...at, paths: L.paths, charge: SWATCH.want * 10, scrap, channel: DAMP_CHANNEL.own });
   assert.equal(calls.length - before, L.copies);
   assert.ok(calls.slice(before).every(c => c.conc[0] === 0 && c.conc[1] > 0));
   assert.ok(Math.abs(r.covered - 1) < 1e-6 && r.coverage === 1, JSON.stringify(r));

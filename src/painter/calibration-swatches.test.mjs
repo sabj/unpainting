@@ -40,7 +40,7 @@ test('a short live landing followed by lifted travel releases measurable pigment
  assert.ok(reading.plain.delivered>0&&Number.isFinite(reading.plain.delivered));
 });
 
-test('the calibrated dry core is measured from deposited pigment and stays below 0.8 of planned film', t => {
+test('the calibrated dry core is measured from deposited pigment and does not pass the planned film', t => {
   const w = 80, h = 40, want = .3, pigment = { K: [.35, .49, .66], S: [.02, .02, .02], rho: .05, omega: 1.4, gamma: 0 };
   const lay = factor => {
     const sheet = createSheet(makePaper(w, h, { mmPerCell: .26, seed: 9 }), [pigment]);
@@ -62,5 +62,5 @@ test('the calibrated dry core is measured from deposited pigment and stays below
   const { cal: factor } = calibrateDryMark(lay, trial);
   const actual = lay(factor);
   t.diagnostic(JSON.stringify({ trial, factor, actual }));
-  assert.ok(actual.core > .5 && actual.core <= .8, `actual dry core ${actual.core} of the requested film`);
+  assert.ok(actual.core > .9 && actual.core <= 1, `actual dry core ${actual.core} of the requested film`);
 });

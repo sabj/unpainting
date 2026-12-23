@@ -22,8 +22,8 @@ test('dry-mark charge has a continuous positive law through 0.02, core-film cap 
     assert.equal(chargeFactor(delivered, { dryMark: true }), Math.min(48, 1 / delivered));
     assert.equal(chargeFactor(delivered), Math.min(16, 1 / delivered));
   }
-  assert.equal(chargeFactor(0.03, { dryMark: true, core: 0.068 }), Math.min(48, 1 / 0.03, .8 / 0.068));
-  assert.equal(chargeFactor(0.022, { dryMark: true, core: 0.033 }), Math.min(48, 1 / 0.022, .8 / 0.033));
+  assert.equal(chargeFactor(0.03, { dryMark: true, core: 0.068 }), Math.min(48, 1 / 0.03, 1 / 0.068));
+  assert.equal(chargeFactor(0.022, { dryMark: true, core: 0.033 }), Math.min(48, 1 / 0.022, 1 / 0.033));
   assert.equal(chargeFactor(0.004, { dryMark: true, core: 0.01 }), 48, 'very lean dry brush still reaches 48x when core is lean');
   assert.equal(chargeFactor(0.24, { dryMark: false, core: 0.35 }), Math.min(16, 1 / 0.24), 'damp marks and washes ignore dry-mark core cap');
   assert.throws(() => chargeFactor(0, { dryMark: true, core: 0.05 }), /zero pigment delivery/);

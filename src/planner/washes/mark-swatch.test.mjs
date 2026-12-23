@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { representativeMark, representativeMarks, markKey, markLayout, readMark } from './mark-swatch.mjs';
+import { representativeMark, representativeMarks, markKey, markLayout, readMark, washPatch } from './mark-swatch.mjs';
 import { SWATCH } from '../config/scrap-swatch.mjs';
 
 const touch = (x, y, len, r = 3) => ({ radiusMm: r, points: [[x, y, 0.2], [x + len / 2, y, 0.9], [x + len, y, 0.15]] });
@@ -49,14 +49,18 @@ test('diagonal native mark layouts align horizontally to avoid giant square scra
 });
 
 test('the swatch sets the mark out apart from its copies, inside the scrap, at the sheet\'s cell size when it fits', () => {
-  const L = markLayout(representativeMark([touch(0, 0, 8, 1.5)]), 0.23);
+  const L = markLayout(representativeMark([touch(0, 0, 8, 1.3)]), 0.23);
   assert.equal(L.mm, 0.23); assert.ok(L.copies >= 2 && L.copies <= 4);
   for (const p of L.paths.flat()) assert.ok(p.x > 0 && p.x < L.width && p.y > 0 && p.y < L.height);
-  assert.ok(Math.abs(L.paths[1][0].y - L.paths[0][0].y) >= 2 * 1.5 / 0.23, 'copies do not touch');
+  assert.ok(Math.abs(L.paths[1][0].y - L.paths[0][0].y) >= 2 * 1.3 / 0.23, 'copies do not touch');
   assert.ok(L.mask.reduce((a, v) => a + v, 0) > 50);
-  // a mark longer than the scrap: the scrap's cells grow to hold it
-  const big = markLayout(representativeMark([touch(0, 0, 60, 6)]), 0.23);
-  assert.ok(big.mm > 0.23); assert.ok(big.copies >= 1);
+  // a wide brush is tried on wider cells, never under six to its radius, however long the mark: tried at two to its
+  // radius a 5 mm round read a fifth less paint than it lays
+  for (const [long, r] of [[60, 6], [52, 2.5], [150, 4]]) {
+    const big = markLayout(representativeMark([touch(0, 0, long, r)]), 0.23);
+    assert.ok(r / big.mm >= 6 - 1e-9, `${r / big.mm} cells to a ${2 * r} mm round's radius`); assert.ok(big.copies >= 1);
+    for (const p of big.paths.flat()) assert.ok(p.x > 0 && p.x < big.width && p.y > 0 && p.y < big.height);
+  }
 });
 
 test('a swatch is read at its core: a narrow track at full film reads full, with its coverage beside it', () => {
@@ -87,4 +91,20 @@ test('a native point swatch preserves zero and very light contact rather than in
   const m = representativeMark([{ radiusMm: .6, points: [[4,4,.005],[6,4,0],[9,4,.03]] }]);
   assert.deepEqual(m.points.map(q => q[2]), [.005, 0, .03]);
   assert.equal(markLayout(m, .26).mm, .26);
+});
+
+test('a wash is tried as a patch of its own lanes, overlapping as deep, and read where every lane has its neighbours', () => {
+  const lane = { radiusMm: 5, kit: { shape: 'round', widthMm: 10 }, points: [[0, 0, 0.2], [10, 1, 0.8], [90, 2, 0.8], [100, 0, 0.1]] };
+  for (const depth of [1, 1.5, 2.5, 4]) {
+    const patch = washPatch({ ...representativeMark([lane]) }, depth), L = markLayout(patch, 0.26), r = patch.radiusMm / L.mm;
+    assert.equal(L.cover, depth); assert.equal(patch.pressure, 0.8);
+    const rows = new Set(); for (let i = 0; i < L.mask.length; i++) if (L.mask[i]) rows.add((i / L.width) | 0);
+    assert.ok(rows.size, 'there is a middle to read');
+    let sum = 0; for (const y of rows) for (const p of L.paths) if (Math.abs(p[0].y - y - 0.5) < r) sum++;
+    assert.ok(Math.abs(sum / rows.size - depth) < 0.35, `${sum / rows.size} lanes over a row of the middle, wanted ${depth}`);
+    for (const p of L.paths.flat()) assert.ok(p.x > 0 && p.x < L.width && p.y > 0 && p.y < L.height);
+  }
+  // like washes share a swatch; a lifted path has none
+  assert.deepEqual(washPatch(representativeMark([lane]), 2.4), washPatch(representativeMark([{ ...lane, points: lane.points.map(([x, y, p]) => [x * 1.02 + 3, y, p]) }]), 2.55));
+  assert.equal(washPatch(representativeMark([{ radiusMm: 5, points: [[0, 0, 0], [40, 0, 0]] }]), 2), null);
 });

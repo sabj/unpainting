@@ -157,38 +157,19 @@ function footprintCells(path, w, h) {
 }
 
 /**
- * The mark set out on the scrap, each copy with the mark's own points and pressures, on scrap cells `mm` millimetres
- * wide (the sheet's, or larger when the mark would not fit: the brush lays the same paint a millimetre at any cell
- * size). A passage whose marks lie apart (mark.depth about 1) is laid as copies apart, a brush's width of dry paper
- * between them, at most four. A passage whose marks overlap into a mass (depth above 1.25: that many marks deep over
- * its footprint) is laid as copies stepped across one another so they overlap as deep, each into the last while it is
- * wet, since paint laid into a wet mark does not add as dry layers do. Returns {paths, mask, mm, copies, cover}; paths
- * are in scrap cells; cover is the copies' own depth over their joint footprint (what the charge is divided by).
+ * The mark set out on the scrap, each copy with the mark's own points and pressures. A passage whose marks lie apart
+ * (mark.depth about 1) is laid as copies apart, dry paper between them. A passage whose marks overlap into a mass (depth
+ * above 1.25: that many marks deep over its footprint) is laid as copies stepped across one another so they overlap as
+ * deep, each into the last while it is wet, since paint laid into a wet mark does not add as dry layers do. The scrap's
+ * cells are the sheet's, or for a wider brush a sixth of its radius: a 5 mm round 52 mm long once tried on cells of
+ * 1.2 mm, two to its radius, read a fifth less paint than it lays, and its strokes were charged for the difference.
+ * Returns {paths, mask, width, height, mm, copies, cover}; paths are in scrap cells; cover is the copies' own depth over
+ * their joint footprint (what the charge is divided by).
  */
+const MARK_CELLS = 6;   // cells to a brush radius, at least, where the sheet has as many
 export function markLayout(mark, sheetMm, {scale=.5}={}) {
   if (!(sheetMm > 0)) throw new RangeError('mark swatch: the sheet has no millimetres a cell');
-  if (mark.native || mark.radiusMm <= 1.5) return nativeMarkLayout(mark, sheetMm,scale);
-  const { width: SW, height: SH, x0, y0, x1, y1 } = SWATCH, span = Math.min(x1 - x0, y1 - y0);
-  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-  for (const [x, y] of mark.points) { bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y); }
-  const r = mark.radiusMm, wMm = bx1 - bx0 + 2 * r, hMm = by1 - by0 + 2 * r;
-  if (!(sheetMm > 0)) throw new RangeError('mark swatch: the sheet has no millimetres a cell');
-  const depth = swatchDepth(mark.depth), mm = Math.max(sheetMm, Math.max(wMm, hMm) / span), wC = wMm / mm, hC = hMm / mm, tall = wC >= hC, narrow = tall ? hC : wC;
-  // the mark's own pressed width across its narrow way (its footprint is narrower than the brush where it is pressed lightly)
-  const pressed = 2 * pressedRadius(r, mark.pressure) / mm;
-  const pitch = depth > 1 ? Math.max(0.5, pressed / depth) : narrow + r / mm;
-  const copies = depth > 1 ? Math.max(2, Math.min(10, Math.floor((span - narrow) / pitch) + 1)) : Math.max(1, Math.min(4, Math.floor((span + r / mm) / pitch)));
-  const run = (copies - 1) * pitch + narrow, paths = [], mask = new Uint8Array(SW * SH);
-  let sum = 0;
-  for (let c = 0; c < copies; c++) {
-    const ox = x0 + (tall ? (span - wC) / 2 : (span - run) / 2 + c * pitch) + (r - bx0) / mm, oy = y0 + (tall ? (span - run) / 2 + c * pitch : (span - hC) / 2) + (r - by0) / mm;
-    const [raw] = scriptStrokePaths([{ ...mark, kind: 'sweep' }], { scale: 0.5, cellsPerMm: 1 / mm, splay: 0.03 });
-    const path = raw.map(p => ({ ...p, x: ox + p.x, y: oy + p.y }));
-    const m = footprintCells(path, SW, SH); for (let i = 0; i < m.length; i++) if (m[i]) { mask[i] = 1; sum++; }
-    paths.push(path);
-  }
-  const union = mask.reduce((a, v) => a + v, 0);
-  return { paths, mask, mm, copies, cover: union ? sum / union : 1 };
+  return mark.patch ? patchLayout(mark, sheetMm, scale) : nativeMarkLayout(mark, mark.native ? sheetMm : Math.max(sheetMm, mark.radiusMm / MARK_CELLS), scale);
 }
 
 /** Align a non-flat, non-fixed mark's chord (or principal axis) along +x so diagonal lines run on a narrow strip, not a square. */
@@ -210,6 +191,38 @@ function alignMarkHorizontal(mark) {
 
 /** Point-scale marks are never reduced. Their successive native segments share the brush, including
  * the landing/lead-in and the exact physical reload clock. A long line grows a strip of scrap, not its cells. */
+/** The depth a patch is laid at: to the nearest quarter, 1 to 5. */
+export const patchDepth = depth => Math.max(1, Math.min(5, Math.round((Number.isFinite(depth) ? depth : 1) * 4) / 4));
+const PATCH_CELLS = 10, PATCH_LONGEST = 24;   // brush radius in scrap cells at most; lanes at most this many radii long
+
+/**
+ * A wash's swatch: a few lanes of its own round, side by side and overlapping as deep as the wash's own (depth), as long as
+ * its middle stroke up to PATCH_LONGEST radii, at that stroke's pressure, load and speed. Read in the middle for the film
+ * left where the lanes reach. One lane alone lands on dry paper only, where a wash lands mostly on its own wet neighbour,
+ * and short lanes of a stand-in brush laid less than long ones do: charged from those, a 25 mm round's wash on dry paper
+ * dried 25 to 40% deeper than its mix. Lengths and pressures are rounded so like washes share a swatch.
+ */
+export function washPatch(mark, depth) {
+  const R = Math.round(mark.radiusMm * 10) / 10, ps = mark.points.map(q => q[2] ?? 1).filter(p => p >= TUFT.liftPressure).sort((a, b) => a - b);
+  if (!(R > 0) || !ps.length) return null;
+  const p = Math.max(0.1, Math.round(ps[ps.length >> 1] * 10) / 10), long = Math.min(PATCH_LONGEST * R, 1.33 ** Math.round(Math.log(Math.max(2 * R, mark.lengthMm)) / Math.log(1.33)));
+  const vs = mark.points.map(q => q[3]).filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b), v = vs.length ? [1.35 ** Math.round(Math.log(vs[vs.length >> 1]) / Math.log(1.35))] : [];
+  const land = Math.min(R, long / 4), points = [[0, 0, 0.3 * p, ...v], [land, 0, p, ...v], [long - land, 0, p, ...v], [long, 0, 0.3 * p, ...v]];
+  return { ...Object.fromEntries(['kit', 'held', 'waterLoad'].filter(k => mark[k] != null).map(k => [k, mark[k]])), flat: false, seed: 5, radiusMm: R, lengthMm: long, pressure: p, points, native: true, washSample: true, patch: patchDepth(depth) };
+}
+
+/** The patch set out on the scrap: enough lanes that the middle ones have all their neighbours; the mask is that middle. */
+function patchLayout(mark, sheetMm, scale) {
+  const mm = Math.max(sheetMm, mark.radiusMm / PATCH_CELLS), r = mark.radiusMm / mm, pitch = 2 * r / mark.patch, copies = Math.ceil(mark.patch) + 3, pad = Math.ceil(1.5 * r + 6);
+  const [raw] = scriptStrokePaths([{ ...mark, kind: 'sweep' }], { scale, cellsPerMm: 1 / mm, splay: 0.03 });
+  const x0 = Math.min(...raw.map(p => p.x)), y0 = raw[0].y, long = Math.max(...raw.map(p => p.x)) - x0;
+  const width = Math.ceil(long + 2 * pad), height = Math.ceil((copies - 1) * pitch + 2 * pad), mask = new Uint8Array(width * height);
+  const paths = Array.from({ length: copies }, (_, c) => raw.map(p => ({ ...p, x: p.x - x0 + pad, y: p.y - y0 + pad + c * pitch })));
+  const top = pad + r, bottom = Math.max(top + 1, pad + (copies - 1) * pitch - r);
+  for (let y = Math.floor(top); y < bottom; y++) for (let x = Math.floor(pad + 0.2 * long); x < pad + 0.8 * long; x++) mask[y * width + x] = 1;
+  return { paths, mask, width, height, mm, copies, cover: mark.patch, native: true };
+}
+
 function nativeMarkLayout(mark, mm,scale) {
   const aligned = mark.washSample ? mark : alignMarkHorizontal(mark);
   const r = aligned.radiusMm / mm, pad = Math.ceil(Math.max(10, 2 * r));
