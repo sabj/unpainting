@@ -157,6 +157,27 @@ function footprintCells(path, w, h) {
 }
 
 /**
+ * A long mark is tried on a stretch of itself: 120 mm or 40 brush radii, whichever is longer, past two loads of the
+ * brush, where its pressure is nearest the whole mark's. The brush is dipped afresh every load, so the rest repeats it.
+ * One scribbled 1.4 m stroke, tried whole, was three million scrap cells and two thirds of a painting's brush tests.
+ */
+function stretchOf(mark) {
+  const longest = Math.max(120, 40 * mark.radiusMm), P = mark.points;
+  if (!(mark.lengthMm > 1.25 * longest)) return mark;
+  const at = [0], press = [0];
+  for (let k = 1; k < P.length; k++) { const d = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); at.push(at[k - 1] + d); press.push(press[k - 1] + d * ((P[k][2] ?? 1) + (P[k - 1][2] ?? 1)) / 2); }
+  const mean = press.at(-1) / at.at(-1); let best = null;
+  for (let a = 0, b = 0; a < P.length; a++) {
+    while (b < P.length - 1 && at[b] - at[a] < longest) b++;
+    const long = at[b] - at[a]; if (long < 0.8 * longest) break;
+    const off = Math.abs((press[b] - press[a]) / long - mean); if (!best || off < best.off - 1e-9) best = { off, a, b, long };
+  }
+  // a few far points: the stretch between two of them would be the whole mark again
+  if (!best || best.long > 2 * longest) return mark;
+  return { ...mark, stretch: true, points: P.slice(best.a, best.b + 1), lengthMm: best.long, pressure: (press[best.b] - press[best.a]) / best.long };
+}
+
+/**
  * The mark set out on the scrap, each copy with the mark's own points and pressures. A passage whose marks lie apart
  * (mark.depth about 1) is laid as copies apart, dry paper between them. A passage whose marks overlap into a mass (depth
  * above 1.25: that many marks deep over its footprint) is laid as copies stepped across one another so they overlap as
@@ -169,7 +190,7 @@ function footprintCells(path, w, h) {
 const MARK_CELLS = 6;   // cells to a brush radius, at least, where the sheet has as many
 export function markLayout(mark, sheetMm, {scale=.5}={}) {
   if (!(sheetMm > 0)) throw new RangeError('mark swatch: the sheet has no millimetres a cell');
-  return mark.patch ? patchLayout(mark, sheetMm, scale) : nativeMarkLayout(mark, mark.native ? sheetMm : Math.max(sheetMm, mark.radiusMm / MARK_CELLS), scale);
+  return mark.patch ? patchLayout(mark, sheetMm, scale) : nativeMarkLayout(mark.washSample ? mark : stretchOf(mark), mark.native ? sheetMm : Math.max(sheetMm, mark.radiusMm / MARK_CELLS), scale);
 }
 
 /** Align a non-flat, non-fixed mark's chord (or principal axis) along +x so diagonal lines run on a narrow strip, not a square. */
@@ -231,7 +252,7 @@ function nativeMarkLayout(mark, mm,scale) {
   const horizontal = dx >= dy, depth = swatchDepth(aligned.depth);
   const pressed = 2 * pressedRadius(r, aligned.pressure);
   const pitch = depth > 1 ? Math.max(0.5, pressed / depth) : (horizontal ? dy : dx) + 3 * r;
-  const copies = mark.washSample ? 1 : depth > 1 ? Math.min(10, Math.ceil(depth * 2)) : 3;
+  const copies = mark.washSample || (mark.stretch && depth === 1) ? 1 : depth > 1 ? Math.min(10, Math.ceil(depth * 2)) : 3;
   const width = Math.ceil(dx + 2 * pad + (horizontal ? 0 : (copies - 1) * pitch));
   const height = Math.ceil(dy + 2 * pad + (horizontal ? (copies - 1) * pitch : 0));
   const paths = [], mask = new Uint8Array(width * height); let sum = 0;

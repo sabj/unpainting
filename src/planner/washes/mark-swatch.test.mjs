@@ -108,3 +108,12 @@ test('a wash is tried as a patch of its own lanes, overlapping as deep, and read
   assert.deepEqual(washPatch(representativeMark([lane]), 2.4), washPatch(representativeMark([{ ...lane, points: lane.points.map(([x, y, p]) => [x * 1.02 + 3, y, p]) }]), 2.55));
   assert.equal(washPatch(representativeMark([{ radiusMm: 5, points: [[0, 0, 0], [40, 0, 0]] }]), 2), null);
 });
+
+test('a long scribbled mark is tried on a stretch of itself at its usual pressure', () => {
+  const zig = Array.from({ length: 400 }, (_, i) => [10 * (i % 2) + 0.05 * i, i * 0.5, i < 40 ? 0.2 : 0.7]);
+  const whole = representativeMark([{ radiusMm: 1.5, points: zig }]), L = markLayout(whole, 0.26);
+  assert.ok(whole.lengthMm > 3000); assert.ok(L.width * L.height < 200_000, `${L.width}x${L.height}`);
+  const p = L.paths[0].map(q => q.p), mean = p.reduce((a, v) => a + v, 0) / p.length; assert.ok(Math.abs(mean - whole.pressure) < 0.08, `pressed ${mean}, the whole mark ${whole.pressure}`);
+  const short = representativeMark([{ radiusMm: 1.5, points: zig.slice(0, 12) }]); assert.ok(short.lengthMm < 130);
+  assert.ok(markLayout(short, 0.26).paths[0].length > 12, 'a shorter one is tried whole');
+});
