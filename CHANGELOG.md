@@ -20,8 +20,10 @@ L4B (experimental)
 - A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
 
 Harness
+- Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
 - A session whose own viewer cannot open its pictures is not started, painted or scored.
+- A disk that fills up counts as the machine's failure. It used to be scored as the artist's. A painting needs 10 GB free to start and 2 GB to go on; it used to stop at 10.
 - A plan prepared after the sync is sent to the render VM with its job.
 - `passage-delivery.jsonl`, which nothing reads, is written only with `UNPAINT_DELIVERY_LOGS=1`.
 - `bench/guard/command-humanity.mjs` reports how mechanical a painting's strokes are. It changes no score.
