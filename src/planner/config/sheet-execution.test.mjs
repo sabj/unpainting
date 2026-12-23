@@ -27,7 +27,7 @@ test('the sheet handoff records executed paths and measured wash delivery, honor
       '--segments','off','--thingmasks','none','--allowdirty','1','--video','0','--frames','1','--seed','12','--runcache','0',
       '--marks','0','--paints','ultramarine,umber,ochre','--palettewide','1','--paintsextend','0','--out',out];
     const result=await new Promise((resolve,reject)=>{
-      const proc=spawn(process.execPath,args,{cwd:root,env:{...process.env,KM_PARALLEL_CELLS:'0'}});let log='';
+      const proc=spawn(process.execPath,args,{cwd:root,env:{...process.env,KM_PARALLEL_CELLS:'0',UNPAINT_DELIVERY_LOGS:'1'}});let log='';
       proc.stdout.on('data',b=>log+=b);proc.stderr.on('data',b=>log+=b);proc.on('error',reject);proc.on('close',status=>resolve({status,log}));
     });
     assert.equal(result.status,0,result.log.slice(-7000));

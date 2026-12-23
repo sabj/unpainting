@@ -5,7 +5,7 @@
 Brushes stay where the artist puts them, Auto paints from its studies alone, and L4B can start from L4B Auto's finished painting.
 
 Painting
-- Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 9%.
+- Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 7%.
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
 - A named form's outline no longer cuts into the paper when a picture has one study.

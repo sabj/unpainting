@@ -227,9 +227,11 @@ export function written(points, { widthMm, rng }) {
 export const LANE_HAND = Object.freeze({ lap: [0.3, 0.55], tilt: 2.5, fan: 7, bow: 0.05, bowMost: 0.7, ownBow: 0.1, swell: 0.1, perLoad: [2, 4], short: 2.5, longer: 1.4 });
 
 /** Where the hand goes at a region's edge. side: the outer lanes' distance in from the region's side, in half laid widths.
- * past: how far past the edge a lane lands or lifts, in brush radii (its ends are the brush's point, narrower than the
- * lane). swing: how far an outer lane may turn and bow across its line, in laid widths. */
-const LANE_EDGE = Object.freeze({ side: 0.92, past: [0.05, 0.4], swing: 0.12 });
+ * past: how far past the edge a lane lands or lifts, in brush radii.
+ * ends: the pressure a lane lands and lifts at, as a share of its own: lighter, the brush lays less than the lanes lap by and
+ * the wash's side is a comb. swing: how far an outer lane may turn and bow across its line, in laid widths.
+ * least: the shortest lane, in brush widths; shorter, only the brush's point touches. */
+const LANE_EDGE = Object.freeze({ side: 0.92, past: [-0.1, 0.25], ends: 0.9, swing: 0.12, least: 0.3 });
 
 /** The extent of one outline along a direction (degrees). */
 const extentAlong = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (const [x, y] of P) { const t = x * c + y * s; lo = Math.min(lo, t); hi = Math.max(hi, t); } return hi - lo; };
@@ -351,7 +353,14 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
     tilt = Math.max(-most, Math.min(most, tilt));
     // a lane lands and lifts at the region's edge, a little past it or short of it, and stops short of a light by a hand's
     // varying margin (a light is worked round, its edge ragged, never cut cell-exact)
-    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) { const [t0, t1] = run; if (t1 - t0 >= Math.min(2, 0.6 * widthMm)) runs.push({ i, cx, cy, d: deg + tilt, room, t0: run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(...E.past), t1: run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(...E.past) }); }
+    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) {
+      const [t0, t1] = run; if (t1 - t0 < Math.min(2, 0.6 * widthMm)) continue;
+      let a0 = run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(...E.past), a1 = run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(...E.past);
+      // a sliver between a light and the edge still gets a stroke that lays its brush down: it runs on at its free end
+      const short = E.least * widthMm - (a1 - a0), free = (run.lightStart ? 0 : 1) + (run.lightEnd ? 0 : 1);
+      if (short > 0 && free) { if (!run.lightStart) a0 -= short / free; if (!run.lightEnd) a1 += short / free; }
+      runs.push({ i, cx, cy, d: deg + tilt, room, t0: a0, t1: a1 });
+    }
     if (v >= lastV - 1e-6) break;
     // the last lane is laid along the region's far side (the bead is taken to the bottom)
     const was = v; v += laid * (1 - rng.range(lapMid - lapHalf, lapMid + lapHalf)); i++;
@@ -400,7 +409,7 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
       let base = list ? Math.max(least, pressureAt(list, tl)) : pressure;
       // a mark's own rise and fall along the lane in place of the lanes' landing and lift; inside its ends never lighter
       // than keeps the lanes lapped
-      const env = ch ? (tl > 0.12 && tl < 0.88 ? Math.max(least / Math.max(1e-6, base), ch.pressure(tl)) : ch.pressure(tl)) : 0.55 + 0.45 * Math.min(land, lift);
+      const env = ch ? (tl > 0.12 && tl < 0.88 ? Math.max(least / Math.max(1e-6, base), ch.pressure(tl)) : ch.pressure(tl)) : LANE_EDGE.ends + (1 - LANE_EDGE.ends) * Math.min(land, lift);
       if (cap) base = Math.min(base, cap(x, y));
       const q = pt(x, y, base * env * (1 + H.swell * hand * Math.sin(2 * Math.PI * turns * t + phase)) * rng.range(0.95, 1.05));
       return ch ? [...q, Math.max(2, Math.round(ch.speed(tl)))] : q;
