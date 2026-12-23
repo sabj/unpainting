@@ -25,7 +25,9 @@ const count = (text, re) => (text.match(new RegExp(re.source, re.flags.includes(
 
 /** The painter's water-step guard stops a look on the model's own plan: that is not the machine. */
 const GUARD = /water steps|water-step guard|ten times the water/i;
-const MACHINE_LOG = /vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
+/** A full disk: the painter stops recording, or cannot start, however good the script is. */
+export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device/i;
+const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
 const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
 
 /** {status, reasons: [why it is not clean], notes: [what was seen and does not change it]} for the run folder `dir`. */

@@ -84,10 +84,18 @@ test('lossless native rectangles, unchanged events, final keyframe and ordered b
  writer.finish(rgb);const {manifest,rgb:actual}=await reconstruct(directory);assert.deepEqual(Buffer.from(actual),rgb);assert.equal(manifest.events.length,15);assert.equal(manifest.events[1].file,null);assert.equal(manifest.events.at(-1).keyframe,true);const film=JSON.parse(fs.readFileSync(path.join(directory,'film.json')));assert.equal(film.operationCount,15);assert.equal(film.keyframes.at(-1).fraction,1);assert(manifest.events.slice(2,-1).some(e=>e.rectangle.width<width||e.rectangle.height<height));
  assert.throws(()=>writer.capture(rgb),/closed/);
 });
+test('a disk that fills up while a painting is made does not end its recording until little is left',async t=>{
+ const {bavail,bsize}=fs.statfsSync(dir(t)),free=bavail*bsize;if(free<4*1024**3){t.skip('under 4 GB free here');return;}
+ const directory=dir(t),width=8,height=4,rgb=Buffer.alloc(width*height*3,240),ballast=path.join(directory,'ballast');
+ // it starts with a little more than its floor free; then something else takes more than the difference
+ const writer=createNativeOperationRecorder({directory:path.join(directory,'rec'),width,height,diskFloor:free-64*1024**2});writer.capture(rgb,{operation:'initial'});
+ fs.writeFileSync(ballast,Buffer.alloc(96*1024**2,7));rgb[10]=45;writer.capture(rgb,{operation:'brush'});writer.finish(rgb);
+ assert.equal((await reconstruct(path.join(directory,'rec'))).manifest.complete,true);
+});
 test('invalid dimensions, existing output and capacity/floor errors fail loudly',t=>{
  const directory=dir(t);assert.throws(()=>createNativeOperationRecorder({directory,width:0,height:4}),/dimensions/);
  assert.throws(()=>createNativeOperationRecorder({directory,width:16,height:16,diskFloor:0,byteCap:1}),/cap/);
- const other=dir(t);assert.throws(()=>createNativeOperationRecorder({directory:other,width:16,height:16,diskFloor:Number.MAX_SAFE_INTEGER}),/floor/);
+ const other=dir(t);assert.throws(()=>createNativeOperationRecorder({directory:other,width:16,height:16,diskFloor:Number.MAX_SAFE_INTEGER}),/floor reached: [\d.]+ GB free, \d+ GB needed to start/);
  const saved=dir(t),w=createNativeOperationRecorder({directory:saved,width:2,height:2,diskFloor:0});w.finish(Buffer.alloc(12));const before=fs.readFileSync(path.join(saved,'operations.json'));
  assert.throws(()=>createNativeOperationRecorder({directory:saved,width:2,height:2,diskFloor:0}),/already exists/);assert.deepEqual(fs.readFileSync(path.join(saved,'operations.json')),before);
 });

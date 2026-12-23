@@ -5,7 +5,9 @@ import crypto from 'node:crypto';
 import {Worker, isMainThread, parentPort, workerData} from 'node:worker_threads';
 import sharp from 'sharp';
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
-const FLOOR = 10 * 1024 ** 3, CAP = 512 * 1024 ** 2;
+// A recording starts only with FLOOR free, so a full disk is told before the first stroke. One that has started goes on
+// down to RUN_FLOOR: other work filling the disk half an hour in used to throw a whole painting away.
+const FLOOR = 10 * 1024 ** 3, RUN_FLOOR = 2 * 1024 ** 3, CAP = 512 * 1024 ** 2;
 
 /** The synchronous painter cannot queue unbounded raw frames. One shared slot, one acknowledgement. */
 // `gpuPort` (optional): the port the GPU engine sends its captures to (GpuLink.recordSnap): only the box of pixels that
@@ -47,7 +49,7 @@ if(!isMainThread&&workerData?.nativeRecorder){
  const {directory,width,height,provenance,resumeFrom,byteCap,diskFloor,pixels,control,error,gpuPort}=workerData,state=new Int32Array(control);
  let previous=null,previousHash=null,used=0,overheadBytes=0,events=[],started=false,elapsedOffset=0;const began=Date.now();
  const manifest={version:1,kind:'native-operation-recording',width,height,provenance,complete:false,events};
- function room(n){const s=fs.statfsSync(directory);if(used+overheadBytes+n>byteCap)throw Error('Native recording byte cap exceeded');if(s.bavail*s.bsize-n<diskFloor)throw Error('Native recording disk floor reached');}
+ function room(n){const s=fs.statfsSync(directory);if(used+overheadBytes+n>byteCap)throw Error('Native recording byte cap exceeded');const free=s.bavail*s.bsize,floor=started?Math.min(diskFloor,RUN_FLOOR):diskFloor;if(free-n<floor)throw Error(`Native recording disk floor reached: ${(free/1024**3).toFixed(1)} GB free, ${(floor/1024**3).toFixed(0)} GB needed to ${started?'go on':'start'}`);}
  function write(name,b){room(b.length);fs.writeFileSync(path.join(directory,name),b);used+=b.length;}
  function save(){const b=Buffer.from(JSON.stringify({...manifest,payloadAndEventBytes:used},null,2));room(b.length);fs.writeFileSync(path.join(directory,'operations.json'),b);overheadBytes=b.length;}
  const png=(b,w,h)=>sharp(b,{raw:{width:w,height:h,channels:3}}).png({compressionLevel:1}).toBuffer();

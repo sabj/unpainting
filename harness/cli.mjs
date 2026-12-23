@@ -56,7 +56,7 @@ import { writeWorkSheets } from './work-sheets.mjs';
 import { logReads, logReadCounts } from './seen.mjs';
 import { ownTemp, release as releaseTemp } from './own-temp.mjs';
 import { refusedBackend, runBackend, paintedOn } from './render-backend.mjs';
-import { writeRunStatus } from './run-status.mjs';
+import { writeRunStatus, FULL_DISK } from './run-status.mjs';
 import { eyesOnlyOf, pictureReadsByCode, guardRecord, isProgram, EYES_ONLY_WORDS } from './eyes-only.mjs';
 import { checkViewer, viewerRefusals, refusalWatch, refusalWords } from './viewer-check.mjs';
 import { PREFLIGHT_MINUTES, PREFLIGHT_GRACE_MINUTES, PREFLIGHT_FILE, preflightTask, preflightRow, preflightLine } from './preflight.mjs';
@@ -266,6 +266,8 @@ async function paintTry(r, commandFor, plate, logFile, tick) {
     if (done.exit !== 0 && done.exit !== 3) {
       const why = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400) : null;
       failure = `the painter ended with exit ${done.exit ?? done.signal}${why ? `: ${why}` : ''}`;
+      // a disk that filled up is the machine's failure too: the painting itself may be whole
+      if (fs.existsSync(logFile) && FULL_DISK.test(fs.readFileSync(logFile, 'utf8'))) { workerFailure = true; failure = `the disk was full: ${failure}`; }
     }
   } catch (e) { failure = e.message; }
   // the water-step guard stopped it: a stop as resource management, recorded and never scored; never tried again
