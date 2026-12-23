@@ -287,7 +287,7 @@ export async function missingForms({ catalogue: cat, proof, original, S = MISSIN
   const P = await labImage(proof, w, h), O = await labImage(original, w, h);
   const at = (img, x, y) => { const xi = Math.max(0, Math.min(w - 1, Math.round(x * k - 0.5))), yi = Math.max(0, Math.min(h - 1, Math.round(y * k - 0.5))); return img.L[yi * w + xi]; };
   const marks = [];
-  let judged = 0, present = 0;
+  let judged = 0, present = 0, weightedJudged = 0, weightedWeak = 0, weightedMissing = 0;
   for (const m of cat.marks ?? []) {
     if ((m.salience ?? 0) < S.leastSalience) continue;
     const width = Math.max(m.width_mm ?? 0.5, 1 / k), off = width / 2 + Math.max(1, width), edge = m.kind === 'edge';
@@ -298,11 +298,14 @@ export async function missingForms({ catalogue: cat, proof, original, S = MISSIN
     }));
     const co = contrast(O), cp = contrast(P), sign = edge ? 1 : m.polarity === 'light' ? -1 : 1, want = sign * co, got = sign * cp;
     if (!(want >= S.leastContrastL)) continue;
-    judged++;
+    const weight = want * Math.sqrt(Math.max(0.5, (m.length_mm ?? 1) * (m.width_mm ?? 0.5)));
+    judged++; weightedJudged += weight;
     const share = got / want;
     if (share >= S.weakShare) { present++; continue; }
+    const state = share < S.missingShare ? 'missing' : 'weak';
+    if (state === 'missing') weightedMissing += weight; else weightedWeak += weight;
     const c = centreOf(m);
-    marks.push({ id: m.id, kind: m.kind, polarity: m.polarity, state: share < S.missingShare ? 'missing' : 'weak', at: [r2(c[0]), r2(c[1])], lengthMm: m.length_mm ?? null, widthMm: m.width_mm ?? null, colour: hex(m.rgb), salience: m.salience, originalContrastL: r2(want), proofContrastL: r2(got), share: r2(Math.max(-9, share)) });
+    marks.push({ id: m.id, kind: m.kind, polarity: m.polarity, state, at: [r2(c[0]), r2(c[1])], lengthMm: m.length_mm ?? null, widthMm: m.width_mm ?? null, colour: hex(m.rgb), salience: m.salience, originalContrastL: r2(want), proofContrastL: r2(got), share: r2(Math.max(-9, share)) });
   }
   marks.sort((a, b) => (a.state === b.state ? b.salience - a.salience : a.state === 'missing' ? -1 : 1));
   const cells = poly => poly.map(([x, y]) => [x * k - 0.5, y * k - 0.5]);
@@ -322,7 +325,7 @@ export async function missingForms({ catalogue: cat, proof, original, S = MISSIN
     if (n && ol - pl >= S.reserveDL) reserves.push({ id: r.id, kind: r.kind ?? null, box: boxOf(r.polygon), areaMm2: Math.round(r.area_mm2), darkerByL: r2(ol - pl), weight: (ol - pl) * Math.sqrt(r.area_mm2) });
   }
   reserves.sort((a, b) => b.weight - a.weight);
-  const data = { format: 'l4b-missing-forms 1', settings: S, proofCells: [w, h], marks: { judged, present, weak: marks.filter(m => m.state === 'weak').length, missing: marks.filter(m => m.state === 'missing').length, list: marks }, regions: regions.map(({ weight, ...r }) => r), reserves: reserves.map(({ weight, ...r }) => r) };
+  const data = { format: 'l4b-missing-forms 1', settings: S, proofCells: [w, h], marks: { judged, present, weak: marks.filter(m => m.state === 'weak').length, missing: marks.filter(m => m.state === 'missing').length, weightedJudged: r2(weightedJudged), weightedWeak: r2(weightedWeak), weightedMissing: r2(weightedMissing), list: marks }, regions: regions.map(({ weight, ...r }) => r), reserves: reserves.map(({ weight, ...r }) => r) };
   const word = v => (v > 0 ? 'too light' : 'too dark');
   const text = [
     `MISSING FORMS: catalogued forms of the original that this proof lacks (ids from ${CATALOGUE_FOLDER}/catalogue.json; places in mm).`,

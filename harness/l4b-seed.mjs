@@ -309,7 +309,7 @@ async function main() {
     script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, leftOut: made.leftOut, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
     choice: SEED_CHOICE,
     rounds: { settings: DELIVERY, chosen: best.round, of: tried.map(t => ({ round: t.round, score: t.score, strokes: t.compiled, painted: t.counts.paint, paintScaled: t.factors })) },
-    proof: { file: 'proof.png', sha256: sha(proof), drawingOrder: best.drawingOrder, cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
+    proof: { file: 'proof.png', sha256: sha(proof), drawingOrder: best.drawingOrder, cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing, weightedJudged: lacks.data.marks.weightedJudged, weightedWeak: lacks.data.marks.weightedWeak, weightedMissing: lacks.data.marks.weightedMissing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
     catalogue: { from: cat.dir, built: cat.built },
     steps, seconds: Math.round((Date.now() - t0) / 1000),
   };

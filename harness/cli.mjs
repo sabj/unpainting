@@ -724,9 +724,9 @@ async function sessionRun(r) {
         let marks = null;
         if (catalogue) try {
           const lacks = await missingForms({ catalogue, proof: got.sheet, original: record.subject.sourceAbs });
-          marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
+          marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing, weightedJudged: lacks.data.marks.weightedJudged, weightedWeak: lacks.data.marks.weightedWeak, weightedMissing: lacks.data.marks.weightedMissing };
           got.files = [{ name: 'missing-forms.txt', data: lacks.text, said: `the catalogued forms of the original this proof lacks (${lacks.data.marks.missing} marks missing, ${lacks.data.marks.weak} weak, of ${lacks.data.marks.judged} judged; ${lacks.data.regions.length} regions off in colour; ${lacks.data.reserves.length} reserves covered), by id and place` }, { name: 'missing-forms.json', data: JSON.stringify(lacks.data) }];
-          (record.author.missingForms ??= []).push({ look: at.look, marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length });
+          (record.author.missingForms ??= []).push({ look: at.look, marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing, weightedJudged: lacks.data.marks.weightedJudged, weightedWeak: lacks.data.marks.weightedWeak, weightedMissing: lacks.data.marks.weightedMissing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length });
         } catch (e) { say(r, `look ${at.look}: the missing-forms list was not made: ${tidy(e.message)}`); }
         candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted, marks });
         return got;
@@ -940,7 +940,7 @@ async function sessionRun(r) {
     // the final by the candidates' measure, beside the proof it was chosen by
     if (record.author.openBookFinal && catalogue) try {
       const painting = path.join(record.plate, 'painting.png'), lacks = await missingForms({ catalogue, proof: painting, original: record.subject.sourceAbs });
-      const marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
+      const marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing, weightedJudged: lacks.data.marks.weightedJudged, weightedWeak: lacks.data.marks.weightedWeak, weightedMissing: lacks.data.marks.weightedMissing };
       record.author.openBookFinal.final = { score: await proofScore({ proof: painting, original: record.subject.sourceAbs, sheetWidthMm: spec.sheet.widthMm, marks }), marks, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length };
       say(r, `L4b final scored ${record.author.openBookFinal.final.score.score} at full size`);
     } catch (e) { say(r, `L4b final: not scored: ${tidy(e.message)}`); }
