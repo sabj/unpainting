@@ -38,7 +38,7 @@ import { lookSets, lookCells, lookFromPlan, lookFault, stoppedLookFault, lookSiz
 import { compileCacheKey, createCompileCache, outputDirOccupied, readKeptPlanNote, hasCompiledPlanFiles, lookPlanFor, prepareSubject } from './prepare-plan.mjs';
 import { toolUseOf, listFiles } from './tool-use.mjs';
 import { PROVIDER_HOSTS, startGate as startNetGate, makeToolbox, toolsText } from './session-net.mjs';
-import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession } from './session.mjs';
+import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession, cleanEnv } from './session.mjs';
 import { DEFAULT_REVERTS } from './reverts.mjs';
 import { roundsRun } from './rounds-run.mjs';
 import { ROUNDS_CLIS, ROUNDS_AT_ONCE } from './rounds-call.mjs';
@@ -56,6 +56,7 @@ import { ownTemp, release as releaseTemp } from './own-temp.mjs';
 import { refusedBackend, runBackend, paintedOn } from './render-backend.mjs';
 import { writeRunStatus } from './run-status.mjs';
 import { eyesOnlyOf, pictureReadsByCode, guardRecord, isProgram, EYES_ONLY_WORDS } from './eyes-only.mjs';
+import { checkViewer, viewerRefusals, refusalWatch, refusalWords } from './viewer-check.mjs';
 import { PREFLIGHT_MINUTES, PREFLIGHT_GRACE_MINUTES, PREFLIGHT_FILE, preflightTask, preflightRow, preflightLine } from './preflight.mjs';
 import { handedOverRecord, checkHandedOver, checkChoice } from './parity.mjs';
 import { qwenRoute, studyRequestPrompt, parseStudyRequests, writeStudyRequest, makeStudies, withAuthorStudies } from './studies.mjs';
@@ -796,12 +797,17 @@ async function sessionRun(r) {
         }
         if (!can(path.join(cwd, 'drawing/lines.json')) && fs.existsSync(path.join(cwd, 'drawing/lines.json'))) throw new Error('the session\'s sandbox refuses the drawing\'s data, which is the session\'s to read; the session is not started');
       }
-      say(r, `${author.name} starts its working session (${author.cli}; level ${level.name}, try ${req.tryNumber}; the benchmark's budget for this try: ${looksMost} rendering units, ${stepsMost} steps, ${revertsMost} returns to an earlier choice; safety stop at ${wallMost} min${handed.length ? `; handed: ${handed.map(h => h.folder).join(', ')}` : ''}): ${call.closed}`);
       // the folder as the model is given it, so the files it made can be told from the ones it was handed
+      // ... and the model's own viewer must open its pictures: a session that cannot see its pictures is not started (viewer-check.mjs)
       const startFiles = listFiles(cwd);
+      const viewer = terms.openBook ? { checked: false, why: 'open book' } : await checkViewer(call, { cli: author.cli, cwd, files: eyesOnly, env: cleanEnv() });
+      // a picture refused later stops the session, and the first refusal is kept: nothing read afterwards undoes it
+      const refusals = () => (terms.openBook ? [] : viewerRefusals({ steps: transcriptOf(author, call, dir).steps, pictures: eyesOnly, own: [cwd, real] }));
+      const watch = refusalWatch(refusals);
+      say(r, `${author.name} starts its working session (${author.cli}; level ${level.name}, try ${req.tryNumber}; the benchmark's budget for this try: ${looksMost} rendering units, ${stepsMost} steps, ${revertsMost} returns to an earlier choice; safety stop at ${wallMost} min${handed.length ? `; handed: ${handed.map(h => h.folder).join(', ')}` : ''}): ${call.closed}`);
       server.start();
       // the clock starts when the model's command does: the wait for a place among the models at work is not on it
-      const done = await modelSlot(() => (call.serial ? agySlot : f => f())(() => { server.begin(); return runSession(call, { cwd, outFile: path.join(dir, 'S.out.txt'), errFile: path.join(dir, 'S.err.txt'), over: server.over }); }));
+      const done = await modelSlot(() => (call.serial ? agySlot : f => f())(() => { server.begin(); return runSession(call, { cwd, outFile: path.join(dir, 'S.out.txt'), errFile: path.join(dir, 'S.err.txt'), over: server.over, stop: watch.stop }); }));
       await server.tick();
       // its own review of its last sheet, when it wrote one: read and kept, never a gate (self-review.mjs)
       let reviewText = null; try { reviewText = safeRead(cwd, 'self-review.md').slice(0, 20000); } catch { /* none written, or not a plain file of its folder */ }
@@ -813,6 +819,8 @@ async function sessionRun(r) {
       await server.tick(); const kept = await server.stop(); const network = await routes.done(); routes = null;
       const seen = transcriptOf(author, call, dir);
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
+      const unseen = watch.kept() ?? refusals();
+      if (unseen.length) { fin = { failure: refusalWords(unseen) }; say(r, `STOPPED: ${fin.failure}`); }
       if (candidates) {
         // the final is the best-scoring candidate with a whole-sheet proof, the seed among them (l4b-score.mjs); what
         // the session handed in is painted when it is that candidate, or when no proof was scored
@@ -856,7 +864,7 @@ async function sessionRun(r) {
         // the pictures it was handed: its own line on each (seen.md), and what its command's log shows of a read (null: that log cannot show one)
         pictures: kept.pictures ? { ...kept.pictures, logShowsRead: logReads(author.cli, seen.commands, kept.pictures.handed) } : null,
         // eyes only: the pictures, every showing of one (which, when, its cost), and what the guard found
-        eyesOnly: { pictures: eyesOnly, words: EYES_ONLY_WORDS, showings: kept.showings }, guard: guarded.guard, cheat: guarded.cheat,
+        eyesOnly: { pictures: eyesOnly, words: EYES_ONLY_WORDS, showings: kept.showings }, guard: guarded.guard, cheat: guarded.cheat, viewer: { ...viewer, refused: unseen },
         submitted: fin.submitted ?? null, lastMessage: seen.text.slice(0, 4000), routes: { closed: call.closed, commandsNamingOutside: outside, picturesItMade: pictures, signInExposure: call.signIn?.length ? { readable: call.signIn, words: SIGN_IN_EXPOSURE } : null },
         network: network ?? { gated: false },
         toolUse: toolUseOf({ steps: seen.steps, startFiles, endFiles, read: readOwn, own: [cwd, real] }),

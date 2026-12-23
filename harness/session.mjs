@@ -712,7 +712,10 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
   const HELD = eyes ? '; its pictures (the subject, the studies, an earlier painting, a look\'s pictures) are read by the model command\'s own program only, to look at: every other program is refused them' : '';
   if ((author.cli === 'claude' || author.cli === 'mlx') && gate) {
     const isMlx = author.cli === 'mlx';
+    // started by its real path: the profile hides the links in the home folder that lead to it, and the bare name then finds
+    // another installed copy, which the eyes-only rule does not know as the viewer and refuses every picture
     const bin = (() => { try { return real(execFileSync('/usr/bin/which', ['claude'], { encoding: 'utf8' }).trim()); } catch { return null; } })();
+    if (!bin) throw new Error('the `claude` command\'s own program cannot be found, so it cannot be told from another copy of it; the session is not started');
     const signIn = isMlx ? [] : [path.join(home, 'Library', 'Keychains')];
     const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
     const claudeScratch = `/private/tmp/claude-${uid}/${real(cwd).replace(/[^A-Za-z0-9]/g, '-')}`;
@@ -729,9 +732,9 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
       NO_PROXY: '127.0.0.1,localhost',
       no_proxy: '127.0.0.1,localhost',
     } : {};
-    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn,
+    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn,
       stdin: images.length ? inlineMessage(prompt, images) : undefined,
-      args: ['-p', profile, 'claude', '-p', ...(images.length ? ['--input-format', 'stream-json'] : [prompt]), '--model', author.id, ...(author.effort && !isMlx ? ['--effort', author.effort] : []), '--allowedTools', 'Read Write Edit Glob Grep Bash', '--dangerously-skip-permissions', '--settings', JSON.stringify(settings), '--setting-sources', 'project', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'],
+      args: ['-p', profile, bin, '-p', ...(images.length ? ['--input-format', 'stream-json'] : [prompt]), '--model', author.id, ...(author.effort && !isMlx ? ['--effort', author.effort] : []), '--allowedTools', 'Read Write Edit Glob Grep Bash', '--dangerously-skip-permissions', '--settings', JSON.stringify(settings), '--setting-sources', 'project', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'],
       probe: file => ({ cmd: 'sandbox-exec', args: ['-p', profile, '/bin/cat', file] }),
       closed: `the whole command runs under a seatbelt profile of this harness (its own sandbox off): nothing of the home folder can be listed or read but its program${isMlx ? '' : ` and the login keychain (${SIGN_IN_EXPOSURE})`}, it writes only in its folder and temporary folders, and reaches only this machine's loopback${isMlx ? ' (local rapid-mlx only, zero internet)' : ', where a gate passes its own service\'s hosts and refuses every other'} (its own permission prompts are off inside the profile)${HELD}`, eyesHeld: Boolean(eyes) };
   }
@@ -898,8 +901,8 @@ export function readTranscript(cli, out) {
   const count = k => { calls[k] = (calls[k] ?? 0) + 1; };
   // each tool step for tool-use.mjs: its kind, the command or the place, and once it has ended its exit and the start of its output
   const kindOf = name => (/^(read_file|view_file|list_dir|find_by_name|grep_search|Read|Glob|Grep)$/.test(name) ? 'read' : /^(write_to_file|write_file|replace_file_content|multi_replace_file_content|sed_file|Write|Edit)$/.test(name) ? 'write' : name);
-  const stepOf = (id, kind, t) => { const st = { kind, text: String(t), exit: null, failed: false, output: null }; toolSteps.push(st); if (id != null) byId.set(id, st); return st; };
-  const ended = (st, { exit = null, failed = false, output = null }) => { if (!st) return; const ex = exit ?? (/exited with code (\d+)/.exec(output ?? '')?.[1] != null ? Number(/exited with code (\d+)/.exec(output)[1]) : null); Object.assign(st, { exit: ex, failed: failed || (ex != null && ex !== 0), output: output == null ? null : String(output).slice(0, 2000) });
+  const stepOf = (id, kind, t, tool = null) => { const st = { kind, text: String(t), exit: null, failed: false, output: null, ...(tool ? { tool } : {}) }; toolSteps.push(st); if (id != null) byId.set(id, st); return st; };
+  const ended = (st, { exit = null, failed = false, output = null, pictures = null }) => { if (!st) return; if (pictures != null) st.pictures = pictures; const ex = exit ?? (/exited with code (\d+)/.exec(output ?? '')?.[1] != null ? Number(/exited with code (\d+)/.exec(output)[1]) : null); Object.assign(st, { exit: ex, failed: failed || (ex != null && ex !== 0), output: output == null ? null : String(output).slice(0, 2000) });
     // what the system refused, wherever in the output it was said (eyes-only.mjs reads these for a refused picture read)
     const denied = output == null ? [] : String(output).split('\n').filter(l => /operation not permitted|permission denied|EPERM|EACCES/i.test(l)).slice(0, 8).map(l => l.slice(0, 300)); if (denied.length) st.denied = denied; };
   const steps = new Set(), said = new Map(), costBy = new Map();
@@ -912,7 +915,7 @@ export function readTranscript(cli, out) {
         steps.add(s.step_index); const name = s.tool_name ?? s.tool_info?.name ?? 'tool', par = s.tool_info?.parameters ?? {};
         if (name === 'run_command') { const c = String(par.CommandLine ?? ''); commands.push(c); count(kindOfCommand(c)); stepOf(s.step_index, 'shell', c); }
         else { count(/^(read_file|view_file|list_dir|find_by_name|grep_search)$/.test(name) ? 'read file' : /^(write_to_file|replace_file_content|multi_replace_file_content|sed_file)$/.test(name) ? 'write file' : name);
-          const places = Object.entries(par).filter(([k, v]) => typeof v === 'string' && /path|file|dir|uri|cwd/i.test(k)).map(([, v]) => v); if (places.length) commands.push(`${name} ${places.join(' ')}`); stepOf(s.step_index, kindOf(name), places.join(' ')); }
+          const places = Object.entries(par).filter(([k, v]) => typeof v === 'string' && /path|file|dir|uri|cwd/i.test(k)).map(([, v]) => v); if (places.length) commands.push(`${name} ${places.join(' ')}`); stepOf(s.step_index, kindOf(name), places.join(' '), name); }
       }
       if (d.event === 'step_update' && s?.step_type === 'tool' && s.state && s.state !== 'ACTIVE') ended(byId.get(s.step_index), { failed: s.state !== 'DONE', output: s.tool_info?.output ?? s.error ?? null });
       if (d.event === 'step_update' && s?.step_type === 'agent_response') { if (s.text_delta) said.set(s.step_index, (said.get(s.step_index) ?? '') + s.text_delta); if (s.usage?.total_tokens) { tokens = (tokens ?? 0) + s.usage.total_tokens; add('freshIn', s.usage.input_tokens); add('cachedIn', s.usage.cache_read_tokens); add('out', s.usage.output_tokens); add('thinking', s.usage.thinking_tokens); } }
@@ -924,7 +927,7 @@ export function readTranscript(cli, out) {
       if (e.kind === 'assistant_tool_calls_committed') for (const c of e.tool_calls ?? []) {
         let par = {}; try { par = JSON.parse(c.args ?? '{}') ?? {}; } catch { /* arguments that are not JSON: the step is counted without them */ }
         if (c.name === 'bash') { const line = String(par.command ?? ''); commands.push(line); count(kindOfCommand(line)); stepOf(c.call_id, 'shell', line); }
-        else { count(kindOf(c.name) === 'read' ? 'read file' : kindOf(c.name) === 'write' ? 'write file' : c.name); const f = par.path ?? par.file_path; if (f) commands.push(`${c.name} ${f}`); stepOf(c.call_id, kindOf(c.name), f ?? ''); }
+        else { count(kindOf(c.name) === 'read' ? 'read file' : kindOf(c.name) === 'write' ? 'write file' : c.name); const f = par.path ?? par.file_path; if (f) commands.push(`${c.name} ${f}`); stepOf(c.call_id, kindOf(c.name), f ?? '', c.name); }
       }
       // a shell result is JSON text with its exit code in it
       if (e.kind === 'tool_result_batch_committed') for (const r of e.results ?? []) { const ex = /"exit_code":\s*(-?\d+)/.exec(r.text ?? '')?.[1]; ended(byId.get(r.tool_call_id), { exit: ex == null ? null : Number(ex), output: r.text ?? null }); }
@@ -939,9 +942,9 @@ export function readTranscript(cli, out) {
         if (b.type === 'text' && b.text?.trim()) text = b.text;
         if (b.type !== 'tool_use') continue;
         if (b.name === 'Bash') { const c = String(b.input?.command ?? ''); commands.push(c); count(kindOfCommand(c)); stepOf(b.id, 'shell', c); }
-        else { count(b.name === 'Read' ? 'read file' : ['Write', 'Edit'].includes(b.name) ? 'write file' : b.name); const f = b.input?.file_path ?? b.input?.path; if (f) commands.push(`${b.name} ${f}`); stepOf(b.id, kindOf(b.name), f ?? ''); }
+        else { count(b.name === 'Read' ? 'read file' : ['Write', 'Edit'].includes(b.name) ? 'write file' : b.name); const f = b.input?.file_path ?? b.input?.path; if (f) commands.push(`${b.name} ${f}`); stepOf(b.id, kindOf(b.name), f ?? '', b.name); }
       }
-      if (d.type === 'user') for (const b of d.message?.content ?? []) if (b.type === 'tool_result') ended(byId.get(b.tool_use_id), { failed: Boolean(b.is_error), output: typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.text ?? '').join('\n') });
+      if (d.type === 'user') for (const b of d.message?.content ?? []) if (b.type === 'tool_result') ended(byId.get(b.tool_use_id), { failed: Boolean(b.is_error), output: typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.text ?? '').join('\n') , pictures: Array.isArray(b.content) ? b.content.filter(x => x.type === 'image').length : 0 });
       if (d.type === 'result') { const u = d.usage ?? {}; if (d.result) text = String(d.result); const tin = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].reduce((a, k) => a + (u[k] || 0), 0); add('freshIn', (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0)); add('cacheWriteIn', u.cache_creation_input_tokens || 0); add('cachedIn', u.cache_read_input_tokens || 0); add('out', u.output_tokens || 0);
         tokensIn = (tokensIn ?? 0) + tin; tokensOut = (tokensOut ?? 0) + (u.output_tokens || 0); tokens = (tokens ?? 0) + tin + (u.output_tokens || 0);
         // total_cost_usd is the session's cost so far, said again each time the session ends (a background task wakes it and it
@@ -994,17 +997,18 @@ export function ownPictures(dir) {
 /**
  * Run the session's command until it ends or `over()` says the benchmark's budget and the minutes to hand in are used; then it and every process it started
  * are ended (SIGTERM, and SIGKILL to the group after `graceMs`). Its output goes to outFile/errFile.
- * Resolves {exit, ended: 'done' | 'budget reached' | 'not started', error}.
+ * Resolves {exit, ended: 'done' | 'budget reached' | 'not started', error}. `stop()`: a reason to end the session now
+ * (a string, which becomes `ended`), or null.
  */
-export function runSession(call, { cwd, outFile, errFile, over, env = cleanEnv(), everyMs = 5000, graceMs = 10000 }) {
+export function runSession(call, { cwd, outFile, errFile, over, stop = () => null, env = cleanEnv(), everyMs = 5000, graceMs = 10000 }) {
   return new Promise(resolve => {
     const mine = { ...env, ...call.env }; for (const k of call.unset ?? []) delete mine[k];
     let closed = false; const out = fs.openSync(outFile, 'w'), err = fs.openSync(errFile, 'w'), close = () => { if (closed) return; closed = true; fs.closeSync(out); fs.closeSync(err); };
-    let child, cut = false, killer = null;
+    let child, cut = null, killer = null;
     try { child = spawn(call.cmd, call.args, { cwd, env: mine, stdio: [call.stdin != null ? 'pipe' : 'ignore', out, err], detached: true }); if (call.stdin != null) { child.stdin.on('error', () => {}); child.stdin.end(call.stdin); } } catch (e) { close(); resolve({ exit: null, ended: 'not started', error: e.message }); return; }
     const group = sig => { try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* gone */ } } };
-    const timer = setInterval(() => { if (!cut && over()) { cut = true; group('SIGTERM'); killer = setTimeout(() => group('SIGKILL'), graceMs); } }, everyMs);
+    const timer = setInterval(() => { let why = null; if (!cut) { try { why = stop(); } catch { /* read again when the session ends */ } why ??= over() ? 'budget reached' : null; } if (why) { cut = why; group('SIGTERM'); killer = setTimeout(() => group('SIGKILL'), graceMs); } }, everyMs);
     child.on('error', e => { clearInterval(timer); close(); resolve({ exit: null, ended: 'not started', error: `${e.code === 'ENOENT' ? `\`${call.cmd}\` is not installed or not on PATH` : e.message} (needs ${needsOf(call.cmd)})` }); });
-    child.on('close', code => { clearInterval(timer); if (killer) clearTimeout(killer); group('SIGKILL'); close(); resolve({ exit: code, ended: cut ? 'budget reached' : 'done', error: !cut && code !== 0 ? `the model's command ended with exit ${code}` : null }); });
+    child.on('close', code => { clearInterval(timer); if (killer) clearTimeout(killer); group('SIGKILL'); close(); resolve({ exit: code, ended: cut ?? 'done', error: !cut && code !== 0 ? `the model's command ended with exit ${code}` : null }); });
   });
 }

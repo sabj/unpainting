@@ -1076,3 +1076,11 @@ test('a crop does not establish a whole-sheet proof, and changing the script inv
   assert.match(await ask(dir,server,'plan'),/No whole-sheet proof/);
   assert.equal(ledgerLooks(ledger).length,2);
 });
+
+test('the gated claude command is started by the real path the eyes-only rule lets read the pictures, never by a name the profile may resolve to another copy', { skip: process.platform !== 'darwin' && 'the profile is macOS seatbelt' }, t => {
+  const bin = tmp(), home = tmp(), made = path.join(home, 'versions', 'claude'); fs.mkdirSync(path.dirname(made)); fs.writeFileSync(made, '#!/bin/sh\n'); fs.chmodSync(made, 0o755);
+  fs.symlinkSync(made, path.join(home, 'link')); fs.symlinkSync(path.join(home, 'link'), path.join(bin, 'claude'));
+  const was = process.env.PATH; process.env.PATH = `${bin}:${was}`; t.after(() => { process.env.PATH = was; });
+  const call = sessionCall({ key: 'opus', id: 'm', cli: 'claude' }, { prompt: 'P', cwd: tmp(), gate: { url: 'http://127.0.0.1:1' }, eyesOnly: ['inputs/source.png'] }), program = call.args[2];
+  assert.equal(program, fs.realpathSync(made)); assert.ok(call.profile.includes(`(process-path "${program}")`));
+});
