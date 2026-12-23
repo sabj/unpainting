@@ -27,7 +27,7 @@ function wash(pigment, mm, { dt = 2, conc = 1.2, gran = O.gran } = {}) {
   const od = densityOf(luminance(renderLayers(layersOf(sheet), [pigment], new Uint8Array(n * 3).map((_, i) => PAPER[i % 3]), n), n), PAPER_Y);
   const inner = rimContrast(od, w, w, mm).interiorMask;
   const g = (lo, hi) => grainContrast(od, w, w, mm, inner, lo, hi)?.relative ?? null;
-  return { fine: g(0.2, 1), mid: g(0.5, 1.5), before, after, sheet };
+  return { fine: g(0.2, 1), mid: g(0.75, 2), before, after, sheet };
 }
 // Compare the same central 30 mm window on every grid; native=true measures the simulation without reconstruction.
 function subcellGrain({ sheet }, pigment, { pixelMm = 0.05, lo = 0.2, hi = 1, native = false } = {}) {
@@ -59,13 +59,14 @@ test('settling share is exact over any step: two half steps move what one whole 
 
 test('a 40 mm wash of ultramarine granulates as real washes do, the same at 0.25 and 0.1 mm cells and on halving the step', () => {
   const U25 = wash(ULTRAMARINE, 0.25), U10 = wash(ULTRAMARINE, 0.1), U25h = wash(ULTRAMARINE, 0.25, { dt: 1 });
-  console.log(`ultramarine grain (RMS/mean density): 0.2-1 mm at 0.1 mm cells ${U10.fine.toFixed(4)}; 0.5-1.5 mm at 0.25 mm ${U25.mid.toFixed(4)}, at 0.1 mm ${U10.mid.toFixed(4)}, at 0.25 mm half step ${U25h.mid.toFixed(4)}`);
+  console.log(`ultramarine grain (RMS/mean density): 0.2-1 mm at 0.1 mm cells ${U10.fine.toFixed(4)}; 0.75-2 mm at 0.25 mm ${U25.mid.toFixed(4)}, at 0.1 mm ${U10.mid.toFixed(4)}, at 0.25 mm half step ${U25h.mid.toFixed(4)}`);
   // real Homer, Turner and Sargent washes: 0.04 to 0.13 at 0.2 to 1 mm (refs/crops-index.tsv). This is a 0.3 mm poured
   // square, wetter than those brushed washes; with the drying flow carrying suspended pigment at the donor's
   // concentration as the film drains into the hollows, it reads 0.144 (0.128 with settling alone). The top is the most
   // granulating real crop, the Gulf Stream sky (0.12, etudes/), with the études' 35% grain tolerance: 0.16.
   assert.ok(U10.fine >= 0.04 && U10.fine <= 0.16, `ultramarine grain ${U10.fine}`);
-  // the same paper at 0.25 and 0.1 mm cells (in the band both grids resolve), and on halving the step
+  // the same paper at 0.25 and 0.1 mm cells (in the band both grids resolve: three 0.25 mm cells and up, since the tooth
+  // is finer than such a cell), and on halving the step
   // (the paper relief of 1 to 4 cm, claude/04-grain-relief, moved it from under 10% to 12%: 0.0623 against 0.0555)
   assert.ok(change(U25.mid, U10.mid) < 0.15, `0.25 vs 0.1 mm cells: ${U25.mid} vs ${U10.mid}`);
   assert.ok(change(U25.mid, U25h.mid) < 0.1, `half step: ${U25.mid} vs ${U25h.mid}`);
@@ -88,7 +89,7 @@ test('a 40 mm wash of ultramarine granulates as real washes do, the same at 0.25
 
 test('a 40 mm wash of phthalo stays smooth at 0.25 and 0.1 mm cells and on halving the step', () => {
   const P25 = wash(PHTHALO, 0.25), P10 = wash(PHTHALO, 0.1), P25h = wash(PHTHALO, 0.25, { dt: 1 });
-  console.log(`phthalo grain: 0.2-1 mm at 0.1 mm cells ${P10.fine.toFixed(4)}; 0.5-1.5 mm at 0.25 mm ${P25.mid.toFixed(4)}, at 0.1 mm ${P10.mid.toFixed(4)}, half step ${P25h.mid.toFixed(4)}`);
+  console.log(`phthalo grain: 0.2-1 mm at 0.1 mm cells ${P10.fine.toFixed(4)}; 0.75-2 mm at 0.25 mm ${P25.mid.toFixed(4)}, at 0.1 mm ${P10.mid.toFixed(4)}, half step ${P25h.mid.toFixed(4)}`);
   assert.ok(P10.fine < 0.02 && P25.mid < 0.02 && P10.mid < 0.02, `phthalo grain ${P10.fine} ${P25.mid} ${P10.mid}`);
   // a smooth wash's grain is noise near zero: it is held across grids and steps to a fraction of its bound, not to a
   // ratio. It was a tenth (0.002). With back-runs (backrun.mjs) the last puddles of the drying film run a cell or two
@@ -102,7 +103,7 @@ test('a 40 mm wash of phthalo stays smooth at 0.25 and 0.1 mm cells and on halvi
 test('a dark wash of ultramarine retains physical grain while its pigment fills the paper tooth', () => {
   const pale = wash(ULTRAMARINE, 0.25), dark = wash(ULTRAMARINE, 0.25, { conc: 5 });
   const ungranulated = wash(ULTRAMARINE, 0.25, { conc: 5, gran: 0 });
-  console.log(`poured ultramarine grain, 0.5-1.5 mm at 0.25 mm cells: at 1.2 ${pale.mid.toFixed(4)}, at 5 ${dark.mid.toFixed(4)}, transport disabled ${ungranulated.mid.toFixed(4)}`);
+  console.log(`poured ultramarine grain, 0.75-2 mm at 0.25 mm cells: at 1.2 ${pale.mid.toFixed(4)}, at 5 ${dark.mid.toFixed(4)}, transport disabled ${ungranulated.mid.toFixed(4)}`);
   // A loaded film fills the relief; it must still distinguish pigment transport
   // from the same film without it. A fixed dark/pale ratio required reopening
   // already filled hollows as the deposit grew.

@@ -60,7 +60,7 @@ export function grainSurface(height, w, h, mmPerCell, reliefOf, { grainMm = GRAI
   return { grainH: grainField(height, w, h, mmPerCell, grainMm), unit: grainUnit(reliefOf, grainMm) };
 }
 /** A field of cell means on cells of `mmPerCell` low-passed at `grainMm`: what grainH is, on any grid. */
-const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, grainMm / mmPerCell);
+const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, discreteSigma(grainMm / mmPerCell));
 
 // the cell the legacy slide control was fitted on: 0.26 mm (1086 cells on 282 mm).
 // The sheet also applies grainDrag(v), converting that control to Stokes mobility.
@@ -77,9 +77,10 @@ export const reposeStep = (repose, mmPerCell) => (mmPerCell > 0 ? repose * (mmPe
 
 // A Gaussian sampled at pixel centres loses most of its variance on a coarse grid.
 // At sigma 0.4 px the taps have variance 0.081 instead of 0.16. Match the second
-// moment of the discrete filter when the finish undersamples the paper tooth.
-export function finishGrainSigma(pixelMm) {
-  const s = GRAIN_MM / pixelMm;
+// moment of the discrete filter when a grid undersamples the paper tooth: the sheet's
+// cells (a plain wash on 0.25 mm cells granulated 30% more than on 0.1 mm without it) and the finish's pixels.
+export const finishGrainSigma = pixelMm => discreteSigma(GRAIN_MM / pixelMm);
+function discreteSigma(s) {
   if (s >= 2 / 3) return s;
   let lo = s, hi = 1;
   for (let step = 0; step < 24; step++) {

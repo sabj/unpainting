@@ -120,9 +120,9 @@ test('a shallow deposited boundary is traced within cell rows rather than held a
 // The large-to-small sequence also checks that the reused buffers never expose a previous layer's contents.
 // Updated for 0.5 realism tuning (STRENGTH_SWING=0.35, SUBCELL_GAIN=0.26).
 for (const [N, expected] of [
-  [2, 'beed155e64624a0254c96404d71c6d5280683a62b03c32545781987eb0bad5d3'],
-  [4, '97fa3076e92e38d53a7072184570c2dcb895a00c70f1b92a37d1bbf786f9f89d'],
-  [10, 'adbe9b29d5a2fe10e306d440da8c681327e5e3c18daba41eb762aa0c234b4336'],
+  [2, '35ff25964eadaf6e4dea7df6ea9d4ee3c31a26a4a8048f8cc00678297e4665ed'],
+  [4, 'ed34082fcf03865829d591cbfaaa543153679dd544275a47fcfddf44bcbdfff5'],
+  [10, '81c7450e397fdbd80d3f7ca3b0ac2f51461fd59834c61250ecdf730f29142b6d'],
 ]) test(`cached edge raster preserves reconstructed pigment bytes at ${N} pixels per cell`, () => {
   const w = 80, h = 64, p = makePaper(w, h, { seed: 9, mmPerCell: 0.26 });
   const pigments = [{ gamma: 0.85 }, { gamma: 0 }, { gamma: 0.4 }], spread = subcellSpread(pigments, p, N);
@@ -148,13 +148,14 @@ for (const [N, expected] of [
 // Recorded at 01727038 before limiting each pigment to its own interpolation support. Far-apart colors keep the
 // layer's rectangle broad while each individual pigment has a small rectangle, including a dot and paper edges.
 // The corrected N=2 snapshot retains the formerly missing dot; other snapshots are unchanged.
-// Updated for 0.5 realism tuning (STRENGTH_SWING=0.35, SUBCELL_GAIN=0.26).
+// Updated for 0.5 realism tuning (STRENGTH_SWING=0.35, SUBCELL_GAIN=0.26), and for the 0.1 mm grain of 0.6.2, where
+// this code still gave the earlier snapshots at GRAIN_MM 0.2.
 for (const [N, edges, expected] of [
-  [1, true, '609e567fdaf228feb84df41b9e78e690f11241e26bd112471022bf9b82df9deb'],
-  [2, true, '2e5d39e3add60ab3318863441fabfd0766ff6b47fd1db3cb98d4f3f0a52f38f4'],
-  [3, true, '31d3cf90ae8afb111636dc9cc14f6c1be7f14ee646930f8482aaff4e1439ab05'],
-  [8, true, '2db08e5eec6aae2524912acaeb110482f788fd4e68a1387ecae6a22077188b2e'],
-  [2, false, '6d39c8ddd8ff09af6e0c392997cfeff6b5d73eb593a6d89b40029f8eb4b86386'],
+  [1, true, '39543bc43222bae64fe797f3047d8170c6d1f3b744607640a280e90a18a2efbd'],
+  [2, true, '485d494788e051789ab4e5007acd820be0ea32268ac6eb2b53f5ce9be1772fcd'],
+  [3, true, '9a65a7b395cf97350937b49d294e52b58ca00dcb68f8fcbbc8dde3e8e6f7816d'],
+  [8, true, '567a2d6e257d3fb91b345dfa389feae358643e1b37c03a3ba7c81de5bf82b197'],
+  [2, false, '97f719ab5f9f9feb16e2ede6ba5ecebdb58599cbdbf3dc1ff705f0e8b199b122'],
 ]) test(`separated pigment supports preserve full-layer reference bytes at N=${N}, edges=${edges}`, () => {
   const w = 67, h = 45, p = makePaper(w, h, { seed: 9, mmPerCell: 0.26 });
   const pigments = [{ gamma: 0.85 }, { gamma: 0 }, { gamma: 0.4 }], spread = subcellSpread(pigments, p, N, { edges }), hash = createHash('sha256');
