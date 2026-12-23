@@ -17,6 +17,7 @@ L4B (experimental)
 - `harness/l4b-seed.mjs` writes that painting out as a script, and `UNPAINT_L4B_SEEDS` starts L4b sessions from it.
 - Sessions get a catalogue of the original's regions, marks and lines, a list of the forms their last proof lacks, and a cap on strokes and scattered marks. The best-scoring full proof becomes the final.
 - A wash the plan gives no paint is left out of a seed and recorded. One such wash used to stop Manet.
+- A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
 
 Harness
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
