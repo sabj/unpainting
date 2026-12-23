@@ -87,7 +87,7 @@ test('a named mark is each lane\'s character: its own stroke, the mark\'s rise a
 
 test('a plain numeric direction lays the lanes it always did (over the wash\'s organic edge, wash-edge.mjs); none or "form" lays them with the form', () => {
   const p = { id: 'w', kind: 'wash', region: arch, paint: { pigments: { ochre: 1 } }, handling: { direction: 0 } };
-  const level = passageStrokes(p, { b: { widthMm: 5 } }, 0), again = sweeps([organicOutline(arch, { seed: '0/w/0', wetness: 'plain' })], { widthMm: 5, deg: 0, pressure: 0.7, rng: handOf('0/w'), hand: 1 });
+  const level = passageStrokes(p, { b: { widthMm: 5 } }, 0), again = sweeps([organicOutline(arch, { seed: '0/w/0', wetness: 'plain' })], { closeEnds: true, widthMm: 5, deg: 0, pressure: 0.7, rng: handOf('0/w'), hand: 1 });
   assert.deepEqual(level.map(({ kit, flat, ...stroke }) => stroke), again, 'geometry is unchanged; resolved brush identity travels alongside it');
   const none = passageStrokes({ ...p, handling: {} }, { b: { widthMm: 5 } }, 0), form = passageStrokes({ ...p, handling: { direction: 'form' } }, { b: { widthMm: 5 } }, 0);
   assert.deepEqual(none, form);
