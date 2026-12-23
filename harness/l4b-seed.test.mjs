@@ -97,6 +97,27 @@ test('every wash of the plan becomes one passage in plan order, with its strokes
   assert.ok(made.script.passages.every(p => !/^Imported from/.test(p.what)));
 });
 
+test('a wash the plan gives no paint is left out of the seed and recorded; the washes after it keep their own correction', t => {
+  const K = Array.from({ length: 36 }, (_, i) => 0.2 + 0.01 * i), S = Array.from({ length: 36 }, () => 0.5);
+  const stroke = (x, y) => ({ index: 0, brushGroup: 'round:5', kind: 'sweep', radiusMm: 2.5, flat: false, points: [[x, y, 0.6], [x + 20, y + 4, 0.6], [x + 40, y, 0.5]] });
+  const wash = (n, autoId, mix, session = n, move = 'wet on dry') => ({ wash: n, autoId, refId: null, session, stage: 2, phase: null, kind: 'wash', move, what: `wash ${n}`, areaMm2: 400, boxMm: [10, 10 * n, 60, 10 * n + 10], colour: [150, 140, 130], mix,
+    paintPreview: null, loadWater: 0.6, glossy: false, glaze: false, overUnder: false, forms: [], gradedPlane: null, edges: { policy: null, softCount: 0, hardCount: 0, softBySide: {}, hardBySide: {}, bestSide: null }, reserveOverlap: {}, brushGroups: [{ key: 'round:5', strokes: 1 }], strokes: [stroke(10, 10 * n)] });
+  // Manet's wash 117 held 6.3e-8 of a pigment; the wash after it lies in the same wet session
+  const source = { format: 'l4b-auto-source 1', level: 'L4b', sheet: { widthMm: 200, heightMm: 150 }, grid: { w: 200, h: 150, cellMm: 1 }, paints: ['ultramarine', 'sienna'], pigmentSpecs: { ultramarine: { name: 'u', K, S }, sienna: { name: 's', K: [...K].reverse(), S } },
+    reserve: { protectedCells: 0 }, summary: { washes: 4, sessions: 3, plannedStrokes: 4 }, washes: [wash(1, 'mk1', [0.4, 0]), wash(2, 'mk2', [6.3e-8, 0]), wash(3, 'mk3', [0.2, 0.3], 2), wash(4, 'mk4', [0.1, 0.1])] };
+  const made = seedScript(source, { subject: 'pic', from: 'commit abc' });
+  assert.deepEqual(made.script.passages.map(p => p.id), ['mk1', 'mk3', 'mk4']); assert.deepEqual(made.ids, ['mk1', null, 'mk3', 'mk4']);
+  assert.deepEqual(made.leftOut.map(w => [w.autoId, w.strokes]), [['mk2', 1]]); assert.ok(made.leftOut[0].pigment > 0);
+  assert.ok(made.script.passages.every(p => p.into == null || made.ids.includes(p.into)));
+  // what mk4 lacked is given back to mk4, never to its neighbour
+  const root = mkdtempSync(join(tmpdir(), 'l4b-none-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plate = (name, rows) => { const d = join(root, name); mkdirSync(d); writeFileSync(join(d, 'wash-dry-delivery.jsonl'), rows.map(r => JSON.stringify({ intent: r[0], commandedPigment: [r[1], 0], netSincePassageStart: [r[2], 0] })).join('\n')); return d; };
+  const auto = plate('auto', [['mk1', 1000, 800], ['mk2', 1e-4, 1e-4], ['mk3', 1000, 800], ['mk4', 1000, 800]]), mine = plate('mine', [['light/s2/m0/mk1', 1000, 800], ['light/s2/m0/mk3', 1000, 800], ['light/s2/m0/mk4', 1000, 400]]);
+  const { factors } = deliveryFactors({ source, scriptIds: made.ids, autoPlate: auto, plate: mine });
+  assert.ok(Math.abs(factors[2] - 1) < 1e-9 && Math.abs(factors[3] - 2) < 1e-9, factors.join(' '));
+  assert.deepEqual(seedScript(source, { subject: 'pic', from: 'commit abc', factors }).ids, made.ids);
+});
+
 test('a wash that delivered less than the plan did has its paint scaled up, within limits; one too small to measure takes its kind\'s median', t => {
   const root = mkdtempSync(join(tmpdir(), 'l4b-seed-delivery-')); t.after(() => rmSync(root, { recursive: true, force: true }));
   const plate = (name, rows) => { const d = join(root, name); mkdirSync(d); writeFileSync(join(d, 'wash-dry-delivery.jsonl'), rows.map(r => JSON.stringify({ intent: r[0], commandedPigment: [r[1], 0], netSincePassageStart: [r[2], 0] })).join('\n') + '\n'); return d; };

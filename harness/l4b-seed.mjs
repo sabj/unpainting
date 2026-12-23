@@ -142,7 +142,7 @@ const summary = f => ({ least: +Math.min(...f).toFixed(2), median: +median(f).to
  * Both plates' wash-dry-delivery.jsonl give, for every wash, the pigment commanded and the pigment found on its
  * place once dry. A wash's factor is the plan's delivered share over the script's, times the factor it already had
  * (`before`), held within DELIVERY.factor; a wash too small to measure takes the median of its kind and lay.
- * `scriptIds`: the passage id of each wash of `source`, in order. Returns {factors, record}.
+ * `scriptIds`: the passage id of each wash of `source`, in order, null for one left out. Returns {factors, record}.
  */
 export function deliveryFactors({ source, scriptIds, autoPlate, plate, before = null, S = DELIVERY }) {
   const rows = f => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
@@ -150,7 +150,7 @@ export function deliveryFactors({ source, scriptIds, autoPlate, plate, before = 
   const auto = new Map(), mine = new Map();
   for (const r of rows(path.join(autoPlate, 'wash-dry-delivery.jsonl'))) add(auto, r.intent, r);
   // a script pass is named <phase>/<stage>/<mix>/<passage id>, with -small or -cN after the id for its parts
-  const known = new Set(scriptIds);
+  const known = new Set(scriptIds.filter(id => id != null));
   for (const r of rows(path.join(plate, 'wash-dry-delivery.jsonl'))) { let id = String(r.intent).split('/').pop(); while (!known.has(id) && /-[A-Za-z0-9]+$/.test(id)) id = id.replace(/-[A-Za-z0-9]+$/, ''); if (known.has(id)) add(mine, id, r); }
   const kindOf = w => `${w.kind}/${w.move}`, raw = [], byKind = new Map(); let autoD = 0, mineD = 0;
   source.washes.forEach((w, i) => {
@@ -164,13 +164,22 @@ export function deliveryFactors({ source, scriptIds, autoPlate, plate, before = 
   return { factors, record: { measured: raw.filter(v => v != null).length, of: raw.length, deliveredShare: autoD ? +(mineD / autoD).toFixed(3) : null, factors: summary(factors) } };
 }
 
-/** The whole plan as an import request: every wash, in plan order, strokes as planned. */
+/**
+ * A wash the plan gives no paint to speak of: no pigment of its mix leaves a film a script can state, at the least its
+ * paint may be scaled to (the importer reads 1e-7 as none). A script passage must hold some paint, and the least it can
+ * hold would show, so such a wash is left out of the seed and recorded. The same washes in every round.
+ */
+export const holdsNoPaint = wash => !(wash.mix ?? []).some(v => Number(v) * DELIVERY.factor[0] > 1e-7);
+
+/** The whole plan as an import request: every wash that holds paint, in plan order, strokes as planned. `ids`: each wash's
+ * passage, null for one left out (`leftOut`). */
 export function seedScript(source, { subject, from, factors = null }) {
-  const ids = passageIds(source.washes);
+  const leftOut = source.washes.filter(holdsNoPaint).map(w => ({ wash: w.wash, autoId: w.autoId ?? null, strokes: w.strokes?.length ?? 0, pigment: total(w.mix.map(Number)), why: 'the plan gives it no paint' }));
+  const all = passageIds(source.washes), ids = source.washes.map((w, i) => (holdsNoPaint(w) ? null : all[i]));
   const made = importAutoToScript({ source, request: {
     author: 'L4B Auto (the seed of an L4b session)', subject,
     approach: `L4B Auto's finished plan (${from}) written out as passages, each wash with its strokes. Edit, replace or remove any of it.`,
-    selections: source.washes.map((w, i) => ({ wash: w.wash, id: ids[i], ...(factors && factors[i] !== 1 ? { strengthScale: +factors[i].toFixed(4) } : {}) })),
+    selections: source.washes.flatMap((w, i) => (ids[i] == null ? [] : [{ wash: w.wash, id: ids[i], ...(factors && factors[i] !== 1 ? { strengthScale: +factors[i].toFixed(4) } : {}) }])),
   } });
   // a mix may name a paint it holds none of, which a script may not; and each passage says what it is, not where it came from
   const held = mix => (mix?.pigments ? { ...mix, pigments: Object.fromEntries(Object.entries(mix.pigments).filter(([, v]) => v > 0)) } : mix);
@@ -179,7 +188,7 @@ export function seedScript(source, { subject, from, factors = null }) {
     if (Array.isArray(p.charges)) p.charges = p.charges.map(held);
     if (typeof p.what === 'string') p.what = p.what.replace(/^Imported from Auto wash \d+: /, '');
   }
-  return made;
+  return { ...made, ids, leftOut };
 }
 
 async function main() {
@@ -246,7 +255,7 @@ async function main() {
     const made = seedScript(source, { subject: spec.id, from: `commit ${String(receipt.build?.commit).slice(0, 7)}`, factors });
     const { script } = checkAuthored(made.script, { sheetWidthMm: spec.sheet.widthMm });
     const { scriptFile, scriptPlan, plate, keepPlan, keepProof } = prepareRound(dir, script, resume);
-    say(`round ${round}: ${script.passages.length} passages from ${source.washes.length} washes (${source.summary.plannedStrokes} strokes), ${script.palette.length} paints`);
+    say(`round ${round}: ${script.passages.length} passages from ${source.washes.length} washes (${source.summary.plannedStrokes} strokes), ${script.palette.length} paints${made.leftOut.length ? `; left out, no paint planned: ${made.leftOut.map(w => w.autoId ?? w.wash).join(', ')}` : ''}`);
     // compiled as a session's script is, and held to the session's limits
     if (!keepPlan) {
       fs.rmSync(scriptPlan, { recursive: true, force: true });
@@ -272,7 +281,7 @@ async function main() {
     // what the proof lacks, and its score
     const lacks = await missingForms({ catalogue: cat.catalogue, proof, original: spec.source.abs });
     const score = await proofScore({ proof, original: spec.source.abs, sheetWidthMm: spec.sheet.widthMm, marks: lacks.data.marks });
-    const delivery = round < rounds ? deliveryFactors({ source, scriptIds: made.script.passages.map(q => q.id), autoPlate, plate, before: factors }) : null;
+    const delivery = round < rounds ? deliveryFactors({ source, scriptIds: made.ids, autoPlate, plate, before: factors }) : null;
     tried.push({ round, dir, made, script, scriptFile, split, compiled, plate, backend, proof, drawingOrder, counts, lacks, score, factors: factors ? summary(factors) : null });
     say(`round ${round}: score ${score.score} (colour ${score.colour}, marks lacking ${score.formsShare})${delivery ? `; delivered ${delivery.record.deliveredShare} of what L4B Auto's painting did` : ''}`);
     if (delivery) factors = delivery.factors;
@@ -297,7 +306,7 @@ async function main() {
     from: { run: auto, commit: receipt.build?.commit ?? null, planEdit: editFile, planEditSha256: shaFile(editFile), studies: receipt.inputs.flats, compiledStrokes: receipt.painted?.compiledStrokes ?? null, paintStrokes: receipt.painted?.paint ?? null, paintingSha256: autoPainting ? shaFile(autoPainting) : null, score: autoScore },
     sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm, cells: spec.sheet.cells },
     budget: { controlPlannedStrokes: control.strokes, maxStrokes, maxScatterShare: MAX_SCATTER_SHARE, control: control.from },
-    script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
+    script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, leftOut: made.leftOut, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
     choice: SEED_CHOICE,
     rounds: { settings: DELIVERY, chosen: best.round, of: tried.map(t => ({ round: t.round, score: t.score, strokes: t.compiled, painted: t.counts.paint, paintScaled: t.factors })) },
     proof: { file: 'proof.png', sha256: sha(proof), drawingOrder: best.drawingOrder, cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
