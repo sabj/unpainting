@@ -16,8 +16,11 @@ import { paperRelief, HEIGHT_SPAN_UM } from './paper-relief.mjs';
 import { gaussianField } from './gaussian-field.mjs';
 export { gaussianField } from './gaussian-field.mjs';
 
-// the Gaussian sigma of the low-pass in millimetres: its autocorrelation falls to half at about 1.7 sigma
-export const GRAIN_MM = 0.2;
+// the Gaussian sigma of the low-pass in millimetres: its autocorrelation falls to half at about 1.7 sigma. Set, with `gran`
+// (sheet.mjs), by the texture of flat washes in seven scanned watercolours read at 0.13 mm: RMS L* 0.80, 0.79, 0.68 and
+// 0.47 in the bands 0.2-0.4, 0.4-0.8, 0.8-1.6 and 1.6-3.2 mm. At 0.2 a plain wash had 0.47, 0.80, 0.79, 0.56: too little
+// fine tooth and too much blotch. At 0.1 with gran 1.2 it has 0.80, 0.85, 0.64, 0.48.
+export const GRAIN_MM = 0.1;
 
 // the grid the unit is measured on: fine enough to hold the relief's finest octave, wide enough for many millimetres
 export const UNIT_MM = 0.04, UNIT_SIDE_MM = 20, HOLLOW_MM = 1;
@@ -57,7 +60,7 @@ export function grainSurface(height, w, h, mmPerCell, reliefOf, { grainMm = GRAI
   return { grainH: grainField(height, w, h, mmPerCell, grainMm), unit: grainUnit(reliefOf, grainMm) };
 }
 /** A field of cell means on cells of `mmPerCell` low-passed at `grainMm`: what grainH is, on any grid. */
-const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, grainMm / mmPerCell);
+const grainField = (height, w, h, mmPerCell, grainMm = GRAIN_MM) => gaussianField(height, w, h, discreteSigma(grainMm / mmPerCell));
 
 // the cell the legacy slide control was fitted on: 0.26 mm (1086 cells on 282 mm).
 // The sheet also applies grainDrag(v), converting that control to Stokes mobility.
@@ -74,9 +77,10 @@ export const reposeStep = (repose, mmPerCell) => (mmPerCell > 0 ? repose * (mmPe
 
 // A Gaussian sampled at pixel centres loses most of its variance on a coarse grid.
 // At sigma 0.4 px the taps have variance 0.081 instead of 0.16. Match the second
-// moment of the discrete filter when the finish undersamples the paper tooth.
-export function finishGrainSigma(pixelMm) {
-  const s = GRAIN_MM / pixelMm;
+// moment of the discrete filter when a grid undersamples the paper tooth: the sheet's
+// cells (a plain wash on 0.25 mm cells granulated 30% more than on 0.1 mm without it) and the finish's pixels.
+export const finishGrainSigma = pixelMm => discreteSigma(GRAIN_MM / pixelMm);
+function discreteSigma(s) {
   if (s >= 2 / 3) return s;
   let lo = s, hi = 1;
   for (let step = 0; step < 24; step++) {

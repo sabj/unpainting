@@ -26,7 +26,7 @@ test('a physical sheet granulates on a field a few tenths of a millimetre across
   const at = mm => { const w = Math.round(30 / mm); return { w, p: makePaper(w, w, { seed: 9, mmPerCell: mm, coldPress: { mmPerCell: mm } }) }; };
   const A = at(0.26), B = at(0.13);
   // the hollow is no longer independent from one cell to the next
-  assert.ok(neighbour(A.p.hollow, A.w, A.w) > 0.6, `0.26 mm: ${neighbour(A.p.hollow, A.w, A.w)}`);
+  assert.ok(neighbour(A.p.hollow, A.w, A.w) > 0.45, `0.26 mm: ${neighbour(A.p.hollow, A.w, A.w)}`);
   // two cells at 0.13 mm are one at 0.26 mm: the same length on the paper, about the same correlation
   const two = (() => { const w = B.w, a = B.p.grainH; let m = 0; for (const v of a) m += v; m /= a.length; let c = 0, v = 0; for (let y = 0; y < w; y++) for (let x = 0; x < w - 2; x++) { const d = a[y * w + x] - m; v += d * d; c += d * (a[y * w + x + 2] - m); } return c / v; })();
   assert.ok(Math.abs(two - neighbour(A.p.grainH, A.w, A.w)) < 0.12, `${two} against ${neighbour(A.p.grainH, A.w, A.w)}`);
@@ -35,7 +35,7 @@ test('a physical sheet granulates on a field a few tenths of a millimetre across
   assert.ok(A.p.hollow.every(v => v > 0), 'softHollow is strictly positive');
   const share = A.p.hollow.filter(v => v > neutral).length / A.p.n;
   assert.ok(share > 0.35 && share < 0.65, `${share}`);
-  assert.equal(GRAIN_MM, 0.2);
+  assert.equal(GRAIN_MM, 0.1);
 });
 
 test('a sheet without units granulates on its own height', () => {

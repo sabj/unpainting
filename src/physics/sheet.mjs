@@ -92,7 +92,7 @@ export const DEFAULTS = {
   // the donor concentration; extinction deposits its residual suspension.
   carryDepth: 0.02,
   flowDepth: 0.06,                                // a film thinner than this barely flows (lubrication: flux grows with depth cubed)
-  gran: 1,                                        // scales every pigment's granulation
+  gran: 1.2,                                      // scales every pigment's granulation (set with GRAIN_MM, grain-field.mjs)
   slide: 0.4, slideFill: 1.2, repose: 0.04,        // settled grains roll into the paper's hollows (by granulation), filling them, down slopes steeper than repose / granulation;
                                                   // slideFill: how high a unit of deposit fills a hollow, in height units. At 2 the fine pits filled
                                                   // at once and the rest rolled on into millimetre basins: a soft 1 to 2 mm mottle where real washes
