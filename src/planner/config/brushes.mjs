@@ -98,22 +98,27 @@ export function splitLoads(pts, loadLen, lays = null) {
   return out;
 }
 
-// Loads that join without a seam: each fresh load starts `feather` cells back over the end of the
-// last one, and both sides ramp their pressure across that overlap so the two deposits sum to
-// about one. Plain splitLoads leaves a darker band at every reload across broad glazes.
-export function splitLoadsFeathered(pts, loadLen, feather, lays = null) {
-  const loads = splitLoads(pts, loadLen, lays);
-  if (loads.length < 2 || !(feather > 0)) return loads;
-  const len = q => { const d = [0]; for (let i = 1; i < q.length; i++) d.push(d[i - 1] + Math.hypot(q[i].x - q[i - 1].x, q[i].y - q[i - 1].y)); return d; };
-  const ramp = (q, fromStart) => { const d = len(q), L = d.at(-1); return q.map((p, i) => { const t = fromStart ? d[i] / feather : (L - d[i]) / feather; const k = Math.max(0.15, Math.min(1, t)); return { ...p, p: (p.p ?? 1) * k }; }); };
-  const out = [];
-  for (let j = 0; j < loads.length; j++) {
-    let q = loads[j];
-    if (j > 0) { const prev = loads[j - 1], d = len(prev), back = []; for (let i = prev.length - 1; i >= 0 && d.at(-1) - d[i] <= feather; i--) back.unshift(prev[i]); q = [...back.slice(0, -1), ...q]; q = ramp(q, true); }
-    if (j < loads.length - 1) q = ramp(q, false);
-    out.push(q);
-  }
-  return out;
+/** How far back a fresh load lands, in brush radii: a round lands on its tip and is nine tenths open this far on. */
+export const RELOAD_LAP = 2;
+
+/**
+ * Loads as a hand lays them: the recharged brush lands `lap` cells back, in the wash it has just laid, and pulls through
+ * the place where it lifted. Landing on the join itself left a wedge of bare paper on each side of the opening tuft.
+ * A load that starts another lane (the one before is marked `laneEnd`) lands where its lane starts.
+ */
+export function lapLoads(loads, lap) {
+  if (!(lap > 0)) return loads;
+  return loads.map((load, k) => {
+    const prev = loads[k - 1]; if (!prev || prev.laneEnd || prev.length < 2) return load;
+    const back = []; let left = lap;
+    for (let i = prev.length - 1; i > 0 && left > 1e-9; i--) {
+      const b = prev[i], a = prev[i - 1], d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d <= left) { back.unshift(a); left -= d; continue; }
+      const t = left / d, p = { ...b }; for (const key of Object.keys(b)) if (typeof b[key] === 'number') p[key] = b[key] + ((a[key] ?? b[key]) - b[key]) * t;
+      back.unshift(p); left = 0;
+    }
+    const out = [...back, ...load]; if (load.laneEnd) out.laneEnd = true; return out;
+  });
 }
 
 /** Whether a brush at point p touches paper it may paint on this sheet: inside its clip and off any resist, the rule the

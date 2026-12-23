@@ -30,7 +30,8 @@ export function mixOnSheet(colour, under, pigments, paperCol) {
     : mixOver(colour, under, pigments, paperCol);
 }
 
-class UnreachableValueError extends Error {}
+/** A value no mixture of these paints reaches over what is laid; `reach`: the darkest and the lightest it can read, when known. */
+export class UnreachableValueError extends Error { constructor(message, reach = null) { super(message); this.reach = reach; } }
 
 function scaleToAim(base, under, pigments, paperCol, aim, mono, valueRef) {
   const Lat = t => filmLab(under.map((v, j) => v + t * base[j]), pigments, paperCol, valueRef)[0];
@@ -39,7 +40,7 @@ function scaleToAim(base, under, pigments, paperCol, aim, mono, valueRef) {
     return base;
   }
   let lo = mono ? 0.01 : (aim < 50 ? 0.01 : 0.05), hi = mono ? 32 : (aim < 50 ? 48 : 8);
-  if (Lat(hi) > aim + .25 || Lat(0) < aim - .25) throw new UnreachableValueError(`unreachable value L* ${aim.toFixed(2)}: search range ${Lat(hi).toFixed(2)}–${Lat(0).toFixed(2)}`);
+  if (Lat(hi) > aim + .25 || Lat(0) < aim - .25) throw new UnreachableValueError(`unreachable value L* ${aim.toFixed(2)}: search range ${Lat(hi).toFixed(2)}–${Lat(0).toFixed(2)}`, [Lat(hi), Lat(0)]);
   if (Lat(0) <= aim) return base.map(() => 0);
   while (Lat(lo) < aim && lo > 1e-12) lo /= 2;
   for (let it = 0; it < 11; it++) { const mid = Math.sqrt(lo * hi); if (Lat(mid) > aim) lo = mid; else hi = mid; }

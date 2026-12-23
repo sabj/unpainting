@@ -78,6 +78,17 @@ for (const c of fixture.cases) {
   });
 }
 
+test('strokes under the least area are listed, said, and laid dry after the wash; none is dropped', () => {
+  // no wash of the fixtures lays one any more, so the least area is raised until some of a passage's strokes fall under it
+  const { script } = fixture.cases[0], id = script.passages[0].id, all = plan(script, { touchLeastMm2: 0 }).got, sizes = all.instructions.flatMap(q => q.strokes.map(st => predictedTouchMm2(st, CELL))).filter(Number.isFinite);
+  assert.ok(sizes.length >= 2, 'the passage has short strokes to try');
+  const { got, lines } = plan(script, { touchLeastMm2: Math.max(...sizes) + 1 }), tiny = got.summary.tinyTouches ?? [];
+  const dry = got.instructions.filter(q => q.script.passage === `${id}-small`);
+  assert.ok(tiny.length >= 1 && dry.length === 1 && dry[0].move === 'wet on dry'); assert.equal(dry[0].strokes.length, tiny.length);
+  assert.ok(lines.some(l => l.startsWith(`PAINTING SCRIPT, TINY TOUCH: passage ${id} `)), 'said in the log, in capitals');
+  assert.equal(all.instructions.reduce((a, q) => a + q.strokes.length, 0), got.instructions.reduce((a, q) => a + q.strokes.length, 0));
+});
+
 test('the passage that stopped the L2 painting is now laid along each part\'s own length: no stroke too small for a wet bed, and none dropped', () => {
   // (flank3: four small slanting parts swept across at -29 degrees left a lane stub of 6 cells, which no wet bed could be
   // made for; each part is now a stroke or two along itself, script-marks.mjs sweeps)

@@ -21,7 +21,7 @@ import { components } from '../config/raster.js';
 import { outlineLoops } from '../washes/wash-strokes.mjs';
 import { laneFill } from '../washes/sweep-fill.mjs';
 import { roundMask } from '../coarse/study-shapes.mjs';
-import { valueMix, valueRefOf, mixOnSheet } from '../washes/value-mix.mjs';
+import { valueMix, valueRefOf, mixOnSheet, UnreachableValueError } from '../washes/value-mix.mjs';
 import { filmLab } from '../washes/puddles.mjs';
 import { labToRgb } from '../coarse/study-washes.mjs';
 import { labOf } from '../../palette/colour.mjs';
@@ -279,14 +279,31 @@ export function applyPlanEdit(plan, edit, { w, h, k, pigments, paperRGB = null, 
     const u = under(cells), aim = labOf(colour, 0, valueRef)[0];
     // A requested lightening is handled explicitly below as an authored nearest
     // wash. It is not a failed physical pigment calibration.
-    const mix = filmLab(u, pigments, paperCol, valueRef)[0] <= aim
-      ? pigments.map(() => 0) : valueMix(colour, u, { pigments, paperCol, mono: monoOf });
+    let mix = null;
+    try {
+      mix = filmLab(u, pigments, paperCol, valueRef)[0] <= aim ? pigments.map(() => 0) : valueMix(colour, u, { pigments, paperCol, mono: monoOf });
+    } catch (e) {
+      // darker than any paint reads over what is laid: an edit made by measurement (`darkestReachable`, L4B Auto's) takes
+      // the darkest there is, as a painter would; an author is told, and chooses
+      if (!(e instanceof UnreachableValueError) || edit.darkestReachable !== true || !(e.reach?.[0] > aim)) throw e;
+      const to = e.reach[0] + 0.3, held = `${who}: the colour asked for (L* ${aim.toFixed(1)}) is darker than any paint reads over what is laid there (L* ${e.reach[1].toFixed(1)})`;
+      if (to > e.reach[1] - 0.5) { notes.push(`${held}, which is as dark as paint gets: it is left out`); return null; }
+      const [, a0, b0] = labOf(colour, 0, valueRef);
+      try { mix = valueMix(labToRgb([to, a0, b0], valueRef), u, { pigments, paperCol, mono: monoOf }); } catch (again) { if (!(again instanceof UnreachableValueError)) throw again; }
+      if (!mix || !(mix.reduce((x, y) => x + y, 0) > 1e-6)) { notes.push(`${held}, and no mix goes darker: it is left out`); return null; }
+      notes.push(`${held}: laid as the darkest there is (L* ${to.toFixed(1)})`); return mix;
+    }
     if (mix.reduce((a, v) => a + v, 0) > 1e-6) return mix;
     const Lu = filmLab(u, pigments, paperCol)[0], La = labOf(colour, 0, valueRef)[0], lighter = La - Lu, [, a, b] = labOf(colour, 0, valueRef);
     const darkest = labToRgb([Math.max(0, Lu - NEAREST_STEP_L), a, b], valueRef).map(v => Math.max(0, Math.min(255, Math.round(v)))), below = underWho(cells);
     const own = mixOnSheet(colour, null, pigments, paperCol, valueRef), t = own.reduce((x, v) => x + v, 0);
     if (!(t > 1e-9)) { notes.push(`${who}: the colour asked for is the paper's; over what is laid there (L* ${Lu.toFixed(0)}) nothing can be laid, so it is left out`); return null; }
-    const nearest = valueMix(darkest, u, { pigments, paperCol, mono: monoOf, given: own.map(v => v / t) });
+    let nearest;
+    try { nearest = valueMix(darkest, u, { pigments, paperCol, mono: monoOf, given: own.map(v => v / t) }); } catch (e) {
+      // (what is under it is already as dark as paint gets: not even a faint wash would show)
+      if (!(e instanceof UnreachableValueError)) throw e;
+      notes.push(`${who}: the colour asked for (L* ${La.toFixed(0)}) goes over paint already as dark as paint gets (L* ${Lu.toFixed(1)}${below ? `: ${below}` : ''}); no wash of it would show there, so it is left out`); return null;
+    }
     // paint cannot lighten what is under it: the wash is laid all the same, as the nearest that can be, and the author is told
     // (a colour far lighter than its ground is a mistake the author may make; it shows on the sheet as a faint wash that lightens nothing)
     notes.push(`${lighter > within ? 'WARNING, ' : ''}${who}: the colour asked for, [${colour.map(Math.round).join(', ')}] (L* ${La.toFixed(0)}), is ${lighter > within ? `${lighter.toFixed(0)} L* lighter than` : 'no darker than'} what is laid under it (L* ${Lu.toFixed(0)}${below ? `: ${below}` : ''}). Watercolour only darkens, so it is laid as the nearest that can be: a faint wash of your colour (about [${darkest.join(', ')}]) that will not lighten the place${lighter > within ? '. To make the place lighter, pale or leave out what is under it' : ''}`);
@@ -294,7 +311,7 @@ export function applyPlanEdit(plan, edit, { w, h, k, pigments, paperRGB = null, 
   };
   // a wash laid again over its outline: in lanes of one brush along the part's own length, or along a direction given
   const relaidWith = (loops, brushMm, direction, key) => {
-    if (direction != null) return sweeps(loops.map(l => l.points), { widthMm: brushMm, deg: direction, lights: [], rng: handOf(`plan-edit/${seed}/${key}`) });
+    if (direction != null) return sweeps(loops.map(l => l.points), { closeEnds: true, widthMm: brushMm, deg: direction, lights: [], rng: handOf(`plan-edit/${seed}/${key}`) });
     return laneFill(loops, { kitMm: [brushMm], growMm: GROW_MM }).strokes;
   };
   // (a brush too wide to lay a stroke in the wash: the widest smaller brush of the kit that does, with a note)

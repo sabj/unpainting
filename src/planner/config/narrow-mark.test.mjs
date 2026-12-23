@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { RELOAD_LAP } from './brushes.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { makePaper } from '../../physics/paper.mjs';
@@ -48,7 +49,11 @@ test('native fine swatches preserve physical pressure/contact and lead-in throug
   assert.equal(calls[0].dipsBefore, 2, 'the scrap reproduces BASE initial loading and first physical reload');
   assert.ok(calls.length > dips.length, 'several continuous segments per load');
   assert.ok(dips.length >= L.copies * 3, 'a long line really reloads');
-  for (let i = 1; i < calls.length; i++) if (calls[i].b === calls[i - 1].b) assert.deepEqual(calls[i].p[0], calls[i - 1].p.at(-1));
+  for (let i = 1; i < calls.length; i++) if (calls[i].b === calls[i - 1].b) {
+    const now = calls[i].p[0], was = calls[i - 1].p.at(-1);
+    if (calls[i].dipsBefore === calls[i - 1].dipsBefore) assert.deepEqual(now, was, 'no restart within a load');
+    else assert.ok(Math.abs(Math.hypot(now.x - was.x, now.y - was.y) - RELOAD_LAP * now.r) < 1e-6, 'a recharged brush lands back in the line, open by the join');
+  }
 });
 
 // Read transverse sections along the actual dried line, including diagonal orientations, at sheet density.

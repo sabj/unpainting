@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import sharp from 'sharp';
-import { zstdDecompressSync } from 'node:zlib';
+import { decodeDelivery } from '../../../scripts/read-delivery-fixture.mjs';
 import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 test('the sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{timeout:300000},async t => {
@@ -27,14 +27,14 @@ test('the sheet handoff records executed paths and measured wash delivery, honor
       '--segments','off','--thingmasks','none','--allowdirty','1','--video','0','--frames','1','--seed','12','--runcache','0',
       '--marks','0','--paints','ultramarine,umber,ochre','--palettewide','1','--paintsextend','0','--out',out];
     const result=await new Promise((resolve,reject)=>{
-      const proc=spawn(process.execPath,args,{cwd:root,env:{...process.env,KM_PARALLEL_CELLS:'0'}});let log='';
+      const proc=spawn(process.execPath,args,{cwd:root,env:{...process.env,KM_PARALLEL_CELLS:'0',UNPAINT_DELIVERY_LOGS:'1'}});let log='';
       proc.stdout.on('data',b=>log+=b);proc.stderr.on('data',b=>log+=b);proc.on('error',reject);proc.on('close',status=>resolve({status,log}));
     });
     assert.equal(result.status,0,result.log.slice(-7000));
     const execution=JSON.parse(await fs.readFile(path.join(out,'drawing-execution.json'),'utf8'));
     assert.equal(execution.paths.length,draw);
     if(draw){assert.deepEqual(execution.paths[0].path,stroke.path);assert.ok(execution.paths[0].depositedCells>0);assert.equal(execution.paths[0].deposited.width,96);assert.equal(execution.paths[0].depositedCells,execution.paths[0].deposited.indices.length);}
-    const records=zstdDecompressSync(await fs.readFile(path.join(out,'passage-delivery.jsonl.zst'))).toString('utf8').trim().split('\n').map(JSON.parse);
+    const records=decodeDelivery(await fs.readFile(path.join(out,'passage-delivery.jsonl.zst'))).toString('utf8').trim().split('\n').map(JSON.parse);
     assert.ok(records.some(r=>r.cells.length>0&&r.deposits.some(a=>a.some(v=>v>0))),'wash delivery must be measured from positive native pigment');
   }
 });

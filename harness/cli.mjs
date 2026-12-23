@@ -24,6 +24,7 @@ import { FINAL_WAIT_HOURS, FINAL_TRIES, EXIT_KEPT, waitTicker, paintWithRetries,
 import { expandRunSets, standardSheetOnly } from './run-sets.mjs';
 import { expandSubjects, pool, throughput, jobsNow, DEFAULT_JOBS, PLAN_JOBS } from './queue.mjs';
 import { machinePlace, machineGate } from './machine-gate.mjs';
+import { createDurationHistory, lookCellShare } from './gpu-policy.mjs';
 import { writeRunSheet, writeGridSheet, keepsRunSheet, runPictures, formsImage, drawingSvg } from './sheet.mjs';
 import { toolsBase, toolDefaults, toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
 import sharp from 'sharp';
@@ -34,8 +35,9 @@ import { BOX } from '../src/palette/box.mjs';
 import { readChoice, choiceKey, choiceKind, withChoice, settingsList } from './choice.mjs';
 import { checkPlanEdit, editLine } from '../src/planner/script/plan-edit.mjs';
 import { planNumbers, planSummary, numbersText, washesText, planPicture, lookPicture, stagesPicture } from './plan-data.mjs';
-import { lookSets, lookCells, lookFromPlan, lookFault, stoppedLookFault, lookSizeNote, LOOK_JOBS, HEAVY_JOBS } from './look.mjs';
+import { lookSets, lookCells, lookFromPlan, lookFault, stoppedLookFault, lookSizeNote, HEAVY_JOBS } from './look.mjs';
 import { compileCacheKey, createCompileCache, outputDirOccupied, readKeptPlanNote, hasCompiledPlanFiles, lookPlanFor, prepareSubject } from './prepare-plan.mjs';
+import { PLAN_FILE } from '../src/planner/config/plan-file.mjs';
 import { toolUseOf, listFiles } from './tool-use.mjs';
 import { PROVIDER_HOSTS, startGate as startNetGate, makeToolbox, toolsText } from './session-net.mjs';
 import { DEFAULT_LOOKS, DEFAULT_GRACE_MINUTES, DEFAULT_STEPS, safeRead, writeSession, sessionServer, SIGN_IN_EXPOSURE, finalChoice, sessionCall, readTranscript, transcriptFile, reachedOutside, ownFolderOf, ownPictures, runSession, cleanEnv } from './session.mjs';
@@ -208,15 +210,17 @@ if (req.dryRun) { console.log('\ndry run: nothing was started'); process.exit(0)
 console.log('');
 
 // Several runs go on together: model replies in parallel (agy one at a time: its sessions interrupt one another),
-// study plans and paintings share GPU places (queue.mjs). A session's look is a small GPU painting:
-// LOOK_JOBS of them at once in this command, each waiting for a place among the machine's GPU paintings (--jobs).
+// study plans and paintings share GPU places (queue.mjs, --jobs at a time). A session's look is a small GPU painting:
+// no per-command preview cap in paint mode; looks and finals share the machine GPU gate (machine-gate.mjs, gpu-policy.mjs),
+// so finals are never blocked behind previews, short previews run first, and nothing starves.
 // a queue's places can be changed while it runs: write the number into <out>/jobs
 const readJobs = () => { try { return jobsNow(jobs, fs.readFileSync(path.join(outRoot, 'jobs'), 'utf8')); } catch { return jobs; } };
 // Memory: a plan, a look's painting and a painting each hold 13 to 18 GB, so in plan mode one pool of HEAVY_JOBS places
 // holds them all (a session's plans, its looks, and the plan of what it hands over); the models themselves mostly wait
 // and all run at once (agy three at a time: three at once in separate folders did not interrupt one another).
 const heavySlot = pool(HEAVY_JOBS);
-const painterSlot = req.mode === 'plan' ? heavySlot : pool(many ? 16 : jobs), planSlot = req.mode === 'plan' ? heavySlot : pool(2 * PLAN_JOBS), startGate = pool(1), agySlot = pool(3), modelSlot = pool(12), qwenSlot = pool(1), lookSlot = render.pool ? pool(render.cap) : req.mode === 'plan' ? heavySlot : pool(LOOK_JOBS), lookGate = pool(1);
+const painterSlot = req.mode === 'plan' ? heavySlot : pool(many ? 16 : jobs), planSlot = req.mode === 'plan' ? heavySlot : pool(2 * PLAN_JOBS), agySlot = pool(3), modelSlot = pool(12), qwenSlot = pool(1), lookSlot = render.pool ? pool(render.cap) : req.mode === 'plan' ? heavySlot : pool(many ? 16 : jobs);
+const lookHistory = createDurationHistory();
 const say = (r, text) => console.log(`[${r.spec.id} · ${r.record.author.name}] ${text}`);
 const SHOWN = /^(study washes: \d|wash plan:|plan values|phases|!!!|UNUSED|IGNORED|named forms|painting script)/;
 
@@ -239,23 +243,21 @@ async function paintTry(r, commandFor, plate, logFile, tick) {
   try {
     if (fs.existsSync(plate) && fs.readdirSync(plate).length) throw new Error(`${plate} already holds a painting; give a fresh --out`);
     done = await painterSlot(async () => {
-      // the wait for a place and the start are one step at a time, so two runs never take the same free place
-      const going = await startGate(async () => {
-        let release = () => {};
-        try {
-          if (!render.pool) {
-            // a queue, or a session's final, waits for a place; one painting asked for by itself is refused when they are taken
-            if (many || tick) ({ running: record.gpuPaintsAtStart, release } = await machinePlace({ most: readJobs, running: gpuPaintCount, onWait: n => say(r, `waiting: ${n} GPU paintings are running and --jobs is ${readJobs()}${tick ? `; the final waits up to ${FINAL_WAIT_HOURS} h` : ''}`), tick: tick ?? undefined })), record.jobsAtStart = readJobs();
-            else { release = await machineGate(); record.gpuPaintsAtStart = refuseExtraGpuPaint(jobs); }
-          }
-          const now = codeState(ROOT), command = commandFor(now.dirty);
-          Object.assign(record, { code: codeOf(now), command: shellLine(command), argv: command.argv, plate, startedMs: Date.now() });
-          if (many) say(r, `started at ${new Date().toTimeString().slice(0, 8)} on ${now.commit?.slice(0, 8)}${now.dirty ? ' plus uncommitted changes (allow-dirty passed)' : ''}`);
-          const onLine = l => { if (SHOWN.test(l) || /^\s*(Error|TypeError|RangeError)/.test(l)) say(r, l.trim().slice(0, 300)); };
-          return { ended: req.mode === 'paint' ? render.paint(command, { cwd: ROOT, logFile, onLine, kind: 'painting', tick: tick ?? undefined }).then(x => { record.render = x.render; return x.done; }) : runPainter(command, { cwd: ROOT, logFile, onLine }) };
-        } finally { release(); }
-      });
-      try { return await going.ended; } finally { record.endedMs = Date.now(); }
+      // machinePlace / machineGate hold the shared SQLite write lock across the count and spawn so two runs never take the same free place
+      let ended, release = () => {};
+      try {
+        if (!render.pool) {
+          // a queue, or a session's final, waits for a place; one painting asked for by itself is refused when they are taken
+          if (many || tick) ({ running: record.gpuPaintsAtStart, release } = await machinePlace({ most: readJobs, running: gpuPaintCount, kind: 'final', onWait: n => say(r, `waiting: ${n} GPU paintings are running and --jobs is ${readJobs()}${tick ? `; the final waits up to ${FINAL_WAIT_HOURS} h` : ''}`), tick: tick ?? undefined })), record.jobsAtStart = readJobs();
+          else { release = await machineGate(); record.gpuPaintsAtStart = refuseExtraGpuPaint(jobs); }
+        }
+        const now = codeState(ROOT), command = commandFor(now.dirty);
+        Object.assign(record, { code: codeOf(now), command: shellLine(command), argv: command.argv, plate, startedMs: Date.now() });
+        if (many) say(r, `started at ${new Date().toTimeString().slice(0, 8)} on ${now.commit?.slice(0, 8)}${now.dirty ? ' plus uncommitted changes (allow-dirty passed)' : ''}`);
+        const onLine = l => { if (SHOWN.test(l) || /^\s*(Error|TypeError|RangeError)/.test(l)) say(r, l.trim().slice(0, 300)); };
+        ended = req.mode === 'paint' ? render.paint(command, { cwd: ROOT, logFile, onLine, kind: 'painting', tick: tick ?? undefined }).then(x => { record.render = x.render; return x.done; }) : runPainter(command, { cwd: ROOT, logFile, onLine });
+      } finally { release(); }
+      try { return await ended; } finally { record.endedMs = Date.now(); }
     });
     record.exit = done.exit; record.seconds = (record.seconds ?? 0) + done.seconds;
     // a painter stopped by a signal on this Mac is the machine's failure, not the painting's answer
@@ -411,6 +413,9 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     if (script) fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
     if (edit) fs.writeFileSync(editFile, JSON.stringify(edit, null, 1) + '\n');
     const size = lookSizeNote({ cells: small.sheet.cells, fullCells: full.sheet.cells, cellMm: small.sheet.cellMm, kind: choice.kind }), asked = Date.now(); let started = null, stoppedAt = null, rendered = null;
+    const sessionKey = `${r.spec.id}:${r.record.author.name}`, lookKind = ask.region ? 'region' : 'whole';
+    const stageCount = compiled?.passes?.length ? Math.max(...compiled.passes.map(p => Number(p.stage) || 0)) || null : null;
+    const cellShare = lookCellShare({ cells: small.sheet.cells, fullCells: full.sheet.cells, regionShare: ask.region?.share ?? null, until: ask.until ?? null, stages: stageCount });
     // the machine's GPU failing to start (unavailable, its worker not booting in time) or the painter crashing on a signal
     // under load is the machine's fault, never
     // the author's: the same look is painted again after a minute, up to 3 times, and only a painted look is counted
@@ -418,18 +423,22 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     let done, results, fault;
     for (let tries = 1; ; tries++) {
       done = await lookSlot(async () => {
-        // the wait for a place among the machine's GPU paintings and the start are one step at a time
-        const going = await lookGate(async () => {
-          const place = render.pool ? null : await machinePlace({ most: readJobs, running: gpuPaintCount, onWait: n => say(r, `look ${at.look}: waiting, ${n} GPU paintings are running and --jobs is ${readJobs()}`) });
-          try {
-            const command = buildCommand(small, { mode: 'paint', out: plate, known, dirty: codeState(ROOT).dirty, segEnv: envOf(r), script: script ? { file: scriptFile, paints: script.palette } : null, edit: edit ? { file: editFile } : null, planOf });
-            fs.writeFileSync(`${plate}.command.txt`, shellLine(command) + '\n'); started = Date.now();
-            say(r, `look ${at.look} (plan ${at.plan}, ${choiceKind(choice)}): ${size}; started at ${new Date().toTimeString().slice(0, 8)}`);
-            // stopped after a stage the author names: the painter's own stop at that boundary, dried (stage-look.mjs)
-            return { ended: render.paint(command, { cwd: ROOT, logFile: `${plate}.log`, until: ask.until ?? null, pauseDir: `${plate}.pause`, kind: ask.until != null ? 'look stopped at a stage' : 'look' }).then(x => { stoppedAt = x.stopped; rendered = x.render; return { ...x.done, seconds: x.done?.seconds ?? Math.round((Date.now() - started) / 1000) }; }) };
-          } finally { place?.release(); }
+        let ended;
+        const place = render.pool ? null : await machinePlace({
+          most: readJobs,
+          running: gpuPaintCount,
+          kind: 'preview',
+          est: lookHistory.estimate(sessionKey, { cellShare }),
+          onWait: n => say(r, `look ${at.look}: waiting, ${n} GPU paintings are running and --jobs is ${readJobs()}`),
         });
-        return going.ended;
+        try {
+          const command = buildCommand(small, { mode: 'paint', out: plate, known, dirty: codeState(ROOT).dirty, segEnv: envOf(r), script: script ? { file: scriptFile, paints: script.palette } : null, edit: edit ? { file: editFile } : null, planOf });
+          fs.writeFileSync(`${plate}.command.txt`, shellLine(command) + '\n'); started = Date.now();
+          say(r, `look ${at.look} (plan ${at.plan}, ${choiceKind(choice)}): ${size}; started at ${new Date().toTimeString().slice(0, 8)}`);
+          // stopped after a stage the author names: the painter's own stop at that boundary, dried (stage-look.mjs)
+          ended = render.paint(command, { cwd: ROOT, logFile: `${plate}.log`, until: ask.until ?? null, pauseDir: `${plate}.pause`, kind: ask.until != null ? 'look stopped at a stage' : 'look' }).then(x => { stoppedAt = x.stopped; rendered = x.render; return { ...x.done, seconds: x.done?.seconds ?? Math.round((Date.now() - started) / 1000) }; });
+        } finally { place?.release(); }
+        return ended;
       });
       // a look that stopped partway has no finished painting: the sheet as it stood, dried, is the look
       results = collectResults(plate, 'paint'); if (stoppedAt) Object.assign(results, { state: 'finished', painting: stoppedAt.sheet });
@@ -452,6 +461,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       say(r, `look ${at.look} NOT PAINTED: ${fault}${why ? ` (${why})` : ''}`);
       return { ok: false, error: tidy(`${fault}${why ? `: ${why}` : ''}`) };
     }
+    if (!stoppedAt && done.seconds > 0) lookHistory.record(sessionKey, { kind: lookKind, cellShare, seconds: done.seconds });
     // a rounds look sends back the sheet only (ask.sheetOnly): nothing is measured against a study and no picture beside the subject is made
     const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting, reference: numbersReference() });
     // the work it really did, by the painter's own counts (look-cost.mjs): what it is charged

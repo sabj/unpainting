@@ -1,4 +1,4 @@
-import { deeper, floorL, CORRECT_SETTINGS } from './l4b-auto-correct.mjs';
+import { deeper, floorL } from './l4b-auto-correct.mjs';
 // L4B Auto's mark layer: the catalogue's dark ridges, edges and spots written as kit-brush strokes, as passages of a
 // plan edit laid after Auto's washes have dried. One fixed setting for every subject. Each stroke follows a mark of the
 // original once; the measured width picks the brush and the pressure. A passage names the colour its place should
@@ -86,60 +86,30 @@ function pieces(P, most) {
   return out.filter(q => q.length >= 2);
 }
 
-const isStepEdge = (m, S = MARK_SETTINGS, dlLine = m?.dl_line) => Boolean(m?.dark_side) && (dlLine ?? 0) < S.drawLineL;
-
-const edgeEntry = (id, corrections) => {
-  const ed = corrections?.edgeDeficit;
-  if (!ed) return null;
-  return ed instanceof Map ? ed.get(id) : ed instanceof Set ? (ed.has(id) ? true : null) : ed[id] ?? null;
-};
-
-const hasEdgeDeficit = (id, corrections, S) => {
-  const d = edgeEntry(id, corrections);
-  if (!d) return false;
-  if (d === true) return true;
-  const want = d.want ?? (d.tLightL != null && d.tDarkL != null ? d.tLightL - d.tDarkL : NaN);
-  const got = d.got ?? (d.pLightL != null && d.pDarkL != null ? d.pLightL - d.pDarkL : NaN);
-  const share = Number.isFinite(want) && Number.isFinite(got) ? (want > 0 ? got / want : 1) : (d.share ?? 1);
-  const darkErr = d.darkErrL ?? (d.pDarkL != null && d.tDarkL != null ? d.pDarkL - d.tDarkL : NaN);
-  const deadband = S.markDeadbandL ?? CORRECT_SETTINGS.markDeadbandL;
-  return (!Number.isFinite(want) || want > 0) && share < 0.65 && (!Number.isFinite(darkErr) || darkErr >= deadband);
-};
-
 /**
  * A mark as the original itself shows it there (`g`, from l4b_auto_measure.py), or null where the original has no
  * such mark to write: its passage to its lighter side is a soft gradation, or the mark is so faint or so thin that a
- * stroke of the brush that would lay it, carrying no more dark than the original's own, would not be seen. A true
- * ridge takes the mark's colour thinned by width; a wash step-edge carries its dark side's colour (`dark_rgb`).
+ * stroke of the brush that would lay it, carrying no more dark than the original's own, would not be seen. The colour
+ * is the original's at the mark, thinned toward its lighter side by as much as the stroke is wider than the mark.
  */
 export function asMeasured(m, g, S = MARK_SETTINGS) {
   if (!g || !(g.edge_mm <= S.crispMm)) return null;
-  const dlLine = g.dl_line ?? m.dl_line ?? 0;
-  if (isStepEdge(m, S, dlLine)) {
-    if (g.dl < S.leastWrittenDL) return null;
-    const darkRgb = Array.isArray(g.dark_rgb) ? g.dark_rgb : Array.isArray(m.dark_rgb) ? m.dark_rgb : floorL(g.on_rgb, lab(g.on_rgb)[0] + Math.max(0, dlLine));
-    const rgb = floorL(darkRgb, lab(darkRgb)[0]);
-    return { ...m, rgb, dark_rgb: darkRgb, surround_rgb: g.light_rgb, dl_line: dlLine, shown_dl: +g.dl.toFixed(1) };
-  }
-  const written = Math.max(S.leastWidthMm, m.width_mm ?? S.drawWidthMm);
-  const share = g.fwhm_mm < 90 ? Math.min(1, g.fwhm_mm / written) : 1;
+  const written = m.dark_side ? Math.max(S.edgeWidthMm[0], Math.min(S.edgeWidthMm[1], m.width_mm)) : Math.max(S.leastWidthMm, m.width_mm);
+  const share = g.fwhm_mm < 90 ? Math.min(1, g.fwhm_mm / written) : 1;   // an edge has no width of its own: its dark side is restated as it is
   if (g.dl * share < S.leastWrittenDL) return null;
   const rgb = g.on_rgb.map((v, c) => Math.round(g.light_rgb[c] + (v - g.light_rgb[c]) * share));
-  const { dark_side, ...rest } = m;
-  return { ...rest, kind: m.kind === 'edge' ? 'ridge' : m.kind, rgb, surround_rgb: g.light_rgb, dl_line: dlLine, shown_dl: +(g.dl * share).toFixed(1) };
+  return { ...m, rgb, surround_rgb: g.light_rgb, shown_dl: +(g.dl * share).toFixed(1) };
 }
 
 /** One mark as brush strokes: [{brush, points: [[x, y, pressure], ...]}]. */
-/** An edge mark as the stroke that restates it: moved half its width onto the dark side (left of travel is (dy, -dx)), in the dark side's colour. */
+/** An edge mark as the stroke that restates it: moved half its width onto the dark side (left of travel is (dy, -dx)), in the dark side's colour deepened. */
 export function edgeAsRidge(mark, S = MARK_SETTINGS) {
-  const w = Math.max(S.edgeWidthMm[0], Math.min(S.edgeWidthMm[1], mark.width_mm ?? S.edgeWidthMm[0])), sgn = mark.dark_side === 'right' ? -1 : 1, P = mark.path, k = 3;
+  const w = Math.max(S.edgeWidthMm[0], Math.min(S.edgeWidthMm[1], mark.width_mm)), sgn = mark.dark_side === 'right' ? -1 : 1, P = mark.path, k = 3;
   const path = P.map((q, i) => {
     const a = P[Math.max(0, i - k)], b = P[Math.min(P.length - 1, i + k)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
     return [q[0] + sgn * dy / l * w * 0.6, q[1] - sgn * dx / l * w * 0.6];
   });
-  const darkRgb = Array.isArray(mark.dark_rgb) ? mark.dark_rgb : mark.rgb;
-  const rgb = Array.isArray(darkRgb) ? floorL(darkRgb.map(v => Math.round(v * S.edgeDarken)), lab(darkRgb)[0]) : mark.rgb;
-  return { ...mark, kind: 'ridge', width_mm: w, path, ...(Array.isArray(darkRgb) ? { dark_rgb: darkRgb } : {}), rgb };
+  return { ...mark, kind: 'ridge', width_mm: w, path, rgb: mark.rgb.map(v => Math.round(v * S.edgeDarken)) };
 }
 
 export function strokesOf(mark, sheet, S = MARK_SETTINGS) {
@@ -182,20 +152,11 @@ export function drawingMarks(catalogue, colourAt, S = MARK_SETTINGS) {
       ons.push([-0.3, 0, 0.3].map(o => colourAt(P[i][0] + o * dy / l, P[i][1] - o * dx / l)).sort((p, q) => lumOf(p) - lumOf(q))[0]);
     }
     const med = list => [0, 1, 2].map(c => list.map(v => v[c]).sort((x, y) => x - y)[list.length >> 1]);
-    const side = med(cols), light = med(lights), on = med(ons), rawDl = lab(side)[0] - lab(on)[0], line = rawDl >= S.drawLineL;
-    out.push(line ? { id: d.id, kind: 'ridge', polarity: 'dark', path: P, width_mm: S.drawWidthMm, length_mm: d.length_mm, rgb: on, surround_rgb: light, dl_line: +rawDl.toFixed(2), contrast_de: d.contrast_de, salience: d.salience ?? 0, drawing: d.source ?? true }
-      : { id: d.id, kind: 'edge', polarity: 'dark', path: P, width_mm: d.softness_mm ?? 0.5, length_mm: d.length_mm, rgb: side, dark_rgb: side, surround_rgb: light, dl_line: Math.min(S.drawLineL - 0.01, +Math.max(0, rawDl).toFixed(2)), contrast_de: d.contrast_de, dark_side: d.dark_side, salience: d.salience ?? 0, drawing: d.source ?? true });
+    const side = med(cols), on = med(ons), line = lab(side)[0] - lab(on)[0] >= S.drawLineL;
+    out.push(line ? { id: d.id, kind: 'ridge', polarity: 'dark', path: P, width_mm: S.drawWidthMm, length_mm: d.length_mm, rgb: on, surround_rgb: med(lights), contrast_de: d.contrast_de, salience: d.salience ?? 0, drawing: d.source ?? true }
+      : { id: d.id, kind: 'edge', polarity: 'dark', path: P, width_mm: d.softness_mm ?? 0.5, length_mm: d.length_mm, rgb: side, surround_rgb: med(lights), contrast_de: d.contrast_de, dark_side: d.dark_side, salience: d.salience ?? 0, drawing: d.source ?? true });
   }
   return out;
-}
-
-/** Catalogued marks and enabled drawing contours read in the original before end-to-end joining. */
-export function measuredMarks({ catalogue, colourAt = null, measured = null, settings = MARK_SETTINGS } = {}) {
-  const S = settings;
-  const all = [...(catalogue?.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
-  const at = id => (typeof measured.get === 'function' ? measured.get(id) : measured[id]);
-  const crisp = measured ? all.map(m => (m.polarity === 'dark' && Array.isArray(m.rgb) ? asMeasured(m, at(m.id), S) : m)).filter(Boolean) : all;
-  return { all, crisp };
 }
 
 /** Dark written marks that lie end to end in one direction, alike in width and colour, joined into one long stroke. */
@@ -266,9 +227,9 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   const SS = { ...S, kitMm: kit };
   // every mark is first read in the original at its own place: the soft and the faint are left to the washes, the
   // rest take the original's colour there
-  const { all, crisp } = measuredMarks({ catalogue, colourAt, measured, settings: S });
-  const made = joined(crisp, S);
-  const own = made.marks.filter(m => !isStepEdge(m, S) || (m.path?.length >= 2 && corrections !== null && hasEdgeDeficit(m.id, corrections, S)));
+  const all = [...(catalogue.marks ?? []), ...(colourAt && S.contours ? drawingMarks(catalogue, colourAt, S) : [])];
+  const crisp = measured ? all.map(m => (m.polarity === 'dark' && Array.isArray(m.rgb) ? asMeasured(m, measured.get(m.id), S) : m)).filter(Boolean) : all;
+  const made = joined(crisp, S), own = made.marks;
   // forms a proof still lacked join the list, except where a mark already on the list lies (its own aim is deepened instead)
   const cell = ([x, y]) => `${Math.round(x)},${Math.round(y)}`, held = new Set();
   for (const m of own) if (m.polarity === 'dark' && (m.salience ?? 0) >= S.textureSalience) for (const p of along(m)) held.add(cell(p));
@@ -279,36 +240,18 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
     // fewer and longer: a short dab stays only where it is a strong accent (a pupil, a dot of the chain)
     .filter(m => (m.length_mm ?? 0) >= S.leastLengthMm || ((m.contrast_de ?? 0) >= S.dabLeastContrast && (m.salience ?? 0) >= S.textureSalience))
     .sort((a, b) => rank(a) - rank(b) || weight(b) - weight(a));   // the original's marks first, then what a proof lacked, then broken texture
-  const sampleMed = (mark, reader) => {
-    const P = along(mark, 1.5).map(q => reader(q[0], q[1])).sort((p, q) => lumOf(p) - lumOf(q));
-    return P[P.length >> 1];
-  };
-  const yOf = L => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3);
   const taken = []; let spent = 0, texture = 0, drawn = 0;
   for (const m0 of usable) {
-    const step = isStepEdge(m0, S) && m0.path?.length >= 2;
-    let m = step ? edgeAsRidge(m0, S) : (m0.dark_side ? { ...m0, dark_side: undefined, kind: m0.kind === 'edge' ? 'ridge' : m0.kind } : m0);
+    let m = m0.kind === 'edge' && m0.path?.length >= 2 && m0.dark_side ? edgeAsRidge(m0, S) : m0;
     // a written mark dries paler and softer than it is mixed, so one of the original is aimed deeper than it reads, by a
-    // share of its own contrast with its ground; a proof then says how much deeper still. An admitted step-edge takes
-    // its dark side's colour and samples its ground along the shifted dark-side path, without multiplying by light_rgb contrast.
+    // share of its own contrast with its ground; a proof then says how much deeper still
+    // a mark is mixed for the colour the original shows at it. Where the plan believes its washes left the ground
+    // darker than the original's, the mark keeps the original's contrast with that ground and no more. A proof that
+    // shows the mark with less contrast than the original asks it deeper, one with more asks it back.
     if (m0.found_in !== 'proof') {
-      const aim = corrections?.markAim?.get(m0.id) ?? 1;
-      if (step) {
-        const darkRgb = m0.dark_rgb ?? m0.rgb, minPreL = lab(darkRgb)[0];
-        const preRgb = floorL(m.rgb, minPreL);
-        const b = believedAt ? sampleMed(m, believedAt) : null;
-        const ground = b ?? m0.ground_rgb ?? (colourAt ? sampleMed(m, colourAt) : darkRgb);
-        const ed = edgeEntry(m0.id, corrections);
-        const hasTDark = ed && typeof ed === 'object' && Number.isFinite(ed.tDarkL);
-        const effAim = hasTDark ? Math.max(aim, Math.min(1, yOf(ed.tDarkL) / Math.max(1e-3, lumOf(preRgb)))) : aim;
-        const minAimL = hasTDark ? Math.max(S.aimLeastL, Math.min(minPreL, ed.tDarkL)) : S.aimLeastL;
-        m = { ...m, ground_rgb: ground, rgb: floorL(deeper(preRgb, effAim, S.aimLeastFactor), minAimL) };
-      } else {
-        let believed = 1; const ys = lumOf(m.surround_rgb ?? m.rgb);
-        const b = believedAt ? sampleMed(m0, believedAt) : null;
-        if (b && lumOf(b) < ys) believed = Math.max(S.believedLeast, lumOf(b) / Math.max(1e-3, ys));
-        m = { ...m, ground_rgb: m.ground_rgb ?? m.surround_rgb ?? b ?? m.rgb, rgb: floorL(deeper(m.rgb, believed * aim, S.aimLeastFactor), S.aimLeastL) };
-      }
+      let believed = 1; const ys = lumOf(m.surround_rgb ?? m.rgb);
+      if (believedAt) { const P = along(m0, 1.5).map(q => believedAt(q[0], q[1])).sort((p, q) => lumOf(p) - lumOf(q)), b = P[P.length >> 1]; if (lumOf(b) < ys) believed = Math.max(S.believedLeast, lumOf(b) / Math.max(1e-3, ys)); }
+      m = { ...m, ground_rgb: m.surround_rgb ?? m.rgb, rgb: floorL(deeper(m.rgb, believed * (corrections?.markAim?.get(m0.id) ?? 1), S.aimLeastFactor), S.aimLeastL) };
     }
     const strokes = strokesOf(m, sheet, SS);
     if (spent + strokes.length > room) break;
@@ -318,28 +261,20 @@ export function marksEdit({ catalogue, listing, washStrokes: planned, budget, sh
   }
   // passages: by sitting (largest marks first), then marks of like colour on like ground share one mix
   // each sitting mixes at most S.mixesPerSitting colours: its marks are gathered round that many colours (k-means in
-  // 6D mark + ground Lab), since every passage is a mix of its own and a pause of the hand
+  // Lab from an even spread along lightness), since every passage is a mix of its own and a pause of the hand
   const sittingOf = w => S.sessions.findIndex(([least]) => w >= least), groups = new Map();
   for (let sitting = 0; sitting < S.sessions.length; sitting++) {
     const mine = taken.filter(t => sittingOf(t.m.width_mm) === sitting); if (!mine.length) continue;
-    for (const t of mine) t.v = [t.mLab[0], t.mLab[1], t.mLab[2], S.groundWeight * t.sLab[0], 0.5 * S.groundWeight * t.sLab[1], 0.5 * S.groundWeight * t.sLab[2]];
-    const byL = [...mine].sort((p, q) => p.mLab[0] - q.mLab[0] || p.v[3] - q.v[3] || p.v[4] - q.v[4] || p.v[5] - q.v[5]);
-    const seenV = new Set(), distinct = [];
-    for (const t of byL) { const key = t.v.map(x => x.toFixed(4)).join(','); if (!seenV.has(key)) { seenV.add(key); distinct.push(t.v); } }
-    const k = Math.min(S.mixesPerSitting, distinct.length);
-    let centres = Array.from({ length: k }, (_, i) => [...distinct[Math.floor((i + 0.5) * distinct.length / k)]]);
-    const nearest = c => {
-      let best = 0, bd = Infinity;
-      centres.forEach((q, i) => {
-        let d = 0; for (let j = 0; j < 6; j++) d += (c[j] - q[j]) ** 2;
-        if (d < bd) { bd = d; best = i; }
-      });
-      return best;
-    };
+    const byL = [...mine].sort((p, q) => p.mLab[0] - q.mLab[0]), k = Math.min(S.mixesPerSitting, mine.length);
+    // a passage is one mix, made for the mean of what lies under all its strokes: marks on a dark ground and on a light
+    // one must not share it, so the ground's lightness is part of the likeness
+    for (const t of mine) t.v = [...t.mLab, S.groundWeight * t.sLab[0]];
+    let centres = Array.from({ length: k }, (_, i) => [...byL[Math.floor((i + 0.5) * byL.length / k)].v]);
+    const nearest = c => { let best = 0, bd = Infinity; centres.forEach((q, i) => { const d = (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2 + (c[3] - q[3]) ** 2; if (d < bd) { bd = d; best = i; } }); return best; };
     for (let round = 0; round < 12; round++) {
-      const sums = centres.map(() => [0, 0, 0, 0, 0, 0, 0]);
-      for (const t of mine) { const i = nearest(t.v), w = t.strokes.length; for (let c = 0; c < 6; c++) sums[i][c] += t.v[c] * w; sums[i][6] += w; }
-      centres = centres.map((c, i) => (sums[i][6] ? sums[i].slice(0, 6).map(v => v / sums[i][6]) : c));
+      const sums = centres.map(() => [0, 0, 0, 0, 0]);
+      for (const t of mine) { const i = nearest(t.v), w = t.strokes.length; for (let c = 0; c < 4; c++) sums[i][c] += t.v[c] * w; sums[i][4] += w; }
+      centres = centres.map((c, i) => (sums[i][4] ? sums[i].slice(0, 4).map(v => v / sums[i][4]) : c));
     }
     for (const t of mine) { const key = `${sitting},${nearest(t.v)}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t); }
   }

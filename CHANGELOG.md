@@ -2,7 +2,29 @@
 
 ## 0.6.2 (unreleased)
 
-- Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 9%.
+Brushes stay where the artist puts them, Auto paints from its studies alone, and L4B can start from L4B Auto's finished painting.
+
+Painting
+- Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 7%.
+- Washes have no white wedges in them. A recharged brush landed on its tip exactly where it had lifted, which left a triangle of paper on each side of the join; it now lands back in the wet wash. Auto also touches in any gap big enough to see. Its Manet plan had 94 of them and has 9.
+- A scripted wash has a clean end. Its lanes left a row of points up to a brush's width deep; the same brush is now pulled once along the end.
+- A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
+- Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
+- A named form's outline no longer cuts into the paper when a picture has one study.
+
+L4B (experimental)
+- `harness/open-book/l4b-auto.mjs` paints L4B Auto: the code planner's washes, corrected against the original over a few proofs, with marks read from it.
+- `harness/l4b-seed.mjs` writes that painting out as a script, and `UNPAINT_L4B_SEEDS` starts L4b sessions from it.
+- Sessions get a catalogue of the original's regions, marks and lines, a list of the forms their last proof lacks, and a cap on strokes and scattered marks. The best-scoring full proof becomes the final.
+- A wash the plan gives no paint is left out of a seed and recorded. One such wash used to stop Manet.
+- A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
+
+Harness
+- Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
+- A session whose own viewer cannot open its pictures is not started, painted or scored.
+- A plan prepared after the sync is sent to the render VM with its job.
+- `passage-delivery.jsonl`, which nothing reads, is written only with `UNPAINT_DELIVERY_LOGS=1`.
+- `bench/guard/command-humanity.mjs` reports how mechanical a painting's strokes are. It changes no score.
 
 ## 0.6.1 (release candidate)
 

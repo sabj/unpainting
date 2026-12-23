@@ -22,7 +22,6 @@ import {liftStep} from '../wet-steps.mjs';
 import {blotStep} from '../wet-steps.mjs';
 import {isMarkPassage} from '../../planner/washes/mark-swatch.mjs';
 import {inkMoved, movedShare, INK_MOVED_MOST} from '../../planner/drawing/ink-held.mjs';
-import {splitLoadsFeathered} from '../../planner/config/brushes.mjs';
 import {passageBrushPaths, attachPlaneRamp as attachRampToPaths, planeRampApplies} from '../../planner/washes/passage-brush.mjs';
 import {shapeMix} from '../../planner/washes/wash-session.mjs';
 import {planeAtCell, gradeLoadPressure, softClipMask} from '../../planner/config/graded-demand.mjs';
@@ -65,7 +64,7 @@ import {traceOutlines} from '../../planner/washes/outline.mjs';
 import {clipToFinish} from '../../planner/washes/finish.mjs';
 import {sameWash} from '../../planner/washes/wash-session.mjs';
 import {loadFocus, mergeShapes} from '../../planner/washes/stroke-budget.mjs';
-import {splitLoads,paintsHere} from '../../planner/config/brushes.mjs';
+import {splitLoads,lapLoads,RELOAD_LAP,paintsHere} from '../../planner/config/brushes.mjs';
 import {createPause} from '../aware/pause.mjs';
 import {writeState, readState, revisionExpectation} from '../aware/state-io.mjs';
 import {tapeState, restoreTapeState} from '../../physics/brush.mjs';
@@ -755,8 +754,8 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     // stroke of its own, dipped afresh; a graded wash is graded by the puddle's dilution between loads (the mean of its
     // graded amount under each load), not by recharging every few cells
     const grade = sh._valuePlan?.script?.grade;
-    const splitForPB = path => (num('loadfeather',0)>0&&shapedPaths?(a,b,c)=>splitLoadsFeathered(a,b,num('loadfeather',0)*r,c):splitLoads)(path, PB.strokeLoadCells(PATH_HAND.get(pts)?.kit, r, T.name), paintsHere(ctx.sheet));
-    const LOADS = PB && !detail ? (grade ? gradedLoads(shaped, splitForPB) : splitForPB(shaped)) : null;
+    const splitForPB = path => splitLoads(path, PB.strokeLoadCells(PATH_HAND.get(pts)?.kit, r, T.name), paintsHere(ctx.sheet));
+    const LOADS = PB && !detail ? lapLoads(grade ? gradedLoads(shaped, splitForPB) : splitForPB(shaped), RELOAD_LAP * r) : null;
     if (LOADS && (LOADS.length > 1 || useGradedCal)) {
       // One amount per shape, graded by the plan's plane (graded-demand.mjs): each load is dipped at the plane's mean
       // under it and pressed along it, never charged per-cell amounts. A passage without a plane takes its amount throughout.

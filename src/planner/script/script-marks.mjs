@@ -227,9 +227,14 @@ export function written(points, { widthMm, rng }) {
 export const LANE_HAND = Object.freeze({ lap: [0.3, 0.55], tilt: 2.5, fan: 7, bow: 0.05, bowMost: 0.7, ownBow: 0.1, swell: 0.1, perLoad: [2, 4], short: 2.5, longer: 1.4 });
 
 /** Where the hand goes at a region's edge. side: the outer lanes' distance in from the region's side, in half laid widths.
- * past: how far past the edge a lane lands or lifts, in brush radii (its ends are the brush's point, narrower than the
- * lane). swing: how far an outer lane may turn and bow across its line, in laid widths. */
-export const LANE_EDGE = Object.freeze({ side: 0.92, past: [0.05, 0.4], swing: 0.12 });
+ * past: how far past the edge a lane lands or lifts, in brush radii.
+ * ends: the pressure a lane lands and lifts at, as a share of its own: lighter, the brush lays less than the lanes lap by and
+ * the wash's side is a comb. swing: how far an outer lane may turn and bow across its line, in laid widths.
+ * least: the shortest lane, in brush widths; shorter, only the brush's point touches.
+ * pull: how far in from the region's end the pull along it runs, in half laid widths. inside: the shortest lane, in laid
+ * widths, that starts inside a pull. under: how far in from the edge such a lane starts, in radii: it has to be open by the
+ * pull's inner side, and a round opens over two radii. */
+const LANE_EDGE = Object.freeze({ side: 0.92, past: [-0.1, 0.25], ends: 0.9, swing: 0.12, least: 0.3, pull: 1.04, inside: 1.6, under: 0.1 });
 
 /** The extent of one outline along a direction (degrees). */
 const extentAlong = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (const [x, y] of P) { const t = x * c + y * s; lo = Math.min(lo, t); hi = Math.max(hi, t); } return hi - lo; };
@@ -246,7 +251,7 @@ const extentAlong = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a)
  * the lanes narrowing where the shape does. `path` (curved, s-curve, zigzag, flick, wobble) bends every lane of the wash
  * the same way, so they nest. `pressure` may be a list from a lane's start to its end (each lane's width follows it).
  * `character` (wash-form.mjs laneCharacter) lays each lane as a named mark: its own stroke, the mark's pressure and
- * speed along it, a flat's blade.
+ * speed along it, a flat's blade. `closeEnds` (paint, never a lift or an erasure) pulls the brush along the wash's ends.
  */
 export function sweeps(polys, opts) {
   return everyPartLaid(polys, sweepsOf(polys, opts), opts);
@@ -277,9 +282,9 @@ function everyPartLaid(polys, strokes, { widthMm, pressure = 0.8, lights = [] })
   return extra.length ? [...strokes, ...extra] : strokes;
 }
 
-function sweepsOf(polys, { widthMm, deg = 0, pressure = 0.8, perLoad = null, lights = [], rng, hand = 1, path = null, character = null }) {
+function sweepsOf(polys, { widthMm, deg = 0, pressure = 0.8, perLoad = null, lights = [], rng, hand = 1, path = null, character = null, closeEnds = false }) {
   const fn = pathBend(path), side = fn ? (rng.next() < 0.5 ? -1 : 1) : 1, phase = fn && path === 'wobble' ? rng.range(0, 6.28) : 0, bendFn = fn ? pathBend(path, side, phase) : null;
-  const opts = { widthMm, pressure, perLoad, lights, rng, hand, character };
+  const opts = { widthMm, pressure, perLoad, lights, rng, hand, character, closeEnds };
   if (deg === 'form') return formSweeps(polys, opts, bendFn);
   const H = LANE_HAND, own = [], rest = [];
   for (const P of polys) {
@@ -330,7 +335,45 @@ function formSweeps(polys, opts, bendFn) {
   });
 }
 
-function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, character = null, cap = null, joinMost = Infinity }) {
+/**
+ * A pull along each end of a wash. A round lands and lifts on its tip and is open only a brush's width on, so lanes that
+ * stop at an edge leave a row of points there with paper between them. A painter pulls the same brush once along the end
+ * and starts the lanes inside it. Ends worked up to a light, and lone lanes, are left as they are. The lanes that meet a
+ * pull are shortened in `runs`, so the paint is not laid twice.
+ */
+function endPulls(runs, { polys, lights, r, laid }) {
+  const half = 0.5 * laid * LANE_EDGE.pull, at = (q, t) => { const d = q.d * Math.PI / 180; return [q.cx + Math.cos(d) * t, q.cy + Math.sin(d) * t]; }, pulls = [], cuts = [];
+  // clear of the lights and on the region, the brush's width and all
+  const clear = (a, b) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / Math.max(0.5, r / 3))), nx = -(b[1] - a[1]) / (len || 1), ny = (b[0] - a[0]) / (len || 1);
+    for (let j = 0; j <= n; j++) { const x = a[0] + (b[0] - a[0]) * j / n, y = a[1] + (b[1] - a[1]) * j / n; if (!inside(polys, x, y)) return false; for (const o of [-half, 0, half]) if (lights.some(L => inside([L], x + nx * o, y + ny * o))) return false; }
+    return true;
+  };
+  for (const side of [0, 1]) {
+    const edge = q => (side ? q.e1 : q.e0), way = side ? -1 : 1, chains = [];
+    for (const q of runs) {
+      // (a lane too short to start inside a pull runs to the edge, and the pull stops beside it)
+      if (edge(q) == null || q.t1 - q.t0 < LANE_EDGE.inside * laid) continue;
+      const E = at(q, edge(q)), into = at(q, edge(q) + way * half);
+      const on = chains.find(c => c.at(-1).q.i === q.i - 1 && Math.hypot(c.at(-1).E[0] - E[0], c.at(-1).E[1] - E[1]) <= 2.5 * laid && clear(c.at(-1).into, into));
+      on ? on.push({ q, E, into }) : chains.push([{ q, E, into }]);
+    }
+    for (const c of chains) {
+      if (c.length < 2) continue;
+      const skew = c.map(({ q }, j) => { const a = c[Math.max(0, j - 1)].E, b = c[Math.min(c.length - 1, j + 1)].E, d = q.d * Math.PI / 180, len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return Math.max(0.5, Math.abs(Math.cos(d) * (b[1] - a[1]) - Math.sin(d) * (b[0] - a[0])) / len); });
+      const P = c.map(({ q }, j) => at(q, edge(q) + way * half / skew[j])), reach = (a, b) => { const len = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, ux = (a[0] - b[0]) / len, uy = (a[1] - b[1]) / len; let t = 0; while (t < half + 0.1 * r && clear(a, [a[0] + ux * (t + r / 8), a[1] + uy * (t + r / 8)])) t += r / 8; return [a[0] + ux * t, a[1] + uy * t]; };
+      const whole = [reach(P[0], P[1]), ...P, reach(P.at(-1), P.at(-2))];
+      if (whole.some((q, j) => j && !clear(whole[j - 1], q))) continue;
+      const len = whole.reduce((t, q, j) => t + (j ? Math.hypot(q[0] - whole[j - 1][0], q[1] - whole[j - 1][1]) : 0), 0); let run = 0;
+      pulls.push(whole.map((q, j) => { if (j) run += Math.hypot(q[0] - whole[j - 1][0], q[1] - whole[j - 1][1]); return [q[0], q[1], run / len, len]; }));
+      c.slice(1, -1).forEach(({ q }, j) => cuts.push([q, side, edge(q) + way * LANE_EDGE.under * r / skew[j + 1]]));
+    }
+  }
+  for (const [q, side, t] of cuts) if (side) q.t1 = Math.min(q.t1, t); else q.t0 = Math.max(q.t0, t);
+  return pulls;
+}
+
+function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, character = null, cap = null, joinMost = Infinity, closeEnds = false }) {
   const H = LANE_HAND, r = widthMm / 2, a = deg * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
   const V = ([x, y]) => x * vx + y * vy, U = ([x, y]) => x * ux + y * uy;
   let v0 = Infinity, v1 = -Infinity, u0 = Infinity, u1 = -Infinity; for (const P of polys) for (const q of P) { v0 = Math.min(v0, V(q)); v1 = Math.max(v1, V(q)); u0 = Math.min(u0, U(q)); u1 = Math.max(u1, U(q)); }
@@ -351,7 +394,14 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
     tilt = Math.max(-most, Math.min(most, tilt));
     // a lane lands and lifts at the region's edge, a little past it or short of it, and stops short of a light by a hand's
     // varying margin (a light is worked round, its edge ragged, never cut cell-exact)
-    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) { const [t0, t1] = run; if (t1 - t0 >= Math.min(2, 0.6 * widthMm)) runs.push({ i, cx, cy, d: deg + tilt, room, t0: run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(...E.past), t1: run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(...E.past) }); }
+    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) {
+      const [t0, t1] = run; if (t1 - t0 < Math.min(2, 0.6 * widthMm)) continue;
+      let a0 = run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(...E.past), a1 = run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(...E.past);
+      // a sliver between a light and the edge still gets a stroke that lays its brush down: it runs on at its free end
+      const short = E.least * widthMm - (a1 - a0), free = (run.lightStart ? 0 : 1) + (run.lightEnd ? 0 : 1);
+      if (short > 0 && free) { if (!run.lightStart) a0 -= short / free; if (!run.lightEnd) a1 += short / free; }
+      runs.push({ i, cx, cy, d: deg + tilt, room, t0: a0, t1: a1, e0: run.lightStart ? null : t0, e1: run.lightEnd ? null : t1 });
+    }
     if (v >= lastV - 1e-6) break;
     // the last lane is laid along the region's far side (the bead is taken to the bottom)
     const was = v; v += laid * (1 - rng.range(lapMid - lapHalf, lapMid + lapHalf)); i++;
@@ -360,6 +410,7 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
   }
   const centre = q => { const t = (q.t0 + q.t1) / 2, d = q.d * Math.PI / 180; return [q.cx + Math.cos(d) * t, q.cy + Math.sin(d) * t]; };
   runs.sort((p, q) => p.i - q.i || p.t0 - q.t0);
+  const pulls = character || !closeEnds ? [] : endPulls(runs, { polys, lights, r, laid });
   // level lanes from the top down; upright lanes from the left to the right (their middles are at one height, and which
   // was "higher" came down to the lanes' small tilts: the same wash began at the left with one seed and the right with another)
   const first = centre(runs[0] ?? { cx: 0, cy: 0, d: 0, t0: 0, t1: 0 }), final = centre(runs.at(-1) ?? { cx: 0, cy: 0, d: 0, t0: 0, t1: 0 }), level2 = Math.abs(vy) >= Math.abs(vx);
@@ -384,6 +435,12 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
     // it swung its tip out past the edge, a thorn up to two brush radii long.
     cur = { pts: lane(q, back), load }; strokes.push(cur); back = !back; inLoad++; last = q;
   }
+  // the pull along the end the wash starts from comes first, the others once the lanes are down
+  if (pulls.length && strokes.length) {
+    const from = strokes[0].pts, lead = level2 ? 0 : 1, start = Math.min(from[0][lead], from.at(-1)[lead]), mid = P => P.reduce((t, q) => t + q[lead], 0) / P.length;
+    const far = Math.max(from[0][lead], from.at(-1)[lead]);
+    pulls.forEach((P, k) => { const early = Math.abs(mid(P) - start) < Math.abs(mid(P) - far); early ? strokes.unshift({ pts: P, load: -1 - k }) : strokes.push({ pts: P, load: load + 1 + k }); });
+  }
   // how far the lanes lap, as a share of the brush's whole width, to the nearest LAP_STEP: the scrap swatch that sets this
   // wash's charge is laid in lanes lapped the same (a tuft levels with the wet film it finds, so what lapped lanes
   // leave is not the sum of what each would leave alone; charged from a swatch lapped by a third, lanes lapped by
@@ -400,7 +457,7 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
       let base = list ? Math.max(least, pressureAt(list, tl)) : pressure;
       // a mark's own rise and fall along the lane in place of the lanes' landing and lift; inside its ends never lighter
       // than keeps the lanes lapped
-      const env = ch ? (tl > 0.12 && tl < 0.88 ? Math.max(least / Math.max(1e-6, base), ch.pressure(tl)) : ch.pressure(tl)) : 0.55 + 0.45 * Math.min(land, lift);
+      const env = ch ? (tl > 0.12 && tl < 0.88 ? Math.max(least / Math.max(1e-6, base), ch.pressure(tl)) : ch.pressure(tl)) : LANE_EDGE.ends + (1 - LANE_EDGE.ends) * Math.min(land, lift);
       if (cap) base = Math.min(base, cap(x, y));
       const q = pt(x, y, base * env * (1 + H.swell * hand * Math.sin(2 * Math.PI * turns * t + phase)) * rng.range(0.95, 1.05));
       return ch ? [...q, Math.max(2, Math.round(ch.speed(tl)))] : q;
