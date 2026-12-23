@@ -311,7 +311,7 @@ export function applyPlanEdit(plan, edit, { w, h, k, pigments, paperRGB = null, 
   };
   // a wash laid again over its outline: in lanes of one brush along the part's own length, or along a direction given
   const relaidWith = (loops, brushMm, direction, key) => {
-    if (direction != null) return sweeps(loops.map(l => l.points), { widthMm: brushMm, deg: direction, lights: [], rng: handOf(`plan-edit/${seed}/${key}`) });
+    if (direction != null) return sweeps(loops.map(l => l.points), { closeEnds: true, widthMm: brushMm, deg: direction, lights: [], rng: handOf(`plan-edit/${seed}/${key}`) });
     return laneFill(loops, { kitMm: [brushMm], growMm: GROW_MM }).strokes;
   };
   // (a brush too wide to lay a stroke in the wash: the widest smaller brush of the kit that does, with a note)

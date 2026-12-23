@@ -278,7 +278,7 @@ function placedStrokes(p, brushes, seed = 0, sheetLights = [], hand = 1) {
       // more for a wetter wash; the region itself is the script's, unchanged
       const wetness = p.paper === 'wet' || p.paper === 'glossy' || p.edges === 'lost' || h.load === 'flooded' ? 'wet' : h.load === 'dry' || h.load === 'damp' ? 'dry' : 'plain';
       const guide = polys.map((P, q) => organicOutline(P, { seed: `${seed}/${p.id}/${q}`, wetness }));
-      return sweeps(guide, { widthMm, deg: washDirection(p), pressure: written ? pressure : Math.max(0.6, Math.max(...pressure)), path: h.path, character: mark, lights, rng, hand });
+      return sweeps(guide, { closeEnds: true, widthMm, deg: washDirection(p), pressure: written ? pressure : Math.max(0.6, Math.max(...pressure)), path: h.path, character: mark, lights, rng, hand });
     }
     case 'strokes': return scattered(polys, { ...style, n, widthMm, deg, lengthMm, size: ch.size, spread: ch.spread ?? 'scattered', denser: ch.denser, lights, rng });
     case 'touches': return scattered(polys, { ...style, n, widthMm, deg, lengthMm, size: ch.size ?? 'varied', spread: ch.spread ?? 'clustered', denser: ch.denser, touches: true, lights, rng });
