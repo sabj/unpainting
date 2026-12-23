@@ -16,8 +16,11 @@ import { paperRelief, HEIGHT_SPAN_UM } from './paper-relief.mjs';
 import { gaussianField } from './gaussian-field.mjs';
 export { gaussianField } from './gaussian-field.mjs';
 
-// the Gaussian sigma of the low-pass in millimetres: its autocorrelation falls to half at about 1.7 sigma
-export const GRAIN_MM = 0.2;
+// the Gaussian sigma of the low-pass in millimetres: its autocorrelation falls to half at about 1.7 sigma. Set, with `gran`
+// (sheet.mjs), by the texture of flat washes in seven scanned watercolours read at 0.13 mm: RMS L* 0.80, 0.79, 0.68 and
+// 0.47 in the bands 0.2-0.4, 0.4-0.8, 0.8-1.6 and 1.6-3.2 mm. At 0.2 a plain wash had 0.47, 0.80, 0.79, 0.56: too little
+// fine tooth and too much blotch. At 0.1 with gran 1.2 it has 0.80, 0.85, 0.64, 0.48.
+export const GRAIN_MM = 0.1;
 
 // the grid the unit is measured on: fine enough to hold the relief's finest octave, wide enough for many millimetres
 export const UNIT_MM = 0.04, UNIT_SIDE_MM = 20, HOLLOW_MM = 1;
