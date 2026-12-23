@@ -258,9 +258,9 @@ export function washCalibration(reading, st) {
   return reading.cal;
 }
 
-/** A script's dry wash is tried as a patch of itself (mark-swatch.mjs washPatch): the depth its lanes overlap to is
- *  counted when the swatches are planned. A wash laid into wet or damp paint keeps the lane swatch of its technique. */
-const patchOf = (T, sh, mark) => (sh?._washDepth > 0 && !T.intoWet && !sh._valuePlan.dampParent && mark && !mark.flat ? washPatch(mark, sh._washDepth) : null);
+/** A script's wash is tried as a patch of itself (mark-swatch.mjs washPatch): the depth its lanes overlap to is
+ *  counted when the swatches are planned. One laid into paint still damp keeps the swatch laid over a damp wash (damp-swatch.mjs). */
+const patchOf = (T, sh, mark) => (sh?._washDepth > 0 && !sh._valuePlan.dampParent && mark && !mark.flat ? washPatch(mark, sh._washDepth) : null);
 const patched = (T, sample) => ({ ...T, sample, sampleKey: inputHash(sample) });
 
 export function washInstrument(T, sh) {
@@ -277,7 +277,7 @@ export function washInstrument(T, sh) {
  * needs each distinct brush shape/size calibrated with its own physical swatch. */
 export function washInstrumentsByGroup(T, sh) {
   const script=Boolean(sh?._valuePlan?.script);
-  if(isMarkPassage(sh)||(script&&!(sh._washDepth>0&&!T.intoWet&&!sh._valuePlan.dampParent))||!Array.isArray(sh?._valuePlan?.strokes))return [];
+  if(isMarkPassage(sh)||(script&&!(sh._washDepth>0&&!sh._valuePlan.dampParent))||!Array.isArray(sh?._valuePlan?.strokes))return [];
   const buckets = new Map();
   for (const s of sh._valuePlan.strokes) {
     const normalized = { ...s, flat: s.kind === 'lane' || Boolean(s.flat) };
