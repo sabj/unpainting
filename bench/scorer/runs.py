@@ -185,9 +185,18 @@ def entry(x):
     run = run or {}
     subj, author = run.get("subject") or {}, run.get("author") or {}
     usage = _load(os.path.join(f, "usage.json"))
-    level = "Auto" if author.get("key") == "auto" else _level(x.get("level") or (usage or {}).get("level") or author.get("level"))
+    is_auto = author.get("key") == "auto"
+    level = "Auto" if is_auto else _level(x.get("level") or (usage or {}).get("level") or author.get("level"))
+    release = x.get("release") or run.get("release") or (run.get("code") or {}).get("version") or (author.get("release") if is_auto else None)
+    version = x.get("version") or author.get("version")
+    default_name = author.get("name") or os.path.basename(f)
+    if is_auto and release and str(release) not in default_name:
+        default_name = f"{default_name} {release}"
+    elif not is_auto and version and str(version) not in default_name:
+        default_name = f"{default_name} {version}"
     known = {"subject": x.get("subject") or subj.get("id"), "author": author.get("key") or x.get("author"), "level": level,
-             "commit": ((run.get("code") or {}).get("commit") or "")[:8] or None, "usage": usage, "label": " ".join(filter(None, [author.get("name"), level if level != "Auto" else None])) or None}
+             "commit": ((run.get("code") or {}).get("commit") or "")[:8] or None, "usage": usage,
+             "label": " ".join(filter(None, [default_name if author.get("name") else None, level if level != "Auto" else None])) or None}
     if run and not x.get("noStatus"):
         st = run_status(f, run)
         if st["status"] not in SCORED_STATUSES:
@@ -215,9 +224,10 @@ def entry(x):
     cheat = _load(os.path.join(os.path.dirname(painting), "cheat-risk.json"))
     backend_doc = _load(os.path.join(os.path.dirname(painting), "backend.json"))
     backend = {"backend": backend_doc.get("backend"), "adapter": backend_doc.get("adapter"), "fallback": backend_doc.get("fallback")} if isinstance(backend_doc, dict) else None
-    label = x.get("label") or " ".join(filter(None, [author.get("name") or os.path.basename(f), level if level != "Auto" else None]))
+    label = x.get("label") or " ".join(filter(None, [default_name, level if level != "Auto" else None]))
     return [{"id": os.path.basename(f.rstrip("/")), "folder": f, "painting": painting, "subject": sid, "target": target,
-             "style": style, "label": label, "auto": author.get("key") == "auto", "author": author.get("key"), "level": level,
+             "style": style, "label": label, "auto": is_auto, "author": author.get("key"), "level": level,
+             **({"release": str(release)} if release else {}), **({"version": str(version)} if version else {}),
              "commit": known["commit"], "usage": usage, "cheat": cheat, "backend": backend, "failed": None}]
 
 

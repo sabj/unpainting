@@ -573,7 +573,7 @@ def results(a, cfg, jrec, rubric, rubric_sha, paintings, failed, originals, got,
         q = R.quality(got[(e["id"], "single")], cfg["panel"], criteria=crit, balanced_ab=use_ab)
         lk = R.likeness(got[(e["id"], "likeness")], cfg["panel"])
         faults += [f"{e['id']}, human-ness: {x}" for x in h["faults"]] + [f"{e['id']}, quality: {x}" for x in q["faults"]] + [f"{e['id']}, likeness: {x}" for x in lk["faults"]]
-        rows.append({**{k: e[k] for k in ("id", "label", "subject", "auto", "author", "level", "original", "commit", "folder", "painting", "target", "style", "classic", "usage")}, "backend": e.get("backend"), "paintingSha": e.get("paintingSha"), "failed": None,
+        rows.append({**{k: e[k] for k in ("id", "label", "subject", "auto", "author", "level", "original", "commit", "folder", "painting", "target", "style", "classic", "usage")}, **({k: e[k] for k in ("release", "version") if e.get(k)}), "backend": e.get("backend"), "paintingSha": e.get("paintingSha"), "failed": None,
                      "opening": e["opening"], "drawingFrame": {"file": e["drawing"][0], "pct": e["drawing"][1]} if e["drawing"] else None, "firstWash": e["firstWash"],
                      "snapshots": [{"file": f, "pct": p, **({"frame": e["frames"][k]} if k < len(e["frames"]) else {"finished": True})} for k, (f, p) in enumerate(e["snapshots"])], "human": h, "quality": q, "likeness": lk, "cheat": cheat_summary(e["cheat"])})
     if qmode in VERSUS_MODES:
