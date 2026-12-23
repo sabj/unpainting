@@ -229,7 +229,7 @@ export const LANE_HAND = Object.freeze({ lap: [0.3, 0.55], tilt: 2.5, fan: 7, bo
 /** Where the hand goes at a region's edge. side: the outer lanes' distance in from the region's side, in half laid widths.
  * past: how far past the edge a lane lands or lifts, in brush radii (its ends are the brush's point, narrower than the
  * lane). swing: how far an outer lane may turn and bow across its line, in laid widths. */
-export const LANE_EDGE = Object.freeze({ side: 0.92, past: [0.05, 0.4], swing: 0.12 });
+const LANE_EDGE = Object.freeze({ side: 0.92, past: [0.05, 0.4], swing: 0.12 });
 
 /** The extent of one outline along a direction (degrees). */
 const extentAlong = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (const [x, y] of P) { const t = x * c + y * s; lo = Math.min(lo, t); hi = Math.max(hi, t); } return hi - lo; };
