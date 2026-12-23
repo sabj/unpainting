@@ -2,6 +2,7 @@
 // node: modules, no environment, no threads. node-host.mjs runs it in the painter's GPU thread; a browser's module worker
 // can import it and await run() itself.
 import { GpuSheet } from './stepfull.mjs';
+import { canSkipFix, isDryAtEpoch, markDryDone, markDryFixed, invalidateDryState, invalidateFixedState } from './dry-state.mjs';
 import { GpuOpticalComposite, GpuLayerPicture } from './optical-gpu.mjs';
 import { instrumentDispatches } from './dispatch-profile.mjs';
 import { watchDevice } from './device-health.mjs';
@@ -139,10 +140,17 @@ export class Engine {
   // A pore-only dry tail keeps inert G outside M. Neither zero water nor a new top layer proves pigment zero, and the old
   // top's pigment may have lifted, so its channels stay in the wet mask until the whole sheet is measured.
   async layFixed(topMask, dryZero, defer) {
-    const { gpu } = this, wasTop = gpu.hasTop, r = await gpu.fix(wasTop && !defer ? this.layer.subarray(0, gpu.K * gpu.n) : null, topMask, defer);
+    const { gpu } = this;
+    if (canSkipFix(gpu, { dryZero })) {
+      const clean = Boolean(gpu._dryState?.clean), zero = Boolean(gpu._dryState?.dryZero);
+      if (this.options.asyncDry) { if (clean) this.wetMask = 0; else this.wetMask |= this.topMask; this.setChannels(); }
+      return { hadTop: false, pushed: false, topMask: gpu.topMask, archive: 0, dryZero: zero, clean };
+    }
+    const wasTop = gpu.hasTop, r = await gpu.fix(wasTop && !defer ? this.layer.subarray(0, gpu.K * gpu.n) : null, topMask, defer);
     let clean = false; // no pigment left in G, P or D either
     if (r.pushed && dryZero) { const left = await gpu.uploadMetadata([0, 0, gpu.w, gpu.h]); clean = left.mask === 0 && (this.options.ignoreSignedZero || !left.signedZero); }
     if (this.options.asyncDry) { if (clean) this.wetMask = 0; else this.wetMask |= this.topMask; if (r.pushed) this.topMask = r.topMask ?? 0; this.setChannels(); }
+    if (isDryAtEpoch(gpu)) markDryFixed(gpu, { clean });
     return { hadTop: r.hadTop, pushed: r.pushed, topMask: r.topMask, archive: r.archive ?? 0, dryZero, clean };
   }
   async fix({ topMask }, steps = 0, dryZero = false) {
@@ -340,6 +348,7 @@ export class Engine {
    * a plane holds something. With `stats` (a channel), first { cells, lift } of the cells it lifts that hold that pigment.
    */
   async kitScale(m) {
+    invalidateFixedState(this.gpu);
     const F = this.kit.upload(m.factors); let r = null;
     if (m.stats != null) { const T = this.thick(m, [m.stats]); const v = await this.kit.lifted(this, T, 0, F); T.destroy(); r = Float64Array.of(v.cells, v.lift); }
     this.kit.scale(this, m.ks, F, m); this.gpu.device.queue.onSubmittedWorkDone().then(() => F.destroy());
@@ -347,6 +356,7 @@ export class Engine {
   }
   /** rubOut at rub strengths `v`: graphite (gmask) and the soft paints (smask) lifted in every plane; the sums lifted. */
   async kitRub(m) {
+    invalidateFixedState(this.gpu);
     const T = this.thick(m, this.all()), sums = await this.kit.rub(this, T, m.v, m.gmask, m.smask); T.destroy();
     const [KG, KS] = this.kit.keeps(this), bits = mask => this.all().filter(k => (mask >>> k) & 1);
     this.kit.scale(this, bits(m.gmask), KG, m); this.kit.scale(this, bits(m.smask), KS, { ...m, positive: true });
@@ -457,7 +467,7 @@ export class Engine {
     const c = await g.counters({ wet: true });
     if (g.hold > 0) g.hold--;
     g.noteCount(c[0]);
-    if (c[1] === 0 && epoch === g.epoch) g.knownDry = true;
+    if (c[1] === 0 && epoch === g.epoch) markDryDone(g);
     return { wet: c[1] > 0, wetTiles: c[1], surfaceTiles: c[6], surfaceWet: c[6] > 0 || epoch !== g.epoch, ran: true };
   }
   /**
@@ -492,7 +502,7 @@ export class Engine {
       }
       t = await g.dryEnd();
     } finally { g.dryS = null; g.chunkDt = undefined; g.setOptions(original); }
-    g.knownDry = true;
+    markDryDone(g, { dryZero: g.lastDryZero, woken: true });
     return t;
   }
 
@@ -570,6 +580,6 @@ function stateRestore(g, s) {
   [g.glossyPossible, g.glossyArmed] = s.glossy;
   if (g.lv) g.lv.light = false;
   if (g.ef) { g.ef.stale = true; g.ef.batch = 1; }
-  g.epoch++; g.knownDry = false; g.hold = 3; g.setCap(g.ntiles);
+  g.epoch++; invalidateDryState(g); g.hold = 3; g.setCap(g.ntiles);
   g.setAct(s.ks.reduce((m, k) => m | (1 << k), 0) >>> 0); g.setOptions({});
 }

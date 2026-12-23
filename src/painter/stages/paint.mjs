@@ -16,6 +16,7 @@ import {invalidatePaperCertificate} from '../../physics/paper-certificate.mjs';
 import {EpochCells} from '../../planner/config/epoch-cells.mjs';
 import {check} from '../../physics/checks.mjs';
 import {createScriptColourCheck} from '../script-exec.mjs';
+import {createInkedCellsCache} from '../inked-cells-cache.mjs';
 import {eraseStep} from '../wet-steps.mjs';
 import {liftStep} from '../wet-steps.mjs';
 import {blotStep} from '../wet-steps.mjs';
@@ -244,7 +245,7 @@ if (!ctx.WASH_BASE && L_START < ctx.layers.length) ctx.WASH_BASE = cellRGB(rende
 // a painting script's passages: planned colour against what the plate lays, measured on the next dry sheet (script-colour-check.mjs in script-exec.mjs)
 const SCRIPT_CHECK = ctx.VALUE_PLAN?.summary?.source === 'painting script' ? createScriptColourCheck({ out, w, SC, W2 }) : null;
 // the sheet cells the pen's ink lies on (and one cell round them), which the script colour check leaves out
-const inkedCells = () => { const t = thickness(ctx.sheet, { channels: [PIGS.length] })[PIGS.length]; if (!t) return null; const m = new Uint8Array(t.length); let any = 0; for (let i = 0; i < t.length; i++) if (t[i] > 1e-4) { any = 1; const x = i % W2; m[i] = 1; if (x > 0) m[i - 1] = 1; if (x < W2 - 1) m[i + 1] = 1; if (i >= W2) m[i - W2] = 1; if (i + W2 < t.length) m[i + W2] = 1; } return any ? m : null; };
+const readInkedCells = () => { const t = thickness(ctx.sheet, { channels: [PIGS.length] })[PIGS.length]; if (!t) return null; const m = new Uint8Array(t.length); let any = 0; for (let i = 0; i < t.length; i++) if (t[i] > 1e-4) { any = 1; const x = i % W2; m[i] = 1; if (x > 0) m[i - 1] = 1; if (x < W2 - 1) m[i + 1] = 1; if (i >= W2) m[i - W2] = 1; if (i + W2 < t.length) m[i + W2] = 1; } return any ? m : null; };
 // the pen is set before any wash: the ink's whole thickness (every dried layer and what is wet, never the top layer
 // alone, which empties at each dry) is held as it was before the first wash, and once the sheet is next dry the first
 // wash must have moved none of it out of its cells (ink-held.mjs); more than INK_MOVED_MOST stops the run
@@ -274,6 +275,12 @@ if (ctx.VALUE_PLAN && L_START === 0) {
   // (graphite-held.json) for the drawing harness, which holds it to its stated amount
   if (ctx.GRAPHITE && total(ctx.GRAPHITE_AT) > 0) GRAPHITE_HOLD = { checked: false };
 }
+const INKED_CELLS = createInkedCellsCache({
+  read: readInkedCells,
+  rewets: SHEET_PIGS[PIGS.length]?.rewets !== false,
+  initiallyEmpty: Boolean(ctx.VALUE_PLAN && L_START === 0 && !INK_HOLD),
+});
+const inkedCells = () => INKED_CELLS.get();
 const checkInkHeld = when => {
   if (!(GRAPHITE_HOLD && !GRAPHITE_HOLD.checked) && !(INK_HOLD && !INK_HOLD.checked)) return;
   const moved = linesMoved(HELD), of = j => moved[HELD.channels.indexOf(j)];
@@ -292,7 +299,7 @@ const checkInkHeld = when => {
 // over them has dried, how much of them it moved out of their cells is recorded (drawing-phases-held.jsonl) for the
 // drawing harness, as the first wash's is (graphite-held.json, ink-held.json)
 const mediumOf = j => (ctx.GRAPHITE && j === ctx.GRAPHITE_AT ? 'graphite' : 'ink');
-ctx.onDrawingPhase = k => { PHASE_HELD = { k, hold: holdLines('phase', drawHeldChannelList()) }; };
+ctx.onDrawingPhase = k => { INKED_CELLS.invalidate({ mayAddInk: true }); PHASE_HELD = { k, hold: holdLines('phase', drawHeldChannelList()) }; };
 const readPhaseHeld = () => {
   const { k, hold } = PHASE_HELD;
   linesMoved(hold).forEach((r, c) => {
@@ -314,9 +321,9 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: 'sitting-start', sitting: layer._sitting, pass: L + 1, paper: measurePaperDry(ctx.sheet) }) + '\n');
   }
   // an erase, damp-brush lift or tissue blot passage of a script or an edited plan
-  if (layer._erase) { await eraseStep(ctx, L, { dry, O, out, JSONL, shoot, MARKTAPE, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); continue; }
-  if (layer._lift) { await liftStep(ctx, L, { dry, O, out, JSONL, shoot, MARKTAPE, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); continue; }
-  if (layer._blot) { await blotStep(ctx, L, { O, out, JSONL, shoot, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); continue; }
+  if (layer._erase) { await eraseStep(ctx, L, { dry, O, out, JSONL, shoot, MARKTAPE, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); INKED_CELLS.invalidate(); continue; }
+  if (layer._lift) { await liftStep(ctx, L, { dry, O, out, JSONL, shoot, MARKTAPE, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); INKED_CELLS.invalidate(); continue; }
+  if (layer._blot) { await blotStep(ctx, L, { O, out, JSONL, shoot, cellMm: num('sheetmm', DEFAULT_SHEET_MM) / W2 }); INKED_CELLS.invalidate(); continue; }
   colourMass('before-pass', {pass:L+1,value:layer.value,pigment:layer.pigment});
   if (opt('feedback', '1') !== '0') {
     const needOnsheet = Boolean(AWARE_DIR || RESUME_DIR || REMIX);
