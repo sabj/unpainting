@@ -1,12 +1,13 @@
 // A wash's lanes as a hand lays them (script-marks.mjs sweeps, LANE_HAND).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { strokeFootprint } from '../washes/wash-coverage.mjs';
 import { handOf, sweeps, LANE_HAND } from './script-marks.mjs';
 import { planScriptWashes } from './script-washes.mjs';
 import { BOX, boxPigment } from '../../palette/box.mjs';
 
 const field = [[10, 10], [150, 10], [150, 100], [10, 100]];
-// the lanes of the strokes (a stroke is two to four lanes laid back and forth): a lane is a run of points going one way
+// the lanes of the strokes (a stroke is one lane; an older one was several laid back and forth): a lane is a run of points going one way
 // along the lanes (`along`: 0 for level lanes, 1 for upright ones); the short step across to the next lane ends it
 const lanesOf = (strokes, along = 0) => strokes.flatMap(st => {
   const out = []; let cur = [st.points[0]], way = 0;
@@ -43,11 +44,16 @@ test('a hand\'s lanes turn across the wash, bow, and lap unevenly, and always la
 test('two seeds are two hands: the same wash is laid visibly differently; the same seed lays it the same', () => {
   const lay = seed => sweeps([field], { widthMm: 10, deg: 0, rng: handOf(seed) });
   assert.deepEqual(lay('0/p1'), lay('0/p1'));
-  const a = lanesOf(lay('0/p1')), b = lanesOf(lay('1/p1'));
-  // the lanes of one seed lie millimetres from the other's: mean distance between lane middles, lane for lane
-  const n = Math.min(a.length, b.length); let off = 0; for (let k = 0; k < n; k++) off += Math.hypot(a[k][a[k].length >> 1][0] - b[k][b[k].length >> 1][0], a[k][a[k].length >> 1][1] - b[k][b[k].length >> 1][1]) / n;
-  assert.ok(off > 2 || a.length !== b.length, `lane middles ${off.toFixed(1)} mm apart`);
-  assert.ok(Math.abs(heading(a[0]) - heading(a.at(-1)) - (heading(b[0]) - heading(b.at(-1)))) > 1, 'they turn differently');
+  // the lanes of one seed lie millimetres from the other's: mean distance between lane middles, lane for lane, over ten pairs
+  const middle = q => q[q.length >> 1], apart = [], turned = [];
+  for (let k = 0; k < 10; k++) {
+    const a = lanesOf(lay(`0/p${k}`)), b = lanesOf(lay(`1/p${k}`)), n = Math.min(a.length, b.length); let off = 0;
+    for (let q = 0; q < n; q++) off += Math.hypot(middle(a[q])[0] - middle(b[q])[0], middle(a[q])[1] - middle(b[q])[1]) / n;
+    apart.push(off); turned.push(Math.abs(heading(a[0]) - heading(a.at(-1)) - (heading(b[0]) - heading(b.at(-1)))));
+  }
+  const mean = v => v.reduce((x, y) => x + y, 0) / v.length;
+  assert.ok(mean(apart) > 2, `lane middles ${mean(apart).toFixed(1)} mm apart`);
+  assert.ok(mean(turned) > 1, 'they turn differently');
 });
 
 test('a part too short for lanes across it is laid along its own length: a band of shadow is strokes along the band, not a row of dashes', () => {
@@ -91,4 +97,22 @@ test('a wash\'s lanes state how far they lap, in tenths of the brush, and the pl
   assert.equal(T.lap, 0.6); assert.equal(plain.lap, undefined);
   assert.match(instrumentKey(T), /\|lap 0\.60$/); assert.doesNotMatch(instrumentKey(plain), /lap/);
   assert.notEqual(instrumentKey(T), instrumentKey({ ...T, lap: 0.5 }));
+});
+
+test('a wash stops at its region\'s edge: the brush\'s own contact hardly passes it, throws no thorn and leaves no gap', () => {
+  const mm = 0.5, off = 30;
+  for (const [name, W, H, widthMm] of [['swatch', 8, 7, 5], ['card', 43, 26, 10]]) for (const seed of ['a', 'b', 'c', 'd']) for (const deg of [0, 90]) {
+    const box = [[off, off], [off + W, off], [off + W, off + H], [off, off + H]], w = Math.ceil((W + 2 * off) / mm), h = Math.ceil((H + 2 * off) / mm);
+    const strokes = sweeps([box], { widthMm, deg, pressure: 0.75, rng: handOf(seed) }), laid = strokeFootprint(strokes, w, h, mm);
+    let past = 0, spill = 0, bare = 0;
+    for (let i = 0; i < w * h; i++) {
+      const x = (i % w + 0.5) * mm - off, y = (Math.floor(i / w) + 0.5) * mm - off, d = Math.max(-x, x - W, -y, y - H);
+      if (d > 0 && laid[i]) { spill++; past = Math.max(past, Math.hypot(Math.max(0, -x, x - W), Math.max(0, -y, y - H))); }
+      if (d < -0.5 && !laid[i]) bare++;
+    }
+    const cells = W * H / mm / mm, what = `${name} ${deg} ${seed}`;
+    assert.ok(past <= 0.4 * widthMm, `${what}: paint ${past.toFixed(1)} mm past the edge`);
+    assert.ok(spill < 0.35 * cells, `${what}: ${(100 * spill / cells).toFixed(0)}% of its area spilt`);
+    assert.ok(bare < 0.06 * cells, `${what}: ${(100 * bare / cells).toFixed(1)}% left bare`);
+  }
 });

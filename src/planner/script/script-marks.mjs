@@ -226,6 +226,11 @@ export function written(points, { widthMm, rng }) {
  */
 export const LANE_HAND = Object.freeze({ lap: [0.3, 0.55], tilt: 2.5, fan: 7, bow: 0.05, bowMost: 0.7, ownBow: 0.1, swell: 0.1, perLoad: [2, 4], short: 2.5, longer: 1.4 });
 
+/** Where the hand goes at a region's edge. side: the outer lanes' distance in from the region's side, in half laid widths.
+ * past: how far past the edge a lane lands or lifts, in brush radii (its ends are the brush's point, narrower than the
+ * lane). swing: how far an outer lane may turn and bow across its line, in laid widths. */
+export const LANE_EDGE = Object.freeze({ side: 0.92, past: [0.05, 0.4], swing: 0.12 });
+
 /** The extent of one outline along a direction (degrees). */
 const extentAlong = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (const [x, y] of P) { const t = x * c + y * s; lo = Math.min(lo, t); hi = Math.max(hi, t); } return hi - lo; };
 
@@ -335,16 +340,23 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
   const laid = widthMm * (0.25 + 0.75 * Math.min(1, level)), lapMid = (H.lap[0] + H.lap[1]) / 2, lapHalf = hand * (H.lap[1] - H.lap[0]) / 2;
   const least = Math.max(0.05, (0.75 * laid / widthMm - 0.25) / 0.75);
   const fan = rng.normal() * H.fan * hand, arc = rng.range(-1, 1) * H.bow * hand;
-  const runs = [], steps = []; let v = v0 + rng.range(0.3, 0.5) * laid, i = 0;
-  while (v < v1) {
-    const tilt = fan * ((v - v0) / Math.max(1e-6, v1 - v0) - 0.5) + rng.normal() * H.tilt * hand, um = (u0 + u1) / 2, cx = um * ux + v * vx, cy = um * uy + v * vy;
-    // a lane runs a little past the region's edge, but stops short of a light by a hand's varying margin (a light is worked
-    // round, its edge ragged, never cut cell-exact)
-    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) { const [t0, t1] = run; if (t1 - t0 >= Math.min(2, 0.6 * widthMm)) runs.push({ i, cx, cy, d: deg + tilt, t0: run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(-0.25, 0.6), t1: run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(-0.25, 0.6) }); }
-    // the last lane is carried down to the region's far edge (the bead is taken to the bottom)
+  // the hand keeps inside the region: the first and last lanes run half the laid width in from its sides, so it is the
+  // side of the brush that meets the edge
+  const E = LANE_EDGE, runs = [], steps = [], half = 0.5 * laid, lastV = Math.max((v0 + v1) / 2, v1 - half * E.side); let v = Math.min((v0 + v1) / 2, v0 + half * (E.side + rng.range(-0.14, 0.14))), i = 0;
+  for (;;) {
+    let tilt = fan * ((v - v0) / Math.max(1e-6, v1 - v0) - 0.5) + rng.normal() * H.tilt * hand; const um = (u0 + u1) / 2, cx = um * ux + v * vx, cy = um * uy + v * vy;
+    // how far a lane may swing across its own line, by its turn and its bow together: a lane at the region's side hardly
+    // at all, so the side is neither overrun nor left bare, and more the further in, little enough that neighbours stay lapped
+    const room = Math.max(0, Math.min(v - v0, v1 - v) - half) + E.swing * laid, most = Math.atan2(0.6 * room, Math.max(1e-6, (u1 - u0) / 2)) * 180 / Math.PI;
+    tilt = Math.max(-most, Math.min(most, tilt));
+    // a lane lands and lifts at the region's edge, a little past it or short of it, and stops short of a light by a hand's
+    // varying margin (a light is worked round, its edge ragged, never cut cell-exact)
+    for (const run of runsOn(polys, lights, cx, cy, deg + tilt)) { const [t0, t1] = run; if (t1 - t0 >= Math.min(2, 0.6 * widthMm)) runs.push({ i, cx, cy, d: deg + tilt, room, t0: run.lightStart ? t0 + r * rng.range(0.3, 0.9) : t0 - r * rng.range(...E.past), t1: run.lightEnd ? t1 - r * rng.range(0.3, 0.9) : t1 + r * rng.range(...E.past) }); }
+    if (v >= lastV - 1e-6) break;
+    // the last lane is laid along the region's far side (the bead is taken to the bottom)
     const was = v; v += laid * (1 - rng.range(lapMid - lapHalf, lapMid + lapHalf)); i++;
-    if (v >= v1 && was < v1 - 0.45 * laid) v = v1 - 0.35 * laid;
-    if (v < v1) steps.push(v - was);
+    if (v > lastV - 0.15 * laid) v = lastV;
+    steps.push(v - was);
   }
   const centre = q => { const t = (q.t0 + q.t1) / 2, d = q.d * Math.PI / 180; return [q.cx + Math.cos(d) * t, q.cy + Math.sin(d) * t]; };
   runs.sort((p, q) => p.i - q.i || p.t0 - q.t0);
@@ -352,12 +364,12 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
   // was "higher" came down to the lanes' small tilts: the same wash began at the left with one seed and the right with another)
   const first = centre(runs[0] ?? { cx: 0, cy: 0, d: 0, t0: 0, t1: 0 }), final = centre(runs.at(-1) ?? { cx: 0, cy: 0, d: 0, t0: 0, t1: 0 }), level2 = Math.abs(vy) >= Math.abs(vx);
   if (runs.length > 1 && (level2 ? first[1] > final[1] : first[0] > final[0])) runs.reverse();
-  const strokes = []; let cur = null, inLoad = 0, back = false, last = null, most = 3;
+  const strokes = []; let cur = null, load = 0, inLoad = 0, back = false, last = null, most = 3;
   // each point carries the share of the way along its own lane, in the way it is drawn (a pressure list and a mark run along it)
   const lane = (q, rev) => {
     // the arm's arc (the same way for every lane of the wash, whichever way the lane is drawn) and the lane's own bulge
     const len = q.t1 - q.t0, m = Math.max(3, Math.ceil(len / Math.max(1.5, r * 0.8))), d = q.d * Math.PI / 180, pts = [];
-    const bulge = Math.max(-H.bowMost, Math.min(H.bowMost, arc * len / widthMm)) * widthMm + rng.range(-1, 1) * H.ownBow * hand * widthMm;
+    const free = Math.max(-H.bowMost, Math.min(H.bowMost, arc * len / widthMm)) * widthMm + rng.range(-1, 1) * H.ownBow * hand * widthMm, bulge = Math.max(-0.2 * q.room, Math.min(0.2 * q.room, free));
     for (let j = 0; j <= m; j++) { const t = j / m, f = rev ? 1 - t : t, s = q.t0 + len * f, o = bulge * Math.sin(Math.PI * f); pts.push([q.cx + Math.cos(d) * s - Math.sin(d) * o, q.cy + Math.sin(d) * s + Math.cos(d) * o, t, len]); }
     return pts;
   };
@@ -367,20 +379,21 @@ function lanes(polys, { widthMm, deg, pressure, perLoad, lights, rng, hand, char
     // by a hole or a bend is not joined to the far side of it; straight lanes are joined as they always were)
     const near = () => { const e = cur.pts.at(-1), d = q.d * Math.PI / 180, s = back ? q.t1 : q.t0; return Math.hypot(q.cx + Math.cos(d) * s - e[0], q.cy + Math.sin(d) * s - e[1]) <= joinMost * laid; };
     const joins = !character && cur && inLoad < most && last && Math.abs(q.i - last.i) === 1 && Math.min(q.t1, last.t1) - Math.max(q.t0, last.t0) > 0.5 * Math.min(q.t1 - q.t0, last.t1 - last.t0) && near();
-    if (!joins) { if (cur) strokes.push(cur); cur = { pts: [] }; inLoad = 0; back = rng.next() < 0.5; most = perLoad ?? Math.round(rng.range(H.perLoad[0] - 0.49, H.perLoad[1] + 0.49)); }
-    cur.pts.push(...lane(q, back)); back = !back; inLoad++; last = q;
+    if (!joins) { load++; inLoad = 0; back = rng.next() < 0.5; most = perLoad ?? Math.round(rng.range(H.perLoad[0] - 0.49, H.perLoad[1] + 0.49)); }
+    // The lanes of a load go back and forth, and the brush leaves the paper at the end of each. Turned round on the paper
+    // it swung its tip out past the edge, a thorn up to two brush radii long.
+    cur = { pts: lane(q, back), load }; strokes.push(cur); back = !back; inLoad++; last = q;
   }
-  if (cur) strokes.push(cur);
   // how far the lanes lap, as a share of the brush's whole width, to the nearest LAP_STEP: the scrap swatch that sets this
   // wash's charge is laid in lanes lapped the same (a tuft levels with the wet film it finds, so what lapped lanes
   // leave is not the sum of what each would leave alone; charged from a swatch lapped by a third, lanes lapped by
   // more than half left 0.83 of the planned pigment where the looser lanes before them left 0.91)
   const lap = steps.length ? +Math.max(0, Math.min(0.8, Math.round((1 - steps.reduce((x, y) => x + y, 0) / steps.length / widthMm) / LAP_STEP) * LAP_STEP)).toFixed(2) : null;
   // the load: full after the brush is dipped, thinner on each stroke until it is dipped again, after two strokes or three
-  let sinceDip = 0, dipAfter = 0, fresh = 1.12;
+  let sinceDip = 0, dipAfter = 0, fresh = 1.12, charge = 1, laidLoad = null;
   return strokes.map(s => {
-    if (sinceDip >= dipAfter) { sinceDip = 0; dipAfter = rng.next() < 0.5 ? 2 : 3; fresh = 1.12 + 0.05 * hand * rng.range(-1, 1); }
-    const charge = fresh - 0.115 * sinceDip++;
+    if (s.load !== laidLoad) { laidLoad = s.load; if (sinceDip >= dipAfter) { sinceDip = 0; dipAfter = rng.next() < 0.5 ? 2 : 3; fresh = 1.12 + 0.05 * hand * rng.range(-1, 1); }
+    charge = fresh - 0.115 * sinceDip++; }
     const L = s.pts.length, turns = rng.range(0.5, 1.5), phase = rng.range(0, 2 * Math.PI), ch = character ? character(s.pts[0][3]) : null;
     const out = s.pts.map(([x, y, tl], j) => {
       const t = L > 1 ? j / (L - 1) : 0.5, land = Math.min(1, t * L / 2.5), lift = Math.min(1, (1 - t) * L / 2);

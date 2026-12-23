@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2 (unreleased)
+
+- Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 9%.
+
 ## 0.6.1 (release candidate)
 
 Fixes found while finishing the 0.6 benchmark, checked colour studies, and a harness that reruns the whole grid.

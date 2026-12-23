@@ -25,7 +25,7 @@ test('a script is checked: marks, moves, brushes and paints must be ones the pai
 
 test('a sweep lays lanes over the whole region top down, whole strokes that run a little past its edge, and is the same for the same seed', () => {
   const s = sweeps([square], { widthMm: 12, deg: 0, rng: handOf('a') });
-  assert.ok(s.length >= 2 && s.length <= 6, `${s.length} loads`);
+  assert.ok(s.length >= 4 && s.length <= 9, `${s.length} lanes`);   // a stroke is one lane: the brush lifts at the edge
   const ys = s.map(st => st.points[0][1]); assert.ok(ys[0] < ys.at(-1), 'top lane first');
   const pts = s.flatMap(st => st.points);
   assert.ok(pts.some(p => p[0] < 10 || p[0] > 60), 'a lane may overrun the region: it is not clipped');
