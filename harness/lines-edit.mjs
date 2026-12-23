@@ -252,5 +252,9 @@ export function writeLinesEdit({ dir, stem, edit, listing, medium = null, forms 
   // (command.mjs): with most of the pen's lines left out, the first washes lift a larger share of what is left than the
   // painter allows of ink that still rewets, and it stops. The run's own inkfast, when it names one, stands.
   if (got.laidAs === 'ink' && opening) sets.push(['inkfast', '1']);
+  // A closing file can use the ink container to lay only graphite over the washes.
+  // Those strokes have no ink fills. Drop the registry default for that case.
+  const tail = got.closing?.vectors;
+  if (!opening && tail?.medium === 'ink' && tail.pencilAfterWashes && tail.strokes.length && tail.strokes.every(s => s.medium === 'graphite')) sets.push(['inkfill', 'default']);
   return { order: got.order, opening, closing, laidAs: got.laidAs, record: got.record, warnings: got.warnings, sets };
 }

@@ -70,3 +70,27 @@ test('what a run folder holds is read back: a plan, a finished painting, an unfi
     assert.deepEqual(done.cheatRisk.parts, { progression: 0, copy: 0.1, small: 0, pixelFit: 0 });
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+test('UNPAINT_GPU_LOCK starts a GPU painting under lockf and leaves every other command as it is', async () => {
+  const { lockedCommand, runPainter } = await import('./run.mjs');
+  const paint = { cmd: 'node', args: ['--max-old-space-size=18432', 'src/painter/paint-plate.mjs', '--gpu', 'on', '--out', 'x'] }, plan = { cmd: 'node', args: ['src/painter/paint-plate.mjs', '--gpu', 'off', '--valuepreviewonly', '1'] }, other = { cmd: 'python3', args: ['tool.py'] };
+  // unset: exactly the command as before
+  for (const c of [paint, plan]) assert.deepEqual(lockedCommand(c, {}), [process.execPath, c.args]);
+  assert.deepEqual(lockedCommand(other, {}), ['python3', other.args]);
+  const env = { UNPAINT_GPU_LOCK: '/tmp/some/gpu.lock' };
+  assert.deepEqual(lockedCommand(paint, env), ['/usr/bin/lockf', ['-k', '/tmp/some/gpu.lock', process.execPath, ...paint.args]]);
+  assert.deepEqual(lockedCommand(plan, env), [process.execPath, plan.args]);
+  assert.deepEqual(lockedCommand(other, env), ['python3', other.args]);
+  // a stand-in named like the painter (it prints and exits; nothing is painted) runs under the lock, its output and exit kept
+  if (process.platform !== 'darwin' || !fs.existsSync('/usr/bin/lockf')) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-lock-')), was = process.env.UNPAINT_GPU_LOCK;
+  try {
+    const script = path.join(dir, 'paint-plate.mjs'), lock = path.join(dir, 'gpu.lock');
+    fs.writeFileSync(script, 'console.log("argv " + process.argv.slice(2).join(" ")); process.exit(3);\n');
+    process.env.UNPAINT_GPU_LOCK = lock;
+    const lines = [], done = await runPainter({ cmd: 'node', args: [script, '--gpu', 'on'] }, { cwd: dir, logFile: path.join(dir, 'run.log'), onLine: l => lines.push(l) });
+    assert.equal(done.exit, 3);
+    assert.deepEqual(lines, ['argv --gpu on']);
+    assert.ok(fs.existsSync(lock), 'the lock file is kept (-k)');
+  } finally { if (was == null) delete process.env.UNPAINT_GPU_LOCK; else process.env.UNPAINT_GPU_LOCK = was; fs.rmSync(dir, { recursive: true, force: true }); }
+});

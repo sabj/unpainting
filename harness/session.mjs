@@ -72,6 +72,8 @@ export const TOOL_TIMEOUT_MS = (WAIT_SECONDS + 300) * 1000;
 
 /** The most a file of the session's folder may hold when this side reads it (bytes). */
 const MOST_READ = 4 << 20;
+/** An open-book session's bound: its seed is a whole painting of written strokes, and the ceiling allows half as many again. */
+export const MOST_READ_OPEN_BOOK = 24 << 20;
 
 /** `rel` inside `dir`, every folder on the way a real folder (no symlink), or a throw. Returns the full path. */
 function inside(dir, rel) {
@@ -82,11 +84,11 @@ function inside(dir, rel) {
   return path.join(at, parts.at(-1));
 }
 /** A file of the session's folder read without trusting it: a plain file with one name, never a link, of bounded size. */
-export function safeRead(dir, rel) {
+export function safeRead(dir, rel, most = MOST_READ) {
   const file = inside(dir, rel), st = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!st) throw new Error(`there is no file ${rel} in this folder`);
   if (!st.isFile() || st.nlink !== 1) throw new Error(`${rel} must be a plain file of this folder (not a link, not a folder)`);
-  if (st.size > MOST_READ) throw new Error(`${rel} is too large`);
+  if (st.size > most) throw new Error(`${rel} is too large`);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try { return fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
 }
@@ -98,8 +100,8 @@ export function safeWrite(dir, rel, data) {
   try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
 }
 /** JSON read from the folder; what is wrong is said without quoting the file. */
-function safeJson(dir, rel) {
-  const text = safeRead(dir, rel);
+function safeJsonOf(dir, rel, most) {
+  const text = safeRead(dir, rel, most);
   try { return { value: JSON.parse(text), text }; } catch { throw new Error(`${rel} is not JSON`); }
 }
 
@@ -274,8 +276,16 @@ function tokenSplit(cli, split) {
  * and recorded); a plan or a look that gets as far as the planner puts them away; `./unpaint show FILE` brings one
  * back, written into the ledger first, the original at its price from the same budget as the looks (look-cost.mjs).
  */
-export function sessionServer({ dir, codePlan = true, plannerTools = false, preparedDrawing = true, sheet = null, forms = [], looks: most = DEFAULT_LOOKS, wallMinutes = DEFAULT_WALL_MINUTES, ownMinutes = null, graceMinutes = DEFAULT_GRACE_MINUTES, steps: stepsMost = DEFAULT_STEPS, stepsTaken = () => 0, lookSize = 'half', reverts: revertsMost = DEFAULT_REVERTS, startKey = null, pictures = [], eyes = null, compile, look: paintLook, see = null, seeMost = SEE_MOST, keep = null, checkScript, checkPlan = null, checkTools = null, ledger, now = Date.now, everyMs = 400 }) {
+export function sessionServer({ dir, openBook = false, codePlan = true, plannerTools = false, preparedDrawing = true, sheet = null, forms = [], looks: most = DEFAULT_LOOKS, wallMinutes = DEFAULT_WALL_MINUTES, ownMinutes = null, graceMinutes = DEFAULT_GRACE_MINUTES, steps: stepsMost = DEFAULT_STEPS, stepsTaken = () => 0, lookSize = 'half', reverts: revertsMost = DEFAULT_REVERTS, startKey = null, pictures = [], eyes = null, compile, look: paintLook, see = null, seeMost = SEE_MOST, keep = null, checkScript, checkPlan = null, checkTools = null, ledger, now = Date.now, everyMs = 400 }) {
+  const safeJson = (d, rel) => safeJsonOf(d, rel, openBook ? MOST_READ_OPEN_BOOK : MOST_READ);
   if (!(most > 0) || !(wallMinutes > 0) || !(stepsMost > 0)) throw new Error('session: the budget is a number of look units and of steps, and the safety stop a number of minutes, each above 0');
+  const proofs = new Map();
+  const proofNote = p => {
+    if (!openBook || p.choice.kind !== 'script') return '';
+    const full = proofs.get(p.key);
+    return full ? ' Whole-sheet proof at look ' + full + '.' :
+      ' No whole-sheet proof for this choice. Reserve a full look to check the revised composition.';
+  };
   const plans = [], plannerCalls = [], cache = new Map(), painted = new Map(), requests = [], good = new Set(), seen = new Map(), reverts = revertCounter(revertsMost, startKey);
   let t0 = now(), waitMs = 0, busy = false, timer = null, lastGood = null, n = 0, plannerN = 0, pending = null, lastEnd = t0, reached = null, warningsGiven = 0, described = null;
   const note = entry => { const fd = fs.openSync(ledger, 'a'); try { fs.writeSync(fd, JSON.stringify(entry) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } };
@@ -505,7 +515,7 @@ export function sessionServer({ dir, codePlan = true, plannerTools = false, prep
     const edited = `${editSaid}${p.tools ? ` ${p.tools.said}${got.toolFiles?.length ? ` See ${got.toolFiles.map(f => f.rel).join(', ')}.` : ''}` : ''}${warned(p.warnings)}${back.revert ? `\nThis is a return to a choice you had left: ${back.count} of ${revertsMost} allowed.` : ''}`;
     // ... and of the strokes too small for a wet bed, before anything is painted (plan-data.mjs tinyTouchWarning)
     const tiny = tinyTouchWarning(s) + dilutionOverrideWarning(s) + (s.erases?.said ?? '');
-    if (cmd === 'plan') return `It compiles (${what}): ${line}.${travelLine(s.handTravel)}${edited}${tiny}${costLine(got.rows ?? [], unitsLeft(), lookSize)} Nothing else is shown without a look.\n${left()}`;
+    if (cmd === 'plan') return `It compiles (${what}): ${line}.${travelLine(s.handTravel)}${edited}${tiny}${proofNote(p)}${costLine(got.rows ?? [], unitsLeft(), lookSize)} Nothing else is shown without a look.\n${left()}`;
     if (cmd === 'cost') return `This look would cost ${costSaid}. You have ${unitsLeft()} of ${most} units left. Nothing was painted and nothing was spent.${painted.has(askKey) ? ' (You have already looked at exactly this: looking again renders nothing and costs nothing.)' : ''}\n${left()}`;
     // the same look of the same choice was rendered already: it is shown again and costs nothing
     const charge = painted.has(askKey) ? 0 : cost.cost;
@@ -530,16 +540,26 @@ export function sessionServer({ dir, codePlan = true, plannerTools = false, prep
         fs.writeFileSync(path.join(at, 'choice.json'), choiceText); if (p.text) fs.writeFileSync(path.join(at, p.choice.kind === 'script' ? 'script.json' : 'plan-edit.json'), p.text);
         if (t?.linesEdit) fs.writeFileSync(path.join(at, 'lines-edit.json'), JSON.stringify(t.linesEdit)); if (t?.formsEdit) fs.writeFileSync(path.join(at, 'forms-edit.json'), JSON.stringify(t.formsEdit));
         fs.writeFileSync(path.join(at, 'beside.png'), seenIt.picture); if (seenIt.stages) fs.writeFileSync(path.join(at, 'stages.png'), seenIt.stages); fs.writeFileSync(path.join(at, 'numbers.txt'), seenIt.numbersText);
+        for (const f of seenIt.files ?? []) fs.writeFileSync(path.join(at, f.name), f.data);
         fs.writeFileSync(path.join(at, 'look.json'), JSON.stringify({ look, plan: id, atSeconds, what, key: p.key, marked: seenIt.marked ?? null, painted: seenIt.painted ?? null }, null, 1) + '\n');
       } catch (e) { note({ fault: `look ${look} not kept outside the folder: ${String(e.message).slice(0, 200)}` }); }
     }
     safeWrite(dir, `${folder}/beside.png`, seenIt.picture); if (seenIt.stages) safeWrite(dir, `${folder}/stages.png`, seenIt.stages); safeWrite(dir, `${folder}/numbers.txt`, seenIt.numbersText);
     if (seenIt.planPicture) safeWrite(dir, `${folder}/plan.png`, seenIt.planPicture);
+    // files a level adds to a look (L4b: the catalogued forms the proof lacks)
+    for (const f of seenIt.files ?? []) safeWrite(dir, `${folder}/${f.name}`, f.data);
     // its own dried sheet alone, nothing of the subject in it: the one picture of a look a program may read (eyes-only.mjs)
     if (seenIt.sheet) safeWrite(dir, `${folder}/sheet.png`, seenIt.sheet);
     safeWrite(dir, `${folder}/plan.json`, JSON.stringify({ choice: { kind: p.choice.kind, settings: entry.settings, script: p.choice.script, plan: p.choice.plan ?? null }, summary: got.summary, washes: got.rows }, null, 1) + '\n');
+    // A cropped or unfinished look cannot guide a whole-sheet revision.
+    const proof = openBook && p.choice.kind === 'script' && seenIt.sheet && !region &&
+      ask.until == null && !seenIt.stoppedText && !seenIt.painted?.stopped && !seenIt.painted?.region;
+    if (proof) {
+      safeWrite(dir, `${folder}/script.json`, p.text);
+      proofs.set(p.key, look);
+    }
     const m = seenIt.marked;
-    return `LOOK ${look} (${what}), cost ${charged} unit${charged === 1 ? '' : 's'}${charge ? ` (${chargedFrom})` : ' (looked at before: nothing was rendered)'}, ${unitsLeft()} of ${most} left${seenIt.stoppedText ? `. ${seenIt.stoppedText.split('\n')[0]}` : ''}${region ? `. Only the passages in the region were painted (${seenIt.painted?.regionPassages ?? '?'})` : ''}. PAINTED${seenIt.painted?.cells ? ` ${region ? 'at native size' : 'small'} (${seenIt.painted.cells} cells across${seenIt.painted.fullCells ? ` of the final ${seenIt.painted.fullCells}` : ''})` : ''} and dried: ${line}.${edited}\nOpen ${folder}/beside.png: ${region ? 'zoomed native crops of your painting as it dried, the full-resolution source, and the middle study, left to right, on the same fine millimetre grid' : 'your painting as it dried, the subject and the middle study, left to right, on the same grid'}.${seenIt.stages ? ` Open ${folder}/stages.png: the subject, then the sheet at 10, 25, 50, 75 and 100% of the strokes (the order of the work).` : ''} Read ${folder}/numbers.txt: each named form on the DRIED sheet against the study and against your plan${m ? `; ${m.forms} named forms are marked !! (too dark or too pale)${m.washes ? ` and ${m.washes} washes` : ''}` : ''}. ${folder}/plan.json holds every wash as data${seenIt.planPicture ? `, ${folder}/plan.png the plan as a diagram` : ''}${seenIt.sheet ? `, ${folder}/sheet.png your dried sheet alone (yours to measure with code; beside.png and stages.png are to look at only)` : ''}.\nStep back from it as from the easel, and revise for what you see.\n${left()}`;
+    return `LOOK ${look} (${what}), cost ${charged} unit${charged === 1 ? '' : 's'}${charge ? ` (${chargedFrom})` : ' (looked at before: nothing was rendered)'}, ${unitsLeft()} of ${most} left${seenIt.stoppedText ? `. ${seenIt.stoppedText.split('\n')[0]}` : ''}${region ? `. Only the passages in the region were painted (${seenIt.painted?.regionPassages ?? '?'})` : ''}. PAINTED${seenIt.painted?.cells ? ` ${region ? 'at native size' : 'small'} (${seenIt.painted.cells} cells across${seenIt.painted.fullCells ? ` of the final ${seenIt.painted.fullCells}` : ''})` : ''} and dried: ${line}.${edited}\nOpen ${folder}/beside.png: ${region ? 'zoomed native crops of your painting as it dried, the full-resolution source, and the middle study, left to right, on the same fine millimetre grid' : 'your painting as it dried, the subject and the middle study, left to right, on the same grid'}.${seenIt.stages ? ` Open ${folder}/stages.png: the subject, then the sheet at 10, 25, 50, 75 and 100% of the strokes (the order of the work).` : ''} Read ${folder}/numbers.txt: each named form on the DRIED sheet against the study and against your plan${m ? `; ${m.forms} named forms are marked !! (too dark or too pale)${m.washes ? ` and ${m.washes} washes` : ''}` : ''}. ${folder}/plan.json holds every wash as data${seenIt.planPicture ? `, ${folder}/plan.png the plan as a diagram` : ''}${seenIt.sheet ? `, ${folder}/sheet.png your dried sheet alone (yours to measure with code; beside.png and stages.png are to look at only)` : ''}.${(seenIt.files ?? []).filter(f => f.said).map(f => ` Read ${folder}/${f.name}: ${f.said}.`).join('')}\n${proof ? `This complete look has its script in ${folder}/script.json. Compare the dried result to the original before revising.` : proofNote(p) || 'Step back from it as from the easel, and revise for what you see.'}\n${left()}`;
   }
 
   async function tick() {

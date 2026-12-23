@@ -79,6 +79,18 @@ export function segPythonFor(root, env = process.env) {
 }
 function dirs(d) { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(d, e.name)).sort(); } catch { return []; } }
 
+/**
+ * The process a painter command starts as: [cmd, args]. With UNPAINT_GPU_LOCK naming a file, a GPU painting (as
+ * gpuPaints counts them: paint-plate.mjs, not --gpu off) is started under `lockf -k <file>`, so it waits its turn with
+ * every other command that takes the same lock. The painter's own command line, folder and environment are unchanged.
+ * Unset (the default), the command is started as it is.
+ */
+export function lockedCommand(command, env = process.env) {
+  const cmd = command.cmd === 'node' ? process.execPath : command.cmd, lock = env.UNPAINT_GPU_LOCK;
+  const onGpu = command.args.some(a => String(a).includes('paint-plate.mjs')) && command.args[command.args.lastIndexOf('--gpu') + 1] !== 'off';
+  return lock && onGpu ? ['/usr/bin/lockf', ['-k', path.resolve(lock), cmd, ...command.args]] : [cmd, command.args];
+}
+
 /** Run the painter; its output goes to logFile and, line by line, to onLine. Resolves {exit, signal, seconds}. */
 export function runPainter(command, { cwd, logFile, onLine = () => {} }) {
   const vmId = process.env.UNPAINT_VM_ID;
@@ -87,7 +99,8 @@ export function runPainter(command, { cwd, logFile, onLine = () => {} }) {
   }
   return new Promise((resolve, reject) => {
     const t0 = Date.now(), log = fs.createWriteStream(logFile);
-    const child = spawn(command.cmd === 'node' ? process.execPath : command.cmd, command.args, { cwd, env: { ...process.env, ...command.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const [cmd, args] = lockedCommand(command);
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...command.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let rest = '';
     const take = chunk => { log.write(chunk); rest += chunk; const lines = rest.split('\n'); rest = lines.pop(); lines.forEach(onLine); };
     child.stdout.on('data', take); child.stderr.on('data', take);

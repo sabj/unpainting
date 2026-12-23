@@ -47,7 +47,8 @@ export const WITHHELD = Object.freeze(['auto', `${SHAPES_FOLDER}/washes.json`, A
  * Throws, naming them, when a session's folder holds anything withheld: the code's plan (auto/), the plan's washes,
  * or Auto's sheets in the old folder. A session is not started with them.
  */
-export function checkWithheld(dir) {
+export function checkWithheld(dir, { openBook = false } = {}) {
   const all = WITHHELD.filter(f => fs.existsSync(path.join(dir, f)));
+  if (!openBook && fs.existsSync(path.join(dir, 'open-book'))) all.push('open-book');
   if (all.length) throw new Error(`session: the folder holds ${all.join(', ')}, which no level hands over (the code's plan as a choice, its washes, Auto's sheets beside the subject, film or stroke map); the session is not started`);
 }

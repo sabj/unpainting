@@ -93,6 +93,16 @@ export async function writeTools(dir, tools, base) {
   return { ...out, sets };
 }
 
+/** Apply the drawing's defaults only when the command leaves them open. */
+export function toolDefaults(sets, given) {
+  const explicit = new Map(given);
+  return sets.filter(([k]) => {
+    if (k === 'inkfast') return !explicit.has('inkfast') && !explicit.has('ink');
+    if (k === 'inkfill') return !explicit.has('inkfill');
+    return true;
+  });
+}
+
 /** The chosen lines as one drawing document for a picture: lines before the washes as pencil, lines after them as ink, dropped ones left out. */
 export function linesPictureDoc(vectors, before = [], after = []) {
   return { ...vectors, medium: 'pencil', strokes: [...before.map(s => ({ ...s, drop: false, medium: 'graphite' })), ...after.map(s => ({ ...s, drop: false, medium: 'ink', dark: 1 }))] };

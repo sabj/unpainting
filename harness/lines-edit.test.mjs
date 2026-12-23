@@ -137,7 +137,14 @@ test('the choice is written as drawing stems of its own, with the run settings t
     const pen = writeLinesEdit({ dir: path.join(dir, 'pen'), stem, edit: null, listing: linesListing(vectors('pencil')), medium: 'pen' });
     assert.deepEqual(pen.sets, [['drawing', path.join(dir, 'pen', 'opening')], ['outlinemedium', 'ink'], ['inkfast', '1']]); assert.equal(JSON.parse(fs.readFileSync(`${pen.opening}-lines.json`, 'utf8')).medium, 'ink');
     const last = writeLinesEdit({ dir: path.join(dir, 'last'), stem, edit: { format: LINES_EDIT_FORMAT, own: [{ points: [[1, 1], [5, 5]], medium: 'pencil', when: 'after' }] }, listing: linesListing(vectors('pencil')), medium: 'none' });
-    assert.deepEqual(last.sets, [['drawing', path.join(dir, 'last', 'closing')], ['drawinglast', path.join(dir, 'last', 'closing')], ['drawinglastmin', '0'], ['drawingorder', 'last'], ['outlinemedium', 'ink']]); assert.equal(JSON.parse(fs.readFileSync(`${last.closing}-vectors.json`, 'utf8')).pencilAfterWashes, true);
+    assert.deepEqual(last.sets, [['drawing', path.join(dir, 'last', 'closing')], ['drawinglast', path.join(dir, 'last', 'closing')], ['drawinglastmin', '0'], ['drawingorder', 'last'], ['outlinemedium', 'ink'], ['inkfill', 'default']]); assert.equal(JSON.parse(fs.readFileSync(`${last.closing}-vectors.json`, 'utf8')).pencilAfterWashes, true);
+    const mixed = writeLinesEdit({ dir: path.join(dir, 'mixed'), stem, listing: linesListing(vectors('pencil')), medium: 'none',
+      edit: { format: LINES_EDIT_FORMAT, own: [
+        { points: [[1, 1], [5, 5]], medium: 'pencil', when: 'after' },
+        { points: [[2, 1], [6, 5]], medium: 'pen', when: 'after' },
+      ] } });
+    assert.equal(mixed.order, 'last');
+    assert.equal(mixed.sets.some(([k]) => k === 'inkfill'), false);
     assert.deepEqual(writeLinesEdit({ dir: path.join(dir, 'none'), stem, edit: null, listing: linesListing(vectors('pencil')), medium: 'none' }).sets, [['drawingorder', 'none']]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

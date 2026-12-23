@@ -46,6 +46,8 @@ export const USAGE = `usage: npm run paint -- <subject[,subject...]> plan|paint|
                         counted and reported, and past this number a return is refused
   --from <dir>          paint what the sessions of an earlier run handed over (its --out folder), calling no model:
                         plan first, look, then paint the same choices.
+  --candidate N         with --from: paint candidate N of that L4b session (author/candidates/index.json) as the
+                        final, in place of the one the session painted (0 is a seeded session's seed)
   --lines FILE.json|standard
                         the drawing of a kept script or plan edit (--author script:FILE, edit:FILE) that lies in
                         no session's folder: a choice of lines as a session writes it, or the word standard for
@@ -71,7 +73,7 @@ export const USAGE = `usage: npm run paint -- <subject[,subject...]> plan|paint|
 A subject may name a variant kept in harness/variants.json: h36:approved.
 "all" is every registered subject not already named: all, or a,b,all to paint a and b first.`;
 
-const VALUED = new Set(['--author', '--studies', '--set', '--out', '--jobs', '--work', '--looks', '--wallminutes', '--graceminutes', '--steps', '--reverts', '--level', '--try', '--retries', '--until', '--region', '--previous', '--from', '--lines']);
+const VALUED = new Set(['--author', '--studies', '--set', '--out', '--jobs', '--work', '--looks', '--wallminutes', '--graceminutes', '--steps', '--reverts', '--level', '--try', '--retries', '--until', '--region', '--previous', '--from', '--candidate', '--lines']);
 const FLAGS = new Set(['--dry-run', '--open', '--no-open']);
 
 /**
@@ -132,9 +134,12 @@ export function parseArgs(argv) {
   const keys = sets.map(([k]) => k);
   if (new Set(keys).size !== keys.length) throw new Error('a --set key is given twice');
   const jobs = given['--jobs'] === undefined ? null : Number(given['--jobs']);
+  const candidate = given['--candidate'] === undefined ? null : Number(given['--candidate']);
+  if (candidate !== null && !(Number.isInteger(candidate) && candidate >= 0)) throw new Error('--candidate: the number of a kept L4b candidate (0 is a seeded session\'s seed)');
+  if (candidate !== null && !given['--from']) throw new Error('--candidate goes with --from <dir>: it paints candidate N of that L4b session as the final');
   if (jobs !== null && !(Number.isInteger(jobs) && jobs >= 1 && jobs <= 16)) throw new Error('--jobs: a whole number of paintings at once, 1 to 16');
   if (preflight && (authors.includes('auto') || authors.some(a => a.includes(':')))) throw new Error('preflight checks models through the session harness: give --author <model key>[,<model key>...]');
-  return { subjects, mode, prepare, preflight, look, until, region: given['--region'] ?? null, authors, studies, work, level, tryNumber, retries, previous: given['--previous'] ?? null, looks, wallMinutes, graceMinutes, steps, reverts, from: given['--from'] ?? null, lines: given['--lines'] ?? null, sets, jobs, out: given['--out'] ?? null, dryRun: flags.has('--dry-run'), open: flags.has('--open') && !flags.has('--no-open') };
+  return { subjects, mode, prepare, preflight, look, until, region: given['--region'] ?? null, authors, studies, work, level, tryNumber, retries, previous: given['--previous'] ?? null, looks, wallMinutes, graceMinutes, steps, reverts, from: given['--from'] ?? null, candidate, lines: given['--lines'] ?? null, sets, jobs, out: given['--out'] ?? null, dryRun: flags.has('--dry-run'), open: flags.has('--open') && !flags.has('--no-open') };
 }
 
 function list(s) { return s.split(',').map(x => x.trim()).filter(Boolean); }

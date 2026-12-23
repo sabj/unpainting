@@ -5,7 +5,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
+import { writeOpenBookAutoSource } from './open-book/auto-source.mjs';
+import { openBookBudget, capPlan, finalUsage, controlAuto } from './l4b-budget.mjs';
+import { catalogueFor, readCatalogue, writeCatalogueBook, resolveCatalogue, missingForms } from './l4b-catalogue.mjs';
+import { candidateKeeper } from './l4b-candidates.mjs';
+import { scriptText, readSeed } from './l4b-seed.mjs';
+import { proofScore, bestCandidate, SCORE } from './l4b-score.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, USAGE } from './args.mjs';
@@ -13,14 +18,14 @@ import { loadRegistry, resolveSubject, checkInputs } from './subjects.mjs';
 import { DEFAULT_DRAWING_STYLE } from './drawing-style.mjs';
 import { prepareDrawing } from './prepare-drawing.mjs';
 import { buildCommand, describeRun, shellLine, runFolder } from './command.mjs';
-import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, runPainter, collectResults } from './run.mjs';
+import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, segPythonFor, runPainter, collectResults } from './run.mjs';
 import { renderer } from './render.mjs';
 import { FINAL_WAIT_HOURS, FINAL_TRIES, EXIT_KEPT, waitTicker, paintWithRetries, keptNote } from './final-wait.mjs';
 import { expandRunSets, standardSheetOnly } from './run-sets.mjs';
 import { expandSubjects, pool, throughput, jobsNow, DEFAULT_JOBS, PLAN_JOBS } from './queue.mjs';
 import { machinePlace, machineGate } from './machine-gate.mjs';
 import { writeRunSheet, writeGridSheet, keepsRunSheet, runPictures, formsImage, drawingSvg } from './sheet.mjs';
-import { toolsBase, toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
+import { toolsBase, toolDefaults, toolsStyle, resolveTools, writeTools, linesPictureDoc, allLinesDoc } from './session-tools.mjs';
 import sharp from 'sharp';
 import { authorOf, authorLabel, briefName, readScript, checkAuthored, preparePacket, formBoxes, gridImage, askAuthor, retryPrompt, SCRIPT_PAINTS_MOST } from './author.mjs';
 import { regionStudies } from './region-studies.mjs';
@@ -56,7 +61,7 @@ import { handedOverRecord, checkHandedOver, checkChoice } from './parity.mjs';
 import { qwenRoute, studyRequestPrompt, parseStudyRequests, writeStudyRequest, makeStudies, withAuthorStudies } from './studies.mjs';
 import { readSelfReview } from './self-review.mjs';
 import { checkSessionFolder, drawingOfKept } from './kept-session.mjs';
-import { sessionBrief, briefRecord } from './brief.mjs';
+import { sessionBrief, briefRecord, openBookReadme } from './brief.mjs';
 import { keepSessionFiles } from './kept-files.mjs';
 import { backendWork, cellsOf, autoWaterSteps, guardStopOf, WATER_GUARD_TIMES } from './paint-work.mjs';
 import { codeState } from '../src/planner/config/code-state.mjs';
@@ -293,10 +298,15 @@ function toolsOf(r, choice) {
 async function specWith(r, choice, sets = null) {
   const t = await toolsOf(r, choice);
   if (!choice.sets.length && !t && !sets) return r.spec;
-  // (a setting the tools ask for only as a default gives way to the choice's or the command's own: inkfast)
-  // (and where the choice names lines or a medium of its own, the drawing follows them: its drawing settings are not used; the plan answer says so)
-  // the pen's ink the choice names (choice.mjs "ink") is its own setting: a default the tools ask for gives way to it
-  const all = [...(sets ?? withChoice(req.sets, choice)), ...(choice.tools?.ink ? [['ink', choice.tools.ink]] : []), ...(choice.tools?.drawingStyle ? [['drawingstyle', choice.tools.drawingStyle]] : [])], drawn = new Set(t?.order ? ['drawing', 'drawingorder', 'drawinglast', 'drawinglastmin', 'outlinemedium'] : []), given = all.filter(([k]) => !drawn.has(k)), mine = (t?.sets ?? []).filter(([k]) => k !== 'inkfast' || !given.some(([g]) => g === 'inkfast' || g === 'ink'));
+  const all = [
+    ...(sets ?? withChoice(req.sets, choice)),
+    ...(choice.tools?.ink ? [['ink', choice.tools.ink]] : []),
+    ...(choice.tools?.drawingStyle ? [['drawingstyle', choice.tools.drawingStyle]] : []),
+  ];
+  // A lines edit owns the drawing order. Keep explicit ink and fill settings.
+  const drawn = new Set(t?.order ? ['drawing', 'drawingorder', 'drawinglast', 'drawinglastmin', 'outlinemedium'] : []);
+  const given = all.filter(([k]) => !drawn.has(k));
+  const mine = toolDefaults(t?.sets ?? [], given);
   return prepareDrawing(checkInputs(resolveSubject(registry, r.spec.id, { sets: [...given, ...mine], variant: r.spec.variant ? variants[r.spec.id]?.[r.spec.variant] : null, variantName: r.spec.variant })));
 }
 /** The run's record as a plan of this spec is measured: with the forms the choice made, when it made its own. */
@@ -317,6 +327,8 @@ async function toolFiles(r, choice) {
  * planPreview}. A choice the planner refuses is a result. Nothing of this machine's paths is in what the model reads.
  */
 const planned = createCompileCache();
+/** What a look's numbers measure each named form against: the middle study, or at L4b (open book) the original. */
+const numbersReference = () => (terms?.openBook ? 'original' : 'study');
 function compileChoice(r, choice, script, plate, edit = null, opts = {}) {
   // the same choice of the same subject is planned once in a run, whoever asks (every session starts from the code planner's plan)
   const key = compileCacheKey(r.spec, choice, script, edit, opts);
@@ -354,7 +366,7 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
       if (!kept.ok) return { ok: false, error: tidy(`the planner ended without a kept plan (${kept.reason})`), seconds: done.seconds };
     }
     const baseRun = runOf(record, mine);
-    const numbers = await planNumbers({ plate, planPreview: results.planPreview, run: opts.hideForms ? { ...baseRun, masks: null } : baseRun, script, hideForms: Boolean(opts.hideForms) });
+    const numbers = await planNumbers({ plate, planPreview: results.planPreview, run: opts.hideForms ? { ...baseRun, masks: null } : baseRun, script, hideForms: Boolean(opts.hideForms), reference: numbersReference() });
     // the painter's own count of an edit it applied, with its notes (a colour laid as the nearest that can be, a smaller brush)
     let editRecord = null; if (edit) { try { editRecord = JSON.parse(fs.readFileSync(path.join(plate, 'plan-edit-record.json'), 'utf8')); } catch { /* the session's own count stands */ } }
     const tools = await toolsOf(r, choice);
@@ -440,7 +452,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       return { ok: false, error: tidy(`${fault}${why ? `: ${why}` : ''}`) };
     }
     // a rounds look sends back the sheet only (ask.sheetOnly): nothing is measured against a study and no picture beside the subject is made
-    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting });
+    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting, reference: numbersReference() });
     // the work it really did, by the painter's own counts (look-cost.mjs): what it is charged
     let work = null, workFault = null;
     try { work = paintedWork({ sweeps: stoppedAt ? stoppedAt.strokes : sweepsInLog(logText), passes: passesOf(path.join(plate, 'value-plan.json')), passesDone: stoppedAt?.passesDone ?? null }); } catch (e) { workFault = e.message; say(r, `look ${at.look}: ${e.message}`); }
@@ -522,24 +534,40 @@ async function sessionRun(r) {
   // numbers are turned into millimetres first (study-shapes.mjs). At other levels numbered shapes stay refused.
   let numbered = null;
   const check = obj => checkAuthored(numbered && namesShapes(obj) ? resolveNumbered(obj, numbered) : obj, { sheetWidthMm: W }).script;
+  // L4b: catalogue ids a script names are turned into millimetres before the check (l4b-catalogue.mjs)
+  let catalogue = null;
+  const checkBook = obj => check(catalogue ? resolveCatalogue(obj, catalogue, { sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm } }) : obj);
   // an edited plan is checked against the code planner's plan as the painter wrote it out for editing
   const toEdit = folder => JSON.parse(fs.readFileSync(path.join(folder, 'plan-to-edit.json'), 'utf8'));
   const checkEdit = (obj, listing) => { try { return { edit: obj, record: checkPlanEdit(obj, listing).record }; } catch (e) { throw new Error(tidy(e.message)); } };
   let fin, session, routes = null;
+  // L4b: each checked script's text as its author wrote it (shape numbers unresolved), for the stroke split (l4b-budget.mjs)
+  const rawOf = new WeakMap(); let finalRaw = null;
   if (record.author.from) {
     let earlier; try { earlier = JSON.parse(fs.readFileSync(path.join(record.author.from, 'run.json'), 'utf8')); } catch { throw new Error(`--from: no finished run at ${record.author.from}`); }
-    const sub = earlier.author?.session?.submitted;
+    const sub0 = earlier.author?.session?.submitted;
+    // --candidate N: a script the L4b session compiled and kept (author/candidates/NNN), painted in place of its hand-in
+    let cand = null;
+    if (req.candidate != null) {
+      const index = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'candidates', 'index.json'), 'utf8')), entry = index.candidates.find(c => c.index === req.candidate);
+      if (!entry) throw new Error(`--candidate ${req.candidate}: ${path.join(record.author.from, 'author', 'candidates', 'index.json')} holds candidates ${index.candidates.map(c => c.index).join(', ')}`);
+      const at = path.join(record.author.from, 'author', 'candidates', entry.folder), given = JSON.parse(fs.readFileSync(path.join(at, 'choice.json'), 'utf8'));
+      cand = { index: entry.index, at, given, script: fs.existsSync(path.join(at, 'raw-script.json')) ? path.join(at, 'raw-script.json') : path.join(at, 'script.json'), proof: entry.proof?.file ?? null };
+      record.author.candidate = { index: entry.index, folder: at, proofLook: entry.proof?.look ?? null, strokes: entry.strokes ?? null, wasFinal: Boolean(entry.final) };
+    }
+    const sub = cand ? { ...(sub0 ?? {}), kind: cand.given.kind, settings: cand.given.settings ?? {}, script: cand.given.script, plan: null, tools: { lines: cand.given.lines, forms: cand.given.forms, perForm: cand.given.perForm, medium: cand.given.medium, ink: cand.given.ink, drawingStyle: cand.given.drawingStyle }, why: cand.given.why ?? null, candidate: cand.index } : sub0;
     if (!sub || earlier.subject.id !== spec.id || earlier.author.key !== author.key) throw new Error(`--from: ${record.author.from} is not a session of ${author.name} on ${spec.id} that handed over a choice`);
     // a folder that lacks a file its choice names is refused, the file named: nothing else is painted in its place
-    checkSessionFolder(record.author.from, sub);
+    if (!cand) checkSessionFolder(record.author.from, sub);
     const choice = readChoice({ kind: sub.kind, settings: sub.settings, script: sub.script ?? undefined, plan: sub.plan ?? undefined, lines: sub.tools?.lines ?? undefined, forms: sub.tools?.forms ?? undefined, perForm: sub.tools?.perForm ?? undefined, medium: sub.tools?.medium ?? undefined, ink: sub.tools?.ink ?? undefined, drawingStyle: sub.tools?.drawingStyle ?? undefined, why: sub.why });
     // parity: the kept folder still holds exactly the files the session handed over, and the choice read back is that choice
     let handedOver = null; try { handedOver = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'handed-over.json'), 'utf8')); } catch { /* a session kept before the record was written */ }
-    checkChoice(handedOver, choice);
-    record.author.parity = { ...checkHandedOver(path.join(record.author.from, 'author', 'folder'), handedOver), of: path.join(record.author.from, 'author', 'handed-over.json') };
-    say(r, record.author.parity.same ? `parity: the kept folder holds the files the session handed over (${record.author.parity.compared.join(', ') || 'no files: settings only'})` : `PARITY NOT CHECKED: ${record.author.parity.why}`);
+    if (!cand) checkChoice(handedOver, choice);
+    record.author.parity = cand ? { same: null, why: `candidate ${cand.index} of the session is painted, not its hand-in` } : { ...checkHandedOver(path.join(record.author.from, 'author', 'folder'), handedOver), of: path.join(record.author.from, 'author', 'handed-over.json') };
+    const keptFolder = cand ? cand.at : path.join(record.author.from, 'author', 'folder');
+    say(r, cand ? `candidate ${cand.index} of the session (${cand.at}) is painted in place of its hand-in` : record.author.parity.same ? `parity: the kept folder holds the files the session handed over (${record.author.parity.compared.join(', ') || 'no files: settings only'})` : `PARITY NOT CHECKED: ${record.author.parity.why}`);
     // its lines and forms as the session left them in its folder
-    if (choice.tools) for (const [k, to] of [['lines', 'linesEdit'], ['forms', 'formsEdit']]) if (choice.tools[k]) choice.tools[to] = JSON.parse(fs.readFileSync(path.join(record.author.from, 'author', 'folder', choice.tools[k]), 'utf8'));
+    if (choice.tools) for (const [k, to] of [['lines', 'linesEdit'], ['forms', 'formsEdit']]) if (choice.tools[k]) choice.tools[to] = JSON.parse(fs.readFileSync(path.join(keptFolder, choice.tools[k]), 'utf8'));
     // the kept commands are judged again by the present rule: a session that reached outside its folder is not painted,
     // and one an earlier rule failed wrongly is (the record says which)
     const from = record.author.from, commands = fs.readFileSync(path.join(from, 'author', 'S.commands.txt'), 'utf8').split('\n---\n').map(c => c.trim()).filter(Boolean), own = ownFolderOf(commands);
@@ -549,12 +577,22 @@ async function sessionRun(r) {
     else if (earlier.author.session.cheat?.disqualified) fin = { failure: `disqualified: ${earlier.author.session.cheat.reason} (${EYES_ONLY_WORDS}); nothing of this session is painted` };
     else {
       // its script as the session left it in its folder (kept whole in the earlier run), never one written since
-      const scriptFile = choice.kind === 'script' ? path.join(from, 'author', 'folder', choice.script) : null;
+      const scriptFile = choice.kind !== 'script' ? null : cand ? cand.script : path.join(from, 'author', 'folder', choice.script);
+      if (earlier.author.level === 'L4b') catalogue = readCatalogue(path.join(from, 'author', 'catalogue'), record.subject.sourceSha256);
       const edit = choice.kind === 'plan' ? checkEdit(JSON.parse(fs.readFileSync(path.join(from, 'author', 'folder', choice.plan), 'utf8')), toEdit(path.join(from, 'author', 'plans', 'auto'))).edit : null;
-      fin = { choice, script: scriptFile ? check(JSON.parse(fs.readFileSync(scriptFile, 'utf8'))) : null, edit, submitted: sub };
+      fin = { choice, script: scriptFile ? checkBook(JSON.parse(fs.readFileSync(scriptFile, 'utf8'))) : null, edit, submitted: sub };
     }
     for (const k of ['seconds', 'tokens', 'tokensIn', 'tokensOut', 'tokenSplit', 'costUSD', 'level', 'tryNumber', 'budget']) record.author[k] = earlier.author[k] ?? null;
     record.author.prepared = earlier.author.prepared ?? null;
+    if (earlier.author.level === 'L4b') {
+      const prepared = readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) });
+      record.author.openBookBudget = earlier.author.openBookBudget ?? openBookBudget(prepared);
+      // which candidate this paints, beside the scores its session chose by; the painting is scored again below
+      if (earlier.author.openBookFinal || cand) { const { final: _was, ...chose } = earlier.author.openBookFinal ?? {}; record.author.openBookFinal = { ...chose, painted: cand ? cand.index : chose.painted ?? null, paintedFrom: from }; }
+      if (earlier.author.openBookSeed) record.author.openBookSeed = earlier.author.openBookSeed;
+      // the script as the session wrote it: kept beside the resolved one when they differ
+      if (fin.script && choice.kind === 'script') { const folder = path.join(from, 'author', 'folder'), rawFile = path.join(folder, 'raw-script.json'); finalRaw = JSON.parse(fs.readFileSync(cand ? cand.script : fs.existsSync(rawFile) ? rawFile : path.join(folder, choice.script), 'utf8')); }
+    }
     // the same water-step guard as its session's own paintings, from the prepared folder that session started from
     if (record.author.prepared?.from) guardFrom(r, record.author.prepared.from, readPrepared(record.author.prepared.from, { painting: false, command: prepareLine(spec) }).record.unit);
     else throw new Error(`--from: ${record.author.from} names no prepared folder, so the water-step guard has no ceiling; nothing is painted`);
@@ -588,32 +626,37 @@ async function sessionRun(r) {
       routes = await closedRoutes(author);
       // the code's plan and its settings are handed at no level (levels.mjs): the folder holds no auto/
       // Open-book mode (L4b): compute Auto 0.6's real complexity budget (strokes, washes, gzipped plan bytes) for rate-distortion cap
-      let autoBudget = null;
+      let autoBudget = null, seed = null;
       if (terms.openBook) {
-        let autoStrokes = Number(prepared.record.plan?.strokes) || null;
-        let autoWashes = Number(prepared.record.plan?.washes) || null;
-        let autoGzipBytes = null;
-        try {
-          const rawPlan = fs.readFileSync(path.join(preparedFolder, 'plan/plan-to-edit.json'));
-          const parsedPlan = JSON.parse(rawPlan.toString('utf8'));
-          if (!autoWashes) autoWashes = (parsedPlan.washes ?? []).length || null;
-          autoGzipBytes = zlib.gzipSync(rawPlan).length;
-        } catch {}
-        if (!autoStrokes) {
-          try {
-            const vp = JSON.parse(fs.readFileSync(path.join(preparedFolder, 'plan/value-plan.json'), 'utf8'));
-            autoStrokes = (vp.passes ?? []).reduce((a, p) => a + (p.strokes?.length ?? 0), 0) || null;
-          } catch {}
-        }
-        const unitLook = typeof prepared.record.unit === 'object' ? (prepared.record.unit?.look ?? null) : (prepared.record.unit ?? null);
-        autoBudget = {
-          autoStrokes: autoStrokes ?? 1500,
-          autoWashes: autoWashes ?? 60,
-          autoUnit: unitLook,
-          maxStrokes: autoStrokes ?? 1500,
-          maxGzipBytes: Math.max(8192, Math.round((autoGzipBytes ?? 16384) * 1.5)),
-        };
+        // the experiment's control Auto, when one is named: its planned strokes set the ceiling and its plan is the optional Auto input
+        const control = controlAuto(process.env.UNPAINT_L4B_CONTROL, spec.id, process.env.UNPAINT_L4B_CONTROL_PLANS);
+        autoBudget = openBookBudget(prepared, control);
         record.author.openBookBudget = autoBudget;
+        const book = path.join(cwd, 'open-book');
+        fs.mkdirSync(book);
+        const original = fs.readFileSync(record.subject.sourceAbs);
+        if (crypto.createHash('sha256').update(original).digest('hex') !== record.subject.sourceSha256) throw new Error('L4b source changed');
+        await sharp(original).png().toFile(path.join(book, 'original.png'));
+        fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
+        const autoPlate = control ? control.plate : path.join(prepared.painting.run, 'plate'), autoImage = ['painting.png', 'painting.jpg'].map(file => path.join(autoPlate, file)).find(file => fs.existsSync(file));
+        await sharp(autoImage).png().toFile(path.join(book, 'auto.png'));
+        writeOpenBookAutoSource({ planFile: path.join(control?.plan ?? prepared.plan, PLAN_FILE), listingFile: path.join(control?.plan ?? prepared.plan, 'plan-to-edit.json'), outFile: path.join(book, 'auto-source.json'), level });
+        for (const file of ['revise.py', 'strength.py', 'structure.py', 'import-auto.mjs', 'import-auto-core.mjs']) fs.copyFileSync(path.join(HERE, 'open-book', file), path.join(book, file));
+        // the catalogue of the original (l4b-catalogue.mjs): found built or built now, before the session's clock starts; kept in the run for --from
+        const kept = path.join(dir, 'catalogue'), made = catalogueFor({ root: ROOT, python: segPythonFor(ROOT), spec, sourceAbs: record.subject.sourceAbs, sourceSha256: record.subject.sourceSha256, out: kept, found: process.env.UNPAINT_L4B_CATALOGUES });
+        if (made.dir !== kept) { fs.mkdirSync(kept, { recursive: true }); fs.copyFileSync(path.join(made.dir, 'catalogue.json'), path.join(kept, 'catalogue.json')); }
+        catalogue = made.catalogue;
+        record.author.openBookCatalogue = { from: made.dir, built: made.built, seconds: made.seconds, builder: catalogue.builder?.version ?? null, counts: catalogue.counts ?? null, files: writeCatalogueBook(made.dir, path.join(book, 'catalogue'), catalogue) };
+        // the seed (l4b-seed.mjs): L4B Auto's plan as this session's first script, found made; its proof is look 0
+        seed = readSeed(process.env.UNPAINT_L4B_SEEDS, spec.id, record.subject.sourceSha256);
+        if (seed) {
+          if (seed.record.script.strokes > autoBudget.maxStrokes) throw new Error(`L4b seed: ${seed.dir} compiles to ${seed.record.script.strokes} strokes, over this session's ceiling ${autoBudget.maxStrokes}`);
+          autoBudget.seed = { strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofCells: seed.record.proof.cells, missing: seed.record.proof.missing.marks };
+          fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
+          record.author.openBookSeed = { from: seed.dir, format: seed.record.format, commit: seed.record.build?.commit ?? null, l4bAuto: { run: seed.record.from?.run ?? null, commit: seed.record.from?.commit ?? null }, scriptSha256: seed.record.script.sha256, strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofSha256: seed.record.proof.sha256, proofCells: seed.record.proof.cells, score: seed.record.proof.score, missing: seed.record.proof.missing };
+          say(r, `L4b: seeded from ${seed.dir}: ${seed.record.script.passages} passages, ${seed.record.script.strokes} strokes; its full-size proof is look 0 (score ${seed.record.proof.score.score})`);
+        }
+        say(r, `L4b: stroke ceiling ${autoBudget.maxStrokes} (twice ${control ? `the control Auto's ${control.strokes} planned strokes, ${control.from}` : `the prepared Auto's ${autoBudget.autoStrokes}`}); catalogue ${made.built ? `built in ${made.seconds} s` : `found in ${made.dir}`}: ${catalogue.regions?.length ?? 0} regions, ${catalogue.reserves?.length ?? 0} reserves, ${catalogue.marks?.length ?? 0} marks, ${catalogue.drawing?.length ?? 0} drawing lines`);
       }
       // the brief every level gets (brief.mjs), its level block naming this folder's files
       const formsGiven = Boolean(record.masks.mask), task = await sessionBrief({ level: level.name, packet, handed, medium: record.drawing.medium.split(',')[0], studies: record.studies ?? [], sheet: spec.sheet, realSize: spec.realSize ?? null, sourcePx: spec.source?.px ?? null, preparedDrawing: terms.preparedDrawing,
@@ -626,8 +669,10 @@ async function sessionRun(r) {
         forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : null, formsIds: record.masks.mask ?? null, looks: looksMost, wallMinutes: wallMost, graceMinutes: graceMost, steps: stepsMost, reverts: revertsMost, briefFile: path.join(HERE, 'SESSION-BRIEF.md'), readmeFile: path.join(HERE, 'SESSION-README.md'), handed,
         drawing: base.listing ? { listing: base.listing, picture: await drawingPicture(allLinesDoc(base.vectors, base.lines, base.mask ? { ...base.mask, list: base.forms } : null), W) } : null });
       const eyesOnly = terms.openBook ? [] : rawEyesOnly;
+      // L4b: the folder's README says what the brief says, that code may read the pictures (brief.mjs openBookReadme)
+      if (terms.openBook) fs.writeFileSync(path.join(cwd, 'README.md'), openBookReadme(fs.readFileSync(path.join(cwd, 'README.md'), 'utf8')));
       // nothing withheld is in the folder: the code's plan, its washes, anything of Auto's painting (level4.mjs)
-      checkWithheld(cwd);
+      checkWithheld(cwd, { openBook: Boolean(terms.openBook) });
       // the pictures that are for looking at only (eyes-only.mjs), kept outside the folder to be shown again when asked
       const eyesStore = path.join(dir, 'eyes-only');
       for (const f of eyesOnly) { fs.mkdirSync(path.dirname(path.join(eyesStore, f)), { recursive: true }); fs.copyFileSync(path.join(cwd, f), path.join(eyesStore, f)); }
@@ -646,21 +691,34 @@ async function sessionRun(r) {
       }
       // the command, once it is made below: its steps are counted from where it keeps its transcript
       const started = { call: null };
-      const checkWithBudget = autoBudget
-        ? raw => {
-            const gz = zlib.gzipSync(Buffer.from(JSON.stringify(raw))).length;
-            if (gz > autoBudget.maxGzipBytes) throw new Error(`L4b complexity cap: script.json gzipped size is ${gz} bytes (Auto 0.6 budget is at most ${autoBudget.maxGzipBytes} bytes)`);
-            return check(raw);
-          }
-        : check;
+      // L4b has no size guard: the script is checked with its catalogue ids resolved, and kept as written for the stroke split
+      const checkWithBudget = autoBudget ? raw => { const script = checkBook(raw); rawOf.set(script, raw); return script; } : check;
+      // L4b keeps every script that compiled within its budget, with its whole-sheet proof (l4b-candidates.mjs)
+      const candidates = autoBudget ? candidateKeeper(path.join(dir, 'candidates'), { budget: autoBudget }) : null;
       const compileWithBudget = async (choice, script, n, edit) => {
         const res = await compileChoice(r, choice, script, path.join(dir, 'plans', String(n)), edit);
-        if (autoBudget && res?.ok && Number(res.summary?.strokes) > autoBudget.maxStrokes) {
-          return { ok: false, error: `L4b complexity cap: compiled plan has ${res.summary.strokes} strokes (Auto 0.6 budget is at most ${autoBudget.maxStrokes} strokes)` };
-        }
-        return res;
+        if (!autoBudget) return capPlan(res, autoBudget);
+        const raw = script ? rawOf.get(script) ?? script : null, capped = capPlan(res, autoBudget, raw);
+        if (script && capped?.ok) candidates.add({ choice, script, raw, result: capped, plan: n });
+        return capped;
       };
-      const server = sessionServer({ dir: cwd, sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
+      const lookOf = (choice, script, at, edit, compiled, ask) => paintLook(r, choice, script, path.join(dir, 'look-paints', `${at.plan}-${at.look}`), at, edit, compiled, ask);
+      // a whole-sheet look that ran to the end is the proof of the choice it painted
+      const lookWithProof = async (choice, script, at, edit, compiled, ask) => {
+        const got = await lookOf(choice, script, at, edit, compiled, ask);
+        if (!(got?.ok && got.sheet && script && !ask?.region && ask?.until == null && !got.stoppedText && !got.painted?.stopped)) return got;
+        // the catalogued forms that proof lacks go back with the look (l4b-catalogue.mjs), and their count is kept with the proof
+        let marks = null;
+        if (catalogue) try {
+          const lacks = await missingForms({ catalogue, proof: got.sheet, original: record.subject.sourceAbs });
+          marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
+          got.files = [{ name: 'missing-forms.txt', data: lacks.text, said: `the catalogued forms of the original this proof lacks (${lacks.data.marks.missing} marks missing, ${lacks.data.marks.weak} weak, of ${lacks.data.marks.judged} judged; ${lacks.data.regions.length} regions off in colour; ${lacks.data.reserves.length} reserves covered), by id and place` }, { name: 'missing-forms.json', data: JSON.stringify(lacks.data) }];
+          (record.author.missingForms ??= []).push({ look: at.look, marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length });
+        } catch (e) { say(r, `look ${at.look}: the missing-forms list was not made: ${tidy(e.message)}`); }
+        candidates.proof({ choice, script, look: at.look, sheet: got.sheet, painted: got.painted, marks });
+        return got;
+      };
+      const server = sessionServer({ dir: cwd, openBook: Boolean(terms.openBook), sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, forms: record.masks.mask ? await formBoxes(record.masks.mask, record.masks.forms, W) : [], looks: looksMost, ownMinutes: wallMost, wallMinutes: Math.max(WALL_FLOOR, wallMost * 3), graceMinutes: graceMost, steps: stepsMost, stepsTaken: stepCounter(author.cli, () => transcriptFile(started.call, path.join(dir, 'S.out.txt'))), lookSize: lookSizeOf(lookCells(spec.sheet.cells), spec.sheet.cells), reverts: revertsMost, codePlan: terms.plan, plannerTools: terms.plannerTools, preparedDrawing: terms.preparedDrawing, startKey: terms.plan ? choiceKey(readChoice({ kind: 'settings', settings: {} }), '') : null, pictures: terms.openBook ? [] : handedPictures, eyes: { files: eyesOnly, store: eyesStore }, checkScript: checkWithBudget, checkPlan: terms.plan ? obj => checkEdit(obj, listing) : null, checkTools, ledger: path.join(dir, 'looks.jsonl'), keep: path.join(dir, 'looks'), compile: compileWithBudget,
         see: async ({ region }) => {
           try {
             const crop = await nativeGridCrop(record.subject.sourceAbs, { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm }, region.box, { marginMm: null, outline: true, label: `SOURCE: x ${region.box[0]}–${region.box[2]}, y ${region.box[1]}–${region.box[3]} mm` });
@@ -668,7 +726,23 @@ async function sessionRun(r) {
             return { ok: true, buffer: crop.buffer, ...(study ? { studyBuffer: study.buffer, studyRegistered: study.registered } : {}), cropBox: crop.cropBox, px: crop.px, pxPerMm: crop.pxPerMm, stepMm: crop.stepMm };
           } catch (e) { return { ok: false, error: tidy(e.message) }; }
         },
-        look: (choice, script, at, edit, compiled, ask) => paintLook(r, choice, script, path.join(dir, 'look-paints', `${at.plan}-${at.look}`), at, edit, compiled, ask) });
+        look: candidates ? lookWithProof : lookOf });
+      // a seeded session: the seed is its script.json and its choice, look 0 lies in its folder, and the seed is candidate 0
+      if (seed) {
+        fs.writeFileSync(path.join(cwd, 'script.json'), scriptText(seed.script));
+        fs.writeFileSync(path.join(cwd, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
+        const beside = await lookPicture({ planPreview: path.join(seed.dir, 'proof.png'), run: record });
+        for (const at of [path.join(cwd, 'looks', '0'), path.join(dir, 'looks', '0')]) {
+          fs.mkdirSync(at, { recursive: true });
+          fs.writeFileSync(path.join(at, 'sheet.png'), seed.proof); fs.writeFileSync(path.join(at, 'beside.png'), beside);
+          fs.writeFileSync(path.join(at, 'script.json'), scriptText(seed.script)); fs.writeFileSync(path.join(at, 'choice.json'), JSON.stringify(seed.choice, null, 1) + '\n');
+          fs.writeFileSync(path.join(at, 'missing-forms.txt'), seed.missing.text); fs.writeFileSync(path.join(at, 'missing-forms.json'), JSON.stringify(seed.missing.data));
+        }
+        const p = server.present();
+        const kept0 = candidates.seed({ choice: p.choice, script: p.script, raw: rawOf.get(p.script) ?? null, strokes: seed.record.script.strokes, split: seed.record.script.split ?? null, proof: { sheet: seed.proof, cells: seed.record.proof.cells, marks: seed.record.proof.missing.marks } });
+        if (!kept0) throw new Error('L4b seed: the seed could not be kept as candidate 0; the session is not started');
+        (record.author.missingForms ??= []).push({ look: 0, seed: true, ...seed.record.proof.missing });
+      }
       // what nothing of the session may read: this checkout, the checkout it is a worktree of (with every worktree, cache
       // and earlier run under it), the subject list with its inputs, and whatever UNPAINT_SESSION_DENY adds (a:b:c)
       const deny = [...sessionDeny(spec), ...runs.filter(o => o !== r && o.sessionDir).map(o => o.sessionDir)];
@@ -739,6 +813,27 @@ async function sessionRun(r) {
       await server.tick(); const kept = await server.stop(); const network = await routes.done(); routes = null;
       const seen = transcriptOf(author, call, dir);
       fin = done.ended === 'not started' ? { failure: `the model could not be called: ${done.error}` } : finalChoice({ present: server.present, lastGood: kept.lastGood, good: kept.good, ended: done.ended, barred: server.barred, codePlan: terms.plan });
+      if (candidates) {
+        // the final is the best-scoring candidate with a whole-sheet proof, the seed among them (l4b-score.mjs); what
+        // the session handed in is painted when it is that candidate, or when no proof was scored
+        const scores = [];
+        for (const c of candidates.list()) if (c.proof) try {
+          const score = await proofScore({ proof: path.join(dir, 'candidates', c.proof.file), original: record.subject.sourceAbs, sheetWidthMm: W, marks: c.proof.marks ?? null });
+          candidates.score(c.index, score); scores.push({ index: c.index, look: c.proof.look, cells: c.proof.cells, strokes: c.strokes, ...(c.seed ? { seed: true } : {}), score });
+        } catch (e) { say(r, `candidate ${c.index}: its proof was not scored: ${tidy(e.message)}`); }
+        const handIn = fin.failure ? null : candidates.indexOf(fin.choice, fin.script), best = bestCandidate(scores), mayChoose = !fin.failure || fin.nothingHandedIn;
+        const chosen = best && mayChoose && best.index !== handIn ? candidates.held(best.index) : null;
+        if (chosen) {
+          const c = chosen.choice, t = c.tools;
+          fin = { choice: c, script: chosen.script, edit: null, handedIn: fin.failure ? null : { choice: fin.choice, script: fin.script }, submitted: { kind: c.kind, what: choiceKind(c), settings: Object.fromEntries(c.sets), script: c.script, plan: null, edit: null,
+            ...(t ? { tools: { lines: t.lines, forms: t.forms, perForm: t.perFormGiven, ...(t.medium ? { medium: t.medium } : {}), ...(t.ink ? { ink: t.ink } : {}), record: null } } : {}), why: c.why,
+            from: `candidate ${best.index}${best.seed ? ' (the seed)' : ` (look ${best.look})`}: the best-scoring proof of the session`, note: handIn == null ? 'the session handed in no compiled choice of its own' : `in place of its hand-in, candidate ${handIn}` } };
+        }
+        record.author.openBookFinal = { measure: { ...SCORE, what: 'mean delta E with proof and original smoothed at each scale, averaged, plus formsWeight times the share of judged catalogued marks the proof lacks (a weak mark half); lower is closer' }, scores,
+          best: best?.index ?? null, handIn, painted: chosen ? best.index : handIn, why: !best ? 'no candidate had a scored whole-sheet proof: the hand-in is painted' : !mayChoose ? 'the session failed: nothing is painted' : chosen ? `candidate ${best.index} scored ${best.score.score}${handIn != null ? `, the hand-in (candidate ${handIn}) ${scores.find(x => x.index === handIn)?.score.score ?? 'had no proof'}` : ''}` : `the hand-in is the best-scoring candidate (${best.score.score})` };
+        say(r, `L4b final: ${record.author.openBookFinal.why}; scores ${scores.map(x => `${x.index}: ${x.score.score}`).join(', ') || 'none'}`);
+        record.author.openBookCandidates = candidates.finish(fin.failure ? {} : { choice: fin.choice, script: fin.script }); finalRaw = fin.script ? rawOf.get(fin.script) ?? null : null;
+      }
       const outside = reachedOutside(seen.commands, deny, [cwd, real]), pictures = ownPictures(cwd);
       // agy is handed its starting pictures only by reading them: how often its log shows each read is written beside what it was asked to open
       if (author.cli === 'agy' && handedPics.length) {
@@ -774,6 +869,14 @@ async function sessionRun(r) {
       // into author/folder so generic replay and parity checks always reproduce the exact painted sheet.
       if (fin.submitted && fin.choice) {
         const outDir = path.join(dir, 'folder');
+        // L4b painting another candidate than the hand-in: the folder's script becomes that candidate's, as written; the script as the session left it is kept beside it
+        if (fin.handedIn !== undefined && fin.script && fin.choice.script) {
+          const at = path.join(outDir, fin.choice.script);
+          if (fs.existsSync(at)) fs.copyFileSync(at, path.join(outDir, 'script-as-left.json'));
+          if (fs.existsSync(path.join(outDir, 'choice.json'))) fs.copyFileSync(path.join(outDir, 'choice.json'), path.join(outDir, 'choice-as-left.json'));
+          fs.rmSync(path.join(outDir, 'raw-script.json'), { force: true });
+          fs.writeFileSync(at, JSON.stringify(finalRaw ?? fin.script, null, 1) + '\n');
+        }
         if (fin.script && fin.choice.script) {
           const rawP = path.join(outDir, fin.choice.script);
           const resolvedText = JSON.stringify(fin.script, null, 1) + '\n';
@@ -810,6 +913,20 @@ async function sessionRun(r) {
   record.author.session = session; record.author.label = authorLabel(record.author);
   if (fin.failure) throw new Error(fin.failure);
   await paintChoice(r, fin);
+  const budgetUsed = record.author.openBookBudget;
+  if (budgetUsed && !record.failure && req.mode === 'paint') {
+    const usage = finalUsage(record.plate, budgetUsed, finalRaw);
+    record.author.openBookUsage = usage;
+    // the final by the candidates' measure, beside the proof it was chosen by
+    if (record.author.openBookFinal && catalogue) try {
+      const painting = path.join(record.plate, 'painting.png'), lacks = await missingForms({ catalogue, proof: painting, original: record.subject.sourceAbs });
+      const marks = { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing };
+      record.author.openBookFinal.final = { score: await proofScore({ proof: painting, original: record.subject.sourceAbs, sheetWidthMm: spec.sheet.widthMm, marks }), marks, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length };
+      say(r, `L4b final scored ${record.author.openBookFinal.final.score.score} at full size`);
+    } catch (e) { say(r, `L4b final: not scored: ${tidy(e.message)}`); }
+    if (usage.scatterOk === false) record.failure = `L4b final exceeds the scatter share: ${usage.split.scattered} of ${usage.split.paint} paint strokes are scattered (limit ${Math.round(100 * usage.maxScatterShare)}%)`;
+    else if (!usage.ok) record.failure = `L4b final exceeds ${budgetUsed.maxStrokes} strokes (${usage.compiled} compiled, ${usage.paint} painted)`;
+  }
   // a session that handed in is never thrown away: a final that was not painted leaves it kept, and says how to paint it
   if (record.failure && record.guardStop) record.failure = `the final was stopped: ${record.failure}`;
   else if (record.failure) { record.finalNotPainted = true; record.failure = `the final was not painted: ${record.failure}; ${keptNote({ subject: spec.variant ? `${spec.id}:${spec.variant}` : spec.id, author: author.key, keptRun: record.author.from ?? record.out })}`; }

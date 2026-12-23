@@ -96,29 +96,33 @@ export async function beside(images, { height = 900, gap = 16 } = {}) {
  * Reads the plan preview only for the form table. With `painting` (the dried sheet of a look's painting) the form
  * table sets the DRIED sheet against the study and the plan (formsTableDried) and `dried` is true.
  */
-export async function planNumbers({ plate, planPreview, run, script = null, painting = null, hideForms = false }) {
+export async function planNumbers({ plate, planPreview, run, script = null, painting = null, hideForms = false, reference = 'study' }) {
+  if (reference !== 'study' && reference !== 'original') throw new Error(`planNumbers: reference is "study" or "original", not "${reference}"`);
   const plan = JSON.parse(fs.readFileSync(path.join(plate, 'value-plan.json'), 'utf8')), rows = planRows(plan), W = run.sheet.widthMm;
   const study = run.studies[Math.min(1, run.studies.length - 1)];
   let formTable = [], covered = {};
   if (!hideForms && run.masks?.mask && planPreview) {
     const { data, info } = await sharp(run.masks.mask).greyscale().raw().toBuffer({ resolveWithObject: true }), mask = { data, width: info.width, height: info.height };
-    const inStudy = formValues(await onGrid(study.abs, mask), mask, run.masks.forms), inPlan = formValues(await onGrid(planPreview, mask), mask, run.masks.forms);
-    formTable = painting ? formsTableDried(inStudy, inPlan, formValues(await onGrid(painting, mask), mask, run.masks.forms)) : formsTable(inStudy, inPlan);
+    // what each named form is measured against: the middle study (L1 to L4) or the original (L4b, open book)
+    const inStudy = formValues(await onGrid(reference === 'original' ? run.subject.sourceAbs : study.abs, mask), mask, run.masks.forms), inPlan = formValues(await onGrid(planPreview, mask), mask, run.masks.forms);
+    formTable = painting ? formsTableDried(inStudy, inPlan, formValues(await onGrid(painting, mask), mask, run.masks.forms), reference) : formsTable(inStudy, inPlan, reference);
     if (script) covered = formsCovered(plan, mask, run.masks.forms, W);
   }
   const table = script ? numbersTable(passageNumbers(plan, script), covered, { hideForms }) : rowsTable(rows);
-  return { summary: planSummary(plan), rows, table, formTable, dried: Boolean(painting), marked: { washes: table.filter(l => l.includes('!!')).length, forms: formTable.filter(l => l.includes('!!')).length } };
+  return { summary: planSummary(plan), rows, table, formTable, dried: Boolean(painting), ...(reference === 'study' ? {} : { reference }), marked: { washes: table.filter(l => l.includes('!!')).length, forms: formTable.filter(l => l.includes('!!')).length } };
 }
 
 /** The text of a look's numbers: the form table, then the washes. */
-export function numbersText({ summary, table, formTable, dried = false }, { script = false, painted = null } = {}) {
-  const forms = dried ? `EACH NAMED FORM, MEASURED ON THE DRIED SHEET: the middle study's mean lightness (L*, 0 black to 100 white) and its
+export function numbersText({ summary, table, formTable, dried = false, reference = 'study' }, { script = false, painted = null } = {}) {
+  // the measure's name: the middle study at L1 to L4, the original at L4b
+  const its = reference === 'original' ? 'the original\'s' : 'the middle study\'s', it = reference === 'original' ? 'the original' : 'the study';
+  const forms = dried ? `EACH NAMED FORM, MEASURED ON THE DRIED SHEET: ${its} mean lightness (L*, 0 black to 100 white) and its
 darks (the L* its darkest twentieth lies under), the same for your plan with every layer down, and the same for the
-sheet as it DRIED in this look's painting${painted ? ` (${painted})` : ''}. The dried sheet is what counts and it should MATCH the study, both
-ways: a form paler than the study is as wrong as one darker. A fault is marked !! (TOO PALE or TOO DARK). The paper
-is a little off white and the pencil drawing lies on the sheet, so a form left as bare paper reads about L* 95.` : `EACH NAMED FORM, MEASURED: the middle study's mean lightness (L*, 0 black to 100 white) and its darks (the L* its darkest
-twentieth lies under), then the same for this plan with every layer down. The finished form should MATCH the study,
-both ways: a form paler than the study is as wrong as one darker. A fault is marked !!.`;
+sheet as it DRIED in this look's painting${painted ? ` (${painted})` : ''}. The dried sheet is what counts and it should MATCH ${it}, both
+ways: a form paler than ${it} is as wrong as one darker. A fault is marked !! (TOO PALE or TOO DARK). The paper
+is a little off white and the pencil drawing lies on the sheet, so a form left as bare paper reads about L* 95.` : `EACH NAMED FORM, MEASURED: ${its} mean lightness (L*, 0 black to 100 white) and its darks (the L* its darkest
+twentieth lies under), then the same for this plan with every layer down. The finished form should MATCH ${it},
+both ways: a form paler than ${it} is as wrong as one darker. A fault is marked !!.`;
   return `THE PLAN IN NUMBERS
 ${summary.passages != null ? `${summary.passages} passages, ` : summary.shapes != null ? `${summary.shapes} shapes, ` : ''}${summary.washes} washes, ${summary.strokes ?? '?'} strokes, widest wash brush ${summary.widestBrushMm ?? '?'} mm${summary.washesByStage ? `, washes by stage ${summary.washesByStage.join('/')}` : ''}${summary.paintedShare != null ? `, ${Math.round(100 * summary.paintedShare)}% of the sheet painted` : ''}
 

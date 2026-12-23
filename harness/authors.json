@@ -1,6 +1,9 @@
 {
   "note": "Painter keys for --author. The -m keys use medium effort. bench/run-sets.json lists the benchmark roster. dry-rounds tests fixed rounds without calling a model.",
   "authors": [
+    {"key":"carbon-low","id":"gemini-4-carbon-low","name":"Gemini 4 Carbon (low)","effort":"low","cli":"agy"},
+    {"key":"hydrogen-low","id":"gemini-4-hydrogen-low","name":"Gemini 4 Hydrogen (low)","effort":"low","cli":"agy"},
+    {"key":"hydrogen-xhigh","id":"gemini-4-hydrogen-xhigh","name":"Gemini 4 Hydrogen (xhigh)","effort":"xhigh","cli":"agy"},
     { "key": "opus", "name": "Claude Opus 5.5 (high)", "id": "claude-opus-5-5", "effort": "high", "cli": "claude" },
     { "key": "fable", "name": "Claude Fable 5.2 (high)", "id": "claude-fable-5-2", "effort": "high", "cli": "claude" },
     { "key": "astra", "name": "Codex Astra 6.2 (high)", "id": "gpt-6.2-astra", "effort": "high", "cli": "codex" },
