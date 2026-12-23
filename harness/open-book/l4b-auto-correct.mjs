@@ -4,9 +4,7 @@
 // number of rounds is fixed and the same for every subject.
 import fs from 'node:fs';
 import path from 'node:path';
-
-let _sharp;
-const getSharp = async () => (_sharp ??= (await import('sharp')).default);
+import sharp from 'sharp';
 
 export const CORRECT_SETTINGS = Object.freeze({
   rounds: 1,
@@ -20,7 +18,6 @@ export const CORRECT_SETTINGS = Object.freeze({
 });
 
 const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-const lumOf = ([r, g, b]) => 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
 const g3 = t => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
 export const rgb2lab = (r, g, b) => {
   const R = f(r), G = f(g), B = f(b), fx = g3((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047), fy = g3(0.2126 * R + 0.7152 * G + 0.0722 * B), fz = g3((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
@@ -35,7 +32,6 @@ export const lab2rgb = ([L, a, b]) => {
 
 /** An image as Lab planes at w x h. */
 async function labImage(file, w, h) {
-  const sharp = await getSharp();
   const { data } = await sharp(file).removeAlpha().resize(w, h, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
   const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
   for (let i = 0; i < n; i++) { const c = rgb2lab(data[3 * i], data[3 * i + 1], data[3 * i + 2]); L[i] = c[0]; A[i] = c[1]; B[i] = c[2]; }
@@ -91,17 +87,10 @@ function meanIn(polys, w, h, planes) {
  * `plate` is the proof's plate folder (painting.png and source.jpg at the sheet's cells); `planDir` holds the wash
  * plan the edit was made from (value-plan.json: pass i is wash i + 1 of its listing).
  */
-export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, belief = 'wash', markBefore = null, washAims = null, onlyLighter = false, settings = CORRECT_SETTINGS, labImages = null, passes: givenPasses = null }) {
-  const S = settings;
-  let w, h, P, T;
-  if (labImages) ({ w, h, P, T } = labImages);
-  else {
-    const sharp = await getSharp(), meta = await sharp(path.join(plate, 'painting.png')).metadata();
-    w = meta.width; h = meta.height;
-    P = await labImage(path.join(plate, 'painting.png'), w, h); T = await labImage(path.join(plate, 'source.jpg'), w, h);
-  }
-  const k = w / sheet.widthMm;
-  const passes = givenPasses ?? (planDir ? JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes : []);
+export async function correctionsFrom({ plate, planDir, catalogue, marks = null, missing = null, listing = null, leftOut = new Set(), sheet, paperL, belief = 'wash', markBefore = null, washAims = null, onlyLighter = false, settings = CORRECT_SETTINGS }) {
+  const S = settings, meta = await sharp(path.join(plate, 'painting.png')).metadata(), w = meta.width, h = meta.height, k = w / sheet.widthMm;
+  const P = await labImage(path.join(plate, 'painting.png'), w, h), T = await labImage(path.join(plate, 'source.jpg'), w, h);
+  const passes = JSON.parse(fs.readFileSync(path.join(planDir, 'value-plan.json'), 'utf8')).passes;
   // depth under the paper (optical density from luminance): about linear in paint, where L* is not
   const yOf = L => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3), yPaper = yOf(Math.max(paperL, topOf(P.L))), depth = L => Math.max(0, -Math.log(Math.max(1e-3, yOf(L)) / yPaper));
   // each cell is judged for the wash laid last over it, so a wash under others is corrected from where it shows
@@ -131,13 +120,12 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
       if (Math.abs(strength - 1) >= 0.03) washes.push({ wash: i + 1, strength: +strength.toFixed(3), errL: +err.toFixed(1) });
     }
   });
-  const markAim = new Map(), edgeDeficit = new Map(); let moved = 0, markErr = 0, markN = 0;
+  const markAim = new Map(); let moved = 0, markErr = 0, markN = 0;
   const at = (pl, x, y) => { let s = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { s += pl[Y * w + X]; c++; } } return c ? s / c : 0; };
   // A mark is judged by how it stands against its own lighter side, in the proof and in the original at the same
-  // cells: that contrast is what reads as drawing, whatever the wash under it came out as. A step-edge is judged
-  // across its dark and light sides at +-reach, its aim capped at the original's dark-side value so restating it
-  // does not trench below the wash.
-  const drawLineL = S.drawLineL ?? 3;
+  // cells: that contrast is what reads as drawing, whatever the wash under it came out as. The factor on the mark's
+  // light carries from round to round: deeper where the proof shows less contrast than the original, back toward the
+  // original's own colour where it shows more. It never asks for more contrast than the original has.
   for (const m of marks ?? catalogue.marks ?? []) {
     if (m.polarity !== 'dark' || !Array.isArray(m.rgb)) continue;
     const pts = m.path ?? (m.center ? [m.center] : []); if (!pts.length) continue;
@@ -148,28 +136,16 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
       sides[0].push([q[0] + dy / l * reach, q[1] - dx / l * reach]); sides[1].push([q[0] - dy / l * reach, q[1] + dx / l * reach]);
     });
     const mean = (pl, list) => list.reduce((a, q) => a + at(pl, q[0], q[1]), 0) / list.length;
-    const darkSide = m.dark_side === 'right' ? sides[1] : sides[0], lightSide = m.dark_side === 'right' ? sides[0] : sides[1];
-    const tPath = mean(T.L, pts), tDark = m.dark_side ? mean(T.L, darkSide) : tPath;
-    const step = Boolean(m.dark_side) && (m.dl_line ?? (tDark - tPath)) < drawLineL;
-    const side = step ? lightSide : (mean(T.L, sides[0]) >= mean(T.L, sides[1]) ? sides[0] : sides[1]);   // the original's lighter side
-    const pL = step ? mean(P.L, darkSide) : mean(P.L, pts), tL = step ? tDark : tPath;
-    const tLight = mean(T.L, side), pLight = mean(P.L, side);
-    if (step) {
-      const want = tLight - tL, got = pLight - pL, darkErrL = pL - tL;
-      if (want > 0 && got / want < 0.65 && darkErrL >= S.markDeadbandL) {
-        edgeDeficit.set(m.id, { want: +want.toFixed(2), got: +got.toFixed(2), share: +(got / want).toFixed(3), darkErrL: +darkErrL.toFixed(2), tDarkL: +tL.toFixed(2), pDarkL: +pL.toFixed(2) });
-      }
-    }
-    const rT = yOf(tL) / Math.max(1e-3, yOf(tLight)), rP = yOf(pL) / Math.max(1e-3, yOf(pLight));
+    const side = mean(T.L, sides[0]) >= mean(T.L, sides[1]) ? sides[0] : sides[1];   // the original's lighter side
+    const pL = mean(P.L, pts), tL = mean(T.L, pts), rT = yOf(tL) / Math.max(1e-3, yOf(mean(T.L, side))), rP = yOf(pL) / Math.max(1e-3, yOf(mean(P.L, side)));
     markErr += pL - tL; markN++;
     const was = markBefore?.get(m.id) ?? 1;
-    const least = step ? Math.max(S.markLeast, Math.min(1, yOf(tL) / Math.max(1e-3, lumOf(m.dark_rgb ?? m.rgb)))) : S.markLeast;
-    if (rT > S.markLeastRatio || Math.abs(Math.log(rT / rP)) < S.markDeadband) { if (was !== 1) markAim.set(m.id, Math.max(least, was)); continue; }
-    const aim = Math.max(least, Math.min(1, was * (rT / rP) ** S.markGain));
-    markAim.set(m.id, aim); if (Math.abs(aim - was) > 1e-6) moved++;
+    if (rT > S.markLeastRatio || Math.abs(Math.log(rT / rP)) < S.markDeadband) { if (was !== 1) markAim.set(m.id, was); continue; }
+    markAim.set(m.id, Math.max(S.markLeast, Math.min(1, was * (rT / rP) ** S.markGain))); moved++;
   }
   // forms the proof lacks: the stroke is solved over what the plan believes is there (its top wash's aim), so its aim
   // is set from that belief, darker by the ratio the proof missed: over the paint really there it lands on the original
+  const lumOf = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const missingOut = (missing ?? []).map(m => {
     const pts = m.path ?? (m.center ? [m.center] : []), ys = [];
     for (const q of pts) { const X = Math.round(q[0] * k), Y = Math.round(q[1] * k); if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const aim = aims.get(owner[Y * w + X] + 1); ys.push(aim ? lumOf(aim) : yPaper); }
@@ -179,13 +155,12 @@ export async function correctionsFrom({ plate, planDir, catalogue, marks = null,
   });
   const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   let sheetErr = 0; for (let i = 0; i < w * h; i++) sheetErr += P.L[i] - T.L[i];
-  return { washes, markAim, edgeDeficit, missing: missingOut, record: { rounds: S.rounds, proofSheetErrL: +(sheetErr / (w * h)).toFixed(2), washesMeasured: seen.length, washErrMeanL: +mean(seen).toFixed(2), washErrMeanAbsL: +mean(seen.map(Math.abs)).toFixed(2), washesChanged: washes.length,
-    marksMeasured: markN, markErrMeanL: +(markErr / Math.max(1, markN)).toFixed(2), marksDeepened: moved, edgeDeficits: edgeDeficit.size } };
+  return { washes, markAim, missing: missingOut, record: { rounds: S.rounds, proofSheetErrL: +(sheetErr / (w * h)).toFixed(2), washesMeasured: seen.length, washErrMeanL: +mean(seen).toFixed(2), washErrMeanAbsL: +mean(seen.map(Math.abs)).toFixed(2), washesChanged: washes.length,
+    marksMeasured: markN, markErrMeanL: +(markErr / Math.max(1, markN)).toFixed(2), marksDeepened: moved } };
 }
 
 /** A reader of the original in sheet millimetres: (x, y) -> [r, g, b], a 3 x 3 mean of the cells there. */
 export async function originalReader(file, widthMm) {
-  const sharp = await getSharp();
   const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true }), w = info.width, h = info.height, k = w / widthMm;
   return (x, y) => { const s = [0, 0, 0]; let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.round(x * k) + dx, Y = Math.round(y * k) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h) { for (let j = 0; j < 3; j++) s[j] += data[3 * (Y * w + X) + j]; c++; } } return s.map(v => Math.round(v / Math.max(1, c))); };
 }
