@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import sharp from 'sharp';
-import { zstdDecompressSync } from 'node:zlib';
+import { decodeDelivery } from '../../../scripts/read-delivery-fixture.mjs';
 import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 test('the sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{timeout:300000},async t => {
@@ -34,7 +34,7 @@ test('the sheet handoff records executed paths and measured wash delivery, honor
     const execution=JSON.parse(await fs.readFile(path.join(out,'drawing-execution.json'),'utf8'));
     assert.equal(execution.paths.length,draw);
     if(draw){assert.deepEqual(execution.paths[0].path,stroke.path);assert.ok(execution.paths[0].depositedCells>0);assert.equal(execution.paths[0].deposited.width,96);assert.equal(execution.paths[0].depositedCells,execution.paths[0].deposited.indices.length);}
-    const records=zstdDecompressSync(await fs.readFile(path.join(out,'passage-delivery.jsonl.zst'))).toString('utf8').trim().split('\n').map(JSON.parse);
+    const records=decodeDelivery(await fs.readFile(path.join(out,'passage-delivery.jsonl.zst'))).toString('utf8').trim().split('\n').map(JSON.parse);
     assert.ok(records.some(r=>r.cells.length>0&&r.deposits.some(a=>a.some(v=>v>0))),'wash delivery must be measured from positive native pigment');
   }
 });
