@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitLoads, paintsHere } from '../config/brushes.mjs';
+import { splitLoads, lapLoads, paintsHere } from '../config/brushes.mjs';
 
 // a lane 100 cells long whose middle 40 cells (x 30..69) lie over a reserve the brush may not paint
 const lane = Array.from({ length: 101 }, (_, x) => ({ x, y: 5 }));
@@ -46,3 +46,12 @@ test('the brush paints inside the clip, off any resist, and nowhere off the shee
   assert.equal(paintsHere({ w: 2, h: 1 })({ x: 1.4, y: 0.2 }), true);
 });
 
+
+test('a recharged brush lands back in its own wash, and starts a new lane where the lane starts', () => {
+  const path = Array.from({ length: 11 }, (_, i) => ({ x: i * 10, y: 0, r: 4, p: 1 })), loads = splitLoads(path, 30), lapped = lapLoads(loads, 6);
+  assert.deepEqual(lapped.map(l => [l[0].x, l.at(-1).x]), [[0, 30], [24, 60], [54, 90], [84, 100]]);
+  assert.ok(lapped.every(l => l.every((q, i) => !i || q.x > l[i - 1].x - 1e-9)), 'each load still runs one way');
+  loads[0].laneEnd = true; const cut = lapLoads(loads, 6);
+  assert.deepEqual([cut[1][0].x, cut[2][0].x, cut[0].laneEnd], [30, 54, true]);
+  assert.equal(lapLoads(loads, 0), loads);
+});

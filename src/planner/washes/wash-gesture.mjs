@@ -16,6 +16,11 @@ const EDGE_COHERENT = 0.35;
 const MAX_LANES_PER_STROKE = 2;
 const RESIDUAL_ROUNDS = 2;
 const MAX_RESIDUAL_COMPONENTS = 24;
+/** Bare paper inside a wash that shows at arm's length: this large, and this wide across. A painter touches it in while
+ *  the wash is wet; anything smaller or thinner is the broken edge of a brush, and stays. */
+const SEEN_GAP_MM2 = 1.5;
+const SEEN_GAP_WIDE_MM = 0.8;
+const GAP_ROUNDS = 2;
 
 // --- 1. Calibrated real contact width table (cached per mm & finalWidth) -----
 
@@ -891,17 +896,27 @@ export function planWashGesture(loops, {
       ? (smallerKit.find(wd => wd < midPoint - 1e-6 && wd >= Math.min(3.5, 0.16 * bellyMm)) ?? small)
       : small;
     const minBareMm2 = Math.max(0.55, 0.38 * small * small);
-    for (let round = 0; round < RESIDUAL_ROUNDS; round++) {
+    // how wide a bare part is across: twice the deepest cell's distance to its edge
+    const gapWidth = comp => {
+      let left = Infinity, right = -1, top = Infinity, bottom = -1;
+      for (const q of comp) { const x = q % lw, y = (q / lw) | 0; left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
+      const gw = right - left + 3, gh = bottom - top + 3, part = new Uint8Array(gw * gh);
+      for (const q of comp) part[(((q / lw) | 0) - top + 1) * gw + q % lw - left + 1] = 1;
+      const d = chamferDistMm(part, gw, gh, mm); let deepest = 0; for (let i = 0; i < d.length; i++) if (part[i] && d[i] > deepest) deepest = d[i];
+      return 2 * deepest;
+    };
+    for (let round = 0; round < RESIDUAL_ROUNDS + GAP_ROUNDS; round++) {
       const bare = new Uint8Array(ln);
       let bareCount = 0;
       for (let i = 0; i < ln; i++) if (paintable[i] && !covered[i]) { bare[i] = 1; bareCount++; }
-      if (bareCount / paintableCount <= 0.015 && bareCount * mm * mm <= 240) break;
-
+      // The wash is closed once little of it is bare. What is left is looked at gap by gap: a whole wash can be 99%
+      // laid and still show a sharp white triangle in the middle of a flat sky.
+      const closed = round >= RESIDUAL_ROUNDS || (bareCount / paintableCount <= 0.015 && bareCount * mm * mm <= 240);
       const comps = findComponents(bare, lw, lh)
-        .filter(c => c.length * mm * mm >= minBareMm2)
+        .filter(c => c.length * mm * mm >= (closed ? Math.max(minBareMm2, SEEN_GAP_MM2) : minBareMm2) && (!closed || gapWidth(c) >= SEEN_GAP_WIDE_MM))
         .sort((a, b) => b.length - a.length)
-        .slice(0, MAX_RESIDUAL_COMPONENTS);
-      if (!comps.length) break;
+        .slice(0, closed ? Infinity : MAX_RESIDUAL_COMPONENTS);
+      if (!comps.length) { if (closed) break; continue; }
 
       const preferredBrush = round === 0 ? midPoint : finePoint;
       const added = [];
@@ -909,11 +924,12 @@ export function planWashGesture(loops, {
         let maxClr = 0;
         const clrField = dHeld ?? dOut;
         for (let k = 0; k < comp.length; k++) if (clrField[comp[k]] > maxClr) maxClr = clrField[comp[k]];
-        let resBrush = preferredBrush;
+        // a gap is touched in with a brush about as wide as it is, never one much wider
+        let resBrush = closed ? (smallerKit.find(wd => wd >= gapWidth(comp)) ?? preferredBrush) : preferredBrush;
         if (gauge.minHalf(resBrush) > maxClr + 0.25 * mm) {
-          resBrush = small;
+          const resBrush0 = resBrush; resBrush = small;
           for (let i = smallerKit.length - 1; i >= 0; i--) {
-            if (smallerKit[i] < preferredBrush && gauge.minHalf(smallerKit[i]) <= maxClr + 0.25 * mm) {
+            if (smallerKit[i] < resBrush0 && gauge.minHalf(smallerKit[i]) <= maxClr + 0.25 * mm) {
               resBrush = smallerKit[i]; break;
             }
           }

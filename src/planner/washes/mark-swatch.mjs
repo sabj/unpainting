@@ -10,7 +10,7 @@ import { createSheet, thickness } from '../../physics/sheet.mjs';
 import { SWATCH } from '../config/scrap-swatch.mjs';
 import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { scriptStrokePaths } from '../script/script-stroke-paths.mjs';
-import { splitLoads } from '../config/brushes.mjs';
+import { splitLoads, lapLoads, RELOAD_LAP } from '../config/brushes.mjs';
 import {sweepCover} from '../../physics/wash.mjs';
 import {contactSweeps} from './cover-width.mjs';
 import {TUFT} from '../../physics/tuft-section.mjs';
@@ -280,7 +280,7 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
     const b = paintBrush(r, T);
     dip(b, { water: water(T), conc });
     for (let q = 0; q < T.passes; q++) {
-      const loads = loadCells ? splitLoads(pts, loadCells(r)) : [pts]; let ticks = 0;
+      const loads = loadCells ? lapLoads(splitLoads(pts, loadCells(r)), RELOAD_LAP * r) : [pts]; let ticks = 0;
       for (const [i, load] of loads.entries()) {
         // BASE dips once at brush creation and again at every physical load, including the first.
         if (loadCells || i) dip(b, { water: water(T), conc });
