@@ -29,7 +29,8 @@ export function pathGrade(grade, points) {
 export function gradeStrokes(grade, strokes) {
   return strokes.map(st => {
     const gradeMean = pathGrade(grade, st.points);
-    return { ...st, charge: (st.charge ?? 1) * gradeMean, gradeMean };
+    // the ramp alone sets a graded lane's load: the hand's own rise and fall between dips turned it back partway
+    return { ...st, charge: gradeMean, gradeMean };
   });
 }
 

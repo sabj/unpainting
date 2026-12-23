@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { strokeFootprint } from '../washes/wash-coverage.mjs';
 import { handOf, sweeps, LANE_HAND } from './script-marks.mjs';
 import { planScriptWashes } from './script-washes.mjs';
+import { gradeStrokes, washGrade } from './script-material.mjs';
 import { BOX, boxPigment } from '../../palette/box.mjs';
 
 const field = [[10, 10], [150, 10], [150, 100], [10, 100]];
@@ -114,5 +115,13 @@ test('a wash stops at its region\'s edge: the brush\'s own contact hardly passes
     assert.ok(past <= 0.4 * widthMm, `${what}: paint ${past.toFixed(1)} mm past the edge`);
     assert.ok(spill < 0.35 * cells, `${what}: ${(100 * spill / cells).toFixed(0)}% of its area spilt`);
     assert.ok(bare < 0.06 * cells, `${what}: ${(100 * bare / cells).toFixed(1)}% left bare`);
+  }
+});
+
+test('a graded wash follows the ramp the artist asked for from side to side, never back up partway', () => {
+  for (const seed of ['a', 'b', 'c']) {
+    const strokes = sweeps([field], { widthMm: 10, deg: 0, rng: handOf(seed), hand: 0 }), graded = gradeStrokes(washGrade({ direction: 90, start: 1.5, end: 0.4 }, strokes), strokes);
+    for (let i = 1; i < graded.length; i++) assert.ok(graded[i].charge <= graded[i - 1].charge + 1e-6, `${seed}: ${graded[i - 1].charge} then ${graded[i].charge}`);
+    assert.ok(graded[0].charge > 1.2 && graded.at(-1).charge < 0.7, `${seed}: ${graded[0].charge} to ${graded.at(-1).charge}`);
   }
 });

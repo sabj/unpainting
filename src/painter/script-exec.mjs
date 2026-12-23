@@ -34,7 +34,7 @@ export const liftsAfter = (loads, k) => k === loads.length - 1 || Boolean(loads[
 // lanes; restarting the tuft every few samples interrupts contact and adds water.
 export function runScriptStroke({ brush, points, hand, grade, cellsPerMm, load, passes, dip, stroke, options }) {
   const loads = grade ? lanesOfPath(points) : [points];
-  const factorOf = path => (grade && !(hand?.gradeMean > 0) ? 1 : loadFactor(grade, hand, path, cellsPerMm));
+  const factorOf = path => (grade && hand?.gradeMean == null ? 1 : loadFactor(grade, hand, path, cellsPerMm));
   if (loads.length === 1) {
     const f = factorOf(loads[0]);
     dip(brush, { water: load.water, conc: load.conc.map(v => v * f) });

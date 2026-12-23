@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadFactor, gradedLoads } from './script-exec.mjs';
+import { loadFactor, gradedLoads, runScriptStroke } from './script-exec.mjs';
 import { planScriptWashes } from '../planner/script/script-washes.mjs';
 import { scriptStrokePaths } from '../planner/script/script-stroke-paths.mjs';
 import { splitLoads } from '../planner/config/brushes.mjs';
@@ -59,4 +59,11 @@ test('physical path: the brush lifts at the end of every graded lane, not only t
   assert.equal(loads.map((_, k) => liftsAfter(loads, k)).filter(Boolean).length, lanes);
   assert.ok(loads.length > lanes, 'reloads within a lane do not lift');
   assert.equal(liftsAfter(loads, loads.length - 1), true);
+});
+
+test('a graded stroke whose strength is zero dips clean water, not the full mix', () => {
+  const dipped = [], grade = { dx: 0, dy: 1, min: 0, span: 10, start: 0, end: 2 };
+  runScriptStroke({ brush: {}, points: [{ x: 0, y: 0, r: 1 }, { x: 10, y: 0, r: 1 }], hand: { gradeMean: 0 }, grade, cellsPerMm: 1,
+    load: { water: 0.8, conc: [0.5] }, passes: 1, dip: (_b, l) => dipped.push(l.conc[0]), stroke: () => {}, options: {} });
+  assert.deepEqual(dipped, [0]);
 });

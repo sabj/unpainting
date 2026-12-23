@@ -732,7 +732,7 @@ export function sessionCall(author, { prompt, cwd, deny = [], images = [], home 
       NO_PROXY: '127.0.0.1,localhost',
       no_proxy: '127.0.0.1,localhost',
     } : {};
-    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn,
+    return { cmd: 'sandbox-exec', env: { ...tmpEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', BASH_DEFAULT_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), BASH_MAX_TIMEOUT_MS: String(TOOL_TIMEOUT_MS), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...proxyEnv(gate.url), ...mlxEnv, ...(toolbox?.env ?? {}) }, unset: [], profile, ...(isMlx ? { serial: true } : {}), gated: true, signIn, scratch: [claudeScratch, ...(isoTmp ? [isoTmp] : [])],
       stdin: images.length ? inlineMessage(prompt, images) : undefined,
       args: ['-p', profile, bin, '-p', ...(images.length ? ['--input-format', 'stream-json'] : [prompt]), '--model', author.id, ...(author.effort && !isMlx ? ['--effort', author.effort] : []), '--allowedTools', 'Read Write Edit Glob Grep Bash', '--dangerously-skip-permissions', '--settings', JSON.stringify(settings), '--setting-sources', 'project', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'],
       probe: file => ({ cmd: 'sandbox-exec', args: ['-p', profile, '/bin/cat', file] }),

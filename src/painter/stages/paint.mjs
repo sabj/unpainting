@@ -437,7 +437,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // a wash plan's strokes are a list of laid strokes (layered-washes.mjs), each charged at its own share of the mix (a
   // graded wash: water added at each recharge); a light-to-dark plan's are a count and lane widths for its stroke plan
   const vectorPaths = Array.isArray(sh._valuePlan?.strokes) ? scriptStrokePaths(sh._valuePlan.strokes,{scale:SC,cellsPerMm:CELLS_PER_MM,splay:WASH_FLAT_SPLAY}) : null;
-  vectorPaths?.forEach((path,i)=>{const st=sh._valuePlan.strokes[i];if(st.charge)PATH_FACTOR.set(path,st.charge);PATH_HAND.set(path,{kind:st.kind,seed:st.seed,variety:st.variety,kit:st.kit,gradeMean:st.gradeMean,fixed:st.held==='fixed',water:st.water??1,waterLoad:st.waterLoad,rMm:st.radiusMm});});
+  vectorPaths?.forEach((path,i)=>{const st=sh._valuePlan.strokes[i];if(st.charge!=null)PATH_FACTOR.set(path,st.charge);PATH_HAND.set(path,{kind:st.kind,seed:st.seed,variety:st.variety,kit:st.kit,gradeMean:st.gradeMean,fixed:st.held==='fixed',water:st.water??1,waterLoad:st.waterLoad,rMm:st.radiusMm});});
   const shapedPaths = vectorPaths ? vectorPaths : sh._valuePlan?.shaped ? (sh._strokePlan ? strokePlanPaths(sh) : attachPlaneRamp(rawShapedPaths())) : null;
   let detail = !sh._valuePlan && through > num('detailfrom', 2);
   // A graded wash runs down its gradient and is not walked, so each few cells can be charged for where they are (--gradedwash).
