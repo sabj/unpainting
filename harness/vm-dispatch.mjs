@@ -46,7 +46,8 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
     if (!f || !path.isAbsolute(f)) return f;
     const normData = path.resolve(localDataDir) + path.sep;
     const normF = path.resolve(f);
-    if (normF.startsWith(normData)) return `${vmRepo()}/data/` + normF.slice(normData.length);
+    // a plan made here since the VM was synced (data/prepared) is sent with the job, as any other file
+    if (normF.startsWith(normData) && !normF.startsWith(path.join(normData, 'prepared') + path.sep)) return `${vmRepo()}/data/` + normF.slice(normData.length);
     if (fs.existsSync(normF) && fs.statSync(normF).isFile()) {
       const base = `${uploads.length}-${path.basename(normF)}`;
       uploads.push([normF, `${remoteJobIn}/${base}`]);
