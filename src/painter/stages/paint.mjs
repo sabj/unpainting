@@ -305,8 +305,10 @@ const readPhaseHeld = () => {
   PHASE_HELD = null;
 };
 if (ctx.RESUMING && ctx.DRAWING_PHASE_RUN) ctx.DRAWING_PHASE_RUN.resumeFrom(ctx.DRAWING_PHASES.layerStart[L_START]);
+// passage-delivery.jsonl holds every cell a pass changed, for diagnosis, and nothing reads it: UNPAINT_DELIVERY_LOGS=1 writes
+// it. The regional sums (wash-delivery, wash-dry-delivery) are always kept: an L4b seed is corrected from them (l4b-seed.mjs).
 // a GPU sheet keeps the thickness on the GPU and sends back only the cells that changed (GpuLink.deliveryCells)
-let PASS_DELIVERY_BEFORE = !ctx.VALUE_PLAN ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'pass', PIGS.map((_, j) => j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length).map(a => a.slice());
+let PASS_DELIVERY_BEFORE = !ctx.VALUE_PLAN || process.env.UNPAINT_DELIVERY_LOGS !== '1' ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'pass', PIGS.map((_, j) => j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_, j) => j) }).slice(0, PIGS.length).map(a => a.slice());
 for (let L = L_START; L < ctx.layers.length; L++) {
   const layer = ctx.layers[L];
   if (layer._sitting && (L === L_START || ctx.layers[L - 1]._sitting !== layer._sitting)) {
