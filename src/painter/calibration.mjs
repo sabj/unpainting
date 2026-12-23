@@ -3,7 +3,7 @@ import {createSheet, step, dry as physicalDry, thicknessTotals} from '../physics
 import {scriptBrushOptions, scriptWaterLoad} from '../planner/script/script-brush.mjs';
 import {strokeLoadCellsFor} from '../planner/config/brushes.mjs';
 import {measurePaper as rawMeasurePaper} from '../planner/washes/wetdry.mjs';
-import {SWATCH, swatchMask, swatchLanes, scrapDelivery} from '../planner/config/scrap-swatch.mjs';
+import {calibrateDryMark, SWATCH, swatchMask, swatchLanes, scrapDelivery} from '../planner/config/scrap-swatch.mjs';
 import {markLayout, markDelivery, markRadiusGroup, pressedRadius, isMarkPassage, representativeMarksByGroup, swatchDepth, markKey, representativeMarks} from '../planner/washes/mark-swatch.mjs';
 import {dampScrap, liftShare, DAMP_CHANNEL, isDampPassage} from '../planner/config/damp-swatch.mjs';
 import {createBrush as rawBrush, dip as rawDip, stroke as rawStroke, candidateContact as rawContact, thirsty, setWashSplat} from '../physics/brush.mjs';
@@ -169,14 +169,21 @@ const scrapMark = (T, mark) => {
 }
 
 
-export function createCalibrationPool(config, cache, size = Math.min(8, availableParallelism())) {
+/** A dry mark is charged at the load it is really laid with (scrap-swatch.mjs calibrateDryMark): fresh scraps, each laid
+ *  at the last one's factor, until the core is under its limit. Null for a mark laid into wet. `first`: the mark's own reading. */
+export function validateDryMark(config, T, mark, first) {
+  if (mark.damp || T.intoWet) return null;
+  return calibrateDryMark(factor => createSwatchCalibration({ ...config, options: { ...config.options, strength: config.options.strength * factor } }).scrapMark(T, mark), first);
+}
+
+export function createCalibrationPool(config, cache, size = Math.max(1, Math.min(12, availableParallelism() - 2))) {
  const workers=[],queue=[];let failed=null,closed=false;
  const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of queue.splice(0))job.reject(error);};
  const dispatch=slot=>{if(slot.job||!queue.length||failed||closed)return;slot.job=queue.shift();slot.worker.postMessage(slot.job.input);};
  const start=()=>{
   const slot={worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
   slot.worker.stdout.resume();
-  slot.worker.on('message',result=>{const job=slot.job;slot.job=null;if(result.error)job.resolve({error:result.error});else job.resolve({value:result.value,cached:result.cached});dispatch(slot);});
+  slot.worker.on('message',result=>{const job=slot.job;slot.job=null;if(result.error)job.resolve({error:result.error});else job.resolve({value:result.value,...(result.validated?{validated:result.validated}:{}),cached:result.cached});dispatch(slot);});
   slot.worker.on('error',fail);slot.worker.on('exit',code=>{if(!closed)fail(new Error(`calibration worker exited (${code})`));});workers.push(slot);return slot;
  };
  return {

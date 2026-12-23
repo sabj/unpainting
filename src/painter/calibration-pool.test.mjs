@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createCalibrationPool} from './calibration.mjs';
-import {createSwatchCalibration} from './calibration.mjs';
+import {createSwatchCalibration, validateDryMark} from './calibration.mjs';
 import {DEFAULTS} from '../physics/sheet.mjs';
 const dry={name:'wet on dry',water:.62,wetMix:.55,bridge:.78,bridgeSoft:2.2,intoWet:false,passes:1};
 const wet={...dry,name:'wet on wet',water:.88,intoWet:true};
@@ -51,4 +51,18 @@ test('coarse look mark scraps use the final painting cell size for both native a
  const finalCal = createSwatchCalibration({ ...config, w: config.FINAL_W, PAPER_OPTS: { ...config.PAPER_OPTS, mmPerCell: config.PAPER_OPTS.mmPerCell * config.w / config.FINAL_W } });
  const nativeMark = { kit: { shape: 'rigger', widthMm: 1.2 }, radiusMm: 0.6, lengthMm: 10, pressure: 0.35, points: [[0, 0, 0.35], [10, 0, 0.35]], depth: 1, damp: false };
  for (const m of [mark, nativeMark]) assert.deepEqual(lookCal.scrapMark(dry, m), finalCal.scrapMark(dry, m));
+});
+
+test('a dry mark comes back from the pool already tried at the load it is laid with, the same to the last bit, and cached', async () => {
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calibration-')), cache = { dir, code: 'v1', enabled: true }, withStrength = { ...config, options: { ...config.options, strength: 2.2 } };
+ const pool = createCalibrationPool(withStrength, cache, 2);
+ try {
+  const [own, damp] = await Promise.all([pool.run({ kind: 'mark', T: dry, mark }), pool.run({ kind: 'mark', T: dry, mark: { ...mark, damp: true } })]);
+  const serial = validateDryMark(withStrength, dry, mark, createSwatchCalibration(withStrength).scrapMark(dry, mark));
+  assert.ok(serial.cal > 0 && serial.trials.length >= 1);
+  assert.deepEqual(own.validated, serial);
+  assert.equal(damp.validated, undefined, 'a mark laid into wet is reckoned from its damp scrap');
+  const again = await pool.run({ kind: 'mark', T: dry, mark });
+  assert.equal(again.cached, true); assert.deepEqual(again.validated, serial);
+ } finally { await pool.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

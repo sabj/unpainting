@@ -1,11 +1,17 @@
 import {parentPort,workerData} from 'node:worker_threads';
-import {createSwatchCalibration} from './calibration.mjs';
+import {createSwatchCalibration, validateDryMark} from './calibration.mjs';
 import {cachedStepSync} from '../planner/config/run-cache.mjs';
 const track={start(){},stop(){return [];},current(){return null;},replay(){}};
 const {config,cache}=workerData,swatches=createSwatchCalibration(config);
 parentPort.on('message',job=>{
  try {
-  const result=cachedStepSync({...cache,track,name:'passage-swatch',inputs:{config,job}},()=>job.kind==='mark'?swatches.scrapMark(job.T,job.mark):swatches.scrapSwatches([job.T],undefined,{damp:job.kind==='damp'})[0]);
-  parentPort.postMessage({value:result.value,cached:result.cached});
+  const result=cachedStepSync({...cache,track,name:'passage-swatch',inputs:{config,job}},()=>{
+   if(job.kind!=='mark')return {reading:swatches.scrapSwatches([job.T],undefined,{damp:job.kind==='damp'})[0]};
+   // a mark whose trials fail is the painter's to deal with (it tries its passage's longer strokes): the reason goes back with the reading
+   const reading=swatches.scrapMark(job.T,job.mark);let validated=null;
+   try{validated=validateDryMark(config,job.T,job.mark,reading);}catch(error){validated={error:error.message};}
+   return {reading,...(validated?{validated}:{})};
+  });
+  parentPort.postMessage({value:result.value.reading,validated:result.value.validated,cached:result.cached});
  }catch(error){parentPort.postMessage({error:{message:error.message,stack:error.stack}});}
 });

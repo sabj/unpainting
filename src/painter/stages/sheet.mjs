@@ -6,7 +6,7 @@ import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
 import {paperUnder} from '../runtime.mjs';
 import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
-import {planSwatchJobs,swatchJobKey} from '../calibration.mjs';
+import {planSwatchJobs,swatchJobKey,validateDryMark} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
 import {createCalibrationPool} from '../calibration.mjs';
 import {createSwatchCalibration} from '../calibration.mjs';
@@ -40,7 +40,7 @@ import {writeValuePreview} from '../previews.mjs';
 import {writePlanValueCheck} from '../previews.mjs';
 import {DEFAULT_SHEET_MM} from '../../physics/sheet-size.mjs';
 import {recordGraphiteBatch} from '../runtime.mjs';
-import {chargeFactor, calibrateDryMark} from '../../planner/config/scrap-swatch.mjs';
+import {chargeFactor} from '../../planner/config/scrap-swatch.mjs';
 import {createInstrumentCal, chargedFromOwnSwatch} from '../../planner/config/instrument-cal.mjs';
 import {representativeMarks, representativeMarksByGroup, markRadiusGroup, markKey, isMarkPassage} from '../../planner/washes/mark-swatch.mjs';
 import {isDampPassage, underOf, dampCharge} from '../../planner/config/damp-swatch.mjs';
@@ -783,10 +783,9 @@ const INSTRUMENT_CAL = createInstrumentCal({
   // paint (mark.damp) is tried over a damp wash; its reading carries what its brush took up of the wash, and
   // instrumentOf reckons the passage's own factor from both.
   measureMark: (T, mark) => {
-    const r=prepared({kind:'mark',T,mark},()=>scrapMark(T,mark));
-    const dryMark=!mark.damp&&!T.intoWet;
-    const validated=dryMark?calibrateDryMark(factor=>createSwatchCalibration({...SWATCH_CONFIG,
-      options:{...SWATCH_CONFIG.options,strength:SWATCH_CONFIG.options.strength*factor}}).scrapMark(T,mark),r):null;
+    const job={kind:'mark',T,mark},r=prepared(job,()=>scrapMark(T,mark)),ready=preparedSwatches.get(swatchJobKey(job))?.validated;
+    if(ready?.error)throw new Error(ready.error);
+    const validated=ready??validateDryMark(SWATCH_CONFIG,T,mark,r);
     return { cal: validated?.cal??chargeFactor(r.mass), validatedAtLoad: Boolean(validated), applied:validated?.applied,
       trials:validated?.trials, mass:r.mass,lift:r.lift??0,delivered:r.delivered,whole:r.whole,coverage:r.coverage,covered:r.covered };
   },
