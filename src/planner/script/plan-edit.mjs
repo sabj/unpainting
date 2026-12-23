@@ -298,7 +298,12 @@ export function applyPlanEdit(plan, edit, { w, h, k, pigments, paperRGB = null, 
     const darkest = labToRgb([Math.max(0, Lu - NEAREST_STEP_L), a, b], valueRef).map(v => Math.max(0, Math.min(255, Math.round(v)))), below = underWho(cells);
     const own = mixOnSheet(colour, null, pigments, paperCol, valueRef), t = own.reduce((x, v) => x + v, 0);
     if (!(t > 1e-9)) { notes.push(`${who}: the colour asked for is the paper's; over what is laid there (L* ${Lu.toFixed(0)}) nothing can be laid, so it is left out`); return null; }
-    const nearest = valueMix(darkest, u, { pigments, paperCol, mono: monoOf, given: own.map(v => v / t) });
+    let nearest;
+    try { nearest = valueMix(darkest, u, { pigments, paperCol, mono: monoOf, given: own.map(v => v / t) }); } catch (e) {
+      // (what is under it is already as dark as paint gets: not even a faint wash would show)
+      if (!(e instanceof UnreachableValueError)) throw e;
+      notes.push(`${who}: the colour asked for (L* ${La.toFixed(0)}) goes over paint already as dark as paint gets (L* ${Lu.toFixed(1)}${below ? `: ${below}` : ''}); no wash of it would show there, so it is left out`); return null;
+    }
     // paint cannot lighten what is under it: the wash is laid all the same, as the nearest that can be, and the author is told
     // (a colour far lighter than its ground is a mistake the author may make; it shows on the sheet as a faint wash that lightens nothing)
     notes.push(`${lighter > within ? 'WARNING, ' : ''}${who}: the colour asked for, [${colour.map(Math.round).join(', ')}] (L* ${La.toFixed(0)}), is ${lighter > within ? `${lighter.toFixed(0)} L* lighter than` : 'no darker than'} what is laid under it (L* ${Lu.toFixed(0)}${below ? `: ${below}` : ''}). Watercolour only darkens, so it is laid as the nearest that can be: a faint wash of your colour (about [${darkest.join(', ')}]) that will not lighten the place${lighter > within ? '. To make the place lighter, pale or leave out what is under it' : ''}`);

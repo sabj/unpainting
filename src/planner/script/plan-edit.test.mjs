@@ -121,6 +121,15 @@ test('a black no paint reaches stops an author\'s edit; an edit made by measurem
   if (sh) assert.ok(sh.mix.reduce((a, v) => a + v, 0) > was.mix.reduce((a, v) => a + v, 0), 'more paint than the wash it replaces');
 });
 
+test('a wash over paint already as dark as paint gets is left out with a note, whoever wrote the edit', () => {
+  const e = copy(), at = e.washes.map((x, i) => i).filter(i => e.washes[i].about.stage === 3).at(-1), was = shapes(plan)[at];
+  for (const x of e.washes.slice(0, at)) x.strength = 60;
+  e.washes[at].colour = [40, 38, 34];
+  const { plan: p, record } = apply(e);
+  assert.match(record.notes.join('\n'), /goes over paint already as dark as paint gets \(L\* [\d.]+.*so it is left out/);
+  assert.equal(shapes(p).length, shapes(plan).length - 1); assert.ok(!shapes(p).some(q => q.mask.every((v, i) => Boolean(v) === Boolean(was.mask[i]))));
+});
+
 test('a brush too wide for the wash, and strokes too small for water, are laid the nearest way with a note', () => {
   const e = copy(), small = e.washes.map((x, i) => i).filter(i => e.washes[i].about.laidIn === 'lanes').sort((a, b) => e.washes[a].about.areaMm2 - e.washes[b].about.areaMm2)[0];
   e.washes[small].lay = 'wet on wet'; e.washes[small].brushMm = 5;
