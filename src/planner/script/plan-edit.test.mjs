@@ -113,6 +113,14 @@ test('a colour a little lighter than what is under it is laid as the nearest tha
   assert.equal(apply({ ...far, nearestWithin: 25 }).record.notes[0].startsWith('WARNING'), false, 'the tolerance sets only when the note is a warning'); assert.equal(listing.nearestWithin, NEAREST_WITHIN_L);
 });
 
+test('a black no paint reaches stops an author\'s edit; an edit made by measurement takes the darkest there is, or leaves it out', () => {
+  const e = copy(), at = e.washes.map((x, i) => i).filter(i => e.washes[i].about.stage === 3).at(-1); e.washes[at].colour = [0, 0, 0];
+  assert.throws(() => apply(e), /unreachable value/);
+  const { plan: p, record } = apply({ ...e, darkestReachable: true }), was = shapes(plan)[at], sh = shapes(p).find(q => q.mask.every((v, i) => Boolean(v) === Boolean(was.mask[i])));
+  assert.match(record.notes.join('\n'), /is darker than any paint reads over what is laid there .*(laid as the darkest there is|it is left out)/);
+  if (sh) assert.ok(sh.mix.reduce((a, v) => a + v, 0) > was.mix.reduce((a, v) => a + v, 0), 'more paint than the wash it replaces');
+});
+
 test('a brush too wide for the wash, and strokes too small for water, are laid the nearest way with a note', () => {
   const e = copy(), small = e.washes.map((x, i) => i).filter(i => e.washes[i].about.laidIn === 'lanes').sort((a, b) => e.washes[a].about.areaMm2 - e.washes[b].about.areaMm2)[0];
   e.washes[small].lay = 'wet on wet'; e.washes[small].brushMm = 5;
