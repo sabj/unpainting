@@ -848,6 +848,7 @@ export class GpuSheet {
   // sizes them from the last tile count it read back, with room for growth; the shader flags an undersized dispatch.
   noteCount(count) {
     this.lastCount = count;
+    if (this.lv) this.lv.count = count;
     const want = count * 1.5 + 16 + 3 * Math.sqrt(count);
     this.setCap(this.hold > 0 ? Math.max(this.cap, want) : want);
   }
