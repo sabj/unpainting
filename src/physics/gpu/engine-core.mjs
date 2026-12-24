@@ -544,6 +544,11 @@ export class Engine {
       timingScope: this.options.profileSerial ? 'legacy serialized worker wall time' : 'worker handling wall time; data-dependent readbacks include queued GPU work; unawaited stroke execution excluded',
       dispatchBatches: gpu.device.dispatchProfile?.snapshot(), timestamps: await gpu.timestamps.result(), optical: gpu.optical ? { ...gpu.optical.stats, timestamps: await gpu.optical.timestamps.result() } : null, record: this.recordDelta ? { ...this.recordDelta.stats } : null };
   }
+  /** Give the sheet's memory back and leave the device, with its compiled kernels, to the next sheet. */
+  async leave() {
+    await this.chain; const { gpu } = this;
+    await gpu.idle(); this.finisher?.destroy?.(); gpu.destroy();
+  }
   /** Let queued frames and device-loss callbacks finish, then give the device up. A broken device gets no new work. */
   async close() {
     await this.chain;

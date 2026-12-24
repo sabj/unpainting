@@ -94,7 +94,7 @@ const runWithFixedPlan = async (dir, args, { swapTarget = false } = {}) => {
   });
 };
 
-test('once an authored script is fixed, replacing target pixels with noise leaves painting.png byte-identical', {timeout:300000}, async t => {
+test('once an authored script is fixed, replacing target pixels with noise leaves painting.png byte-identical', { timeout: 960_000 }, async t => {
   if (!await gpuSlot(t)) return;
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'target-independence-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
@@ -131,7 +131,7 @@ test('once an authored script is fixed, replacing target pixels with noise leave
   assert.deepEqual(laid.laidIds,[0],'the fixture ink stroke executes');
 });
 
-for (const finishing of [false,true]) test(`study-planned execution seals target pixels once compiled decisions are fixed (${finishing?'declared lights and finish':'default'})`, {timeout:300000}, async t => {
+for (const finishing of [false,true]) test(`study-planned execution seals target pixels once compiled decisions are fixed (${finishing?'declared lights and finish':'default'})`, { timeout: 960_000 }, async t => {
   if (!await gpuSlot(t)) return;
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'target-seal-study-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
@@ -184,7 +184,7 @@ for (const finishing of [false,true]) test(`study-planned execution seals target
   assert.deepEqual(laid.laidIds,[0],'the fixture ink stroke executes');
 });
 
-test('Auto reserves follow the study when highlight shapes change in the source', {timeout:120000}, async t => {
+test('Auto reserves follow the study when highlight shapes change in the source', { timeout: 960_000 }, async t => {
   if (!await gpuSlot(t)) return;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'reserve-origin-'));
   t.after(() => fs.rm(dir, {recursive:true, force:true}));

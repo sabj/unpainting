@@ -521,6 +521,9 @@ export class GpuSheet {
   lvEncode(pass) {
     if (!this.lv || !this.b?.LVX) return;   // (a sheet stood up without its buffers, as the scheduling tests make one)
     const tiles = this.persistent ? this.workers : Math.max(1, Math.min(this.cap, this.ntiles));
+    // the solves alike so far, for their warm start, and the wet tiles last counted: a write to the sheet or another step
+    // begins both again (a count from before a wash sent the whole wash through the solver for two tiles)
+    const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; this.lv.count = Infinity; }
     if (this.lv.since === 0) this.lv.epoch = this.epoch; else if (this.lv.epoch !== this.epoch) this.lv.epoch = -1;
     encodeLevel((name, groups, constants = null, indirectOffset) => {
       pass.setPipeline(constants ? this.lvPipe(name, constants) : this.p[name]); pass.setBindGroup(0, this.bg[name]);
@@ -848,6 +851,7 @@ export class GpuSheet {
   // sizes them from the last tile count it read back, with room for growth; the shader flags an undersized dispatch.
   noteCount(count) {
     this.lastCount = count;
+    if (this.lv) this.lv.count = count;
     const want = count * 1.5 + 16 + 3 * Math.sqrt(count);
     this.setCap(this.hold > 0 ? Math.max(this.cap, want) : want);
   }
@@ -1672,7 +1676,9 @@ export function adaptiveFastDryChunk(state, tiles = Infinity, options) {
   // remove surface water much faster than uniform evap alone. Bound every surface-wet probe by the measured
   // evaporation horizon (capped at 16 steps) so dampOnly, light levelling and the quiet pore tail engage promptly
   // instead of overshooting into 150-200 wasted steps after surface dryness.
-  if (!state.analyticTail || state.adaptiveUsed) return 50;
+  // The first looks come soon: a small wash is dry within ten or twenty of these steps, and the rest of a block of 50 did
+  // nothing, at the full price of a step each (steps on a dry sheet change nothing, so the paint is the same to the bit).
+  if (!state.analyticTail || state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
   const maxWater = state.lastCounters && new Float32Array(state.lastCounters.buffer, state.lastCounters.byteOffset, state.lastCounters.length)[7];
   if (Number.isFinite(maxWater) && maxWater >= 0 && options?.evap > 0 && state.dt > 0) {
     if (maxWater > 0) return Math.min(16, Math.max(1, Math.ceil(maxWater / (options.evap * state.dt))));

@@ -92,6 +92,23 @@ test('L4b numbers name the original as the measure; the default text and rows ar
   assert.match(formsTableDried(study, null, study)[0], /\| close to the study$/);
 });
 
+test('a look of a region measures each form inside its box, and leaves out a form that is not in it', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { default: sharp } = await import('sharp');
+  const { planNumbers } = await import('./plan-data.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-region-'));
+  try {
+    const w = 60, h = 40, raw = async (name, channels, at) => { const b = Buffer.alloc(w * h * channels); for (let i = 0; i < w * h; i++) b.fill(at(i % w, (i / w) | 0), i * channels, (i + 1) * channels); const f = path.join(dir, name); await sharp(b, { raw: { width: w, height: h, channels } }).png().toFile(f); return f; };
+    // form 1 on the left half, form 2 on the right; the painting has reached x 20 only
+    const mask = await raw('mask.png', 1, x => (x < 30 ? 1 : 2)), study = await raw('study.png', 3, () => 128), painting = await raw('painting.png', 3, x => (x < 20 ? 128 : 250));
+    fs.writeFileSync(path.join(dir, 'value-plan.json'), JSON.stringify({ passes: [], summary: {} }));
+    const run = { sheet: { widthMm: 60, heightMm: 40 }, subject: { sourceAbs: study }, studies: [{ abs: study }, { abs: study }], masks: { mask, forms: [{ id: 1, name: 'cat', kind: 'animal' }, { id: 2, name: 'wall', kind: 'wall' }] } };
+    const args = { plate: dir, planPreview: study, run, painting }, whole = await planNumbers(args), box = await planNumbers({ ...args, region: [0, 0, 20, 40] });
+    assert.equal(whole.marked.forms, 2);
+    assert.equal(box.formTable.length, 1); assert.match(box.formTable[0], /^cat .*close to the study$/); assert.equal(box.marked.forms, 0);
+    assert.match(numbersText(box), /Only what can reach the box 0, 0, 20, 40 mm was painted/); assert.doesNotMatch(numbersText(whole), /Only what can reach/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('planNumbers reads the original for L4b and the middle study otherwise', async () => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { default: sharp } = await import('sharp');
   const { planNumbers } = await import('./plan-data.mjs');

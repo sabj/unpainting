@@ -9,14 +9,14 @@ const KAPPA = 1000 * 9.81 / (3 * 1e-3) / 1e3;
 // the kernels' overrides, made once, so the sheet finds each pipeline by the object (stepfull.mjs lvPipe)
 const MEN = [0, 1].map(LVPAR => [{ LVPAR, LVMEN: 0 }, { LVPAR, LVMEN: 1 }]);
 const PAR = [{ LVPAR: 0, LVK0: 1 }, { LVPAR: 0 }, { LVPAR: 1 }];
-const LIGHT = { LVLIGHT: 1 };
+const LIGHT = { LVLIGHT: 1 }, WARM = { LVWARM: 1 };
 const ROUNDS = Array.from({ length: 64 }, (_, r) => ({ LVROUND: r }));
 export const levelOn = o => (o.level ?? 1) > 0;
 const backRunOn = o => (o.levelFloor ?? 0) > 0 && (o.invade ?? 0) > 0;
 
 /** Initial parallel budgets. Both CG and transport continue in the same step when a box needs more. */
 // Start with 64 parallel iterations (a flooded bed's solves take 40 to 60); same-step continuation preserves convergence for harder solves.
-export const levelBudget = (tiles = 0) => ({ tiles, iters: 64, subs: tiles >= 256 ? 16 : 6, boxes: 16, total: null, recent: [], light: false, since: 0, lightSteps: 0 });
+export const levelBudget = (tiles = 0) => ({ tiles, iters: 64, subs: tiles >= 256 ? 16 : 6, boxes: 16, total: null, recent: [], light: false, since: 0, lightSteps: 0, few: 2, count: Infinity });
 
 // Budgets concern scheduling alone: every solve/transport still finishes in this step at the same tolerance.
 // Keep each dt regime's learned demand through stroke / levelling / fast-dry transitions.
@@ -33,7 +33,7 @@ export function selectLevelRegime(lv, dt, tiles = lv.tiles ?? 0) {
 /** Bytes of each buffer for a w x h sheet of n cells and `ntiles` 16x16 tiles; the per-cell fields only with `on`. */
 export function levelBuffers(w, h, n, ntiles, on) {
   const cell = on ? n * 16 : 16;
-  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 8 : 16 };
+  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 16 : 16 };
 }
 
 /** The levelling's uniforms for a step of dt on mm cells (film-level.mjs levelFilm). `o.tiltX`, `o.tiltY`: sheet.tilt. */
@@ -70,8 +70,13 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   const box = (name, constants) => run(name, boxes, constants, light ? 12 : undefined);
   tile('lv_init');
   for (let r = 0; r < relax; r++) tile('lv_dist', MEN[r & 1][r === relax - 1 ? 1 : 0]);
-  tile('lv_rhs'); box('lv_cg0');
-  const iterations = light ? Math.min(1, lv.iters) : lv.iters;
+  // the third step alike and on: nothing written to the sheet and the same dt since two solves ago (stepfull.mjs lvEncode)
+  const warm = (lv.same ?? 0) >= 2 ? WARM : undefined; lv.same = (lv.same ?? 0) + 1;
+  tile('lv_rhs', warm); box('lv_cg0', warm);
+  // A few tiles are solved by one workgroup in one dispatch (the continuation below, from the first round): the same
+  // iterations to the same residual. In parallel each round costs three dispatches whether or not anything is left to do.
+  const few = !light && lv.few > 0 && (lv.count ?? Infinity) <= lv.few;
+  const iterations = few ? 0 : light ? Math.min(1, lv.iters) : lv.iters;
   // Three dispatches an iteration: lv_cg_a (SpMV), lv_cg_c (update + tile RBGS), lv_cg_d (close + coarse-tile RBGS).
   // Early-exit via LVS[12] skips converged iterations in one atomic load.
   for (let it = 0; it < iterations; it++) {
@@ -79,6 +84,7 @@ export function encodeLevel(run, o, mm, lv, tiles) {
     const closePar = PAR[1 + (it & 1)];
     tile('lv_cg_a', par); tile('lv_cg_c', par); box('lv_cg_d', closePar);
   }
+  if (few) box('lv_cg_continue', PAR[2]);
   if (iterations > 0) {
     const last = PAR[1 + ((iterations - 1) & 1)];
     box('lv_cg_continue', last);
@@ -89,7 +95,7 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   run('lv_subs', 1);
   // Direct transport dispatches avoid Dawn's per-indirect-dispatch validation pass; unused rounds exit on LVS[13].
   // A quiet step encodes zero parallel transport rounds and gates continuation/backrun on LVI.
-  const rounds = light ? 0 : lv.subs;
+  const rounds = light || few ? 0 : lv.subs;
   for (let r = 0; r < rounds; r++) {
     run('lv_s1', tiles, ROUNDS[r]); run('lv_s2', tiles, ROUNDS[r]);
   }

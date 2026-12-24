@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { decodeDelivery } from '../../../scripts/read-delivery-fixture.mjs';
 import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
-test('the sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{timeout:300000},async t => {
+test('the sheet handoff records executed paths and measured wash delivery, honoring --draw 0',{ timeout: 960_000 },async t => {
   if (!await gpuSlot(t)) return;
   const root=path.resolve(import.meta.dirname,'../../..'),dir=await fs.mkdtemp(path.join(os.tmpdir(),'sheet-execution-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));

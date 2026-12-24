@@ -4,7 +4,7 @@
 import { SHEET_RULE } from './sheet-rule.mjs';
 
 /** Options the harness sets itself; --set may not change them. */
-const OWNED = new Set(['image', 'width', 'sheetmm', 'drawingfile', 'washplan', 'out', 'gpu', 'valuepreviewonly', 'allowdirty', 'thingmasks', 'things', 'planfile']);
+const OWNED = new Set(['image', 'width', 'sheetmm', 'drawingfile', 'washplan', 'out', 'gpu', 'valuepreviewonly', 'allowdirty', 'thingmasks', 'things', 'planfile', 'lookbox']);
 /** Heap for the painter (MB): a full sheet's plan does not fit node's default. */
 const HEAP_MB = { plan: 13312, paint: 18432 };
 
@@ -24,8 +24,9 @@ const INK = Object.freeze({ waterproof: '1', soluble: '0', default: null });
  * dirty: the checkout has uncommitted changes (the painter refuses those unless told).
  * planOf: {file, paints} for a look painted from the final's own plan (src/planner/config/plan-file.mjs): the plan's file
  * and its paints, which the look is mixed from as the final is.
+ * lookBox: the box [x0, y0, x1, y1] mm a look of a region shows; only what can reach it is laid (src/painter/look-box.mjs).
  */
-export function buildCommand(spec, { mode, out, known, script = null, edit = null, dirty = false, segEnv = {}, planOf = null }) {
+export function buildCommand(spec, { mode, out, known, script = null, edit = null, dirty = false, segEnv = {}, planOf = null, lookBox = null }) {
   const qualityDefaults = { mode: 'full', frames: '40', video: '1' };
   // A registry describes the subject, not the numerical quality or playback of this run.
   const settings = [], opts = new Map(spec.options.filter(([k]) => !(k in qualityDefaults)));
@@ -67,6 +68,7 @@ export function buildCommand(spec, { mode, out, known, script = null, edit = nul
   if (masksRead || (script && spec.masks?.receipt && known?.has('thingmasks'))) argv.push('--thingmasks', spec.masks.receipt, ...(spec.masks.labels ? ['--things', spec.masks.labels] : []));
   else if (spec.masks?.from === 'off') argv.push('--thingmasks', 'none');
   argv.push('--image', spec.source.abs, '--width', String(spec.sheet.cells), '--sheetmm', String(spec.sheet.widthMm), '--out', out);
+  if (lookBox) argv.push('--lookbox', lookBox.join(','));
   if (dirty) argv.push('--allowdirty', '1');
   const line = opts.get('outlinemedium') ?? 'graphite';
   return {

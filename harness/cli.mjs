@@ -437,7 +437,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
           onWait: n => say(r, `look ${at.look}: waiting, ${n} GPU paintings are running and --jobs is ${readJobs()}`),
         });
         try {
-          const command = buildCommand(small, { mode: 'paint', out: plate, known, dirty: codeState(ROOT).dirty, segEnv: envOf(r), script: script ? { file: scriptFile, paints: script.palette } : null, edit: edit ? { file: editFile } : null, planOf });
+          const command = buildCommand(small, { mode: 'paint', out: plate, known, dirty: codeState(ROOT).dirty, segEnv: envOf(r), script: script ? { file: scriptFile, paints: script.palette } : null, edit: edit ? { file: editFile } : null, planOf, lookBox: ask.region?.box ?? null });
           fs.writeFileSync(`${plate}.command.txt`, shellLine(command) + '\n'); started = Date.now();
           say(r, `look ${at.look} (plan ${at.plan}, ${choiceKind(choice)}): ${size}; started at ${new Date().toTimeString().slice(0, 8)}`);
           // stopped after a stage the author names: the painter's own stop at that boundary, dried (stage-look.mjs)
@@ -469,7 +469,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     }
     if (!stoppedAt && done.seconds > 0) lookHistory.record(sessionKey, { kind: lookKind, cellShare, seconds: done.seconds });
     // a rounds look sends back the sheet only (ask.sheetOnly): nothing is measured against a study and no picture beside the subject is made
-    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting, reference: numbersReference() });
+    const numbers = ask.sheetOnly ? null : await planNumbers({ plate, planPreview: results.planPreview ?? compiled.planPreview, run: runOf(record, small), script, painting: results.painting, reference: numbersReference(), region: ask.region?.box ?? null });
     // the work it really did, by the painter's own counts (look-cost.mjs): what it is charged
     let work = null, workFault = null;
     try { work = paintedWork({ sweeps: stoppedAt ? stoppedAt.strokes : sweepsInLog(logText), passes: passesOf(path.join(plate, 'value-plan.json')), passesDone: stoppedAt?.passesDone ?? null }); } catch (e) { workFault = e.message; say(r, `look ${at.look}: ${e.message}`); }

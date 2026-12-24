@@ -247,3 +247,15 @@ test('every regime starts at 64 CG iterations and clearly quiet solves shrink on
     assert.equal(names({ ...lv, pendingRegimes: new Set() }).filter(([n]) => ['lv_cg_a', 'lv_cg_c', 'lv_cg_d'].includes(n)).length, 24);
   }
 });
+
+test('a couple of wet tiles are levelled in one dispatch, and a solve starts from the last two only when nothing changed between', () => {
+  const lv = levelBudget(4); lv.iters = 12; lv.subs = 3;
+  const run = () => { const out = []; encodeLevel((name, groups, constants) => out.push([name, constants]), { level: 1, meniscusMm: 0.5 }, 0.5, lv, 128); return out; };
+  const named = (out, name) => out.filter(([n]) => n === name);
+  // the count is not known: the parallel rounds
+  let out = run(); assert.equal(named(out, 'lv_cg_a').length, 12); assert.equal(named(out, 'lv_rhs')[0][1], undefined);
+  lv.count = 2; out = run(); assert.equal(named(out, 'lv_cg_a').length, 0); assert.deepEqual(named(out, 'lv_cg_continue')[0][1], { LVPAR: 1 }); assert.equal(named(out, 'lv_transport_continue')[0][1].LVROUND, 0);
+  // the third solve alike starts warm
+  out = run(); assert.deepEqual(named(out, 'lv_rhs')[0][1], { LVWARM: 1 }); assert.deepEqual(named(out, 'lv_cg0')[0][1], { LVWARM: 1 });
+  lv.same = 0; lv.count = 3; out = run(); assert.equal(named(out, 'lv_rhs')[0][1], undefined); assert.equal(named(out, 'lv_cg_a').length, 12);
+});

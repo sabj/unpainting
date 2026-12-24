@@ -3,9 +3,12 @@
 // every passage by what its swatch delivered. The brushes, the dip, the stroke and the drying are the caller's own, so
 // the swatch is laid with exactly the instruments the sheet is painted with.
 import { makePaper } from '../../physics/paper.mjs';
-import { createSheet, thickness } from '../../physics/sheet.mjs';
+import { coherent, createSheet, thickness } from '../../physics/sheet.mjs';
 import { openEdgeShare } from '../../physics/wash.mjs';
 
+/** How a scrap dries once its paint has settled: soon in the long steps the sheet dries by. Dried in 400 short ones first, the
+ *  readings were the same to 0.2% and took twice the time; undried they were up to 7% off, the rim not yet drawn out. */
+export const SCRAP_DRY = Object.freeze({ levelMax: 20, dt: 14 });
 export const SWATCH = Object.freeze({ width: 90, height: 90, x0: 20, y0: 20, x1: 70, y1: 70, want: 0.3 });
 
 /** The swatch's square as a 0/1 field over the scrap. */
@@ -62,7 +65,7 @@ export function scrapDelivery(T, { mask, paths, bedPaths = null, pigment, physic
   const concOf = c => { const v = new Array(scrap.K).fill(0); v[channel] = c; return v; };
   // bedPaths: a passage laid in lanes into wet has its whole bed wetted first and is charged lane by lane after the wait
   if (T.intoWet && bedPaths) {
-    const before = settle ? Float32Array.from(scrap.W) : null, cells = new Set();
+    const before = settle ? Float32Array.from(waterOf(scrap)) : null, cells = new Set();
     for (const pts of bedPaths) {
       const r = Math.max(1, ...pts.map(p => p.r)), lane = laneCells(pts, r, SW, SH);
       for (const i of lane) cells.add(i);
@@ -74,7 +77,7 @@ export function scrapDelivery(T, { mask, paths, bedPaths = null, pigment, physic
   for (const pts of paths) {
     const r = Math.max(1, ...pts.map(p => p.r));
     if (T.intoWet && !bedPaths) {
-      const before = settle ? Float32Array.from(scrap.W) : null;
+      const before = settle ? Float32Array.from(waterOf(scrap)) : null;
       if (prepareBed) prepareBed(scrap, pts, r, T, laneCells(pts, r, SW, SH));
       else { const wetB = waterBrush(r); dip(wetB, { water: 1, conc: concOf(0) }); stroke(wetB, scrap, pts, { upright }); }
       // the lane is charged when the sheet would charge it: after the same wait for the shine to go off, read over the
@@ -92,7 +95,7 @@ export function scrapDelivery(T, { mask, paths, bedPaths = null, pigment, physic
   }
   if (!finish) return null;
   for (let q = 0; q < 60; q++) step(scrap, physics);
-  dry(scrap, 20000, physics, { levelMax: 400, dt: 4 });
+  dry(scrap, 20000, physics, SCRAP_DRY);
   const th = thickness(scrap)[channel];
   let got = 0, all = 0, c = 0; for (let i = 0; i < SN; i++) { all += th[i]; if (mask[i]) { got += th[i]; c++; } }
   if (!c) throw Error('scrap swatch: empty measurement area');
@@ -118,7 +121,9 @@ function laneCells(pts, r, w, h) {
 }
 
 /** The cells of a lane the water brush actually wetted: those whose standing water rose under its stroke. */
-const wettedCells = (scrap, before, cells) => cells.filter(i => scrap.W[i] > before[i]);
+const wettedCells = (scrap, before, cells) => { const W = waterOf(scrap); return cells.filter(i => W[i] > before[i]); };
+/** The scrap's water as it is now: a scrap the GPU holds keeps it there until it is asked for. */
+const waterOf = scrap => { coherent(scrap); return scrap.W; };
 
 /** The planned film a dry separate mark's covered core is charged to: the mix's own. Charging by total planned mass
  * alone (1 / mass) drives a mark that covers less than its planned footprint to 1 / coverage times the planned pigment

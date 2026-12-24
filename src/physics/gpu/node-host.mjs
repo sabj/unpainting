@@ -13,10 +13,16 @@ const edgePool = workerData.edgeThreads > 1 ? await import('../sheet-par.mjs') :
 edgePool?.useEdgeThreads(workerData.edgeThreads);
 const keepAlive = setInterval(() => {}, 1000);
 const RING_FLOATS = 6144; // must match link.mjs
-const { options, health } = workerData, floats = name => new Float32Array(workerData[name]);
-const ring = floats('ring'), sums = floats('sum'), top = floats('top'), rect = floats('rect'), layer = floats('layer');
-const done = new Int32Array(workerData.done), ctrl = new Int32Array(workerData.ctrl), err = new Uint8Array(workerData.err), mail = new Uint8Array(workerData.rect);
-let engine = null;
+let shared, options, health, ring, sums, top, rect, layer, done, ctrl, err, mail;
+/** The memory shared with the painter for one sheet: a worker kept for another sheet (GpuLink.release) is given that one's. */
+function take(data) {
+  const floats = name => new Float32Array(data[name]);
+  shared = data; ({ options, health } = data);
+  ring = floats('ring'); sums = floats('sum'); top = floats('top'); rect = floats('rect'); layer = floats('layer');
+  done = new Int32Array(data.done); ctrl = new Int32Array(data.ctrl); err = new Uint8Array(data.err); mail = new Uint8Array(data.rect);
+}
+take(workerData);
+let engine = null, home = null; // home: the device, which outlives a sheet with every kernel compiled for it
 const mem = { live: 0, peak: 0 };
 
 function ack() { Atomics.store(ctrl, 0, 1); Atomics.notify(ctrl, 0); }
@@ -33,7 +39,7 @@ function fail(message) {
 for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, e => { console.error(`[gpu thread ${event}]`, e); fail(e?.stack ?? e?.message ?? e); });
 process.on('exit', () => { if (Atomics.load(ctrl, 3) === 0) setStatus(2); });
 
-async function start(m) {
+async function openHome() {
   const flags = process.env.DAWN_FLAGS?.split(' ') ?? [];
   let webgpu, opened;
   try { webgpu = await import('webgpu'); } catch (e) { return fail(`the webgpu package is not installed (${e.code ?? e.message})`); }
@@ -47,6 +53,13 @@ async function start(m) {
     b.destroy = () => { if (live) { live = false; mem.live -= desc.size; } destroy(); };
     return b;
   };
+  return { device, adapter, flags };
+}
+async function start(m) {
+  if (m.shared) take(m.shared);
+  if (engine) { await engine.leave(); engine = null; }
+  home ??= await openHome(); if (!home) return;
+  const { device, adapter, flags } = home;
   try {
     engine = await Engine.create(device, { ...m, options, layer,
       profileContext: options.profile || options.timestamps ? new AsyncLocalStorage() : undefined,
@@ -54,8 +67,8 @@ async function start(m) {
       onError(text, device) { console.error('[gpu]', text); if (device) markBroken(health, device); fail(text); } });
   } catch (e) { return fail(`the GPU sheet could not start (${e.message})`); }
   const budget = engine.gpu.strokePlanBudget;
-  new Float64Array(workerData.strokePlanMetadata).set([budget.requestedMiB, budget.effectiveMiB, device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize]);
-  writeAdapterEvidence(new Uint8Array(workerData.adapterMetadata), { adapterInfo: Object.fromEntries(['vendor', 'architecture', 'device', 'description'].map(key => [key, String(adapter.info?.[key] ?? '')])), dawnFlags: flags });
+  new Float64Array(shared.strokePlanMetadata).set([budget.requestedMiB, budget.effectiveMiB, device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize]);
+  writeAdapterEvidence(new Uint8Array(shared.adapterMetadata), { adapterInfo: Object.fromEntries(['vendor', 'architecture', 'device', 'description'].map(key => [key, String(adapter.info?.[key] ?? '')])), dawnFlags: flags });
   ack(); setStatus(1);
 }
 
@@ -106,6 +119,6 @@ async function handle(m) {
 let started = null;
 parentPort.on('message', m => {
   // the engine keeps the order of what it is given; only the start has to be over first
-  const turn = m.op === 'init' ? (started = handle(m)) : started.then(() => handle(m));
+  const turn = m.op === 'init' ? (started = started ? started.then(() => handle(m)) : handle(m)) : started.then(() => handle(m));
   turn.catch(e => { if (!brokenReason(health)) console.error('gpu thread error', e); fail(e.stack ?? e.message); });
 });

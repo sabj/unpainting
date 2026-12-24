@@ -10,9 +10,10 @@ test('dry telemetry mailbox preserves existing actual iteration counters and dis
 
 import {adaptiveFastDryChunk} from './stepfull.mjs';
 test('adaptive chunks amortize early/wet Fast reads and return to 50 near dry',()=>{
- assert.equal(adaptiveFastDryChunk({analyticTail:false,lastWetCounter:1000,fastChunks:0},1000),50);
+ // Full mode looks after 10, 20 and 40 steps, then every 50: a small wash is dry within the first two
+ assert.deepEqual([0,1,2,3,9].map(fastChunks=>adaptiveFastDryChunk({analyticTail:false,lastWetCounter:1000,fastChunks},1000)),[10,10,20,50,50]);
  assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:200,fastChunks:3},1000),200);
- assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:200,fastChunks:1,adaptiveUsed:true},1000),50);
+ assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:200,fastChunks:3,adaptiveUsed:true},1000),50);
  assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:1,fastChunks:0},1000),50);
  assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:1,fastChunks:1},1000),150);
  assert.equal(adaptiveFastDryChunk({analyticTail:true,lastWetCounter:1,fastChunks:3},1000),50);
@@ -23,7 +24,7 @@ test('the first fast observation probes before the measured evaporation horizon,
  const state={analyticTail:true,fastChunks:0,lastCounters:counters,dt:14};
  assert.equal(adaptiveFastDryChunk(state,1000,{evap:.0003}),6);
  for(const evap of [0,-1,undefined])assert.equal(adaptiveFastDryChunk(state,1000,{evap}),50);
- assert.equal(adaptiveFastDryChunk({...state,analyticTail:false},1000,{evap:.0003}),50);
+ assert.equal(adaptiveFastDryChunk({...state,analyticTail:false},1000,{evap:.0003}),10);
  assert.equal(adaptiveFastDryChunk({...state,fastChunks:1,lastWetCounter:1000},1000,{evap:.0003}),6);
  assert.equal(adaptiveFastDryChunk({...state,fastChunks:1,lastWetCounter:1000},1000),200);
  const run=async(forceWet=false)=>{

@@ -22,6 +22,22 @@ import {scriptStrokePaths} from '../planner/script/script-stroke-paths.mjs';
 import {contactSweeps, countedPressed} from '../planner/washes/cover-width.mjs';
 import {inputHash} from '../planner/config/run-cache.mjs';
 import {TUFT} from '../physics/tuft-section.mjs';
+import {attachGpu} from '../physics/gpu/link.mjs';
+
+/** From this many cells a wet mark's scrap is held by the GPU engine the painting itself is stepped by; a third as many when
+ *  a damp wash is laid under the mark first, which is most of its work. The two readings of a mark lie within about 1%. */
+export const GPU_SCRAP = 40000;
+const scrapMm = config => (config.PAPER_OPTS.mmPerCell ?? config.cellMm ?? 0) * config.w / config.FINAL_W;
+const layoutOf = (config, mark) => markLayout(mark, scrapMm(config), mark.washSample ? { scale: config.PAPER_OPTS.scale ?? 1 } : undefined);
+/** Is this mark tried on the GPU? `L`: its layout. One that is dried on its scrap, a patch or a separate mark, takes the
+ *  processor far longer than one read as the brush lifts. */
+const onGpuScrap = (config, T, mark, L) => config.gpuScrap > 0 && L.width * L.height >= config.gpuScrap / (!mark.washSample || mark.patch ? 2.5 : mark.damp ? 3 : T.intoWet ? 1 : 0);
+/** The same of a pool's job, before it is given to a worker. */
+const wantsGpu = (config, { kind, T, mark }) => { const m = mark ?? T.sample; return config.gpuScrap > 0 && Boolean(m) && onGpuScrap(config, T, { ...m, damp: m.damp || kind === 'damp' }, layoutOf(config, m)); };
+const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {}, worker: idleGpu }); idleGpu = null; return scrap; };
+/** Take the scrap off again. The GPU thread is kept for this thread's next one: starting one takes longer than a mark does. */
+const offGpu = scrap => { idleGpu = scrap._gpu.release(); };
+let idleGpu = null;
 
 
 /** A mixed-size passage needs the reading of the instrument that will actually execute this stroke. */
@@ -41,11 +57,13 @@ export function createSwatchCalibration(config) {
  setSweepIntervals(config.coverage);setWashSplat(config.WASH_SPLAT_SETTINGS?.enabled,{water:config.WASH_SPLAT_SETTINGS?.water??2});
  const measurePaper=(target,cells,options={})=>rawMeasurePaper(target,cells,{uniform:config.uniform,...options});
  const swatchBrush=()=>brush;
+ let gpuHeld=false;
  const WET=T=>T.water>=0.3?Math.min(1,T.water*num('waterscale',1)):T.water;
  const MIX=T=>T.intoWet?T.wetMix:T.wetMix*num('drymix',1);
  const washBridge=(T,b)=>num('loadedcontact',0)>0&&!T.name.startsWith('dry brush')?0:b;
  const createBrush=o=>rawBrush(painterBrushOptions(o));
- const dip=(b,o)=>rawDip(b,channels>o.conc.length?{...o,conc:[...o.conc,...new Array(channels-o.conc.length).fill(0)]}:o);
+ // on a scrap the GPU holds the brush carries the scrap's one paint: its kernel wants as many as the sheet has
+ const dip=(b,o)=>rawDip(b,!gpuHeld&&channels>o.conc.length?{...o,conc:[...o.conc,...new Array(channels-o.conc.length).fill(0)]}:o);
  const dab=(o,t)=>spacing?{...o,spacing:(o?.spacing??0.7)*dabSpacingFactor({width:w,finalWidth:FINAL_W,onSheet:!t||t.w>=w})}:o;
  const stroke=(b,t,p,o)=>rawStroke(b,t,p,dab(o,t));
  const candidateContact=(b,t,p,o)=>rawContact(b,t,p,dab(o,t));
@@ -132,7 +150,7 @@ const scrapMark = (T, mark) => {
     observe: () => measurePaper(scrap, cells, { uniform: false }), gate: () => measurePaper(scrap, cells, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }); };
   const settle = (scrap, cells) => { const observe = () => measurePaper(scrap, cells, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet mark swatch', cells: cells.length } }); };
   const env = { width: L.width, height: L.height, native: L.native, loadCells: L.native ? loadCells : null, pigment: PIGS[0], physics: O, paperOptions: { ...PAPER_OPTS, seed: 5, mmPerCell: L.mm, ...(PAPER_OPTS.coldPress ? { coldPress: { ...PAPER_OPTS.coldPress, mmPerCell: L.mm } } : {}) },
-    upright: mark.held === 'fixed' ? true : UPRIGHT, water: T => scriptWaterLoad(WET(T), mark, PB), dip, stroke, step, settle, prepareBed,
+    upright: mark.held === 'fixed' ? true : UPRIGHT, water: T => scriptWaterLoad(WET(T), mark, PB), dip, stroke, step, settle, prepareBed, settled: !mark.washSample || Boolean(mark.patch),
     dry: mark.washSample ? ()=>{} : (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(NATIVE_PAINT_MODE.mode, options)), paintBrush: (r, T) => createBrush(opts(r, T)) };
   if(mark.washSample&&!L.mask.some(Boolean)){
     // A sub-cell point can fall between every centre used by the geometric
@@ -143,11 +161,15 @@ const scrapMark = (T, mark) => {
   const measured=r=>{if(r.nativeFootprintCells)console.log(`native point swatch: geometric footprint unresolved; measured ${r.nativeFootprintCells} deposited native cells (${mark.radiusMm}mm radius)`);return r;};
   const washMask = () => L.native ? Uint8Array.from({ length: L.width * L.height }, (_, i) => i % L.width >= 4 && i % L.width < L.width - 4 && i / L.width >= 4 && i / L.width < L.height - 4 ? 1 : 0) : swatchMask();
   const washLanes = () => L.native ? Array.from({ length: Math.max(1, Math.ceil((L.height - 8) / 6)) }, (_, i) => [{ x: 4, y: 7 + 6 * i, r: 4, p: 0.8 }, { x: L.width - 4, y: 7 + 6 * i, r: 4, p: 0.8 }]) : swatchLanes((SWATCH.x1 - SWATCH.x0) / 16);
-  const scrap = mark.damp ? dampScrap({ width: L.width, height: L.height, mask: L.native ? washMask() : null, pigment: env.pigment, paperOptions: env.paperOptions, wait: dampWait,
+  const gpu = onGpuScrap(config, T, mark, L);
+  let held = null; const hold = scrap => { if (!gpu) return scrap; gpuHeld = true; return held = onGpu(scrap, O); };
+  try {
+  const scrap = mark.damp ? dampScrap({ width: L.width, height: L.height, hold, mask: L.native ? washMask() : null, pigment: env.pigment, paperOptions: env.paperOptions, wait: dampWait,
     lay: under => { const mask = washMask(), paths = washLanes(); scrapDelivery(DAMP_WASH(), { ...env, mask, paths, charge: SWATCH.want * num('strength', 2.2) * CAL['wet on wet'] / Math.max(1, sweepCover(paths, mask, L.width ?? SWATCH.width, L.height ?? SWATCH.height)), scrap: under, channel: DAMP_CHANNEL.under, finish: false }); } }) : null;
   if (!scrap) {
     let reading;
-    try { reading=markDelivery(T,{...env,mask:L.mask,paths:L.paths,charge:SWATCH.want*num('strength',2.2)/L.cover}); }
+    const wide = gpu ? hold(createSheet(makePaper(L.width, L.height, env.paperOptions), [env.pigment])) : null;
+    try { reading=markDelivery(T,{...env,...(wide?{scrap:wide}:{}),mask:L.mask,paths:L.paths,charge:SWATCH.want*num('strength',2.2)/L.cover}); }
     catch(error){if(!mark.washSample||!mark.origin||!config.paperSize||!error.message.includes('no footprint'))throw error;}
     if(reading?.mass>0||!mark.washSample||!mark.origin||!config.paperSize)return measured(reading);
     // A point-scale scrap must not move a live contact onto different tooth.
@@ -167,6 +189,7 @@ const scrapMark = (T, mark) => {
   }
   const before = thicknessTotals(scrap)[DAMP_CHANNEL.under], r = markDelivery({ ...T, intoWet: false }, { ...env, mask: L.mask, paths: L.paths, charge: SWATCH.want * num('strength', 2.2) / L.cover, scrap, channel: DAMP_CHANNEL.own });
   return measured({ ...r, lift: liftShare(before, thicknessTotals(scrap)[DAMP_CHANNEL.under], (L.mask?.reduce((a, v) => a + v, 0)??r.nativeFootprintCells) / ((SWATCH.x1 - SWATCH.x0) * (SWATCH.y1 - SWATCH.y0))) });
+  } finally { gpuHeld = false; if (held?._gpu) offGpu(held); }
 };
  return {scrapSwatches,scrapMark};
 }
@@ -179,22 +202,34 @@ export function validateDryMark(config, T, mark, first) {
   return calibrateDryMark(factor => createSwatchCalibration({ ...config, options: { ...config.options, strength: config.options.strength * factor } }).scrapMark(T, mark), first);
 }
 
+// Marks for the GPU go to this many workers: more only wait on it, and the processor's marks behind them
+const GPU_WORKERS = 3;
 export function createCalibrationPool(config, cache, size = Math.max(1, Math.min(12, availableParallelism() - 2))) {
- const workers=[],queue=[];let failed=null,closed=false;
- const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of queue.splice(0))job.reject(error);};
- const dispatch=slot=>{if(slot.job||!queue.length||failed||closed)return;slot.job=queue.shift();slot.worker.postMessage(slot.job.input);};
- const start=()=>{
-  const slot={worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
+ const workers=[],queue=[],gpuQueue=[];let failed=null,closed=false;
+ const gpuWorkers=Math.min(GPU_WORKERS,size);
+ const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of [...queue.splice(0),...gpuQueue.splice(0)])job.reject(error);};
+ // the GPU's workers take the processor's marks when the GPU has none left
+ const next=slot=>slot.gpu&&gpuQueue.length?gpuQueue.shift():queue.shift();
+ const dispatch=slot=>{if(slot.job||failed||closed)return;const job=next(slot);if(!job)return;slot.job=job;slot.worker.postMessage(job.input);};
+ const start=gpu=>{
+  const slot={gpu,worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
   slot.worker.stdout.resume();
   slot.worker.on('message',result=>{const job=slot.job;slot.job=null;if(result.error)job.resolve({error:result.error});else job.resolve({value:result.value,...(result.validated?{validated:result.validated}:{}),cached:result.cached});dispatch(slot);});
   slot.worker.on('error',fail);slot.worker.on('exit',code=>{if(!closed)fail(new Error(`calibration worker exited (${code})`));});workers.push(slot);return slot;
  };
  return {
-  run(input){if(closed||failed)return Promise.reject(failed??new Error('calibration pool closed'));return new Promise((resolve,reject)=>{queue.push({input,resolve,reject});let slot=workers.find(s=>!s.job);if(!slot&&workers.length<size)slot=start();if(slot)dispatch(slot);});},
+  run(input){if(closed||failed)return Promise.reject(failed??new Error('calibration pool closed'));return new Promise((resolve,reject)=>{
+   const gpu=wantsGpu(config,input),of=workers.filter(s=>s.gpu===gpu),most=gpu?gpuWorkers:Math.max(1,size-gpuWorkers);
+   (gpu?gpuQueue:queue).push({input,resolve,reject});let slot=of.find(s=>!s.job);if(!slot&&of.length<most)slot=start(gpu);if(slot)dispatch(slot);});},
   async close(){closed=true;fail(new Error('calibration pool closed'));await Promise.all(workers.map(s=>s.worker.terminate()));},
  };
 }
 
+
+/** About how long a job takes beside another: its brush's reach along its path, a bed to wet first, a damp wash to lay under it. */
+const jobSize=({kind,T,mark})=>{const m=mark??T.sample;return (m?(m.lengthMm+4*m.radiusMm)*(m.radiusMm+2)*(m.patch?4:1):400)*(T.intoWet?4:1)*(kind==='damp'||m?.damp?6:1);};
+/** Jobs in the order a pool should take them: the longest first, so none is left running alone at the end. */
+export const longestFirst=jobs=>[...jobs].sort((a,b)=>jobSize(b[1])-jobSize(a[1]));
 
 export const swatchJob=job=>({...job,T:swatchTechnique(job.T),...(job.mark?{mark:{...job.mark,depth:swatchDepth(job.mark.depth)}}:{})});
 export const swatchJobKey=job=>{job=swatchJob(job);return job.kind==='mark'?`mark|${instrumentKey(job.T)}|${markKey(job.mark)}`:inputHash(job);};

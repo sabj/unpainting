@@ -6,6 +6,7 @@ import { createBrush, dip, candidateContact, ContactWorkspace } from '../../phys
 import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { cellsBend } from './wash-form.mjs';
 import { spineFill } from './sweep-fill.mjs';
+import { traceOutlines } from './outline.mjs';
 import { shapeGeometry, markFor } from './marks-index.mjs';
 import { executableStroke, hasDepositedContact, strokeContactCells } from './wash-coverage.mjs';
 
@@ -21,6 +22,9 @@ const MAX_RESIDUAL_COMPONENTS = 24;
 const SEEN_GAP_MM2 = 1.5;
 const SEEN_GAP_WIDE_MM = 0.8;
 const GAP_ROUNDS = 2;
+// the edge stroke: how hard it is pressed, the bare share under it that calls for one, the turn (cosine) that ends it, the
+// least new ground it is laid for, and the narrowest brush that lays one
+const CUT_PRESS = 0.8, CUT_BARE = 0.08, CUT_TURN = 0.35, CUT_GAIN_MM2 = 6, CUT_LEAST_MM = 4;
 
 // --- 1. Calibrated real contact width table (cached per mm & finalWidth) -----
 
@@ -895,6 +899,48 @@ export function planWashGesture(loops, {
     const finePoint = smallerKit.length
       ? (smallerKit.find(wd => wd < midPoint - 1e-6 && wd >= Math.min(3.5, 0.16 * bellyMm)) ?? small)
       : small;
+    // Cut the wash in, as a hand does: along its edge, wherever the lanes ended short of it. Filled gap by gap, the notches
+    // between the ends of wide lanes at a slanting edge became rows of small wedges beside Manet's face, each with its own
+    // rim, and half the strokes of a wash.
+    // Small strokes are laid first, and the lanes into them while they are wet: laid after the lanes, whose ends had begun to set, the
+    // notches drained into them and dried pale and blue inside a brown rim.
+    const edge = [];
+    const cutIn = brush => {
+      const half = CUT_PRESS * gauge.maxHalf(brush), mask = new Uint8Array(ln);
+      for (let i = 0; i < ln; i++) if (paintable[i] && dOut[i] >= half) mask[i] = 1;
+      const near = Math.max(1, Math.round(0.9 * half / mm)), step = Math.max(1, Math.round(0.25 * brush / mm));
+      // the bare share of the ground in a square about a point, from running sums taken once
+      const W1 = lw + 1, ground = new Int32Array(W1 * (lh + 1)), open = new Int32Array(W1 * (lh + 1));
+      for (let y = 0; y < lh; y++) for (let x = 0, g = 0, o = 0; x < lw; x++) {
+        const q = y * lw + x; if (paintable[q]) { g++; if (!covered[q]) o++; }
+        const k = (y + 1) * W1 + x + 1; ground[k] = ground[k - W1] + g; open[k] = open[k - W1] + o;
+      }
+      const sum = (S, ax, ay, bx, by) => S[by * W1 + bx] - S[ay * W1 + bx] - S[by * W1 + ax] + S[ay * W1 + ax];
+      const bareNear = (x, y) => {
+        const cx = Math.floor(x / mm), cy = Math.floor(y / mm), box = [Math.max(0, cx - near), Math.max(0, cy - near), Math.min(lw, cx + near + 1), Math.min(lh, cy + near + 1)], all = sum(ground, ...box);
+        return all ? sum(open, ...box) / all : 0;
+      };
+      for (const { points } of traceOutlines(mask, lw, lh, { minLength: Math.ceil(brush / mm), step })) {
+        const P = points.map(q => [(q.x + .5) * mm, (q.y + .5) * mm]), at = [0];
+        for (let i = 1; i < P.length; i++) at.push(at[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+        const bare = P.map(([x, y]) => bareNear(x, y) >= CUT_BARE), want = P.map((_, i) => bare.some((b, j) => b && Math.abs(at[j] - at[i]) <= 0.5 * bellyMm));
+        // a corner tighter than the brush can turn ends the stroke
+        const turns = i => { let a = i, b = i; while (a > 0 && at[i] - at[a] < half) a--; while (b < P.length - 1 && at[b] - at[i] < half) b++; const u = [P[i][0] - P[a][0], P[i][1] - P[a][1]], v = [P[b][0] - P[i][0], P[b][1] - P[i][1]], m = Math.hypot(...u) * Math.hypot(...v); return m > 0 && (u[0] * v[0] + u[1] * v[1]) / m < CUT_TURN; };
+        // a graded wash is charged stroke by stroke for the tone where it lies, so its edge is cut in by lengths
+        const most = graded ? 1.2 * bellyMm : Infinity, runs = []; let run = [];
+        for (let i = 0; i <= P.length; i++) { if (i < P.length && want[i] && !(run.length > 1 && (turns(i) || at[i] - at[run[0]] > most))) { run.push(i); continue; } if (run.length > 1 && at[run.at(-1)] - at[run[0]] >= 0.75 * brush) runs.push(run); run = []; }
+        for (const r of runs) {
+          const line = r.map(i => { const c = Math.floor(P[i][1] / mm) * lw + Math.floor(P[i][0] / mm), room = Math.min(dHeld ? dHeld[c] : Infinity, dOut[c]); return [...P[i], Math.max(0.12, gauge.pressureForHalf(brush, Math.min(half, room)))]; });
+          for (const { st, cells } of refineStrokeLocal({ kind: 'sweep', radiusMm: brush / 2, points: line, cutIn: true }, collision, sheet, lw, mm, water, spacing, workspace)) {
+            let hit = 0; for (const q of cells) if (paintable[q] && !covered[q]) hit++;
+            if (hit * mm * mm < CUT_GAIN_MM2) continue;
+            edge.push(st); for (const q of cells) covered[q] = 1;
+          }
+        }
+      }
+    };
+    for (let b = bellyMm, k = 0; k < 2; k++) { b = smallerKit.findLast(wd => wd <= 0.5 * b); if (!(b >= CUT_LEAST_MM)) break; cutIn(b); }
+    const lanes = strokes.splice(0); strokes.push(...edge);
     const minBareMm2 = Math.max(0.55, 0.38 * small * small);
     // how wide a bare part is across: twice the deepest cell's distance to its edge
     const gapWidth = comp => {
@@ -978,7 +1024,8 @@ export function planWashGesture(loops, {
 
     let covCount = 0;
     for (let i = 0; i < ln; i++) if (paintable[i] && covered[i]) covCount++;
-    return { strokes, brushMm: bellyMm, uncovered: 1 - covCount / paintableCount, covCount };
+    // the edge, the small parts, then the wide lanes through them all
+    return { strokes: [...strokes, ...lanes], brushMm: bellyMm, uncovered: 1 - covCount / paintableCount, covCount };
   };
 
   let best = attemptWithBelly(primaryBelly);

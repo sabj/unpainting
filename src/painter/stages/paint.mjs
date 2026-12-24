@@ -244,6 +244,31 @@ if (ctx.RESUMING) { const at = awareRestore(); L_START = at.kind === 'start' ? 0
 else await awareBoundary({ kind: 'start' });
 if (!ctx.WASH_BASE && L_START < ctx.layers.length) ctx.WASH_BASE = cellRGB(render(), { w, h, SC, W2 });
 // a painting script's passages: planned colour against what the plate lays, measured on the next dry sheet (script-colour-check.mjs in script-exec.mjs)
+// How far a script's passage must lie from wet paint to be laid while that dries, mm: water creeps a little past a wash's edge
+const CLEAR_MM = 5;
+let LEFT_WET = -1; // the pass laid on a sheet still wet elsewhere
+// How much more or less than the wash's mean a load is charged for the strokes that share its ground, and the most it may differ
+const LAP_MOST = 1.7;
+const lapShare = (load, counts, mean, r) => {
+  let sum = 0, n = 0;
+  for (let i = 0; i < load.length; i++) {
+    const q = load[i], a = load[Math.max(0, i - 1)], b = load[Math.min(load.length - 1, i + 1)], m = Math.hypot(b.x - a.x, b.y - a.y) || 1, half = (q.r ?? r) * (q.p ?? 1);
+    for (const t of [-.7, -.35, 0, .35, .7]) {
+      const x = Math.round(q.x - (b.y - a.y) / m * half * t), y = Math.round(q.y + (b.x - a.x) / m * half * t);
+      if (x < 0 || y < 0 || x >= W2 || y >= H2) continue;
+      const c = counts[y * W2 + x]; if (c > 0) { sum += c; n++; }
+    }
+  }
+  return n && mean > 0 ? Math.max(1 / LAP_MOST, Math.min(LAP_MOST, mean * n / sum)) : 1;
+};
+/** Can `next` be laid now, with `layer` still wet? Only an artist's own washes and marks: a lift, a blot, an eraser and a passage
+ *  meant for damp paper keep the waits the script gives them. */
+const clearOfWet = (layer, next) => {
+  if (opt('dryelsewhere', '1') === '0' || !layer._script || !next?._script || next._keepWet || !layer.shapes.length || !next.shapes.length) return false;
+  if (next.shapes.some(sh => !Array.isArray(sh._valuePlan?.strokes) || sh._valuePlan.dampParent || sh._valuePlan.move === 'beside damp')) return false;
+  const mm = num('sheetmm', DEFAULT_SHEET_MM) / W2, reach = pathsReach(next.shapes.flatMap(sh => scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: 1 / mm, splay: WASH_FLAT_SPLAY })), W2, H2, Math.ceil(CLEAR_MM / mm));
+  return Boolean(reach?.length) && measurePaper(ctx.sheet, reach, { uniform: false, stats: 'gate' }).dry;
+};
 const SCRIPT_CHECK = ctx.VALUE_PLAN?.summary?.source === 'painting script' ? createScriptColourCheck({ out, w, SC, W2 }) : null;
 // the sheet cells the pen's ink lies on (and one cell round them), which the script colour check leaves out
 const readInkedCells = () => { const t = thickness(ctx.sheet, { channels: [PIGS.length] })[PIGS.length]; if (!t) return null; const m = new Uint8Array(t.length); let any = 0; for (let i = 0; i < t.length; i++) if (t[i] > 1e-4) { any = 1; const x = i % W2; m[i] = 1; if (x > 0) m[i - 1] = 1; if (x < W2 - 1) m[i + 1] = 1; if (i >= W2) m[i - W2] = 1; if (i + W2 < t.length) m[i + W2] = 1; } return any ? m : null; };
@@ -380,6 +405,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     // goes on while that dries, as a painter works elsewhere on the sheet. (An artist's script says its own waits.) Dried
     // before every wash, Auto's Manet stood still 364 times where 68 washes met wet paper.
     const meetsWet = () => {
+      if (LEFT_WET === L && scriptSitting) return false; // measured when the passage before it was left to dry
       if (sh._valuePlan.script || scriptSitting || L === 0 || opt('dryelsewhere', '1') === '0' || !Array.isArray(sh._valuePlan.strokes)) return true;
       const reach = pathsReach(scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: W2 / num('sheetmm', DEFAULT_SHEET_MM), splay: WASH_FLAT_SPLAY }), W2, H2);
       return !reach?.length || !measurePaper(ctx.sheet, reach, { uniform: false, stats: 'gate' }).dry;
@@ -790,6 +816,10 @@ for (let L = L_START; L < ctx.layers.length; L++) {
         return count ? sum / count : (MASK[sy * w + sx] ? readField(sy*w+sx) : sh.amount);
       };
       const f = LOADS.map(ch => { if (grade) return loadFactor(grade, PATH_HAND.get(pts), ch, CELLS_PER_MM); if (!PLANE) return 1; let a = 0; for (const q of ch) a += readLoad(q); return Math.max(lo, Math.min(hi, a / ch.length / Math.max(1e-4, sh.amount))); });
+      // A wash's charge is divided by its mean overlap. A load laid where fewer strokes lie is the more of what that ground
+      // gets, one laid where more lie the less: charged alike, the notches between wide lanes, which one small brush fills,
+      // dried as pale triangles beside Manet's face. A script's strokes overlap as the artist drew them.
+      if (UNDER && !sh._valuePlan?.script && !isMarkPassage(sh)) LOADS.forEach((ch, k) => { f[k] *= lapShare(ch, UNDER, sh._cover, r); });
       // along one load the hand presses toward the plane's darker end, so load factor times pressure follows the plane
       const GRADED = PLANE ? LOADS.map((ch, k) => gradeLoadPressure(ch, PLANE, f[k], SC)) : LOADS;
       if (PLANE) used['graded load'] = (used['graded load'] || 0) + LOADS.length;
@@ -934,16 +964,21 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   };
   const wetInto = num('wetmix', 0) > 0 && endOfValue && nextLayer && overlapShare() >= num('wetmixshare', 0.25);
   const earlyBoundary=nextLiftWet?false:earlyDryBoundary({minValue:EARLY_DRY_VALUE,value:layer.value,fullBoundary:endOfValue||nextOther,leaveWet:wetInto});
+  // A script's passages wait for dry paper too, but only for the paper they go onto: the next one, clear of all that is wet,
+  // is laid while this one dries, and they dry together.
+  const goesOn = !earlyBoundary && !sessionNext && !nextLiftWet && !wetInto && !filmed && (endOfValue || nextOther) && clearOfWet(layer, nextLayer);
+  if (goesOn) { LEFT_WET = L + 1; ctx.DRIED_ELSEWHERE = (ctx.DRIED_ELSEWHERE ?? 0) + 1; }
   if(earlyBoundary){const before=measurePaperDry(ctx.sheet),capture=!ctx.EARLY_DRY_CAPTURED;if(capture)await sharp(render(),{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,'early-dry-first-boundary-immediate.png'));const requested={levelMax:num('drylevel',140),dt:num('drydt',14),...watch};clock('dry',()=>dry(ctx.sheet,20000,O,requested));const after=measurePaperDry(ctx.sheet);JSONL.append(path.join(out,'early-dry-boundaries.jsonl'),JSON.stringify({pass:L+1,value:layer.value,nextPass:nextLayer?L+2:null,nextValue:nextLayer?.value??null,endOfValue,nextOther,before,after,requested,effective:nativeDryOptions(NATIVE_PAINT_MODE.mode,requested),changedOrder:['completed connected pass','ordinary physical dry','next original pass'],omittedBaselineIdleFlowSteps:num('settle',60),water:'unchanged original',pigment:'original prepared load and demand; delivered mass not inferred',actualDry:after.dry})+'\n');studyCheckpoint(layer,nextLayer,after,{pass:L+1,expectedDry:true});if(capture){await sharp(render(),{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,'early-dry-first-boundary-dried.png'));ctx.EARLY_DRY_CAPTURED=true;}check('early numeric boundary did not establish measured dry paper',after.dry,{waterMax:after.waterMax,saturationMax:after.saturationMax});}
   // Fast: when an ordinary dry follows at once, its own slow (dt 1) level phase does the settling, held until the measured
   // surface is level; the idle steps before it only repeated that (--fastsettle sets how many remain, default 0)
   // A wash of the wash plan (layered-washes.mjs) is many sweeps laid into one wet film. It is left to level before it
   // dries, in fast mode too: dried at once, each sweep's own wet edge dried where it lay and the sweeps showed as stripes
   // with dark rims, never merging into one wash.
-  else{const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else{for(let q=0;q<settle;q++)step(ctx.sheet,O);}});}
+  else if(!goesOn){const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else{for(let q=0;q<settle;q++)step(ctx.sheet,O);}});}
   colourMass('after-flow',{pass:L+1});
   for(const geometry of ctx.PASSAGE_GEOMETRY??[])if(geometry.brushDone&&geometry.pass===L)geometry.capture('after spreading');
   if (earlyBoundary) { /* Existing ordinary dry completed earlier, before idle flow. */ }
+  else if (goesOn) { /* the next passage is laid elsewhere meanwhile */ }
   else if (sessionNext || nextLiftWet) { /* --washsession 2, or a wet/damp lift or a tissue blot follows: keep sheet wet */ }
   else if (wetInto) clock('dry', () => dry(ctx.sheet, 20000, O, { levelMax: Math.round(num('drylevel', 140) * num('wetmix', 0.35)), dt: num('drydt', 14), ...watch }));
   else if (endOfValue || nextOther) clock('dry', () => dry(ctx.sheet, 20000, O, { levelMax: num('drylevel', 140), dt: num('drydt', 14), ...watch }));
@@ -961,7 +996,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
       for(let q=0;q<N2;q++){const i=Math.floor(Math.floor(q/W2)/SC)*w+Math.floor(q%W2/SC);if(!r.mask[i])continue;let total=0;for(let j=0;j<PIGS.length;j++){const v=held[j][q];pigment[j]+=v;total+=v;}if(total>0)coveredCells++;}return {pigment,coveredCells};}));}
     ctx.WASH_DRY_PENDING=[];
   }
-  const checkpoint = studyCheckpoint(layer, nextLayer, checkpointPaper, { pass: L + 1, expectedDry: !sessionNext && !nextLiftWet && !wetInto && (endOfValue || nextOther) });
+  const checkpoint = studyCheckpoint(layer, nextLayer, checkpointPaper, { pass: L + 1, expectedDry: !goesOn && !sessionNext && !nextLiftWet && !wetInto && (endOfValue || nextOther) });
   if (layer._sitting && checkpoint.boundary) JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: checkpoint.event, sitting: layer._sitting, pass: L + 1, paper: checkpointPaper }) + '\n');
   ctx.WET_TRACE?.boundary('next', { pass: L + 1, value: layer.value }); ctx.WET_TRACE?.passage(null);
   if (filmed && PREPF){fadePrep();ctx.NATIVE_CAPTURE?.('preparation-fade');}
@@ -977,7 +1012,11 @@ for (let L = L_START; L < ctx.layers.length; L++) {
       for (let j = 0; j < P; j++) expected[i * P + j] += mix[j] * share * dose;
     }
   }
-  if(ctx.VALUE_PLAN&&checkpoint.image){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:checkpoint.image,imageMeaning:checkpoint.imageMeaning,paper:checkpointPaper,preview:checkpoint.preview,previewMeaning:'reconstructed preview: generated relief, grain and subcell spread; not native brush delivery evidence'})+'\n');fs.writeFileSync(path.join(out,'value-executed-counts.json'),JSON.stringify({scope:'all actual value-pass stroke calls and summed observed footprint contact cells; includes clean water and finite reloads',bands:VALUE_COUNTS,total:VALUE_COUNTS.reduce((a,b)=>({strokes:a.strokes+b.strokes,contacts:a.contacts+b.contacts}),{strokes:0,contacts:0})},null,2));const bandRgb=Buffer.from(render());PENDING_IO.push(sharp(bandRgb,{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,checkpoint.image)));const bandSub=Math.round(num('subgrid',0))>=2&&INKRES?INKRES.N:Math.round(num('subgrid',0));if(bandSub>=2&&CP_MM){const FW=W2*bandSub,FH=H2*bandSub,FN=FW*FH,gain=SUBCELL_GAIN*num('subgridgain',1);const subRes=ctx.sheet._gpu?ctx.sheet._gpu.finish(ctx.sheet,{N:bandSub,gain,shade:SHADE,paperRGB,relief:{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold',mm:CP_MM},wantCoarse:false,ink:INKRES&&bandSub===INKRES.N?INKRES.version():null}):(()=>{const sheetLayers=layersOf(ctx.sheet);const hF=paperRelief(FW,FH,CP_MM/bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'}).height,spread=subcellSpread(SHEET_PIGS,ctx.sheet.paper,bandSub,{gain}),fbase=new Uint8Array(FN*3),p0=paperRGB[0],p1=paperRGB[1],p2=paperRGB[2],s0=1-SHADE;for(let i=0;i<FN;i++){const sh=s0+SHADE*hF[i],o=i*3,r=p0*sh,g=p1*sh,b=p2*sh;fbase[o]=Math.round(r>255?255:r);fbase[o+1]=Math.round(g>255?255:g);fbase[o+2]=Math.round(b>255?255:b);}return renderSubgridLayers({sheetLayers,spread,pigments:SHEET_PIGS,fbase,W2,H2,N:bandSub,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})();if(subRes?.fine){const fineOut=INKRES&&!ctx.sheet._gpu?INKRES.composeFine(subRes.fine):subRes.fine;PENDING_IO.push(sharp(Buffer.from(fineOut),{raw:{width:FW,height:FH,channels:3}}).jpeg({quality:92}).toFile(path.join(out,checkpoint.preview)));}}}
+  // A plan ends each value once; an artist's script comes back to a stage many times (36 for one cat), and each picture of it
+  // replaced the one before. The last is kept, the others' paper is still noted.
+  const bandAgain=Boolean(layer._script)&&ctx.layers.some((l,k)=>k>L&&l.value===layer.value);
+  if(ctx.VALUE_PLAN&&checkpoint.image&&bandAgain){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:null,paper:checkpointPaper})+'\n');}
+  else if(ctx.VALUE_PLAN&&checkpoint.image){ctx.VALUE_ACTIVE=null;JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'checkpoint',pass:L+1,image:checkpoint.image,imageMeaning:checkpoint.imageMeaning,paper:checkpointPaper,preview:checkpoint.preview,previewMeaning:'reconstructed preview: generated relief, grain and subcell spread; not native brush delivery evidence'})+'\n');fs.writeFileSync(path.join(out,'value-executed-counts.json'),JSON.stringify({scope:'all actual value-pass stroke calls and summed observed footprint contact cells; includes clean water and finite reloads',bands:VALUE_COUNTS,total:VALUE_COUNTS.reduce((a,b)=>({strokes:a.strokes+b.strokes,contacts:a.contacts+b.contacts}),{strokes:0,contacts:0})},null,2));const bandRgb=Buffer.from(render());PENDING_IO.push(sharp(bandRgb,{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,checkpoint.image)));const bandSub=Math.round(num('subgrid',0))>=2&&INKRES?INKRES.N:Math.round(num('subgrid',0));if(bandSub>=2&&CP_MM){const FW=W2*bandSub,FH=H2*bandSub,FN=FW*FH,gain=SUBCELL_GAIN*num('subgridgain',1);const subRes=ctx.sheet._gpu?ctx.sheet._gpu.finish(ctx.sheet,{N:bandSub,gain,shade:SHADE,paperRGB,relief:{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold',mm:CP_MM},wantCoarse:false,ink:INKRES&&bandSub===INKRES.N?INKRES.version():null}):(()=>{const sheetLayers=layersOf(ctx.sheet);const hF=paperRelief(FW,FH,CP_MM/bandSub,{seed:PAPER_OPTS.seed,relief:PAPER_OPTS.relief??'cold'}).height,spread=subcellSpread(SHEET_PIGS,ctx.sheet.paper,bandSub,{gain}),fbase=new Uint8Array(FN*3),p0=paperRGB[0],p1=paperRGB[1],p2=paperRGB[2],s0=1-SHADE;for(let i=0;i<FN;i++){const sh=s0+SHADE*hF[i],o=i*3,r=p0*sh,g=p1*sh,b=p2*sh;fbase[o]=Math.round(r>255?255:r);fbase[o+1]=Math.round(g>255?255:g);fbase[o+2]=Math.round(b>255?255:b);}return renderSubgridLayers({sheetLayers,spread,pigments:SHEET_PIGS,fbase,W2,H2,N:bandSub,wantCoarse:false,zeroLayer:ctx.sheet._zeroLayer});})();if(subRes?.fine){const fineOut=INKRES&&!ctx.sheet._gpu?INKRES.composeFine(subRes.fine):subRes.fine;PENDING_IO.push(sharp(Buffer.from(fineOut),{raw:{width:FW,height:FH,channels:3}}).jpeg({quality:92}).toFile(path.join(out,checkpoint.preview)));}}}
   // Nothing after a pass reads its passages again (the ledger holds what it laid), so its sheet-sized fields are freed.
   SCRIPT_CHECK?.queue(layer);
   for (const sh of layer.shapes) { sh.mask = null; sh.graded = null; sh._prewet = null; sh.ids = null; }

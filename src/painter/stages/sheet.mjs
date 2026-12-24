@@ -8,7 +8,7 @@ import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
 import {planSwatchJobs,swatchJobKey,validateDryMark} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
-import {createCalibrationPool} from '../calibration.mjs';
+import {createCalibrationPool, GPU_SCRAP, longestFirst} from '../calibration.mjs';
 import {createSwatchCalibration} from '../calibration.mjs';
 import {mmSpacingDefault} from '../../planner/config/look-scale.mjs';
 // Brush and pen strokes, the value plan, the sheet of paper, looks, marks and scrap calibration.
@@ -107,7 +107,7 @@ export function installNativeRecording(ctx, { opticalUnder = () => null, gpuPost
 
 export async function sheetAndBrushes(ctx) {
 const { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, opt, num, optTrack, NATIVE_PAINT_MODE,
-  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, VALUE_CONTACT_WORK,
+  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, VALUE_CONTACT_WORK,
   SPEED_PROFILE, SPEED_COVERAGE, root, out, RUN_CACHE, VALUE_CONFIG, VALUE_COUNTS,
   WASH_SESSION, phaseMark, w, h, n, FINAL_W, createBrush, physicalStroke: untracedStroke, candidateContact, TONE_MODE,
   SHEET_TONE, CALIBRATED_PLAN, PAPER_RULE, paperRGB, lum, WASH_SPLAT_SETTINGS, CODE_HASH, PIGS,
@@ -131,6 +131,7 @@ const brushSettings=b=>{const {_pend,...settings}=b;return settings;};
 // --touchleastmm2 a: the least area a stroke must touch to be given a wet bed, mm2 (src/planner/config/tiny-touch.mjs). Default 1.2.
 const TOUCH_LEAST_MM2=num('touchleastmm2',1.2);
 const stroke=(b,target,points,options)=>{
+ if(target===ctx.sheet&&LOOK_BOX&&!LOOK_BOX.near(points))return {outsideLook:true};
  if(ctx.VALUE_ACTIVE&&target===ctx.sheet){
   // a wash plan's stroke says whether it is a round's (paint.mjs vectorPaths): a round turns with its path, a lane is swept
   if(ctx.VALUE_ACTIVE.shaped)options={...options,upright:ctx.VALUE_ACTIVE.script&&options?.upright===true?true:ctx.VALUE_ACTIVE.brush?.contact==='point'?false:washStrokeHold(points[0]?.round===true)};
@@ -397,6 +398,7 @@ const PHYS = Object.fromEntries((opt('physics', '') || '').split(',').filter(Boo
 // Settled grains roll into the hollows only until the slope is gone (slideCap 1, sheet.mjs): with no cap, heavy
 // granulation overfilled a neighbour, rolled back the next step, and dried as a one-cell checkerboard, not granulation.
 ctx.sheet = createSheet(paper, SHEET_PIGS); ctx.sheet._tape = 1;
+const LOOK_BOX = setLookBox(ctx.sheet);
 // WET_TRACE_PIGMENT=1 also records the whole sheet's pigment change under each stroke (slow: a full-sheet read per stroke)
 ctx.WET_TRACE = process.env.WET_TRACE ? createWetTrace({ file: process.env.WET_TRACE, sheet: ctx.sheet, contact: candidateContact, pigment: process.env.WET_TRACE_PIGMENT === '1' ? () => thicknessTotals(ctx.sheet).reduce((a, v) => a + v, 0) : null }) : null;
 if (ctx.WET_TRACE) process.once('exit', () => ctx.WET_TRACE.close());
@@ -737,7 +739,7 @@ const swatchBrush = () => {
   const [kind, mm] = [...by].sort((a, b) => b[1] - a[1])[0][0].split(' ');
   return { radius: Math.max(SC, Number(mm) * cpm), flat: kind === 'flat' };
 };
-const SWATCH_CONFIG = {paperSize:[W2,H2],PIGS:[PIGS[0]],O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
+const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
  options:{gradedwash:opt('gradedwash','1'),calpipe:'0',undercover:opt('undercover','1'),underfloor:num('underfloor',.4),overlap:.15,slack:num('slack',.5),land:.06,lift:.10,washfree:num('washfree',.4),strength:num('strength',2.2),waterscale:num('waterscale',1),drymix:num('drymix',1),loadedcontact:num('loadedcontact',0)}};
 const SWATCH_CACHE={dir:RUN_CACHE.dir,enabled:RUN_CACHE.enabled,code:codeHash(root,[],{dependencies:['src/painter/calibration.mjs','src/physics/brush.mjs']})};
 let swatches;
@@ -782,7 +784,13 @@ const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(j
 const INSTRUMENT_CAL = createInstrumentCal({
   stock: Object.fromEntries(STOCK_TECHNIQUES.map(T => [T.name, { technique: T, cal: CAL[T.name], graded: GRADED_CAL[`${T.name} graded`] ?? null }])),
   // the scrap dries as the stock swatches do, without touching the painting's own wet-contact records
-  measure: T => { const {plain,graded}=prepared({kind:'wash',T},()=>scrapSwatches([T],swatchDry)[0]); return { cal: chargeFactor(plain.delivered), graded: gradedReading(graded) }; },
+  measure: T => {
+    const {plain,graded}=prepared({kind:'wash',T},()=>scrapSwatches([T],swatchDry)[0]);
+    // A brush held so lightly that it touched none of its scrap says nothing of its charge. It takes its technique's own;
+    // thrown as an error, one such brush among hundreds stopped the painting (Turner; Homer, H36, White Ships and Sargent on rented cards).
+    if (T.sample && plain.delivered === 0 && CAL[T.name] > 0) { console.log(`  a ${T.name} brush of ${2*T.sample.radiusMm} mm touched none of its scrap (pressed to ${Math.max(...T.sample.points.map(p=>p[2]??1))}): charged as its technique is, ${CAL[T.name].toFixed(2)}x`); return { cal: CAL[T.name], graded: null }; }
+    return { cal: chargeFactor(plain.delivered), graded: gradedReading(graded) };
+  },
   // a mark's swatch: the mark itself on the sheet's own paper, its brush a round of its width, charged as a passage of
   // separate marks is, and read for all the paint it lays (mark-swatch.mjs readMark, mass), capped on dry marks by its
   // covered-core reading so partial-coverage marks cannot over-darken their cores. A mark of a passage laid into wet
@@ -891,7 +899,7 @@ if (ctx.VALUE_PLAN) {
  const {jobs,planned}=planSwatchJobs(ctx.layers,{SC,W2,H2,w,sheetMm:num('sheetmm',DEFAULT_SHEET_MM),cover:opt('cover','1')!=='0',coverPower:1,markCount:MARK_SWATCHES,dampShare:DAMP_SHARE,splay:WASH_FLAT_SPLAY});
  ctx.SWATCH_PROFILE.planned=jobs.size;
  const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
- try{await Promise.all([...jobs].map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
+ try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
  SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
  for(const T of planned.values())INSTRUMENT_CAL.of(T);
  if (ctx.layers.some(l => l._sitting)) {

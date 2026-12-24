@@ -1,5 +1,6 @@
 // Sample GPU execution without inserting a queue wait. Query data is mapped only
 // when the caller requests the final profile, after ordinary work was submitted.
+const PAGES_MOST = 16;
 export class GpuTimestamps {
   constructor(device, { timestamps = false, timestampKernels = false, timestampStride = 64 } = {}) {
     this.device = device; this.stride = Math.max(1, timestampStride); this.kernelMode = timestampKernels; this.seen = new Map(); this.pages = [];
@@ -44,6 +45,8 @@ export class GpuTimestamps {
   queryPass(encoder, label) {
     let page = this.pages.at(-1);
     if (!page || page.labels.length === 256) {
+      // Metal has room for a few dozen of these; a long painting's later kernels go untimed
+      if (this.pages.length >= PAGES_MOST) return encoder.beginComputePass();
       page = { query: this.device.createQuerySet({ type: 'timestamp', count: 512 }), labels: [] }; this.pages.push(page);
     }
     const at = page.labels.length * 2; page.labels.push(label);

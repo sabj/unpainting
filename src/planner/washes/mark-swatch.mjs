@@ -6,8 +6,8 @@
 // read where the mark laid its paint (its core: the darker half of its planned footprint), so the body of a mark
 // lands at the mix's planned film. Nothing here reads the sheet or the subject.
 import { makePaper } from '../../physics/paper.mjs';
-import { createSheet, thickness } from '../../physics/sheet.mjs';
-import { SWATCH } from '../config/scrap-swatch.mjs';
+import { coherent, createSheet, thickness } from '../../physics/sheet.mjs';
+import { SCRAP_DRY, SWATCH } from '../config/scrap-swatch.mjs';
 import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { scriptStrokePaths } from '../script/script-stroke-paths.mjs';
 import { splitLoads, lapLoads, RELOAD_LAP } from '../config/brushes.mjs';
@@ -298,7 +298,7 @@ function nativeMarkLayout(mark, mm,scale) {
  * footprint's, the share of the footprint the paint covers (cells holding at least a quarter of the core's film), and
  * the mean film over those covered cells, over want.
  */
-export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, charge, upright, water, paintBrush, dip, stroke, step, dry, prepareBed = null, settle = null, scrap: given = null, channel = 0, width = SWATCH.width, height = SWATCH.height, loadCells = null, native = false }) {
+export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, charge, upright, water, paintBrush, dip, stroke, step, dry, prepareBed = null, settle = null, scrap: given = null, channel = 0, width = SWATCH.width, height = SWATCH.height, loadCells = null, native = false, settled = true }) {
   if (!Number.isInteger(T.passes) || T.passes < 1) throw new RangeError(`mark swatch: ${T.name} needs a whole number of passes, got ${T.passes}`);
   const SW = width, SH = height, { want } = SWATCH;
   // `scrap`: a scrap already holding a damp wash (damp-swatch.mjs); the mark's paint goes into its pigment `channel` and is read there
@@ -308,9 +308,11 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
     const r = Math.max(0.5, ...pts.map(p => p.r));
     if (T.intoWet) {
       if (!prepareBed) throw new Error(`mark swatch: ${T.name} is laid into wet and no bed can be prepared on the scrap`);
+      // (a scrap the GPU holds keeps its water there: it is brought down to be compared)
+      if (settle) coherent(scrap);
       const before = settle ? Float32Array.from(scrap.W) : null;
       prepareBed(scrap, pts, r, T);
-      if (settle) { const cells = []; for (let i = 0; i < scrap.W.length; i++) if (scrap.W[i] > before[i]) cells.push(i); if (cells.length) settle(scrap, cells); }
+      if (settle) { coherent(scrap); const cells = []; for (let i = 0; i < scrap.W.length; i++) if (scrap.W[i] > before[i]) cells.push(i); if (cells.length) settle(scrap, cells); }
     }
     const b = paintBrush(r, T);
     dip(b, { water: water(T), conc });
@@ -327,8 +329,8 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
     }
   }
   const observed=mask===null?Uint8Array.from(thickness(scrap)[channel],v=>v>0):null;
-  for (let q = 0; q < 60; q++) step(scrap, physics);
-  dry(scrap, 20000, physics, { levelMax: 400, dt: 4 });
+  // a reading of the mark's whole paint needs neither the last flow nor the dry: both only move it about the scrap
+  if (settled) { for (let q = 0; q < 60; q++) step(scrap, physics); dry(scrap, 20000, physics, SCRAP_DRY); }
   const deposited=thickness(scrap)[channel];
   // Only unresolved point-scale calibration asks for an observed footprint.
   // The candidate-contact bound includes untouched cells; measure the pigment

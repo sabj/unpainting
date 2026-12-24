@@ -86,7 +86,7 @@ fn reduce_cells(@builtin(global_invocation_id) id:vec3u,@builtin(local_invocatio
 fn reduce_groups(@builtin(local_invocation_index) lane:u32){
   var mine=zero();for(var i=lane;i<count.y;i+=256u){mine=combine(mine,groups[i]);}
   localObs[lane]=mine;reduce(lane);
-  if(lane==0u){let a=localObs[0];output[0]=a.water;output[1]=a.pore;output[2]=a.cap;output[3]=a.moist;output[4]=a.invalid;output[7]=a.xlo;output[8]=a.xhi;output[9]=a.ylo;output[10]=a.yhi;}
+  if(lane==0u){let a=localObs[0];output[0]=a.water;output[1]=a.pore;output[2]=a.cap;output[3]=a.moist;output[4]=a.invalid;output[5]=0u;output[6]=0u;output[7]=a.xlo;output[8]=a.xhi;output[9]=a.ylo;output[10]=a.yhi;}
 }`;
 
 // Two exact order statistics, in four radix passes. Histograms and ranks stay on device;
@@ -94,6 +94,7 @@ fn reduce_groups(@builtin(local_invocation_index) lane:u32){
 export const PAPER_ORDER = /* wgsl */ `
 @group(0) @binding(0) var<storage,read> W:array<u32>;
 @group(0) @binding(3) var<storage,read> cells:array<u32>;
+@group(0) @binding(5) var<uniform> count:vec4<u32>;
 @group(0) @binding(6) var<storage,read_write> output:array<u32>;
 @group(0) @binding(7) var<storage,read_write> hist:array<atomic<u32>,512>;
 @group(0) @binding(8) var<storage,read_write> state:array<u32,4>;
@@ -104,7 +105,7 @@ fn key(bits:u32)->u32 {return bits^select(0x80000000u,0xffffffffu,(bits&0x800000
 fn count_digit(@builtin(global_invocation_id) id:vec3u,@builtin(local_invocation_index) lane:u32){
   atomicStore(&localHist[lane],0u);atomicStore(&localHist[lane+256u],0u);workgroupBarrier();
   let shift=config.y;
-  if(id.x<config.x){
+  if(id.x<count.x){
     let k=key(W[cells[id.x]]);let prefix=select(k&(~0u<<(shift+8u)),0u,shift==24u);
     let digit=(k>>shift)&255u;
     if(state[2]!=0xffffffffu&&prefix==state[0]){atomicAdd(&localHist[digit],1u);}
@@ -115,13 +116,15 @@ fn count_digit(@builtin(global_invocation_id) id:vec3u,@builtin(local_invocation
 }
 @compute @workgroup_size(2)
 fn choose(@builtin(local_invocation_index) stat:u32){
-  var rank=state[2u+stat];if(rank==0xffffffffu){return;}
+  // every count is taken out as it is read, so the next round, and the next reading, starts from nothing
+  var rank=state[2u+stat];var found=rank==0xffffffffu;
   for(var digit=0u;digit<256u;digit++){
-    let n=atomicLoad(&hist[256u*stat+digit]);
-    if(rank<n){state[stat]|=digit<<config.y;state[2u+stat]=rank;return;}
+    let n=atomicExchange(&hist[256u*stat+digit],0u);
+    if(found){continue;}
+    if(rank<n){state[stat]|=digit<<config.y;state[2u+stat]=rank;found=true;continue;}
     rank-=n;
   }
-  state[2u+stat]=0xfffffffeu;
+  if(!found){state[2u+stat]=0xfffffffeu;}
 }
 @compute @workgroup_size(2)
 fn export_ranks(@builtin(local_invocation_index) stat:u32){
