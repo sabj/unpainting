@@ -34,6 +34,7 @@ import {nativeBodyCadence} from '../runtime.mjs';
 import {nativeDryOptions} from '../runtime.mjs';
 import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {earlyDryBoundary} from '../wet-steps.mjs';
+import {pathsReach} from '../wet-steps.mjs';
 import {softenEdge} from '../wet-steps.mjs';
 import {SOFTEN_WATER} from '../../planner/washes/soften-lift.mjs';
 import {cachedStepSync, codeHash, digest, provenance} from '../../planner/config/run-cache.mjs';
@@ -375,7 +376,17 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     if (!inSession) ctx.VALUE_OWN_CONTACT.clear();
     const scriptSitting = Boolean(layer._script) && !layer._keepWet && sh === layer.shapes[0] && L > L_START;
     // The planned move governs drying, including inside a sitting.
-    if (passageNeedsDry({ technique: T, move: sh._valuePlan.move, inSession, keepWet: layer._keepWet, scriptSitting })) {
+    // Auto's wash on dry paper waits for the sheet only where it meets wet paint: one laid clear of everything still wet
+    // goes on while that dries, as a painter works elsewhere on the sheet. (An artist's script says its own waits.) Dried
+    // before every wash, Auto's Manet stood still 364 times where 68 washes met wet paper.
+    const meetsWet = () => {
+      if (sh._valuePlan.script || scriptSitting || L === 0 || opt('dryelsewhere', '1') === '0' || !Array.isArray(sh._valuePlan.strokes)) return true;
+      const reach = pathsReach(scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: W2 / num('sheetmm', DEFAULT_SHEET_MM), splay: WASH_FLAT_SPLAY }), W2, H2);
+      return !reach?.length || !measurePaper(ctx.sheet, reach, { uniform: false, stats: 'gate' }).dry;
+    };
+    const needs = passageNeedsDry({ technique: T, move: sh._valuePlan.move, inSession, keepWet: layer._keepWet, scriptSitting });
+    if (needs && !meetsWet()) { ctx.DRIED_ELSEWHERE = (ctx.DRIED_ELSEWHERE ?? 0) + 1; JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: 'dry-under', intent: ctx.VALUE_ACTIVE.id, meaning: 'the paper this wash reaches is dry; the sheet is wet elsewhere and was not dried for it' }) + '\n'); }
+    else if (needs) {
       clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 }));
       const base = measurePaperDry(ctx.sheet);
       if (L > 0 && base.dry) checkInkHeld('the next dry sheet');
