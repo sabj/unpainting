@@ -27,6 +27,7 @@ import { canSkipDry, canSkipWake, markDryDone, invalidateDryState, invalidateFix
 import { softwareAdapter } from './device-health.mjs';
 import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
 import { canSkipSurfacePasses, dryPoreMode } from './dry-surface-gate.mjs';
+import { encodeEfWatch, encodeFilmMixWake } from './active-tile-dispatch.mjs';
 const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
@@ -100,7 +101,7 @@ function analyse(src) {
 
 // Entry points only needed by the non-parallel edge feed. In async browser mode these compile lazily on first use
 // instead of delaying startup.
-const LAZY_BROWSER_ENTRIES = new Set(['ef_begin', 'ef_prep', 'ef_apply', 'ef_continue', 'ef_round_prep']);
+const LAZY_BROWSER_ENTRIES = new Set(['ef_begin', 'ef_prep', 'ef_apply', 'ef_continue', 'ef_round_prep', 'ef_watch', 'ef_watch_end']);
 const PIPE_CACHE = new WeakMap();
 
 // The fused finishing kernels need ten (FINISH_WET_SCAN) and fourteen (FINISH_WET_SCAN_14) storage buffers a stage; a
@@ -479,9 +480,7 @@ export class GpuSheet {
    *  reads the answer once a batch and remakes the geometry from the state the batch left, so the steps before the last
    *  need no look of their own (a whole-sheet pass each, 12 s of GPU on full-size Mittens). */
   efWatch(pass) {
-    if (!this.efOn || this.efWatchSkip) return;
-    pass.setPipeline(this.p.ef_watch); pass.setBindGroup(0, this.bg.ef_watch); pass.dispatchWorkgroups(Math.ceil(this.n / 256));
-    pass.setPipeline(this.p.ef_watch_end); pass.setBindGroup(0, this.bg.ef_watch_end); pass.dispatchWorkgroups(1);
+    encodeEfWatch(this, pass);
   }
   /** Water the feed has evaporated (since the sheet was made or last fixed), summed in double precision. */
   async edgeEvaporated() {
@@ -1427,11 +1426,7 @@ export class GpuSheet {
     let c;if(this.resident&&S.lastCounters&&S.lastEpoch===this.epoch)c=S.lastCounters;else{const readStarted=performance.now();c=await this.counters();S.counterReads++;S.counterReadMs+=performance.now()-readStarted;} this.lastStillWet = 0; if (c[1] !== 0) { if (!S.allowWet) throw new Error(`Sheet is still wet after dry() limit of ${S.max} steps`); this.lastStillWet = c[1]; this.evaporateInPlace(); }
     // the dry over, the film wakes: what stands counts as the last step's, none of it fresh (film-mix.mjs filmMixWake)
     this.fmStill = false;
-    if (this.bg?.fmix_wake && this.K) {
-      const nc = Math.ceil(this.w / FM_B) * Math.ceil(this.h / FM_B), e = this.device.createCommandEncoder(), pass = e.beginComputePass();
-      pass.setPipeline(this.p.fmix_wake ?? this.pipe('fmix_wake')); pass.setBindGroup(0, this.bg.fmix_wake); pass.dispatchWorkgroups(Math.ceil(this.K * nc / 64)); pass.end();
-      this.device.queue.submit([e.finish()]);
-    }
+    encodeFilmMixWake(this);
     if (S.surfaceDry && this.ef) { this.ef.stale = true; this.ef.batch = 1; }
     this.lastDryZero = !!(S.analyticTailUsed || c[1] !== 0);
     markDryDone(this, { dryZero: this.lastDryZero, woken: true });
