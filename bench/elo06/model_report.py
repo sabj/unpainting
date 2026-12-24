@@ -301,8 +301,10 @@ def record(run, _cu=[]):
     out["drew"] = float((t.get("strokes") or 0) - (t.get("dropped") or 0) + ((t.get("own") or {}).get("lines") or 0) > 0) if t else float((r.get("drawing") or {}).get("medium") not in (None, "none"))
     base = next((b for b in (f"{d}/author/looks", f"{s.get('reusedFrom')}/author/looks") if os.path.isdir(b)), None); F = []
     for x in L if base else []:
-        if not (x.get("ask") or {}).get("until"):
-            f = {m.group(1): "!!" in m.group(0) for m in FORM.finditer(text(f"{base}/{x.get('look')}/numbers.txt"))}
+        if not (x.get("ask") or {}).get("until") and not (x.get("ask") or {}).get("region"):      # a look of a part leaves the rest bare paper
+            n = collections.Counter(); f = {}
+            for m in FORM.finditer(text(f"{base}/{x.get('look')}/numbers.txt")):      # forms may share a name: the first arch, the second
+                n[m.group(1)] += 1; f[m.group(1), n[m.group(1)]] = "!!" in m.group(0)
             F += [f] if f else []
     if F:
         out["wrong"] = sum(F[-1].values()) / len(F[-1]); seen = [(p[k], q[k]) for p, q in zip(F, F[1:]) for k in p if k in q and p[k]]

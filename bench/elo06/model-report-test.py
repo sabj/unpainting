@@ -109,6 +109,18 @@ class Disk(unittest.TestCase):
             self.assertEqual([(o, w, n) if x == i["a"] else (-o, n - w, n) for x, y, _, o, w, n in C if {x, y} == {i["a"], i["b"]}], [(1, 4, 4)])
             self.assertEqual(S[i["a"], i["b"]], 1.0); self.assertEqual(S[i["c"], i["a"]], 0.0); self.assertEqual(S[i["auto"], i["c"]], 1.0)
 
+    def test_forms_called_wrong_are_counted_on_whole_looks_and_by_place_when_they_share_a_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            line = lambda name, bad: f"{name} (arch) | study: mean L* 54, darks L* 45 | DRIED SHEET: mean L* 45 | " + ("!! TOO DARK: by 9" if bad else "close to the study")
+            looks = [([("arch", 1), ("arch", 1), ("sky", 1), ("wall", 0)], {}), ([("arch", 0), ("arch", 1), ("sky", 1), ("wall", 0)], {}), ([("arch", 1), ("arch", 1), ("sky", 1), ("wall", 1)], {"region": {"box": [0, 0, 1, 1]}}), ([("arch", 1)] * 4, {"until": 2})]
+            for i, (forms, _) in enumerate(looks, 1):
+                os.makedirs(f"{d}/author/looks/{i}")
+                with open(f"{d}/author/looks/{i}/numbers.txt", "w") as f:
+                    f.write("THE PLAN IN NUMBERS\n" + "\n".join(line(*x) for x in forms) + "\n")
+            with open(f"{d}/run.json", "w") as f:
+                json.dump({"author": {"cli": "claude", "session": {"looks": [{"look": i, "ask": a} for i, (_, a) in enumerate(looks, 1)]}}}, f)
+            x = M.record({"folder": d}); self.assertEqual((x["looks"], x["wrong"]), (4, .5)); self.assertAlmostEqual(x["mended"], 1 / 3)
+
     def test_what_the_machine_lost_is_no_defeat_and_no_crash(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as d:
