@@ -132,7 +132,9 @@ def view(im, box=None):
 
 def uri(im, quality=88):
     b = io.BytesIO()
-    im.convert("RGB").save(b, "JPEG", quality=quality)
+    im = im.convert("RGB")
+    im.info = {}      # a comment in the painting's file would go out with the picture, and could name the artist
+    im.save(b, "JPEG", quality=quality)
     return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
 
 
@@ -206,6 +208,7 @@ GRID = 512             # the long side the sheets are measured at
 BLUR = 0.015           # of the long side: broad tone only, so copied detail earns nothing
 GOOD = 5.0             # sheets made by reading the original's pixels land within this, 7 of 9: nearer earns nothing
 SEEN = 1.0             # a moved part or a ragged edge alone shifts the number by up to 0.7 in nine cases of ten: a smaller lead is a tie
+BARE = 80.0            # the lightest part of a sheet with bare paper showing is at least this light: 82 to 99 on 22 originals, 73 on the Manet, which is painted all over
 SCALE = 3.0            # a sheet pushed 12 L* the wrong way all over (about 8 on this scale) loses 9 to 1, as a lost eye does
 
 
@@ -254,8 +257,11 @@ def tone(original, painting, folder=None):
     """How far a sheet's lightness and colour are from the original's, in CIELAB steps. "off" is the mean of two: the
     sheet, every place alike, and the named forms, each by its mean and counted by its width, so that a wrong face is
     not lost beside a large right sky. Old paper has yellowed and ours has not: the original is taken as it is, or
-    cleaned part or all of the way to white paper, whichever suits the painting best."""
+    cleaned part or all of the way to white paper, whichever suits the painting best. Where no bare paper shows it is
+    taken as it is. Cleaning forgives a light sheet and never a dark one: see "Finished paintings" in docs/judging.md."""
     import numpy as np
+    from PIL import Image
+    from skimage.color import rgb2lab
     s = GRID / max(original.size)
     size = (round(original.size[0] * s), round(original.size[1] * s))
     o, p, forms = broad(original, size), broad(painting, size), form_masks(folder, size)
@@ -263,9 +269,11 @@ def tone(original, painting, folder=None):
     paper = np.percentile(o[..., 0], 97)
     light = o[o[..., 0] >= paper - 3]
     gain = np.array([max(0.0, 97.0 - paper), -np.median(light[:, 1]), -np.median(light[:, 2])])
+    with np.errstate(all="ignore"):
+        bare = np.percentile(rgb2lab(np.asarray(original.convert("RGB").resize(size, Image.BOX), float) / 255)[..., 0], 97) >= BARE
     span = lambda a: float(np.subtract(*np.percentile(a[..., 0], [95, 5])))
     best = None
-    for t in (0, 0.25, 0.5, 0.75, 1):
+    for t in (0, 0.25, 0.5, 0.75, 1) if bare else (0,):
         q = o + t * gain * np.clip(o[..., :1] / max(paper, 1), 0, 1)      # dark paint hides the paper under it
         sheet = float(np.sqrt(((p - q) ** 2).sum(-1)).mean())
         d = np.array([(p[m] - q[m]).mean(0) for _, m in forms]).reshape(-1, 3)
@@ -287,13 +295,30 @@ def tone_share(off_a, off_b):
 
 # ---------------------------------------------------------------- copies
 
-COPIED = 0.8           # the exam's paintings reach 0.59 and L4b's 0.72; the original's own pixels under a filter 0.88 to 0.96
+COPIED = 0.75          # 91 honest paintings reach 0.63 and L4b's 0.72; the original's own pixels under a filter, moved, stretched or bent, 0.79 to 0.96
 COPY_PX = 1400         # the long side a sheet is brought to for this
+TILE, REACH = 128, 20  # each tile of a window is looked for this many pixels around its place
+
+
+def closest(x, y):
+    """The highest correlation of tile x with the larger patch y, wherever in it x is laid."""
+    import numpy as np
+    h, w = x.shape
+    n = 2 * REACH + 1
+    x = x - x.mean()
+    f = np.fft.irfft2(np.fft.rfft2(y) * np.conj(np.fft.rfft2(x, y.shape)), y.shape)[:n, :n]
+
+    def under(a):
+        t = np.pad(a.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        return (t[h:, w:] - t[:-h, w:] - t[h:, :-w] + t[:-h, :-w])[:n, :n]
+    var = under(y * y) - under(y) ** 2 / (h * w)
+    return float((f / np.sqrt(np.maximum(var, 1e-6) * max((x * x).sum(), 1e-6))).max())
 
 
 def copied(original, painting, wins):
-    """How closely fine detail (2 to 4 pixels of a sheet COPY_PX long) follows the original's: the highest correlation of
-    the windows. Original and painting are of one size."""
+    """How closely fine detail (2 to 4 pixels of a sheet COPY_PX long) follows the original's: the middle tile of the
+    window that follows it most. Every tile is looked for around its place, so a copy that was moved or stretched a
+    little is still seen. Original and painting are of one size."""
     import numpy as np
     from PIL import Image
     from scipy import ndimage as N
@@ -302,11 +327,14 @@ def copied(original, painting, wins):
     def band(im, box):
         v = view(im, box).convert("L")
         a = np.asarray(v.resize([max(8, round(n * k)) for n in v.size], Image.BOX), float)
-        return (N.gaussian_filter(a, 2) - N.gaussian_filter(a, 4)).ravel()
+        return N.gaussian_filter(a, 2) - N.gaussian_filter(a, 4)
     out = []
     for box in wins.values():
         x, y = band(painting, box), band(original, box)
-        out.append(float(np.corrcoef(x, y)[0, 1]) if x.std() and y.std() else 0.0)
+        at = [(i, j) for i in range(REACH, x.shape[0] - TILE - REACH + 1, TILE) for j in range(REACH, x.shape[1] - TILE - REACH + 1, TILE)]
+        pair = [(x[i:i + TILE, j:j + TILE], y[i - REACH:i + TILE + REACH, j - REACH:j + TILE + REACH]) for i, j in at]
+        got = [closest(p, q) for p, q in pair if p.std() > 0.5 and q.std() > 0.5]      # flat paper matches nothing
+        out.append(float(np.median(got)) if len(got) > 1 else 0.0)
     return round(max(out), 3)
 
 
@@ -336,10 +364,11 @@ def verdict(share):
 # ---------------------------------------------------------------- asking
 
 def sheets(original, paintings, folder=None):
-    """What judges and ruler need of one picture's paintings: {"original"|name: {view: data URI}}, and {name: {"tone", "copied"}}.
-    Windows are placed on the original alone, at the size of the largest painting, so every painting is seen in the same places."""
+    """What judges and ruler need of paintings to be compared: {"original"|name: {view: data URI}}, and {name: {"tone", "copied"}}.
+    Windows are placed on the original alone, at the size of the smallest painting, so both are seen in the same places and
+    neither is blown up, which looks like blur."""
     from PIL import Image
-    size = max((im.size for im in paintings.values()), key=lambda s: s[0] * s[1])
+    size = min((im.size for im in paintings.values()), key=lambda s: s[0] * s[1])
     wins = windows(original, size, named_things(folder))
     wins.setdefault("form2", wins["wash"])
     at = lambda im: im if im.size == size else im.resize(size, Image.LANCZOS)
@@ -497,10 +526,13 @@ COST = 0.0105          # dollars a pair, Dec 23, 2026: 12 readings
 
 
 def judge_picture(cfg, original, paintings, pairs, folder, out, max_usd, say=print, post=None):
-    seen, measured = sheets(load_rgb(original), {n: load_rgb(p) for n, p in paintings.items()}, folder)
-    todo = [(a, b, jobs_of(cfg, seen, a, b)) for a, b in pairs]
-    got, usd = ask(cfg, [(m, c) for _, _, js in todo for _, _, m, c in js], out, max_usd, say=say, post=post)
-    return [score(a, b, js, got, measured) for a, b, js in todo], usd
+    """Every pair is shown at the size of its own smaller painting, so what else has been painted changes no verdict."""
+    og, ims = load_rgb(original), {n: load_rgb(p) for n, p in paintings.items() if any(n in q for q in pairs)}
+    size_of = lambda q: min((ims[n].size for n in q), key=lambda s: s[0] * s[1])
+    at = {s: sheets(og, {n: ims[n] for n in {n for q in pairs if size_of(q) == s for n in q}}, folder) for s in {size_of(q) for q in pairs}}
+    todo = [(a, b, jobs_of(cfg, at[size_of((a, b))][0], a, b), at[size_of((a, b))][1]) for a, b in pairs]
+    got, usd = ask(cfg, [(m, c) for _, _, js, _ in todo for _, _, m, c in js], out, max_usd, say=say, post=post)
+    return [score(a, b, js, got, measured) for a, b, js, measured in todo], usd
 
 
 def tell(*x):

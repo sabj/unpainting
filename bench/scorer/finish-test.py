@@ -1,5 +1,5 @@
 """finish.py with a stub in the judges' place: no network, no money."""
-import json, os, sys, tempfile, unittest
+import base64, io, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 import numpy as np
@@ -39,6 +39,20 @@ def reply(win, a="none", b="none"):
     return json.dumps({"faults_a": a, "faults_b": b, "score_a": 7 if win == "A" else 5, "score_b": 7 if win == "B" else 5, "winner": win})
 
 
+def shown(content):
+    """What a judge is shown: {"Painting A, whole": image, ...}."""
+    names = [x["text"].rstrip(":") for x in content[1:] if x["type"] == "text"]
+    return dict(zip(names, [Image.open(io.BytesIO(base64.b64decode(x["image_url"]["url"].split(",")[1]))) for x in content if x["type"] == "image_url"]))
+
+
+def likes_red(cfg, m, content, max_tokens=0):
+    """A judge with eyes: the redder painting wins, and the other one's fault is that it is blue."""
+    v = shown(content)
+    red = {k: np.subtract(*np.asarray(v[f"Painting {k}, whole"], float).mean((0, 1))[[0, 2]]) for k in "AB"}
+    win = "A" if red["A"] > red["B"] else "B"
+    return reply(win, "blue" if win == "B" else "none", "blue" if win == "A" else "none"), {"cost": 0.01}
+
+
 class Windows(unittest.TestCase):
     def test_a_face_and_a_hand_are_in_a_form_window_and_the_view_is_full_size(self):
         o = im(original())
@@ -56,6 +70,15 @@ class Windows(unittest.TestCase):
     def test_a_small_painting_is_shown_whole(self):
         o = im(original(500, 400))
         self.assertEqual(set(F.windows(o, o.size, THINGS)["form1"]), {0, 1})
+
+    def test_nothing_written_in_a_file_goes_out_with_its_picture(self):
+        from PIL import PngImagePlugin
+        with tempfile.TemporaryDirectory() as d:
+            note = PngImagePlugin.PngInfo()
+            note.add_text("comment", "by Opus 5.6")
+            im(original(900, 700)).save(d + "/a.png", pnginfo=note)
+            sent = base64.b64decode(F.uri(F.view(F.load_rgb(d + "/a.png"))).split(",")[1])
+        self.assertNotIn(b"Opus", sent)
 
 
 class Tone(unittest.TestCase):
@@ -98,6 +121,12 @@ class Tone(unittest.TestCase):
         old = im(a * np.array([.93, .88, .74]))
         self.assertLess(F.tone(old, im(a))["off"], 3)
 
+    def test_a_sheet_with_no_bare_paper_is_not_cleaned(self):
+        a = original() * .75      # painted all over: nothing lighter than 70 L*
+        light, dark = (F.tone(im(a), im(a + d))["off"] for d in (30, -30))
+        self.assertGreater(light, 9)
+        self.assertLess(abs(light - dark), 3)
+
     def test_small_leads_are_ties(self):
         self.assertEqual(F.tone_share(6.0, 6.9), 0.5)
         self.assertEqual(F.tone_share(1.0, 4.9), 0.5)
@@ -120,6 +149,12 @@ class Joining(unittest.TestCase):
         w = F.windows(im(a), (1400, 1000), THINGS)
         self.assertGreater(F.copied(im(a), im(a * .9 + 10), w), F.COPIED)
         self.assertLess(F.copied(im(a), painted(original(), 4), w), F.COPIED)
+        self.assertGreater(F.copied(im(a), im(np.roll(a, (9, -7), (0, 1))), w), F.COPIED)     # moved a little
+
+    def test_the_table_counts_wins_for_the_winner(self):
+        lines, off = [], {"tone": {"off": 6.0}}
+        F.table([{"picture": "p", "a": x, "b": y, "share": s, "verdict": F.verdict(s), "measured": {x: off, y: off}} for x, y, s in (("one", "two", .9), ("three", "one", .1))], lines.append)
+        self.assertEqual([re.split(r" {2,}", x)[0:1] + re.split(r" {2,}", x)[-3:-1] for x in lines[2:3]], [["one", "2", "0"]])
 
     def test_fit_orders_and_centres(self):
         x = F.fit([{"a": "x", "b": "y", "share": .9}, {"a": "y", "b": "z", "share": .8}, {"a": "x", "b": "z", "share": .95}])
@@ -134,9 +169,9 @@ class Joining(unittest.TestCase):
 
 
 class Asking(unittest.TestCase):
-    def pair(self, d, post, forms=None):
+    def pair(self, d, post, forms=None, b=None):
         a = original()
-        for n, x in (("o", painted(a, 9)), ("a", painted(a)), ("b", painted(a, 2))):
+        for n, x in (("o", painted(a, 9)), ("a", painted(a)), ("b", b or painted(a, 2))):
             x.save(f"{d}/{n}.png")
         lines = []
         with mock.patch.dict(os.environ, KEY, clear=True):
@@ -163,6 +198,71 @@ class Asking(unittest.TestCase):
             n = len(calls)
             r2, _ = self.pair(d, post)     # kept readings are not asked again
             self.assertEqual((len(calls), r2["share"]), (n, r["share"]))
+
+    def test_the_painting_the_judges_prefer_wins_and_the_other_gets_the_fault(self):
+        blue = painted(original() - [12, 0, -12], 2)
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = self.pair(d, likes_red, b=blue)
+        self.assertEqual((r["parts"]["likeness"], r["parts"]["handling"], r["verdict"]), (1, 1, "A"))
+        self.assertEqual((r["faults"]["A"], len(r["faults"]["B"])), ([], 12))
+
+    def test_handling_and_tone_reach_the_score(self):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = self.pair(d, lambda cfg, m, c, max_tokens=0: (reply("tie"), {"cost": 0}), b=painted(original() - 45, 2))
+        self.assertGreater(r["parts"]["tone"], .8)
+        self.assertEqual(r["verdict"], "A")
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = self.pair(d, lambda cfg, m, c, max_tokens=0: likes_red(cfg, m, c) if c[0]["text"] == F.HANDLING else (reply("tie"), {"cost": 0}), b=painted(original() - [12, 0, -12], 2))
+        self.assertGreater(r["share"], .75)
+        self.assertEqual(r["parts"]["likeness"], .5)
+
+    def test_every_judge_sees_both_windows_at_full_size_and_order_turns(self):
+        seen = []
+
+        def post(cfg, m, c, max_tokens=0):
+            seen.append(c)
+            return reply("tie"), {"cost": 0}
+        with tempfile.TemporaryDirectory() as d:
+            self.pair(d, post)
+        for c in seen:
+            self.assertEqual({v.size for k, v in shown(c).items() if "detail" in k}, {(F.WINDOW_PX, F.WINDOW_PX)})
+        of = F.readings("a", "b")
+        for i in range(3):
+            self.assertEqual({(p, w) for p, w, _, _ in of(i)}, {("likeness", "form1"), ("likeness", "form2"), ("handling", "wash")})
+            for part in ("likeness", "handling"):
+                self.assertEqual(sorted(x for p, _, x, _ in of(i) if p == part), ["a", "b"])
+        self.assertNotEqual(*(next(x for _, w, x, _ in of(i) if w == "form1") for i in (0, 1)))
+
+    def test_a_third_painting_changes_nothing_and_a_small_one_is_not_blown_up(self):
+        a = original()
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, KEY, clear=True):
+            painted(a, 9).save(d + "/o.png")
+            for n, x in (("a", painted(a)), ("b", painted(a, 2)), ("big", painted(a, 3).resize((2800, 2000)))):
+                x.save(f"{d}/{n}.png")
+            asked = []
+
+            def post(cfg, m, c, max_tokens=0):
+                asked.append(shown(c)["Painting A, detail"].size)
+                return reply("tie"), {"cost": 0}
+            run = lambda names, pairs: F.judge_picture(F.settings(), d + "/o.png", {n: f"{d}/{n}.png" for n in names}, pairs, None, d + "/out", 1, post=post)
+            run("ab", [("a", "b")])
+            n = len(asked)
+            run(["a", "b", "big"], [("a", "b")])
+            self.assertEqual(len(asked), n)       # the same questions, all on disk
+            run(["a", "b", "big"], [("a", "b"), ("a", "big")])
+            self.assertEqual(set(asked), {(640, 640)})
+            self.assertEqual(len(asked), 2 * n)
+            self.assertEqual({F.sheets(F.load_rgb(d + "/o.png"), {k: F.load_rgb(f"{d}/{k}.png") for k in p})[0]["original"]["form1"] for p in (("a", "b"), ("a", "big"))}.__len__(), 1)
+
+    def test_asking_stops_at_the_limit(self):
+        n = []
+
+        def post(cfg, m, c, max_tokens=0):
+            n.append(m)
+            return reply("tie"), {"cost": .01}
+        with tempfile.TemporaryDirectory() as d:
+            _, usd = F.ask({}, [("judge", [{"text": str(i)}]) for i in range(9)], d, max_usd=.03, parallel=1, post=post)
+        self.assertEqual((len(n), round(usd, 2)), (3, .03))
 
     def test_a_judge_that_did_not_answer_leaves_no_score(self):
         with tempfile.TemporaryDirectory() as d:
@@ -199,6 +299,10 @@ class Asking(unittest.TestCase):
             painted(a, 5).save(d + "/kept/alone/c1/painting.png")
             pics, _ = F.found(d + "/runs", {"pic": 1, "alone": 1}, also=["Auto=" + d + "/kept/{picture}/*/painting.png"])
             self.assertEqual({k: sorted(v) for k, v in pics.items()}, {"pic": ["one", "two"], "alone": ["Auto", "one"]})
+            os.makedirs(d + "/kept/alone/c0")
+            painted(a, 5).save(d + "/kept/alone/c0/painting.png")
+            os.utime(d + "/kept/alone/c0/painting.png", (1, 1))
+            self.assertIn("/c1/", F.found(d + "/runs", {"alone": 1}, also=["Auto=" + d + "/kept/{picture}/*/painting.png"])[0]["alone"]["Auto"])
             with mock.patch.dict(os.environ, KEY, clear=True):
                 got = F.main(args, say=say, post=lambda cfg, m, c, max_tokens=0: (reply("tie"), {"cost": 0}))
             self.assertEqual([(r["picture"], r["a"], r["b"]) for r in got], [("pic", "one", "two")])
