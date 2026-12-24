@@ -380,7 +380,7 @@ def progress(doc, name, title):
     of = lambda r: r["level"] or next((l for a, l in sorted(levels) if a == r["author"]), None)      # a stopped session's level is not on disk
     rec = {r["folder"]: record(r) for r in runs if r["status"] in SCORED}; rows, faults, each = [], [], []
     good = lambda r: r["status"] in SCORED and r["painting"] and not r["failure"] and r["status"] != "disqualified"
-    for a, l in sorted(levels, key=lambda k: (k[1] or "", name(k[0]))):
+    for a, l in sorted(levels, key=lambda k: (k[1] != "L4", k[1] or "", name(k[0]))):      # L4 is the headline
         mine = [r for r in runs if (r["author"], of(r)) == (a, l)]; ok = [r for r in mine if good(r)]; own = [r for r in mine if WHOSE.get(r["status"]) == "the model's"]; lost = [r for r in mine if WHOSE.get(r["status"]) == "the machine's"]
         now = [r for r in mine if r["status"] == "running"]; left = 0
         for p in plan:
@@ -404,11 +404,12 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
     names = {**doc["names"]}; title = lambda p: re.sub(r" \(.*\)$", "", doc["titles"].get(p, p)); core = set(doc["core"])
     who = lambda m: label(names.get(m, m)); P = progress(doc, who, title); cell = lambda v, f="{}": "" if v is None else esc(f.format(v)); several = len({r["level"] for r in P["rows"]}) > 1; at = lambda r: who(r["model"]) + (f", {r['level']}" if several else "")
     page.append("<h2>What was painted</h2><table><tr><th>Model<th>Painted<th>Painting now<th>Failed, its own fault<th>Lost to the machine<th>Still to paint" + "".join(f"<th>{c[1]}" for c in DID) + "<th>Cheat flags</tr>")
-    said.append(f"{'':22}{'painted':>9}{'now':>5}{'failed':>8}{'lost':>6}{'to do':>7}{'looks':>7}{'strokes':>9}{'own min':>9}{'waiting':>9}{'cost $':>8}{'flags':>7}")
+    wide = max([20] + [len(at(r)) for r in P["rows"]]) + 1
+    said.append(f"{'':{wide}}{'painted':>9}{'now':>5}{'failed':>8}{'lost':>6}{'to do':>7}{'looks':>7}{'strokes':>9}{'own min':>9}{'waiting':>9}{'cost $':>8}{'flags':>7}")
     for r in P["rows"]:
         page.append(f"<tr><td>{esc(at(r))}<td>{r['painted']}{' of ' + str(r['of']) if r['of'] else ''}<td>{r['running'] or ''}<td>{r['modelFailed'] or ''}<td>{r['machineFailed'] or ''}<td>{r['left'] or ''}" + "".join(f"<td>{cell(r[k], f)}" for k, _, f in DID) + f"<td>{r['flags'] or ('none' if r['painted'] else '')}</tr>")
         n = lambda v, f, w: ("" if v is None else f.format(v)).rjust(w); painted = f"{r['painted']}/{r['of']}" if r["of"] else str(r["painted"])
-        said.append(f"{at(r):22}{painted:>9}{r['running']:5}{r['modelFailed']:8}{r['machineFailed']:6}{r['left']:7}{n(r['looks'], '{:.1f}', 7)}{n(r['strokes'], '{:.0f}', 9)}{n(r['minutes'], '{:.0f}', 9)}{n(r['waiting'], '{:.0f}', 9)}{n(r['cost'], '{:.2f}', 8)}{r['flags']:7}")
+        said.append(f"{at(r):{wide}}{painted:>9}{r['running']:5}{r['modelFailed']:8}{r['machineFailed']:6}{r['left']:7}{n(r['looks'], '{:.1f}', 7)}{n(r['strokes'], '{:.0f}', 9)}{n(r['minutes'], '{:.0f}', 9)}{n(r['waiting'], '{:.0f}', 9)}{n(r['cost'], '{:.2f}', 8)}{r['flags']:7}")
     page.append("</table><p>The numbers from looks to cost are means of the paintings done" + (", which are not the same pictures for every model yet" if len({tuple(r["pictures"]) for r in P["rows"]}) > 1 else "") + ". Its own time is the model at work; waiting is for its looks to be painted, and for a place among other paintings. Cost is at list prices. A session lost to the machine is painted again and does not count against the model.</p>")
     if P["faults"]:
         page.append("<h3>What failed, and whose failure it was</h3><table><tr><th>Model<th>Picture<th>Whose<th>Why</tr>" + "".join(f"<tr><td>{esc(at(f))}<td>{esc(title(f['picture']))}<td>{f['whose']}<td>{esc((f['why'] or '')[:300])}</tr>" for f in P["faults"]) + "</table>")
@@ -461,7 +462,7 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
                 duel = sorted(((v, i, j) for (i, j), v in S.items() if E[i]["model"] == a["model"] and E[j]["model"] == b["model"] and E[i]["sha"] and E[j]["sha"]), reverse=True)
                 if not duel:
                     text_.append(f"<li>{esc(nm(a['model']))} and {esc(nm(b['model']))} did not meet."); continue
-                v, i, j = duel[0]; why, first = next(((w, o) for x, w, o in whys[i, j] if x == 1 and w), ("", True)); A, B = (a, b) if first else (b, a)      # the judge calls the one it sees first A; up = sum(x > .5 for x, *_ in duel); back = duel[-1]
+                v, i, j = duel[0]; why, first = next(((w, o) for x, w, o in whys[i, j] if x == 1 and w), ("", True)); A, B = (a, b) if first else (b, a); up = sum(x > .5 for x, *_ in duel); back = duel[-1]      # the judge calls the one it sees first A
                 text_.append(f"<li>{esc(nm(a['model']))} against {esc(nm(b['model']))}: ahead on {up} of {len(duel)}. Clearest on {esc(title(E[i]['picture']))} ({v * 100:.0f}% of the readings)" + (f". A judge, A being {esc(nm(A['model']))} and B {esc(nm(B['model']))}: \"{esc(why[:300])}\"" if why and v > .5 else ".") + (f" It lost {esc(title(E[back[1]]['picture']))} ({back[0] * 100:.0f}%)." if back[0] < .5 else ""))
             page.append(f"<ul>{''.join(text_)}</ul><p>Share of its readings each won, by picture. The last column is how far apart the picture put them.</p><table><tr><th>Picture{''.join(f'<th>{esc(nm(m))}' for m in order)}<th>Spread</tr>")
             for p in pics:

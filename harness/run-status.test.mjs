@@ -31,6 +31,7 @@ test('each run is classified from its run.json and logs: clean, budget stop, mod
     assert.equal(st({ ...sess(), failure: 'the final was not painted: the painter ended with exit 1: Error: Native recording failed: Native recording disk floor reached' }).status, 'machine failure', 'a full disk is not the artist');
     assert.equal(st({ ...sess(), failure: 'the painter ended with exit 4' }, { 'run.log': 'NATIVE RECORDING INCOMPLETE: Native recording failed: Native recording disk floor reached; painting and physical tape retained; run FAILED' }).status, 'machine failure');
     assert.equal(st({ ...sess(), results: null, failure: STOPPED_AT_FINAL }).status, 'machine failure', 'a machine that restarted during the final');
+    assert.equal(st({ author: { cli: 'claude' }, results: null, failure: 'the automatic plan of this subject is not prepared for this code and these settings (looked in /x)' }).status, 'machine failure', 'a picture nobody prepared is not the artist');
     assert.equal(st(sess({ toolCallsTotal: 0, looks: [], submitted: null })).status, 'machine failure', 'the model never answered');
     assert.equal(st({ ...sess({ standIn: true, toolCallsTotal: undefined, looks: undefined, submitted: null }), results: null, failure: 'the stand-in calls no model in an open session' }).status, 'model failure', 'the stand-in of a rehearsal hands in nothing');
     assert.equal(st(sess({ submitted: null }), { 'author/S.err.txt': 'API Error: status 529 overloaded_error' }).status, 'machine failure');

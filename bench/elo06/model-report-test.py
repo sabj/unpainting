@@ -109,6 +109,26 @@ class Disk(unittest.TestCase):
             self.assertEqual([(o, w, n) if x == i["a"] else (-o, n - w, n) for x, y, _, o, w, n in C if {x, y} == {i["a"], i["b"]}], [(1, 4, 4)])
             self.assertEqual(S[i["a"], i["b"]], 1.0); self.assertEqual(S[i["c"], i["a"]], 0.0); self.assertEqual(S[i["auto"], i["c"]], 1.0)
 
+    def test_the_page_with_and_without_readings(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            rows = []
+            for i, a in enumerate(("a", "b", "auto")):
+                os.makedirs(f"{d}/{a}"); Image.new("RGB", (60, 40), (80 * i, 90, 120)).save(f"{d}/{a}/painting.png")
+                with open(f"{d}/{a}/run.json", "w") as f:
+                    json.dump({"author": {"cli": "claude", "costUSD": 1.0, "session": {"ownMinutes": 5, "waitMinutes": 9, "looks": []}}, "results": {}}, f)
+                rows.append({**self.run_row(author=a, painting=f"{d}/{a}/painting.png", level="Auto" if a == "auto" else "L4"), "folder": f"{d}/{a}", "reasons": [], "original": f"{d}/auto/painting.png", "looks": 0})
+            doc = {"made": "2026-12-23T00:00", "names": {"a": "Model A", "b": "Model B"}, "titles": {"cat": "Cat"}, "core": ["cat"], "plan": [], "runs": rows}
+            said = "\n".join(M.build(doc, {}, d)); self.assertIn("quality: not judged yet", said); self.assertIn("process: not judged yet", said)
+            with open(f"{d}/report.html") as f:
+                self.assertEqual(f.read().count("On any pictures like them"), 2, "a place for quality and one for process")
+            sha = {a: M.sha_file(f"{d}/{a}/painting.png") for a in ("a", "b", "auto")}; R = {}
+            for x, y in (("a", "b"), ("a", "auto"), ("b", "auto")):
+                R["single", *sorted((sha[x], sha[y]))] = [{"judge": j, "first": f, "win": 1.0 if sha[x] < sha[y] else 0.0, "why": "A holds its values"} for j in ("j", "k") for f in (True, False)]
+            said = "\n".join(M.build(doc, R, d)); self.assertRegex(said, r"quality +1 +Model A +\d+ +\d+ to \d+ +any like them \d+ to \d+"); self.assertIn("process: not judged yet", said)
+            with open(f"{d}/report.html") as f:
+                self.assertIn("ahead on 1 of 1. Clearest on Cat (100% of the readings). A judge, A being", f.read())
+
     def test_pairs(self):
         E = [{"model": m, "picture": p, "try": t, "sha": f"{m}{p}{t}"} for m in "abcdefg" for p in (1, 2) for t in (1, 2)] + [{"model": "auto", "picture": p, "try": 1, "sha": f"auto{p}"} for p in (1, 2)]
         few = [e for e in E if e["model"] in ("a", "b", "auto")]

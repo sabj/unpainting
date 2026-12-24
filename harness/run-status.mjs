@@ -32,6 +32,8 @@ export const STOPPED_AT_FINAL = 'the final was not painted: the run stopped whil
 const GUARD = /water steps|water-step guard|ten times the water/i;
 /** A full disk: the painter stops recording, or cannot start, however good the script is. */
 export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device/i;
+/** The picture's plan or painting that the level hands over was missing: no model was asked anything. */
+const NOT_PREPARED = /is not prepared for this code/;
 const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
 /** A provider that refused or failed: out of usage, too many calls, down. */
 export const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
@@ -50,6 +52,7 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
   // the final
   const fin = r.finalTries ?? [];
   if (r.failure && (r.failure === STOPPED_AT_FINAL || fin.some(t => t.workerFailure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
+  else if (NOT_PREPARED.test(r.failure ?? '')) machine.push(`the model was not started: ${String(r.failure).slice(0, 200)}`);
   else if (fin.filter(t => t.workerFailure).length) notes.push(`the final was painted again after ${fin.filter(t => t.workerFailure).length} machine fault(s)`);
   const be = r.results?.backend;
   if (r.results?.painting && be && (be.backend !== 'gpu' || be.fallback !== false)) machine.push(`the final did not stay on the GPU (backend ${be.backend}, fallback ${be.fallback})`);

@@ -60,7 +60,7 @@ test('killed in the middle, the test goes on from the disk: a session still runn
   for (const n of ['turner--opus56-m--L4', 'turner--neon-m--L4']) process.kill(pid(n), 'SIGKILL');   // and two of its sessions with it
   assert.equal(cellNow(l.out, { picture: 'mittens-closeup-qs', author: 'opus56-m', level: 'L4' }).state, 'running');
   const second = l.go(); await until(() => /3 to do/.test(second.text) && fs.existsSync(path.join(l.out, 'turner--neon-m--L4', 'run.json')) && fs.existsSync(path.join(l.out, 'turner--opus56-m--L4', 'run.json')), 'the two to be painted');
-  l.set('go', ''); const said = await second.end; assert.match(said, /every painting is done/);
+  l.set('go', ''); const said = await second.end; assert.match(said, /nothing is left to paint/);
   const paints = (p, a) => l.log().filter(x => x.startsWith(`paint ${p}`) && x.includes(` ${a} `)).map(x => x.split(' ').at(-1));
   assert.deepEqual(paints('mittens', 'opus56-m'), ['new'], 'the session that went on was not started twice');
   assert.deepEqual(paints('turner', 'opus56-m'), ['new', 'from'], 'the one that had handed in: only its final');
@@ -83,12 +83,12 @@ test('a render machine that cannot be reached is waited for, this Mac goes on, a
   const kept = path.join(l.out, '_kept', `mittens--opus56-m--L4--${Date.now()}`); fs.mkdirSync(kept, { recursive: true }); fs.writeFileSync(path.join(kept, 'where.json'), '{"machine":"mini"}');
   const go = l.go(); await until(() => ['mittens--neon-m--L4', 'turner--neon-m--L4', 'turner--opus56-m--L4'].every(n => fs.existsSync(path.join(l.out, n, 'run.json'))), 'this Mac to paint its three');
   assert.match(go.text, /mini cannot be reached/); assert.ok(!l.log().some(x => / mini /.test(x))); fs.rmSync(down);
-  assert.match(await go.end, /every painting is done/); assert.deepEqual(l.log().filter(x => / mini /.test(x)), ['paint mittens-closeup-qs opus56-m mini from']);
+  assert.match(await go.end, /nothing is left to paint/); assert.deepEqual(l.log().filter(x => / mini /.test(x)), ['paint mittens-closeup-qs opus56-m mini from']);
 });
 
 test('the file DIR/machines rests a machine while the test runs', async t => {
   const l = lab(t); fs.writeFileSync(path.join(l.out, 'machines'), 'here=0'); const go = l.go(); await until(() => /to do/.test(go.text), 'the start'); await wait(400);
-  assert.equal(l.log().filter(x => !x.startsWith('preflight')).length, 0); fs.writeFileSync(path.join(l.out, 'machines'), 'here=2'); assert.match(await go.end, /every painting is done/);
+  assert.equal(l.log().filter(x => !x.startsWith('preflight')).length, 0); fs.writeFileSync(path.join(l.out, 'machines'), 'here=2'); assert.match(await go.end, /nothing is left to paint/);
 });
 
 test('quick is the core five once at L4; full adds the other ten, a second try and L2; a second try has a name of its own', async () => {
@@ -139,5 +139,6 @@ test('a run another script paints is taken in while it goes on: running, stopped
     // and a test takes its finished sessions as done, the blind one not
     const cells = cellsOf({ kind: 'quick', models: ['neon-m', 'haiku55-m'], pictures: [cat] }), test = { have: [dir], pins: { ...versionAt('HEAD'), studies: { [cat]: rows.find(r => r.author === 'haiku55-m').studies } } };
     assert.deepEqual([...keptElsewhere(test, cells, () => true).keys()], ['mittens--haiku55-m--L4']); assert.equal(keptElsewhere({ ...test, pins: { ...test.pins, painter: 'p2' } }, cells, () => true).size, 0);
+    assert.equal(keptElsewhere({ ...test, same: ['p2', versionAt('HEAD').painter], pins: { ...test.pins, painter: 'p2' } }, cells, () => true).size, 1, 'a painter that was found to paint alike');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

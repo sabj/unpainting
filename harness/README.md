@@ -13,6 +13,7 @@ L1–L3 need `--work rounds`. L4 is the default open session. Sessions run on a 
 
 - `cli.mjs`: one session (`npm run paint`).
 - `run-benchmark.mjs`: every model × picture × level at once.
+- `model-test.mjs`: a model in, a report out. `quick` is the core five once at L4, `full` all fifteen twice and the core five at L2. It carries on after a stop (`go DIR`), and `report DIR...` reads any folders of runs, finished or not.
 - `rebench.mjs`: the full grid on cloud render VMs, resumable. `rebench-preflight.mjs` checks every picture first.
 - `authors.json`: the models and the CLI that runs each.
 - `*BRIEF.md`, `SESSION-README.md`: what the model reads, painting tips included. Don't edit them between benchmark runs.
