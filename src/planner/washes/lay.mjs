@@ -3,7 +3,7 @@
 // In the older standalone painter, this module lays brush paint passage by passage. Brush settings per technique
 // follow chooseTechnique (src/planner/washes/technique.mjs); which technique to use is the painter's choice.
 import { createBrush, dip, stroke } from '../../physics/brush.mjs';
-import { createSheet, dry, step, thickness } from '../../physics/sheet.mjs';
+import { createSheet, dry, leaveWet, step, thickness } from '../../physics/sheet.mjs';
 import { makePaper } from '../../physics/paper.mjs';
 import { brushedWashPaths, washPaths, containPaths, sweepCover, prewetArea, softArcs, soften } from '../../physics/wash.mjs';
 import { distanceToZero } from '../config/raster.js';
@@ -84,7 +84,7 @@ export function layPassage(sheet, mask, charge, { w, h, T, maxRadius, seed = 1, 
     sweeps++;
     if (onSweep) onSweep(sweeps, paths.length);
   }
-  for (let q = 0; q < settle; q++) if (!step(sheet, O)) break;
+  leaveWet(sheet, settle, O);
   return { sweeps, dips, cover: sweepCover(paths, mask, w, h) };
 }
 
@@ -109,7 +109,7 @@ export function softenPassage(sheet, mask, tone, lights, w, h, O, { share = 0.4,
 
 /** Dry the sheet and fix the wash as a layer. Levels for a short while, then runs time fast. */
 export function dryFully(sheet, O, { levelMax = 400, dt = 4 } = {}) {
-  for (let q = 0; q < 60; q++) if (!step(sheet, O)) break;
+  leaveWet(sheet, 60, O);
   return dry(sheet, 40000, O, { levelMax, dt });
 }
 

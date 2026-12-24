@@ -18,7 +18,7 @@ import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, planStepAt } from '../time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt } from '../time-chunks.mjs';
 import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
@@ -1315,14 +1315,14 @@ export class GpuSheet {
     if (!skipped || this.o?.dt !== oLevel) this.setOptions({ dt: oLevel });
     // left to dry, the film is still till dryEnd (sheet.mjs dry(), film-mix.mjs filmMixStill)
     this.fmStill = true;
-    const levelPlan = analyticTail ? fastLevelPlan(oLevel, level, levelMax) : null;
-    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
+    const plan = (analyticTail ? fastLevelPlan : levelPlan)(oLevel, level, levelMax);
+    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan: plan, legs: dryLegs(dt), leg: null, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
   }
   /** Returns { t, done }: steps taken so far, and whether the sheet was found dry (no step after that changes it). */
   async dryAdvance(until = Infinity) {
     const S = this.dryS; let nextSurface = null;
     while (S.t < S.max && S.t < until && !S.done) {
-      const plan = until === Infinity ? S.levelPlan : null;
+      const plan = until === Infinity || !S.analyticTail ? S.levelPlan : null;
       const levelAt = plan ? plan.levelStep : S.level, levelMaxAt = plan ? plan.levelMaxStep : S.levelMax;
       if (!S.fast && !S.warmup && S.analyticTail && until === Infinity && S.t === S.every && S.lastCounters && S.lastEpoch === this.epoch) {
         S.warmup = thinDryWarmup(new Float32Array(S.lastCounters.buffer)[7], this.o.levelFloor, S.oLevel, S.level - S.t, this.o.wetEps);
@@ -1355,7 +1355,14 @@ export class GpuSheet {
           stop = Math.min(stop, Math.max(Math.floor(S.t / S.every) * S.every + S.every, Math.ceil(S.level / S.every) * S.every));
         }
       } else {
-        S.fastChunk = S.chunkOverride ?? adaptiveFastDryChunk(S, this.ntiles, S.lastEpoch === this.epoch ? this.o : undefined);
+        if (!S.analyticTail) {
+          // (a leg begins with a look at whether film still stands: the same steps however the drying is split)
+          if (!(S.t < S.leg?.to)) {
+            const leg = S.legs(!S.lastCounters || S.lastCounters[7] !== 0);
+            S.leg = { ...leg, to: S.t + leg.steps }; this.chunkDt = leg.chunk; this.setOptions({ dt: leg.dt });
+          }
+          S.fastChunk = S.leg.to - S.t;
+        } else S.fastChunk = S.chunkOverride ?? adaptiveFastDryChunk(S, this.ntiles, S.lastEpoch === this.epoch ? this.o : undefined);
         // Absorption and pinned-edge loss can clear the surface well before
         // its uniform-evaporation horizon. Probe the first fast batch promptly;
         // a still-mobile film retains the ordinary adaptive budget afterwards.
@@ -1678,17 +1685,14 @@ export class BrushReadbacks {
 // --- folded from fast-dry-chunk.mjs ---
 export function fastDryChunk(value=50){const n=Number(value);if(n!==50&&n!==200)throw new RangeError('Fast dry chunk must be50 (original) or200 (opt-in)');return n;}
 
-// Keep full-mode scheduling and near-dry observations conservative. Fast mode
-// amortizes readbacks while a substantial wet frontier remains. All stops are
+// Fast mode's (full mode's legs are time-chunks.mjs dryLegs). It amortizes readbacks while a substantial wet frontier remains. All stops are
 // still bounded by the caller's limit/checkpoint and verified by actual counters.
 export function adaptiveFastDryChunk(state, tiles = Infinity, options) {
   // Most ordinary drys finish in far fewer than 50 fast steps because absorption and pinned-edge evaporation
   // remove surface water much faster than uniform evap alone. Bound every surface-wet probe by the measured
   // evaporation horizon (capped at 16 steps) so dampOnly, light levelling and the quiet pore tail engage promptly
   // instead of overshooting into 150-200 wasted steps after surface dryness.
-  // The first looks come soon: a small wash is dry within ten or twenty of these steps, and the rest of a block of 50 did
-  // nothing, at the full price of a step each (steps on a dry sheet change nothing, so the paint is the same to the bit).
-  if (!state.analyticTail || state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
+  if (state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
   const maxWater = state.lastCounters && new Float32Array(state.lastCounters.buffer, state.lastCounters.byteOffset, state.lastCounters.length)[7];
   if (Number.isFinite(maxWater) && maxWater >= 0 && options?.evap > 0 && state.dt > 0) {
     if (maxWater > 0) return Math.min(16, Math.max(1, Math.ceil(maxWater / (options.evap * state.dt))));

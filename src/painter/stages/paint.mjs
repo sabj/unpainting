@@ -42,7 +42,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import sharp from 'sharp';
-import {step, layersOf, thickness, thicknessInto, thicknessTotals, blot, coherent} from '../../physics/sheet.mjs';
+import {step, leaveWet, layersOf, thickness, thicknessInto, thicknessTotals, blot, coherent} from '../../physics/sheet.mjs';
 import {paperRelief} from '../../physics/paper-relief.mjs';
 import {subcellSpread, SUBCELL_GAIN} from '../../physics/subcell-grain.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
@@ -847,7 +847,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     // --passframes: a frame every N passages, so playback shows strokes going on, not whole pigment layers at once.
     else if (PASSFRAMES > 0 && ++shIdx % PASSFRAMES === 0) snap({ stage: 'wash', pass: L + 1, of: ctx.layers.length, value: layer.value, laying: true });
   }
-  if (SOFT_RING) clock('flow', () => { for (let q = 0; q < num('softwetsteps', 60); q++) step(ctx.sheet, O); });
+  if (SOFT_RING) clock('flow', () => { leaveWet(ctx.sheet, num('softwetsteps', 60), O); });
   if (crispHere || FLOOR) setClip(ctx.sheet, PROBE ? PROBE.clip : null);
   // Soft-classified boundary cells (light-to-dark.mjs: low contrast, low colour edge) take the area route's soft edge: a clean
   // damp brush run along them right after the wash while it is wet (soften-lift-run.mjs softenEdge in wet-steps.mjs). The brush is the largest
@@ -947,7 +947,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // A wash of the wash plan (layered-washes.mjs) is many sweeps laid into one wet film. It is left to level before it
   // dries, in fast mode too: dried at once, each sweep's own wet edge dried where it lay and the sweeps showed as stripes
   // with dark rims, never merging into one wash.
-  else{const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else{for(let q=0;q<settle;q++)step(ctx.sheet,O);}});}
+  else{const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else leaveWet(ctx.sheet,settle,O);});}
   colourMass('after-flow',{pass:L+1});
   for(const geometry of ctx.PASSAGE_GEOMETRY??[])if(geometry.brushDone&&geometry.pass===L)geometry.capture('after spreading');
   if (earlyBoundary) { /* Existing ordinary dry completed earlier, before idle flow. */ }
