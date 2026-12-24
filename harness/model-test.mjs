@@ -163,12 +163,11 @@ export function cellNow(out, c, { since = 0, settle = false } = {}) {
   if (owner && runs(owner.pid, `${name}--`)) return { state: 'running', machine: owner.machine ?? null, fails: 0 };
   if (settle) {
     dropLock(out, c);
-    fs.mkdirSync(path.join(out, '_failed'), { recursive: true });
-    const put = (from, to, why) => { fs.mkdirSync(path.dirname(to), { recursive: true }); if (fs.existsSync(to)) fs.renameSync(to, path.join(out, '_failed', `${path.basename(to)}--no-record-${Date.now()}`)); fs.renameSync(from, to); if (why) fs.writeFileSync(path.join(to, 'why.txt'), `${why}\n`); return to; };
+    const put = (from, to, why) => { fs.mkdirSync(path.dirname(to), { recursive: true }); if (fs.existsSync(to)) fs.mkdirSync(path.join(out, '_failed'), { recursive: true }), fs.renameSync(to, path.join(out, '_failed', `${path.basename(to)}--no-record-${Date.now()}`)); fs.renameSync(from, to); if (why) try { fs.writeFileSync(path.join(to, 'why.txt'), `${why}\n`); } catch { /* a full disk: the reason is lost, the run is not */ } return to; };
     for (const w of at('_waves')) {
       const r = readJson(path.join(w, 'run.json')), stamp = w.slice(-13);
       if (!r) { put(w, path.join(out, '_failed', `${name}--${stamp}`), 'stopped before the session handed anything in'); continue; }
-      const st = writeRunStatus(w);
+      const st = (() => { try { return writeRunStatus(w); } catch { return runStatus(w); } })();     // a full disk: the status is worked out again when it is read
       if (SCORED.includes(st.status)) { pruneLookPaints(put(w, path.join(out, name))); for (const k of at('_kept')) pruneLookPaints(k); }
       else put(w, path.join(out, r.finalNotPainted && !r.author?.from ? '_kept' : '_failed', `${name}--${stamp}`), st.reasons.join('; '));
     }
@@ -274,7 +273,7 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
   const start = (name, about, go) => { going.set(name, about); go().catch(e => say(`${name}: ${e.message}`)).finally(() => { going.delete(name); wake(); }); };
 
   say(`${cells.length} sessions, painter ${test.pins.painter}, ${cells.filter(c => now(c).state !== 'done').length} to do, on ${test.machines}`);
-  for (;;) {
+  for (;;) try {
     ps = processes();
     if (!stopping && commitNow() !== commit) { stopping = true; say('the checkout changed under the test: nothing new is started'); }
     if (!stopping) {
@@ -290,6 +289,9 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
     const rest = cells.filter(c => now(c).state !== 'done');
     if (!going.size && rest.every(lost)) return rest.map(c => ({ name: cellName(c), why: lost(c) }));
     await new Promise(r => { const t = setTimeout(r, tickMs); wake = () => { clearTimeout(t); r(); }; });
+  } catch (e) {     // nothing is lost by waiting: what is done is on disk, and what runs goes on
+    if (e.code !== 'ENOSPC') throw e;
+    once('disk', 'the disk is full: nothing new is started until there is room'); await new Promise(r => setTimeout(r, tickMs));
   }
 }
 

@@ -63,3 +63,8 @@ test('a GPU lost partway is the machine\'s fault in the painter\'s own words, wh
   assert.match(gpuFault('the painter ended with exit SIGABRT before the sheet was dry\n'), /crashed/); assert.match(gpuFault('GPU worker boot timed out'), /did not start/);
   assert.equal(gpuFault('the painter ended with exit 1 before the sheet was dry\nTypeError: x is not a function'), null, 'a script the painter cannot paint is the artist\'s');
 });
+
+test('a status that cannot be written leaves the record whole', () => {
+  const d = run(sess()), f = path.join(d, 'run.json'), was = fs.readFileSync(f, 'utf8');
+  try { fs.mkdirSync(`${f}.new`); assert.throws(() => writeRunStatus(d)); assert.equal(fs.readFileSync(f, 'utf8'), was); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
