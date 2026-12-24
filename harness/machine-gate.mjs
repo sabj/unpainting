@@ -10,9 +10,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AGING_WEIGHT, DEFAULT_PRIOR_WHOLE_SECONDS, STARVATION_LIMIT_MS, pickNextTicket } from './gpu-policy.mjs';
 
-export const EVERY_MS = 15000;
+// a look of half a minute is not worth a wait of up to 15 s for a place already free; the count is one `ps`
+export const EVERY_MS = 2000;
 /** A ticket not renewed for this long belongs to a command that died or was stopped: it holds nobody back. */
-export const TICKET_STALE_MS = 4 * EVERY_MS;
+export const TICKET_STALE_MS = 60000;
 const SQLITE_BUSY = 5;
 
 /** Where the commands of this user meet: not the temp folder, which differs between shells. */
