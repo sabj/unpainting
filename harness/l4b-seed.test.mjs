@@ -4,10 +4,11 @@ import crypto from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scriptText, readSeed, seedScript, seedCommand, seedDrawing, prepareRound, deliveryFactors, DELIVERY, SEED_FORMAT, SEED_CHOICE } from './l4b-seed.mjs';
+import { scriptText, readSeed, seedScript, seedCommand, seedDrawing, prepareRound, deliveryFactors, DELIVERY, SEED_FORMAT, seedChoice } from './l4b-seed.mjs';
 
+const NO_LINES = { kind: 'script', script: 'script.json', medium: 'none' };
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
-function seedFolder(t, { subject = 'pic', source = 'abc', change = null, drawingOrder = 'none', choice = SEED_CHOICE } = {}) {
+function seedFolder(t, { subject = 'pic', source = 'abc', change = null, drawingOrder = 'none', choice = NO_LINES } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'l4b-seed-')), dir = join(root, subject); mkdirSync(dir);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const script = JSON.stringify({ format: 'painting-script 2', passages: [{ id: 's001' }] }), proof = Buffer.from('PNG');
@@ -18,22 +19,24 @@ function seedFolder(t, { subject = 'pic', source = 'abc', change = null, drawing
   return root;
 }
 
-test('both steps of a script seed omit prepared lines without changing Auto', () => {
-  const spec = { options: [['drawing', 'first'], ['inkfill', '1']], otherSets: [],
+test('both steps of a script seed keep the drawing of Auto\'s painting', () => {
+  const spec = { options: [['drawing', 'first'], ['outlinemedium', 'graphite']], otherSets: [],
     source: { abs: '/src.png' }, sheet: { widthMm: 200, cells: 800 }, drawing: { abs: '/prepared' } };
   for (const mode of ['plan', 'paint']) {
     const { argv } = seedCommand(spec, { mode, out: '/proof', script: { file: '/seed.json', paints: ['rose'] } });
-    assert.equal(argv.filter(a => a === '--drawing').length, 1);
-    assert.equal(argv[argv.indexOf('--drawing') + 1], 'none');
-    assert.ok(!argv.includes('--inkfill'));
+    assert.equal(argv[argv.indexOf('--drawing') + 1], 'first');
   }
-  assert.deepEqual(spec.options, [['drawing', 'first'], ['inkfill', '1']]);
+  assert.equal(seedChoice(spec).medium, 'pencil');
+  assert.equal(seedChoice({ options: [['drawing', 'last'], ['outlinemedium', 'ink']] }).medium, 'pen');
+  assert.equal(seedChoice({ options: [['drawing', 'none']] }).medium, 'none');
 });
 
 test('a seed and a resumed round must match the drawing on the sheet', t => {
   const load = root => readSeed(root, 'pic', 'abc');
-  assert.throws(() => load(seedFolder(t, { choice: { ...SEED_CHOICE, medium: 'pen' } })), /wrong drawing medium/);
+  assert.throws(() => load(seedFolder(t, { choice: { ...NO_LINES, medium: 'crayon' } })), /wrong drawing medium/);
   assert.throws(() => load(seedFolder(t, { drawingOrder: 'last' })), /drawing order last/);
+  assert.throws(() => load(seedFolder(t, { choice: { ...NO_LINES, medium: 'pencil' } })), /drawing order none/);
+  assert.equal(load(seedFolder(t, { drawingOrder: 'first', choice: { ...NO_LINES, medium: 'pencil' } })).choice.medium, 'pencil');
   const root = seedFolder(t, { drawingOrder: null });
   const plate = join(root, 'pic/round-1/plate');
   mkdirSync(plate, { recursive: true });
@@ -42,9 +45,9 @@ test('a seed and a resumed round must match the drawing on the sheet', t => {
   card('first');
   assert.throws(() => load(root), /drawing order first/);
   card('none');
-  assert.throws(() => seedDrawing(plate, sha('other'), 'abc'), /another painting/);
-  assert.throws(() => seedDrawing(plate, sha('PNG'), 'other'), /another source/);
-  assert.deepEqual(load(root).choice, SEED_CHOICE);
+  assert.throws(() => seedDrawing(plate, sha('other'), 'abc', 'none'), /another painting/);
+  assert.throws(() => seedDrawing(plate, sha('PNG'), 'other', 'none'), /another source/);
+  assert.deepEqual(load(root).choice, NO_LINES);
 });
 
 test('resuming a plan or proof preserves its original script', t => {
@@ -68,7 +71,7 @@ test('resuming a plan or proof preserves its original script', t => {
 
 test('a seed is read whole for its subject and picture, and no seed is null', t => {
   const root = seedFolder(t), got = readSeed(root, 'pic', 'abc');
-  assert.deepEqual(got.choice, { ...SEED_CHOICE });
+  assert.deepEqual(got.choice, { ...NO_LINES });
   assert.deepEqual([got.script.passages[0].id, got.proof.toString(), got.missing.text, got.missing.data.marks.judged, got.record.script.strokes], ['s001', 'PNG', 'MISSING FORMS\n', 3, 9]);
   assert.equal(readSeed(root, 'other', 'abc'), null);
   assert.equal(readSeed(null, 'pic', 'abc'), null);

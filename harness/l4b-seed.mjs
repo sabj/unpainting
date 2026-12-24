@@ -51,29 +51,29 @@ export function scriptText(script) {
   const mark = '"@passages@"', text = JSON.stringify({ ...script, passages: '@passages@' }, null, 1);
   return text.replace(mark, () => `[\n${script.passages.map(x => '  ' + JSON.stringify(x)).join(',\n')}\n ]`) + '\n';
 }
-/** A seed opens with the script alone. The author can opt into prepared lines later. */
-export const SEED_CHOICE = Object.freeze({ kind: 'script', script: 'script.json', medium: 'none' });
+/** A seed keeps the drawing Auto's painting has, in its medium. Without it the cat lost an eye that is mostly pencil lines over a soft wash. */
+export function seedChoice(spec) {
+  const o = new Map(spec.options), order = o.get('drawing') ?? 'none';
+  return { kind: 'script', script: 'script.json', medium: order === 'none' ? 'none' : o.get('outlinemedium') === 'ink' ? 'pen' : 'pencil' };
+}
+const MEDIA = ['none', 'pencil', 'pen'];
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const shaFile = f => sha(fs.readFileSync(f));
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 
-// Auto keeps its own drawing decision. Only the imported script follows the seed choice.
-export function seedCommand(spec, run) {
-  const options = new Map(spec.options);
-  options.set('drawing', SEED_CHOICE.medium);
-  return buildCommand({ ...spec, options: [...options] }, run);
-}
+/** The command of a seed's plan or painting: Auto's own options, its drawing with them. */
+export const seedCommand = (spec, run) => buildCommand(spec, run);
 
-function checkDrawing(order, file) {
-  if (order !== SEED_CHOICE.medium) throw new Error(`L4b seed: ${file} has drawing order ${order ?? 'unknown'}. Rebuild the seed without prepared lines in a fresh folder.`);
+function checkDrawing(order, file, medium) {
+  if (!order || (order === 'none') !== (medium === 'none')) throw new Error(`L4b seed: ${file} has drawing order ${order ?? 'unknown'} and the seed's medium is ${medium}. Rebuild the seed in a fresh folder.`);
   return order;
 }
 
 // A resumed round can predate the drawing override. Check the actual dried sheet before scoring it.
-export function seedDrawing(plate, paintingSha256, sourceSha256) {
+export function seedDrawing(plate, paintingSha256, sourceSha256, medium) {
   const file = path.join(plate, 'run-card.json');
   const card = fs.existsSync(file) ? readJson(file) : null;
-  const order = checkDrawing(card?.drawing?.order, file);
+  const order = checkDrawing(card?.drawing?.order, file, medium);
   if (card.paintingSHA256 !== paintingSha256) throw new Error(`L4b seed: ${file} records another painting`);
   if (card.targetSHA256 !== sourceSha256) throw new Error(`L4b seed: ${file} records another source`);
   return order;
@@ -108,12 +108,13 @@ export function readSeed(root, subject, sourceSha256) {
     if (!fs.existsSync(path.join(dir, name))) throw new Error(`L4b seed: ${dir} has no ${name}`);
     if (shaFile(path.join(dir, name)) !== want) throw new Error(`L4b seed: ${path.join(dir, name)} is not the file seed.json records`);
   }
-  if (record.choice?.medium !== SEED_CHOICE.medium) throw new Error(`L4b seed: wrong drawing medium in ${file}`);
+  const medium = record.choice?.medium;
+  if (!MEDIA.includes(medium)) throw new Error(`L4b seed: wrong drawing medium in ${file}`);
   if (record.proof.drawingOrder == null && Number.isInteger(record.rounds?.chosen)) {
     // Older seeds recorded only the requested medium. Use the chosen round's matching run card.
-    seedDrawing(path.join(dir, `round-${record.rounds.chosen}`, 'plate'), record.proof.sha256, sourceSha256);
-  } else checkDrawing(record.proof.drawingOrder, file);
-  return { dir, record, script: readJson(path.join(dir, 'script.json')), choice: { ...SEED_CHOICE }, proof: fs.readFileSync(path.join(dir, 'proof.png')),
+    seedDrawing(path.join(dir, `round-${record.rounds.chosen}`, 'plate'), record.proof.sha256, sourceSha256, medium);
+  } else checkDrawing(record.proof.drawingOrder, file, medium);
+  return { dir, record, script: readJson(path.join(dir, 'script.json')), choice: { kind: 'script', script: 'script.json', medium }, proof: fs.readFileSync(path.join(dir, 'proof.png')),
     missing: { text: fs.readFileSync(path.join(dir, 'missing-forms.txt'), 'utf8'), data: readJson(path.join(dir, 'missing-forms.json')) } };
 }
 
@@ -199,6 +200,7 @@ async function main() {
   const auto = path.resolve(args.auto), resume = args.resume === '1';
   const registry = loadRegistry(), spec = prepareDrawing(checkInputs(resolveSubject(registry, args.subject, { sets: [] })));
   const out = path.join(path.resolve(args.out), spec.id);
+  const choice = seedChoice(spec);
   if (fs.existsSync(path.join(out, 'seed.json'))) { console.error(`${out}/seed.json exists: a seed is never overwritten`); process.exit(2); }
   fs.mkdirSync(out, { recursive: true });
   const receipt = readJson(path.join(auto, 'receipt.json'));
@@ -273,7 +275,7 @@ async function main() {
     const backend = readJson(path.join(plate, 'backend.json'));
     if (backend.backend !== 'gpu' || backend.fallback !== false) throw new Error(`the proof did not stay on the GPU (${JSON.stringify(backend).slice(0, 200)})`);
     const painting = path.join(plate, 'painting.png');
-    const drawingOrder = seedDrawing(plate, shaFile(painting), spec.source.sha256);
+    const drawingOrder = seedDrawing(plate, shaFile(painting), spec.source.sha256, choice.medium);
     if ((keepPlan || keepProof) && shaFile(path.join(scriptPlan, 'value-plan.json')) !== shaFile(path.join(plate, 'value-plan.json')))
       throw new Error(`L4b seed: ${plate} was painted from a different plan. Use a fresh folder.`);
     const proof = await sharp(painting).png().toBuffer(), counts = readJson(path.join(plate, 'stroke-stats.json')).counts;
@@ -289,7 +291,7 @@ async function main() {
   const best = tried.reduce((a, b) => (b.score.score < a.score.score ? b : a));
   const { made, script, split, compiled, backend, proof, counts, lacks, score } = best, scriptFile = path.join(out, 'script.json');
   fs.copyFileSync(best.scriptFile, scriptFile);
-  fs.writeFileSync(path.join(out, 'choice.json'), JSON.stringify(SEED_CHOICE, null, 1) + '\n');
+  fs.writeFileSync(path.join(out, 'choice.json'), JSON.stringify(choice, null, 1) + '\n');
   fs.writeFileSync(path.join(out, 'import-report.json'), JSON.stringify({ counts: made.report.counts, lossesByCategory: made.report.lossesByCategory }, null, 1) + '\n');
   fs.writeFileSync(path.join(out, 'proof.png'), proof);
   fs.writeFileSync(path.join(out, 'missing-forms.txt'), lacks.text);
@@ -307,7 +309,7 @@ async function main() {
     sheet: { widthMm: spec.sheet.widthMm, heightMm: spec.sheet.heightMm, cells: spec.sheet.cells },
     budget: { controlPlannedStrokes: control.strokes, maxStrokes, maxScatterShare: MAX_SCATTER_SHARE, control: control.from },
     script: { file: 'script.json', sha256: shaFile(scriptFile), passages: script.passages.length, palette: script.palette, washes: source.washes.length, leftOut: made.leftOut, strokes: compiled, split, import: { counts: made.report.counts, losses: Object.fromEntries(Object.entries(made.report.lossesByCategory).map(([k, v]) => [k, v.passages])) } },
-    choice: SEED_CHOICE,
+    choice,
     rounds: { settings: DELIVERY, chosen: best.round, of: tried.map(t => ({ round: t.round, score: t.score, strokes: t.compiled, painted: t.counts.paint, paintScaled: t.factors })) },
     proof: { file: 'proof.png', sha256: sha(proof), drawingOrder: best.drawingOrder, cells: spec.sheet.cells, painted: counts, backend: backend.backend, score, missing: { marks: { judged: lacks.data.marks.judged, present: lacks.data.marks.present, weak: lacks.data.marks.weak, missing: lacks.data.marks.missing, weightedJudged: lacks.data.marks.weightedJudged, weightedWeak: lacks.data.marks.weightedWeak, weightedMissing: lacks.data.marks.weightedMissing }, regions: lacks.data.regions.length, reserves: lacks.data.reserves.length } },
     catalogue: { from: cat.dir, built: cat.built },
