@@ -650,8 +650,9 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     SPEED_PROFILE?.add('painting:sweep-cover', performance.now() - started);
     return cachedCover=result;
   };
-  // a wash is laid in one go: the paper under all of it is checked once, before its first lane (sheet.mjs, wet-steps.mjs wetOnDryGate)
-  if (ctx.VALUE_PASSAGE && paths.length && (NATIVE_PAINT_MODE.mode === 'fast' || vectorPaths && !isMarkPassage(sh))) Object.assign(ctx.VALUE_PASSAGE, { paths, once: true });
+  // a wash, or a set of strokes, is laid in one go: the paper under all of it is checked once, before its first lane
+  // (sheet.mjs, wet-steps.mjs wetOnDryGate)
+  if (ctx.VALUE_PASSAGE && paths.length && (NATIVE_PAINT_MODE.mode === 'fast' || vectorPaths)) Object.assign(ctx.VALUE_PASSAGE, { paths, once: true });
   for (let pts of paths) {
     ctx.WET_TRACE?.lane();
     if (wetEachLane) wetEachLane(pts);

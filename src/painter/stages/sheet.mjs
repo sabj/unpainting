@@ -164,8 +164,9 @@ const stroke=(b,target,points,options)=>{
   if(beside&&ctx.VALUE_PASSAGE&&!ctx.VALUE_PASSAGE.besideDone){ctx.VALUE_PASSAGE.besideDone=true;const nb=neighbors.filter(i=>!ctx.VALUE_OWN_CONTACT.has(i));if(nb.length)({waits:besideWaits,elapsed:besideElapsed}=waitBesideDamp({observe:()=>measurePaper(target,nb,{uniform:false}),step:o=>step(target,o),O}));JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'beside-damp',intent:ctx.VALUE_ACTIVE.id,neighbourCells:nb.length,waits:besideWaits,elapsed:besideElapsed})+'\n');}
   let paper=null,own=false;
   if(paint&&!wetMove&&!beside){
-    // A separate mark checks its fresh hard edge against the live sheet; a wash checks its whole reach once, at its start:
-    // what is wet there afterwards is the wash's own water, crept past its last lane, and no reason to stop and dry it.
+    // A passage's whole reach is checked once, at its start: what is wet there afterwards is its own water, crept past its
+    // last stroke, and no reason to stop and dry it. Checked at every stroke, a set of six broad ones on a cat's chest was
+    // dried after the third and the rest lay over it as a second coat. (A texture's marks are still checked one by one.)
     const VP=ctx.VALUE_PASSAGE,once=Boolean(VP?.once);
     // Its reach is where its own strokes go. The sheet's clip is no measure of it: Auto's washes run unclipped, so the clip
     // is the whole sheet, and wet paint anywhere on it had the sheet dried, 276 times for Manet where 40 washes met any.

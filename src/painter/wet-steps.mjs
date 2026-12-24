@@ -225,8 +225,9 @@ export function pathsReach(paths, w, h, ring = GATE_RING) {
 /** The dry-paper gate for one wet-on-dry paint stroke. */
 export function wetOnDryGate({ cells, neighbors, own, texture, observeCells, passage = null, mode = 'full', measure, dry }) {
   if (!['full', 'fast'].includes(mode)) throw Error('dry gate: mode must be full or fast');
+  const joins = () => !texture && (cells.some(i => own.has(i)) || neighbors.some(i => own.has(i)));
   if (mode === 'fast' && passage?.reach && !texture) {
-    if (!passage.start) return { paper: null, dried: false, own: true };
+    if (!passage.start) return { paper: null, dried: false, own: joins() };
     let paper = measure(passage.reach, 'gate');
     if (paper.dry) return { paper, dried: false, own: false };
     dry();
@@ -235,7 +236,7 @@ export function wetOnDryGate({ cells, neighbors, own, texture, observeCells, pas
     return { paper, dried: true, own: false };
   }
   const gate = texture ? observeCells : [...new Set([...cells, ...neighbors])].filter(i => !own.has(i));
-  const joining = !texture && [...cells, ...neighbors].some(i => own.has(i));
+  const joining = joins();
   if (!gate.length) return { paper: null, dried: false, own: joining };
   let paper = measure(gate, 'gate');
   if (paper.dry) return { paper, dried: false, own: joining };
