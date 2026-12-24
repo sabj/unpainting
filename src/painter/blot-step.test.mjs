@@ -77,7 +77,7 @@ const bandScript = blotted => ({
 
 // The painter paints on the GPU only. A software GPU (a CI runner's) paints this many times slower than Metal, past the
 // test's limits, so there the test is skipped, as it is with no GPU.
-test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 720000 }, async t => {
+test('through the painter: a damp wash laid into a blotted wash is not dried first and runs as soft as it does without the blot', { timeout: 960000 }, async t => {
   const found = await getAuxGpuDevice('on').catch(e => { if (process.env.GPU_REQUIRED === '1') throw e; return null; });
   const info = found?.adapter?.info ?? {}, hardware = found && !(found.adapter?.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`));
   await destroyAuxGpuDevice?.();

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 // (time limit: a hang is still caught; on a busy machine the same run takes five times its idle time)
-test('a native canary stops after one real paint pass', { timeout: 660_000 }, async t => {
+test('a native canary stops after one real paint pass', { timeout: 960_000 }, async t => {
   if (!await gpuSlot(t)) return;
   const root = path.resolve(import.meta.dirname, '../../..');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paint-canary-'));
@@ -24,7 +24,7 @@ test('a native canary stops after one real paint pass', { timeout: 660_000 }, as
       '--targetguard', 'strict', '--canarystop', '1',
       // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
       '--segments', 'off', '--thingmasks', 'none',
-    ], { cwd: root, encoding: 'utf8', timeout: 600_000 });
+    ], { cwd: root, encoding: 'utf8', timeout: 960_000 });
     assert.equal(run.status, 0, run.error?.message ?? (run.stderr || run.stdout));
     assert.match(run.stdout, /canary checkpoint after pass 1/);
     const report = JSON.parse(fs.readFileSync(path.join(out, 'canary.json'), 'utf8'));

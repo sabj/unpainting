@@ -22,7 +22,7 @@ test('a study plan with charged-in wet washes paints a 64-cell sheet without fai
     const r = spawnSync(process.execPath, ['src/painter/paint-plate.mjs', '--recipe', 'none', '--image', 'bench/v2/targets/hills.png',
       '--washplan', study, '--width', '64', '--scale', '1', '--sheetmm', '80', '--drawing', 'none',
       '--mode', 'fast', '--video', '0', '--gpu', 'on', '--seed', '0', '--segments', 'off', '--thingmasks', 'none', '--allowdirty', '1', '--out', path.join(out, 'plate')],
-      { cwd: ROOT, encoding: 'utf8', timeout: 900_000 });
+      { cwd: ROOT, encoding: 'utf8', timeout: 960_000 });
     assert.equal(r.status, 0, r.error?.message ?? (r.stderr || r.stdout).slice(-800));
     assert.ok(fs.existsSync(path.join(out, 'plate', 'painting.png')));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }

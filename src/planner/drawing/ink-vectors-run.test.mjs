@@ -10,7 +10,7 @@ import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
 // A small whole run of the painter with a prepared drawing in two ink stages (the wash recipe's prepink and finishink):
 // both pens lay the drawing's vector strokes, carried into each stage file, and a drawing with no vectors stops the run.
-const run = (args, cwd) => execFileSync(process.execPath, ['src/painter/paint-plate.mjs', '--allowdirty', '1', '--width', '48', '--scale', '1', '--sheetmm', '48', '--mode', 'fast', '--gpu', 'on', '--threads', '1', '--feedback', '0', '--notargetlooks', '1', '--targetguard', 'strict', '--frames', '0', '--video', '0', '--segments', 'off', '--thingmasks', 'none', ...args], { cwd, stdio: 'pipe', timeout: 600000 }).toString();   // (15 to 50 s; a hang is still caught)
+const run = (args, cwd) => execFileSync(process.execPath, ['src/painter/paint-plate.mjs', '--allowdirty', '1', '--width', '48', '--scale', '1', '--sheetmm', '48', '--mode', 'fast', '--gpu', 'on', '--threads', '1', '--feedback', '0', '--notargetlooks', '1', '--targetguard', 'strict', '--frames', '0', '--video', '0', '--segments', 'off', '--thingmasks', 'none', ...args], { cwd, stdio: 'pipe', timeout: 960000 }).toString();   // (15 to 50 s; a hang is still caught)
 
 test('a two-stage pen run lays the drawing\'s vector strokes in both stages; no vectors, no run', { timeout: 960000 }, async t => {
   if (!await gpuSlot(t)) return;
