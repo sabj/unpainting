@@ -23,6 +23,8 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
 const readText = (f, most = 64 << 20) => { try { const st = fs.statSync(f); if (st.size > most) { const fd = fs.openSync(f, 'r'), b = Buffer.alloc(most); fs.readSync(fd, b, 0, most, st.size - most); fs.closeSync(fd); return b.toString('utf8'); } return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const count = (text, re) => (text.match(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)) ?? []).length;
 
+/** The failure in the record a session leaves when it hands in, until its final is painted (cli.mjs): the machine stopped in between. */
+export const STOPPED_AT_FINAL = 'the final was not painted: the run stopped while it was being painted';
 /** The painter's water-step guard stops a look on the model's own plan: that is not the machine. */
 const GUARD = /water steps|water-step guard|ten times the water/i;
 /** A full disk: the painter stops recording, or cannot start, however good the script is. */
@@ -40,7 +42,7 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
 
   // the final
   const fin = r.finalTries ?? [];
-  if (r.failure && (fin.some(t => t.workerFailure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
+  if (r.failure && (r.failure === STOPPED_AT_FINAL || fin.some(t => t.workerFailure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
   else if (fin.filter(t => t.workerFailure).length) notes.push(`the final was painted again after ${fin.filter(t => t.workerFailure).length} machine fault(s)`);
   const be = r.results?.backend;
   if (r.results?.painting && be && (be.backend !== 'gpu' || be.fallback !== false)) machine.push(`the final did not stay on the GPU (backend ${be.backend}, fallback ${be.fallback})`);

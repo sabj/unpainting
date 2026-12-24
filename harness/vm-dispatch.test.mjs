@@ -45,3 +45,74 @@ test('both drawing stems are sent to the VM: the opening (--drawingfile) and the
   assert.ok(uploads.some(([, to]) => to === `${last}-vectors.json`));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// A stand-in VM: a command line of its own whose "machine" is a folder here, with a checkout of the same src/ and a
+// painter that writes a painting. While the file `down` is there the VM cannot be reached.
+function standInVm(seconds = 0.5) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standin-vm-')), repo = path.join(dir, 'vm', 'repo'), here = path.join(dir, 'here'), jobs = path.join(dir, 'vm', 'jobs');
+  fs.mkdirSync(path.join(repo, 'src', 'painter'), { recursive: true }); fs.mkdirSync(path.join(repo, 'data')); fs.mkdirSync(jobs);
+  fs.writeFileSync(path.join(repo, 'src', 'painter', 'paint-plate.mjs'), `import fs from 'node:fs'; import path from 'node:path';
+const a = process.argv.slice(2), v = k => a[a.indexOf(k) + 1], out = v('--out'); fs.appendFileSync(${JSON.stringify(path.join(dir, 'started'))}, process.pid + '\\n'); console.log('painting');
+setTimeout(() => { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'painting.png'), fs.readFileSync(v('--image'), 'utf8') + ' painted'); fs.writeFileSync(path.join(out, 'backend.json'), '{"adapter":"stand-in"}'); console.log('done'); }, ${seconds * 1000});`);
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo });
+  git('init', '-q'); git('add', 'src'); git('commit', '-q', '-m', 'x'); execFileSync('git', ['clone', '-q', repo, here]);
+  fs.mkdirSync(path.join(here, 'data')); fs.writeFileSync(path.join(here, 'data', 'cat.txt'), 'cat');
+  const cli = path.join(dir, 'vm-cli');
+  fs.writeFileSync(cli, `#!/bin/sh
+if [ -f ${dir}/down ]; then echo "ssh: connect to host vm port 22: Operation timed out" >&2; exit 255; fi
+if [ "$2" = cp ]; then exec cp "\${3#vm:}" "\${4#vm:}"; fi
+exec /bin/sh -c "$8"
+`, { mode: 0o755 });
+  const env = { UNPAINT_VM_CLI: cli, UNPAINT_VM_REPO: repo, UNPAINT_VM_JOBS: jobs, UNPAINT_VM_WAIT_MINUTES: '0' }, was = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  const said = [], paint = async name => { const { runPainterOnVm } = await import('./vm-dispatch.mjs'); return runPainterOnVm({ args: ['src/painter/paint-plate.mjs', '--image', path.join(here, 'data', 'cat.txt'), '--out', path.join(here, name)], env: {} }, { cwd: here, logFile: path.join(here, `${name}.log`), onLine: l => said.push(l), pollMs: 100 }, 'vm'); };
+  return { dir, here, jobs, said, paint, down: on => (on ? fs.writeFileSync(path.join(dir, 'down'), '') : fs.rmSync(path.join(dir, 'down'))), starts: () => { try { return fs.readFileSync(path.join(dir, 'started'), 'utf8').trim().split('\n'); } catch { return []; } },
+    until: async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 50)); assert.ok(f(), 'waited too long'); },
+    end: () => { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('a painting that finished on the VM while it could not be reached is copied back by the next try, not painted again', async () => {
+  const vm = standInVm();
+  try {
+    const first = vm.paint('a'); await vm.until(() => vm.starts().length === 1); vm.down(true);
+    await assert.rejects(first, e => e.machine === true, 'the machine\'s failure, which the harness tries again');
+    await vm.until(() => fs.readdirSync(vm.jobs).some(j => fs.existsSync(path.join(vm.jobs, j, 'rc')))); vm.down(false);
+    const got = await vm.paint('b');
+    assert.equal(got.exit, 0); assert.equal(got.vm.found, 'done'); assert.equal(vm.starts().length, 1, 'painted once');
+    assert.equal(fs.readFileSync(path.join(vm.here, 'b', 'painting.png'), 'utf8'), 'cat painted', 'a file of data/ the VM lacked was sent with the job');
+    assert.deepEqual(fs.readdirSync(vm.jobs), [], 'the job folder is gone once it is copied');
+    assert.equal((await vm.paint('c')).vm.found, undefined); assert.equal(vm.starts().length, 2, 'the same painting asked for later is painted anew');
+  } finally { vm.end(); }
+});
+
+test('a painting still going on the VM is watched to its end; one whose painter is gone is started again', async () => {
+  const vm = standInVm(3);
+  try {
+    const first = vm.paint('a'); await vm.until(() => vm.starts().length === 1); vm.down(true); await assert.rejects(first); vm.down(false);
+    const second = vm.paint('b'); await vm.until(() => vm.said.some(l => /already being painted/.test(l)));
+    const got = await second; assert.equal(got.vm.found, 'running'); assert.equal(vm.starts().length, 1);
+    const third = vm.paint('c'); await vm.until(() => vm.starts().length === 2);
+    const job = path.join(vm.jobs, fs.readdirSync(vm.jobs)[0]); process.kill(Number(fs.readFileSync(path.join(job, 'pid'), 'utf8')), 'SIGKILL');
+    await vm.until(() => vm.starts().length === 3); assert.equal((await third).exit, 0); assert.ok(vm.said.some(l => /gone without an answer.*started again/.test(l)));
+  } finally { vm.end(); }
+});
+
+test('a job is named for its painting: another script, setting or painter is another job; a live run keeps its own', async () => {
+  const { jobKey, othersJob } = await import('./vm-dispatch.mjs'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobkey-')), f = path.join(dir, 's.json');
+  const key = (over = {}) => jobKey({ srcTree: 'a', args: ['--seed', '0'], uploads: [[f, 'in/0-s.json']], settings: ['plain', 'X_A=1'], ...over });
+  fs.writeFileSync(f, '1'); const one = key(); assert.equal(key(), one); assert.match(one, /^[0-9a-f]{12}$/);
+  for (const o of [{ srcTree: 'b' }, { args: ['--seed', '1'] }, { settings: ['plain', 'X_A=2'] }]) assert.notEqual(key(o), one);
+  fs.writeFileSync(f, '2'); assert.notEqual(key(), one, 'the file itself counts');
+  assert.equal(othersJob('77', '12', () => true), true); assert.equal(othersJob('77', '12', () => false), false); assert.equal(othersJob('12', '12', () => true), false); assert.equal(othersJob('', '12'), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('on a VM shared with other work a painting takes its turn: it waits for the one that runs there', async () => {
+  const { inTurn } = await import('./vm-dispatch.mjs'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-')), bin = path.join(dir, 'bin'), t0 = Date.now(); fs.mkdirSync(bin);
+  // a stand-in ps: another painting is there the first time it is asked
+  fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\n[ -f ${dir}/asked ] || { touch ${dir}/asked; echo "/usr/bin/node src/painter/paint-plate.mjs --out x"; }\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'sleep'), `#!/bin/sh\necho waited >> ${dir}/said\n`, { mode: 0o755 });
+  execFileSync('sh', ['-c', inTurn(`echo painted >> ${dir}/said`, path.join(dir, 'lock'))], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(fs.readFileSync(path.join(dir, 'said'), 'utf8'), 'waited\npainted\n'); assert.ok(Date.now() - t0 < 5000);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

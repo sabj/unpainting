@@ -56,7 +56,7 @@ import { writeWorkSheets } from './work-sheets.mjs';
 import { logReads, logReadCounts } from './seen.mjs';
 import { ownTemp, release as releaseTemp } from './own-temp.mjs';
 import { refusedBackend, runBackend, paintedOn } from './render-backend.mjs';
-import { writeRunStatus, FULL_DISK } from './run-status.mjs';
+import { writeRunStatus, FULL_DISK, STOPPED_AT_FINAL } from './run-status.mjs';
 import { eyesOnlyOf, pictureReadsByCode, guardRecord, isProgram, EYES_ONLY_WORDS } from './eyes-only.mjs';
 import { checkViewer, viewerRefusals, refusalWatch, refusalWords } from './viewer-check.mjs';
 import { PREFLIGHT_MINUTES, PREFLIGHT_GRACE_MINUTES, PREFLIGHT_FILE, preflightTask, preflightRow, preflightLine } from './preflight.mjs';
@@ -269,7 +269,7 @@ async function paintTry(r, commandFor, plate, logFile, tick) {
       // a disk that filled up is the machine's failure too: the painting itself may be whole
       if (fs.existsSync(logFile) && FULL_DISK.test(fs.readFileSync(logFile, 'utf8'))) { workerFailure = true; failure = `the disk was full: ${failure}`; }
     }
-  } catch (e) { failure = e.message; }
+  } catch (e) { failure = e.message; if (e.machine) workerFailure = true; }   // the render VM, not the painting (vm-dispatch.mjs)
   // the water-step guard stopped it: a stop as resource management, recorded and never scored; never tried again
   const guarded = failure && fs.existsSync(logFile) ? guardStopOf(fs.readFileSync(logFile, 'utf8')) : null;
   if (guarded) { failure = guarded; workerFailure = false; record.guardStop = { line: guarded, ...(record.author.waterGuard ?? {}) }; }
@@ -932,6 +932,9 @@ async function sessionRun(r) {
   }
   record.author.session = session; record.author.label = authorLabel(record.author);
   if (fin.failure) throw new Error(fin.failure);
+  // the session is over and handed in: its record is written before the final is painted, so that a machine that stops
+  // now leaves a run --from can finish (oneRun writes the whole record in its place)
+  if (!record.author.from && req.mode === 'paint') fs.writeFileSync(path.join(record.out, 'run.json'), JSON.stringify({ ...record, finalNotPainted: true, failure: STOPPED_AT_FINAL }, null, 1) + '\n');
   await paintChoice(r, fin);
   const budgetUsed = record.author.openBookBudget;
   if (budgetUsed && !record.failure && req.mode === 'paint') {

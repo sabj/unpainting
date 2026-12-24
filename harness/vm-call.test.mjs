@@ -79,7 +79,7 @@ test('UNPAINT_VM_CLI=ssh: exec is ssh with bash running the quoted line under th
   const env = { UNPAINT_VM_CLI: 'ssh' };
   const exec = vmCommand(['vm', 'exec', '--vm-id', 'root@pod', '--timeout-seconds', '30', '--command', `echo "it's $(date)"`], env);
   assert.equal(exec.cmd, 'ssh'); assert.equal(exec.timeout, 60000);
-  assert.deepEqual(exec.args.slice(-2), ['root@pod', `bash -c 'echo "it'\\''s $(date)"'`]);
+  assert.deepEqual(exec.args.slice(-2), ['root@pod', `bash -c 'PATH=$PATH:/opt/homebrew/bin; echo "it'\\''s $(date)"'`]);
   assert.ok(exec.args.includes('BatchMode=yes'), 'no password prompt can hang a run');
   const cp = vmCommand(['vm', 'cp', '/tmp/a.json', 'root@pod:/tmp/job/a.json'], env);
   assert.equal(cp.cmd, 'scp'); assert.deepEqual(cp.args.slice(-2), ['/tmp/a.json', 'root@pod:/tmp/job/a.json']); assert.equal(cp.timeout, undefined);
@@ -108,10 +108,19 @@ test('UNPAINT_VM_CLI=ssh, end to end with stand-in ssh and scp: the line runs in
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a link that drops during a call is waited out when the call is safe to repeat, and never repeats one that is not', async () => {
+  const drop = () => Object.assign(new Error('Command failed: ssh'), { stderr: 'client_loop: send disconnect: Broken pipe' });
+  let calls = 0; const run = async () => { if (++calls <= 9) throw drop(); return 'ok'; }, quiet = { say: () => {}, sleep: async () => {} };
+  assert.equal(await vmCall(['vm', 'exec'], { tries: 2, run, ...quiet }), 'ok'); assert.equal(calls, 10);
+  calls = 0; await assert.rejects(vmCall(['vm', 'exec'], { idempotent: false, run, ...quiet })); assert.equal(calls, 1);
+});
+
 test('SSH that cannot connect is a VM to wait out; a refused key is an ordinary failure', () => {
   const err = stderr => Object.assign(new Error('Command failed: ssh'), { stderr });
   assert.ok(vmNotRunning(err('ssh: connect to host 203.0.113.7 port 22022: Connection refused')));
   assert.ok(vmNotRunning(err('ssh: connect to host pod.example port 22: Operation timed out')));
+  assert.ok(vmNotRunning(err('ssh: connect to host 203.0.113.7 port 22: Host is down')));
+  assert.ok(vmNotRunning(err('Connection timed out during banner exchange')));
   assert.ok(!vmNotRunning(err('root@pod: Permission denied (publickey).')));
   assert.ok(!authExpired(err('root@pod: Permission denied (publickey).')));
 });

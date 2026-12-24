@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runStatus, writeRunStatus } from './run-status.mjs';
+import { runStatus, writeRunStatus, STOPPED_AT_FINAL } from './run-status.mjs';
 
 function run(record, files = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-'));
@@ -30,6 +30,7 @@ test('each run is classified from its run.json and logs: clean, budget stop, mod
     assert.equal(st(sess({ ended: 'not started', error: '`agy` is not installed' })).status, 'machine failure');
     assert.equal(st({ ...sess(), failure: 'the final was not painted: the painter ended with exit 1: Error: Native recording failed: Native recording disk floor reached' }).status, 'machine failure', 'a full disk is not the artist');
     assert.equal(st({ ...sess(), failure: 'the painter ended with exit 4' }, { 'run.log': 'NATIVE RECORDING INCOMPLETE: Native recording failed: Native recording disk floor reached; painting and physical tape retained; run FAILED' }).status, 'machine failure');
+    assert.equal(st({ ...sess(), results: null, failure: STOPPED_AT_FINAL }).status, 'machine failure', 'a machine that restarted during the final');
     assert.equal(st(sess({ toolCallsTotal: 0, looks: [], submitted: null })).status, 'machine failure', 'the model never answered');
     assert.equal(st(sess({ submitted: null }), { 'author/S.err.txt': 'API Error: status 529 overloaded_error' }).status, 'machine failure');
     assert.equal(st(sess(), { 'author/S.err.txt': '2026-12-11T14:01:20.452905Z ERROR request timed out' }).status, 'clean', 'a number in a timestamp is no HTTP status');
