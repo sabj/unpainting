@@ -521,6 +521,8 @@ export class GpuSheet {
   lvEncode(pass) {
     if (!this.lv || !this.b?.LVX) return;   // (a sheet stood up without its buffers, as the scheduling tests make one)
     const tiles = this.persistent ? this.workers : Math.max(1, Math.min(this.cap, this.ntiles));
+    // the solves alike so far, for their warm start: a write to the sheet or another step begins again
+    const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; }
     if (this.lv.since === 0) this.lv.epoch = this.epoch; else if (this.lv.epoch !== this.epoch) this.lv.epoch = -1;
     encodeLevel((name, groups, constants = null, indirectOffset) => {
       pass.setPipeline(constants ? this.lvPipe(name, constants) : this.p[name]); pass.setBindGroup(0, this.bg[name]);

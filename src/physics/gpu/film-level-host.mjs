@@ -9,7 +9,7 @@ const KAPPA = 1000 * 9.81 / (3 * 1e-3) / 1e3;
 // the kernels' overrides, made once, so the sheet finds each pipeline by the object (stepfull.mjs lvPipe)
 const MEN = [0, 1].map(LVPAR => [{ LVPAR, LVMEN: 0 }, { LVPAR, LVMEN: 1 }]);
 const PAR = [{ LVPAR: 0, LVK0: 1 }, { LVPAR: 0 }, { LVPAR: 1 }];
-const LIGHT = { LVLIGHT: 1 };
+const LIGHT = { LVLIGHT: 1 }, WARM = { LVWARM: 1 };
 const ROUNDS = Array.from({ length: 64 }, (_, r) => ({ LVROUND: r }));
 export const levelOn = o => (o.level ?? 1) > 0;
 const backRunOn = o => (o.levelFloor ?? 0) > 0 && (o.invade ?? 0) > 0;
@@ -33,7 +33,7 @@ export function selectLevelRegime(lv, dt, tiles = lv.tiles ?? 0) {
 /** Bytes of each buffer for a w x h sheet of n cells and `ntiles` 16x16 tiles; the per-cell fields only with `on`. */
 export function levelBuffers(w, h, n, ntiles, on) {
   const cell = on ? n * 16 : 16;
-  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 8 : 16 };
+  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 16 : 16 };
 }
 
 /** The levelling's uniforms for a step of dt on mm cells (film-level.mjs levelFilm). `o.tiltX`, `o.tiltY`: sheet.tilt. */
@@ -70,7 +70,9 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   const box = (name, constants) => run(name, boxes, constants, light ? 12 : undefined);
   tile('lv_init');
   for (let r = 0; r < relax; r++) tile('lv_dist', MEN[r & 1][r === relax - 1 ? 1 : 0]);
-  tile('lv_rhs'); box('lv_cg0');
+  // the third step alike and on: nothing written to the sheet and the same dt since two solves ago (stepfull.mjs lvEncode)
+  const warm = (lv.same ?? 0) >= 2 ? WARM : undefined; lv.same = (lv.same ?? 0) + 1;
+  tile('lv_rhs', warm); box('lv_cg0', warm);
   // A few tiles are solved by one workgroup in one dispatch (the continuation below, from the first round): the same
   // iterations to the same residual. In parallel each round costs three dispatches whether or not anything is left to do.
   const few = !light && lv.few > 0 && (lv.count ?? Infinity) <= lv.few;

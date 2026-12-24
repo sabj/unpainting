@@ -50,7 +50,7 @@ struct LvQuad { x: f32, y: f32, z: f32, w: f32 }
 @group(0) @binding(53) var<storage, read_write> LVS: array<atomic<u32>>;
 @group(0) @binding(54) var<storage, read_write> LVA: array<LvQuad>;   // H, conductance of the west face, of the north face, diagonal
 @group(0) @binding(55) var<storage, read_write> LVB: array<LvQuad>;   // d, r, z, q
-@group(0) @binding(56) var<storage, read_write> LVP: array<f32>;         // two distance planes before rhs, then p in turn
+@group(0) @binding(56) var<storage, read_write> LVP: array<f32>;         // two distance planes before rhs, then p in turn; then d of the last step and of the one before
 @group(0) @binding(57) var<storage, read_write> LVF: array<LvQuad>;   // west face flux (+x), north face flux (+y), water scale, transport mark
 @group(0) @binding(58) var<storage, read_write> LVR: array<f32>;         // per LT tile 8: pq, then rr and rz for even and odd iterations
 @group(0) @binding(59) var<storage, read_write> LVI: array<u32, 198>;    // tile/box args (lv_boxes), then 64 transport args (lv_subs)
@@ -59,6 +59,7 @@ override LVROUND: u32 = 0u;
 override LVK0: bool = false;
 override LVLIGHT: bool = false;
 override LVMEN: bool = false;
+override LVWARM: bool = false;
 const LV_BMAX: u32 = ${LV_BMAX}u;
 const LV_NONE: u32 = 0xffffffffu;
 fn lvTw32() -> u32 { return (u.w + 31u) / 32u; }
@@ -367,6 +368,7 @@ fn lvInTile(f: array<vec2<f32>, 4>, lid: vec3<u32>) -> vec4<f32> {
   return vec4<f32>(select(0.0, f[0].y, lid.x > 0u), select(0.0, f[1].y, lid.y > 0u), select(0.0, f[2].y, lid.x < 15u), select(0.0, f[3].y, lid.y < 15u));
 }
 fn lvNb(i: u32, e: u32) -> u32 { return select(select(select(i + u.w, i + 1u, e == 2u), i - u.w, e == 1u), i - 1u, e == 0u); }
+fn lvGuess(i: u32) -> f32 { return 2.0 * LVP[2u * u.n + i] - LVP[3u * u.n + i]; }
 @compute @workgroup_size(16, 16)
 fn lv_rhs(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
   if (li == 0u) { lvCount = LVX[1]; }
@@ -391,8 +393,19 @@ fn lv_rhs(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
         if (lid.y == 15u) { csE = f[3].y; cdCell += csE; }
       }
     }
+    // Steps alike (lv.same, film-level-host.mjs) move the film alike: the solve starts from the line through the last two
+    // steps' answers. The residual it must reach is still a share of b, so only the rounds are fewer (8 to 5 in a dry).
+    let own = r;
+    if (LVWARM && has) {
+      let f = lvFaces(i, c.x, c.y); let g = lvGuess(i); var ad = diag * g;
+      if (f[0].y != 0.0) { ad -= f[0].y * lvGuess(i - 1u); }
+      if (f[1].y != 0.0) { ad -= f[1].y * lvGuess(i - u.w); }
+      if (f[2].y != 0.0) { ad -= f[2].y * lvGuess(i + 1u); }
+      if (f[3].y != 0.0) { ad -= f[3].y * lvGuess(i + u.w); }
+      LVB[i].x = g; r = own - ad;
+    }
     let z = lvPrecond(li, lid, r, diag, cp, has);
-    if (has) { LVA[i].w = diag; LVB[i].y = r; LVB[i].z = z; LVB[i].w = 0.0; LVP[i] = 0.0; LVP[u.n + i] = 0.0; bb = r * r; rz = r * z; }
+    if (has) { LVA[i].w = diag; LVB[i].y = r; LVB[i].z = z; LVB[i].w = 0.0; LVP[i] = 0.0; LVP[u.n + i] = 0.0; bb = own * own; rz = r * z; }
     lvSum[li] = bb; lvSum2[li] = rz; lvSum3[li] = select(0.0, r, has);
     workgroupBarrier();
     lvReduce3(li);
@@ -403,6 +416,14 @@ fn lv_rhs(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
     lvReduce2(li);
     let cd0 = lvSum[0];
     workgroupBarrier();
+    var rr0 = bb0;
+    if (LVWARM) {
+      lvSum[li] = select(0.0, r * r, has); lvSum2[li] = 0.0;
+      workgroupBarrier();
+      lvReduce2(li);
+      rr0 = lvSum[0];
+      workgroupBarrier();
+    }
     if (lid.x == 0u) { lvSum[lid.y] = cwE; }
     if (lid.y == 0u) { lvSum[16u + lid.x] = cnE; }
     if (lid.x == 15u) { lvSum[32u + lid.y] = ceE; }
@@ -412,7 +433,7 @@ fn lv_rhs(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
       var sw = 0.0; var sn = 0.0; var se = 0.0; var ss = 0.0;
       for (var k = 0u; k < 16u; k++) { sw += lvSum[k]; sn += lvSum[16u + k]; se += lvSum[32u + k]; ss += lvSum[48u + k]; }
       let base = 16u * j;
-      LVR[base + 3u] = bb0; LVR[base + 4u] = rz0; LVR[base + 5u] = rTile; LVR[base + 6u] = 0.0;
+      LVR[base + 1u] = rr0; LVR[base + 3u] = bb0; LVR[base + 4u] = rz0; LVR[base + 5u] = rTile; LVR[base + 6u] = 0.0;
       LVR[base + 8u] = cd0; LVR[base + 9u] = sw; LVR[base + 10u] = sn; LVR[base + 11u] = se; LVR[base + 12u] = ss;
     }
     workgroupBarrier();
@@ -483,7 +504,10 @@ fn lv_cg0(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
     lvBoxSums(b, li, 3u, 4u);
     let bb = lvSum[0]; let rzLoc = lvSum2[0];
     let tol = max(1e-24, ${FILM_RESIDUAL_SQUARED} * bb);
-    if (li == 0u) { lvRun = select(1u, 0u, bb <= tol); }
+    // (a warm start is done when what it left is small, not when b is: its d is not zero)
+    var near = bb <= tol;
+    if (LVWARM) { workgroupBarrier(); lvBoxSums(b, li, 1u, 1u); near = lvSum[0] <= tol; }
+    if (li == 0u) { lvRun = select(1u, 0u, near); }
     if (workgroupUniformLoad(&lvRun) == 0u) {
       if (li == 0u) {
         LVX[B + 9u] = 0u; LVX[B + 10u] = 0u; LVX[B + 11u] = bitcast<u32>(rzLoc); LVX[B + 15u] = 0u; LVX[B + 12u] = bitcast<u32>(tol); LVX[B + 13u] = 0u;
@@ -513,6 +537,7 @@ fn lv_flux(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: v
     var fw = 0.0; var fn_ = 0.0;
     if (a.y != 0.0) { fw = a.y * (lvDh(i - 1u, i) + (LVA[i - 1u].x - a.x) + u.lvTx + (LVB[i - 1u].x - di)); }
     if (a.z != 0.0) { fn_ = a.z * (lvDh(i - u.w, i) + (LVA[i - u.w].x - a.x) + u.lvTy + (LVB[i - u.w].x - di)); }
+    LVP[3u * u.n + i] = LVP[2u * u.n + i]; LVP[2u * u.n + i] = di;
     LVF[i] = LvQuad(fw, fn_, 1.0, -1.0);   // w -1: this cell's water moves in this step's rounds (lvRound)
   }
 }
