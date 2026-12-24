@@ -214,3 +214,7 @@ export function levelFilm(sheet, o, box, mm) {
 // eigenvalue is at least one: the absolute L2 error in the surface change is bounded by the remaining residual.
 // 1e-12 keeps CPU/GPU cellwise parity across both film-level and 120-step edge-feed fixtures.
 export const FILM_RESIDUAL_SQUARED = 1e-12;
+// The GPU's: a ten-thousandth of what the film started from. On overlapping washes laid, stepped and dried, the paint left
+// differs from a solve run to 3e-7 by 0.001% of a typical film in 999 cells of 1,000 and by 0.1% in the worst, for 22
+// rounds in place of 38.
+export const FILM_RESIDUAL_GPU = 1e-8;

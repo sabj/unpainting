@@ -30,6 +30,10 @@ export class PaperGate {
     [this.reduceCells,this.reduceGroups]=pipelines(PAPER_REDUCE,['reduce_cells','reduce_groups']);
     [this.countDigit,this.choose,this.exportRanks]=pipelines(PAPER_ORDER,['count_digit','choose','export_ranks']);
     [this.gatherPipeline]=pipelines(GATHER,['gather']);
+    // the shift of each of the four rounds, a byte of the float at a time
+    this.radixStride=device.limits?.minUniformBufferOffsetAlignment??256;
+    this.rounds=device.createBuffer({size:4*this.radixStride,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    for(let round=0;round<4;round++)device.queue.writeBuffer(this.rounds,round*this.radixStride,Uint32Array.of(0,24-8*round,0,0));
   }
   buffer(key,bytes,usage){
     if(!this[key]||this[key].size<bytes){this[key]?.destroy();this[key]=this.device.createBuffer({size:Math.max(32,Math.ceil(bytes*1.5/4)*4),usage});}
@@ -45,8 +49,8 @@ export class PaperGate {
     }
     return cached.bind;
   }
-  dispatch(enc,pipeline,buffers,groups,round=null){
-    const pass=enc.beginComputePass();pass.setPipeline(pipeline);pass.setBindGroup(0,this.bind(pipeline,buffers,round));pass.dispatchWorkgroups(groups);pass.end();
+  dispatch(pass,pipeline,buffers,groups,round=null){
+    pass.setPipeline(pipeline);pass.setBindGroup(0,this.bind(pipeline,buffers,round));pass.dispatchWorkgroups(groups);
   }
   async readback(enc,output,bytes){
     const d=this.device,rb=this.buffer('rb',bytes,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST);
@@ -60,23 +64,21 @@ export class PaperGate {
     const partial=this.buffer('partial',groups*36,GPUBufferUsage.STORAGE);
     const output=this.buffer('output',PAPER_SUMMARY_BYTES,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST);
     d.queue.writeBuffer(cells,0,indices);d.queue.writeBuffer(this.count,0,Uint32Array.of(indices.length,groups,sheet.w,0));
-    const enc=d.createCommandEncoder();enc.clearBuffer(output);
-    this.dispatch(enc,this.reduceCells,[b.W,b.S,b.PAPER,cells,partial,this.count],groups);
-    this.dispatch(enc,this.reduceGroups,[null,null,null,null,partial,this.count,output],1);
+    // One pass: a pass of its own for each of the ten dispatches, with a clear between, took more time than the reading.
+    const enc=d.createCommandEncoder(),pass=enc.beginComputePass();
+    this.dispatch(pass,this.reduceCells,[b.W,b.S,b.PAPER,cells,partial,this.count],groups);
+    this.dispatch(pass,this.reduceGroups,[null,null,null,null,partial,this.count,output],1);
     if(ranks){
       const hist=this.buffer('hist',2048,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
       const state=this.buffer('rankState',16,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
-      this.radixStride=d.limits?.minUniformBufferOffsetAlignment??256;
-      const config=this.buffer('config',4*this.radixStride,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST);
       d.queue.writeBuffer(state,0,Uint32Array.of(0,0,...ranks));
       for(let round=0;round<4;round++){
-        d.queue.writeBuffer(config,round*this.radixStride,Uint32Array.of(indices.length,24-8*round,0,0));
-        enc.clearBuffer(hist);
-        this.dispatch(enc,this.countDigit,[b.W,null,null,cells,null,null,null,hist,state,config],groups,round);
-        this.dispatch(enc,this.choose,[null,null,null,null,null,null,null,hist,state,config],1,round);
+        this.dispatch(pass,this.countDigit,[b.W,null,null,cells,null,this.count,null,hist,state,this.rounds],groups,round);
+        this.dispatch(pass,this.choose,[null,null,null,null,null,null,null,hist,state,this.rounds],1,round);
       }
-      this.dispatch(enc,this.exportRanks,[null,null,null,null,null,null,output,null,state],1);
+      this.dispatch(pass,this.exportRanks,[null,null,null,null,null,null,output,null,state],1);
     }
+    pass.end();
     return {enc,output};
   }
   read(sheet,indices,ranks=null){
@@ -140,8 +142,8 @@ export class PaperGate {
     const cells=this.buffer('cells',indices.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
     const output=this.buffer('output',bytes,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST);
     d.queue.writeBuffer(cells,0,indices);d.queue.writeBuffer(this.count,0,Uint32Array.of(indices.length,0,0,0));
-    const enc=d.createCommandEncoder();this.dispatch(enc,this.gatherPipeline,[sheet.b.W,sheet.b.S,null,cells,output,this.count],groups);
+    const enc=d.createCommandEncoder(),pass=enc.beginComputePass();this.dispatch(pass,this.gatherPipeline,[sheet.b.W,sheet.b.S,null,cells,output,this.count],groups);pass.end();
     return this.readback(enc,output,bytes);
   }
-  destroy(){this.clearReceipts();for(const key of ['cells','partial','output','rb','count','hist','rankState','config'])this[key]?.destroy();}
+  destroy(){this.clearReceipts();for(const key of ['cells','partial','output','rb','count','hist','rankState','rounds'])this[key]?.destroy();}
 }
