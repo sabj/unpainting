@@ -1177,6 +1177,14 @@ export class GpuLink {
       this.call({op:"topUp",mask:this.topMask});this.syncAct();
     }
   }
+  /** Give the sheet up and keep its GPU thread, whose device holds every kernel already compiled (half to two thirds of a
+   *  small sheet's time), for attachGpu's `worker`. Null when the device is broken: the thread is closed then. */
+  release() {
+    if (this.closed) return null;
+    try { this.call({ op: 'idle' }); } catch { this.close(); return null; }
+    this.closed = true; this.worker.removeAllListeners('error'); this.worker.removeAllListeners('exit');
+    return this.worker;
+  }
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -1193,7 +1201,7 @@ export class GpuLink {
  * Put `sheet` on the GPU if the mode allows and a GPU is there. mode: 'off' | 'auto' | 'on'. Returns
  * { backend: 'gpu' | 'cpu', mode, adapter?, reason? }. A missing GPU always throws; CPU requires explicit off.
  */
-export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m), edgeThreads = 1, admission = false } = {}) {
+export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m), edgeThreads = 1, admission = false, worker: kept = null } = {}) {
   if (!['auto', 'on', 'off'].includes(mode)) throw Error(`GPU mode must be on, auto or off: ${mode}`);
   const note = { mode };
   if (mode === 'off') return sheet._gpuInfo = { ...note, backend: 'cpu', fallback: false, reason: '--gpu off' };
@@ -1206,7 +1214,7 @@ export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m)
   const ctrl = new Int32Array(ctrlSab);
   const health = deviceHealth(); // a device error in the GPU thread, seen by every later call (device-health.mjs)
   const gpuData = { ctrl: ctrlSab, health, options, edgeThreads, err: errSab, adapterMetadata,strokePlanMetadata, rect: rectSab, layer: layerSab, ring: ringSab, done: doneSab, sum: sumSab, top: topSab };
-  const worker = new Worker(fileURLToPath(new URL('./node-host.mjs', import.meta.url)), { workerData: gpuData });
+  const worker = kept ?? new Worker(fileURLToPath(new URL('./node-host.mjs', import.meta.url)), { workerData: gpuData });
   worker.unref();
   let workerDied = null;
   let link = null;
@@ -1252,7 +1260,7 @@ export function attachGpu(sheet, O, { mode = 'auto', log = m => console.error(m)
     return out;
   };
   worker.postMessage({
-    op: 'init', O: o,
+    op: 'init', O: o, ...(kept ? { shared: gpuData } : {}),
     sheet: {
       w: sheet.w, h: sheet.h, n, K, pigments: sheet.pigments, W: clone(sheet.W), s: clone(sheet.s), M: clone(sheet.M), ever: clone(sheet.ever), resist: clone(sheet.resist),
       G: sheet.G.map(clone), P: sheet.P.map(clone), D: sheet.D.map(clone), edge: new Float32Array(0), layers: [],

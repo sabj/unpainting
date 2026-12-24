@@ -6,7 +6,7 @@
 // read where the mark laid its paint (its core: the darker half of its planned footprint), so the body of a mark
 // lands at the mix's planned film. Nothing here reads the sheet or the subject.
 import { makePaper } from '../../physics/paper.mjs';
-import { createSheet, thickness } from '../../physics/sheet.mjs';
+import { coherent, createSheet, thickness } from '../../physics/sheet.mjs';
 import { SWATCH } from '../config/scrap-swatch.mjs';
 import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { scriptStrokePaths } from '../script/script-stroke-paths.mjs';
@@ -308,9 +308,11 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
     const r = Math.max(0.5, ...pts.map(p => p.r));
     if (T.intoWet) {
       if (!prepareBed) throw new Error(`mark swatch: ${T.name} is laid into wet and no bed can be prepared on the scrap`);
+      // (a scrap the GPU holds keeps its water there: it is brought down to be compared)
+      if (settle) coherent(scrap);
       const before = settle ? Float32Array.from(scrap.W) : null;
       prepareBed(scrap, pts, r, T);
-      if (settle) { const cells = []; for (let i = 0; i < scrap.W.length; i++) if (scrap.W[i] > before[i]) cells.push(i); if (cells.length) settle(scrap, cells); }
+      if (settle) { coherent(scrap); const cells = []; for (let i = 0; i < scrap.W.length; i++) if (scrap.W[i] > before[i]) cells.push(i); if (cells.length) settle(scrap, cells); }
     }
     const b = paintBrush(r, T);
     dip(b, { water: water(T), conc });

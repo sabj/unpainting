@@ -61,10 +61,10 @@ function squareCells() {
 /**
  * A scrap holding a damp wash, ready for a passage to be tried on it. `lay(scrap)` lays the wash over the swatch
  * square into DAMP_CHANNEL.under and leaves it wet; `wait(scrap, cells)` lets it stand until its shine has gone
- * (cells: the square's). The passage is then laid into DAMP_CHANNEL.own (scrapDelivery or markDelivery with this scrap).
+ * (cells: the square's). `hold(scrap)` may put the bare scrap where it is to be stepped (the GPU). The passage is then laid into DAMP_CHANNEL.own (scrapDelivery or markDelivery with this scrap).
  */
-export function dampScrap({ pigment, paperOptions, lay, wait, width = SWATCH.width, height = SWATCH.height, mask = null }) {
-  const scrap = createSheet(makePaper(width, height, paperOptions), [pigment, pigment]);
+export function dampScrap({ pigment, paperOptions, lay, wait, width = SWATCH.width, height = SWATCH.height, mask = null, hold = scrap => scrap }) {
+  const scrap = hold(createSheet(makePaper(width, height, paperOptions), [pigment, pigment]));
   lay(scrap);
   wait(scrap, mask ? Array.from(mask, (v, i) => v ? i : -1).filter(i => i >= 0) : squareCells());
   return scrap;

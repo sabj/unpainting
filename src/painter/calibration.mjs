@@ -24,10 +24,19 @@ import {inputHash} from '../planner/config/run-cache.mjs';
 import {TUFT} from '../physics/tuft-section.mjs';
 import {attachGpu} from '../physics/gpu/link.mjs';
 
-/** From this many cells a wet mark's scrap is held by the GPU engine the painting itself is stepped by. Starting it takes a
- *  second, so smaller scraps are quicker on a processor. The two readings of a mark lie within about 1%. */
-export const GPU_SCRAP = 150000;
-const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {} }); return scrap; };
+/** From this many cells a wet mark's scrap is held by the GPU engine the painting itself is stepped by; a third as many when
+ *  a damp wash is laid under the mark first, which is most of its work. The two readings of a mark lie within about 1%. */
+export const GPU_SCRAP = 40000;
+const scrapMm = config => (config.PAPER_OPTS.mmPerCell ?? config.cellMm ?? 0) * config.w / config.FINAL_W;
+const layoutOf = (config, mark) => markLayout(mark, scrapMm(config), mark.washSample ? { scale: config.PAPER_OPTS.scale ?? 1 } : undefined);
+/** Is this mark tried on the GPU? `L`: its layout. */
+const onGpuScrap = (config, T, mark, L) => config.gpuScrap > 0 && Boolean(mark.washSample) && !mark.patch && (mark.damp || T.intoWet) && L.width * L.height >= (mark.damp ? config.gpuScrap / 3 : config.gpuScrap);
+/** The same of a pool's job, before it is given to a worker. */
+const wantsGpu = (config, { kind, T, mark }) => { const m = mark ?? T.sample; return config.gpuScrap > 0 && Boolean(m?.washSample) && onGpuScrap(config, T, { ...m, damp: m.damp || kind === 'damp' }, layoutOf(config, m)); };
+const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {}, worker: idleGpu }); idleGpu = null; return scrap; };
+/** Take the scrap off again. The GPU thread is kept for this thread's next one: starting one takes longer than a mark does. */
+const offGpu = scrap => { idleGpu = scrap._gpu.release(); };
+let idleGpu = null;
 
 
 /** A mixed-size passage needs the reading of the instrument that will actually execute this stroke. */
@@ -151,15 +160,16 @@ const scrapMark = (T, mark) => {
   const measured=r=>{if(r.nativeFootprintCells)console.log(`native point swatch: geometric footprint unresolved; measured ${r.nativeFootprintCells} deposited native cells (${mark.radiusMm}mm radius)`);return r;};
   const washMask = () => L.native ? Uint8Array.from({ length: L.width * L.height }, (_, i) => i % L.width >= 4 && i % L.width < L.width - 4 && i / L.width >= 4 && i / L.width < L.height - 4 ? 1 : 0) : swatchMask();
   const washLanes = () => L.native ? Array.from({ length: Math.max(1, Math.ceil((L.height - 8) / 6)) }, (_, i) => [{ x: 4, y: 7 + 6 * i, r: 4, p: 0.8 }, { x: L.width - 4, y: 7 + 6 * i, r: 4, p: 0.8 }]) : swatchLanes((SWATCH.x1 - SWATCH.x0) / 16);
-  const scrap = mark.damp ? dampScrap({ width: L.width, height: L.height, mask: L.native ? washMask() : null, pigment: env.pigment, paperOptions: env.paperOptions, wait: dampWait,
+  const gpu = onGpuScrap(config, T, mark, L);
+  let held = null; const hold = scrap => { if (!gpu) return scrap; gpuHeld = true; return held = onGpu(scrap, O); };
+  try {
+  const scrap = mark.damp ? dampScrap({ width: L.width, height: L.height, hold, mask: L.native ? washMask() : null, pigment: env.pigment, paperOptions: env.paperOptions, wait: dampWait,
     lay: under => { const mask = washMask(), paths = washLanes(); scrapDelivery(DAMP_WASH(), { ...env, mask, paths, charge: SWATCH.want * num('strength', 2.2) * CAL['wet on wet'] / Math.max(1, sweepCover(paths, mask, L.width ?? SWATCH.width, L.height ?? SWATCH.height)), scrap: under, channel: DAMP_CHANNEL.under, finish: false }); } }) : null;
   if (!scrap) {
     let reading;
-    const wide = config.gpuScrap > 0 && mark.washSample && T.intoWet && L.width * L.height >= config.gpuScrap ? onGpu(createSheet(makePaper(L.width, L.height, env.paperOptions), [env.pigment]), O) : null;
-    gpuHeld = Boolean(wide);
+    const wide = gpu ? hold(createSheet(makePaper(L.width, L.height, env.paperOptions), [env.pigment])) : null;
     try { reading=markDelivery(T,{...env,...(wide?{scrap:wide}:{}),mask:L.mask,paths:L.paths,charge:SWATCH.want*num('strength',2.2)/L.cover}); }
     catch(error){if(!mark.washSample||!mark.origin||!config.paperSize||!error.message.includes('no footprint'))throw error;}
-    finally { gpuHeld = false; wide?._gpu?.close(); }
     if(reading?.mass>0||!mark.washSample||!mark.origin||!config.paperSize)return measured(reading);
     // A point-scale scrap must not move a live contact onto different tooth.
     // Retry the same submitted gesture on an integer crop of its execution
@@ -178,6 +188,7 @@ const scrapMark = (T, mark) => {
   }
   const before = thicknessTotals(scrap)[DAMP_CHANNEL.under], r = markDelivery({ ...T, intoWet: false }, { ...env, mask: L.mask, paths: L.paths, charge: SWATCH.want * num('strength', 2.2) / L.cover, scrap, channel: DAMP_CHANNEL.own });
   return measured({ ...r, lift: liftShare(before, thicknessTotals(scrap)[DAMP_CHANNEL.under], (L.mask?.reduce((a, v) => a + v, 0)??r.nativeFootprintCells) / ((SWATCH.x1 - SWATCH.x0) * (SWATCH.y1 - SWATCH.y0))) });
+  } finally { gpuHeld = false; if (held?._gpu) offGpu(held); }
 };
  return {scrapSwatches,scrapMark};
 }
@@ -190,18 +201,25 @@ export function validateDryMark(config, T, mark, first) {
   return calibrateDryMark(factor => createSwatchCalibration({ ...config, options: { ...config.options, strength: config.options.strength * factor } }).scrapMark(T, mark), first);
 }
 
+// Marks for the GPU go to this many workers: more only wait on it, and the processor's marks behind them
+const GPU_WORKERS = 3;
 export function createCalibrationPool(config, cache, size = Math.max(1, Math.min(12, availableParallelism() - 2))) {
- const workers=[],queue=[];let failed=null,closed=false;
- const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of queue.splice(0))job.reject(error);};
- const dispatch=slot=>{if(slot.job||!queue.length||failed||closed)return;slot.job=queue.shift();slot.worker.postMessage(slot.job.input);};
- const start=()=>{
-  const slot={worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
+ const workers=[],queue=[],gpuQueue=[];let failed=null,closed=false;
+ const gpuWorkers=Math.min(GPU_WORKERS,size);
+ const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of [...queue.splice(0),...gpuQueue.splice(0)])job.reject(error);};
+ // the GPU's workers take the processor's marks when the GPU has none left
+ const next=slot=>slot.gpu&&gpuQueue.length?gpuQueue.shift():queue.shift();
+ const dispatch=slot=>{if(slot.job||failed||closed)return;const job=next(slot);if(!job)return;slot.job=job;slot.worker.postMessage(job.input);};
+ const start=gpu=>{
+  const slot={gpu,worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
   slot.worker.stdout.resume();
   slot.worker.on('message',result=>{const job=slot.job;slot.job=null;if(result.error)job.resolve({error:result.error});else job.resolve({value:result.value,...(result.validated?{validated:result.validated}:{}),cached:result.cached});dispatch(slot);});
   slot.worker.on('error',fail);slot.worker.on('exit',code=>{if(!closed)fail(new Error(`calibration worker exited (${code})`));});workers.push(slot);return slot;
  };
  return {
-  run(input){if(closed||failed)return Promise.reject(failed??new Error('calibration pool closed'));return new Promise((resolve,reject)=>{queue.push({input,resolve,reject});let slot=workers.find(s=>!s.job);if(!slot&&workers.length<size)slot=start();if(slot)dispatch(slot);});},
+  run(input){if(closed||failed)return Promise.reject(failed??new Error('calibration pool closed'));return new Promise((resolve,reject)=>{
+   const gpu=wantsGpu(config,input),of=workers.filter(s=>s.gpu===gpu),most=gpu?gpuWorkers:Math.max(1,size-gpuWorkers);
+   (gpu?gpuQueue:queue).push({input,resolve,reject});let slot=of.find(s=>!s.job);if(!slot&&of.length<most)slot=start(gpu);if(slot)dispatch(slot);});},
   async close(){closed=true;fail(new Error('calibration pool closed'));await Promise.all(workers.map(s=>s.worker.terminate()));},
  };
 }
