@@ -19,5 +19,7 @@ export function recordingPolicy(word = 'medium') {
     onFilm: level === 'medium',
     // the film's frame count, given what was asked
     filmFrames: asked => (level === 'light' ? Math.min(asked, LIGHT_FILM_FRAMES) : asked),
+    /** How much of each wash's paint arrived, read when it is laid and again when it is dry (wash-delivery.jsonl, wash-dry-delivery.jsonl): a sixth of a look's painting time, and no look reads it. */
+    deliveries: level !== 'light',
   });
 }

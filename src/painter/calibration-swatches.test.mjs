@@ -64,3 +64,19 @@ test('the calibrated dry core is measured from deposited pigment and does not pa
   t.diagnostic(JSON.stringify({ trial, factor, actual }));
   assert.ok(actual.core > .9 && actual.core <= 1, `actual dry core ${actual.core} of the requested film`);
 });
+
+test('a mark tried for one look of a painting is kept for its other looks and its final', () => {
+  const pigment={K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0}, T={name:'wet on dry',water:.78}, mark={radiusMm:2,lengthMm:20,pressure:.8,points:[[0,0,.8],[0,20,.8]]};
+  const at=(w,mmPerCell,more={})=>({PIGS:[pigment],O:DEFAULTS,PAPER_OPTS:{mmPerCell,scale:1,seed:9,coldPress:{mmPerCell}},FINAL_W:1086,w,cellMm:mmPerCell,paperSize:[w,Math.round(w*4/3)],BRUSH:8,GCHUNK:24,options:{strength:2.2},brush:{radius:12,flat:true},CAL:{'wet on wet':1.5},STOCK_TECHNIQUES:[{name:'wet on wet',water:.88}],...more});
+  const key=(config,job)=>JSON.stringify(calibration.swatchInputs(config,job)), half=at(543,.52), box=at(1086,.26), job={kind:'mark',T,mark};
+  assert.equal(key(half,job),key(box,job),'half size, and a box at full size');
+  assert.equal(key(half,job),key(at(543,.52,{brush:{radius:30,flat:false}}),job),'another script, with another commonest brush');
+  assert.notEqual(key(half,job),key(at(543,.52,{options:{strength:2.5}}),job),'another strength');
+  assert.notEqual(key(half,job),key(half,{...job,mark:{...mark,radiusMm:3}}),'another brush');
+  // laid into damp paint it stands on a stock wash, and is charged from that wash's own reading
+  const damp={...job,mark:{...mark,damp:true}};
+  assert.notEqual(key(half,damp),key(at(543,.52,{CAL:{'wet on wet':1.7}}),damp));
+  assert.equal(key(half,job),key(at(543,.52,{CAL:{'wet on wet':1.7}}),job));
+  // a stock wash is tried with the plan's commonest brush
+  assert.notEqual(key(half,{kind:'wash',T}),key(at(543,.52,{brush:{radius:30,flat:false}}),{kind:'wash',T}));
+});

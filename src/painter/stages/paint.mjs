@@ -385,8 +385,8 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   // asking for it inside a loop would unpack it on every read.
   let MASK = sh.mask;
   // a GPU sheet keeps the thickness at the passage's start on the GPU (GpuLink.thicknessKeep) and sums the delivery there
-  const WASH_BEFORE = !sh._valuePlan ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'wash', PIGS.map((_,j)=>j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length).map(a=>a.slice());
-  ctx.WASH_RECEIPT = WASH_BEFORE ? { brushReleasedPigment: PIGS.map(()=>0), waterBrushPigmentChange:PIGS.map(()=>0), pigmentStrokes: 0, waterStrokes:0 } : null;
+  const WASH_BEFORE = !sh._valuePlan || !ctx.RECORDING.deliveries ? null : ctx.sheet._gpu ? (ctx.sheet._gpu.thicknessKeep(ctx.sheet, 'wash', PIGS.map((_,j)=>j)), 'gpu') : thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length).map(a=>a.slice());
+  ctx.WASH_RECEIPT = sh._valuePlan ? { brushReleasedPigment: PIGS.map(()=>0), waterBrushPigmentChange:PIGS.map(()=>0), pigmentStrokes: 0, waterStrokes:0 } : null;
   const MB = sh._mbox = sh.box ?? sh._mbox ?? maskBox(MASK); // the loops below (and the ledger update that follows the pass) stay inside the passage's rows and columns
   if (process.env.FW_DUMP && L < 3) { const g = Buffer.alloc(n), bm = sh.mask; for (let i = 0; i < n; i++) g[i] = MASK[i] ? 255 : bm[i] ? 128 : 0; fs.mkdirSync(process.env.FW_DUMP, { recursive: true }); await sharp(g, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(process.env.FW_DUMP, `L${L + 1}-v${layer.value}-p${layer.pigment}-s${layer.shapes.indexOf(sh)}.png`)); }
   // --trace: every pigment's mass on the sheet before the passage, so a mixed passage is counted whole
@@ -924,8 +924,8 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     // a GPU sheet sums it there and the receipt is written when the sums are back (GpuLink.later)
     if (WASH_BEFORE === 'gpu') ctx.sheet._gpu.deliveries(ctx.sheet, { before: 'wash', masks: [mask], SC, w: W2 / SC, channels: PIGS.map((_,j)=>j), drop: true }, ([d]) => receive(washDeliveryOf(d, mix, share)));
     else receive(washDelivery(WASH_BEFORE, thickness(ctx.sheet, { channels: PIGS.map((_,j)=>j) }).slice(0,PIGS.length), mask, mix, {width:W2,scale:SC,share}));
-    ctx.WASH_RECEIPT=null;
   }
+  ctx.WASH_RECEIPT=null;
   if(geometry){geometry.brushDone=true;geometry.capture('after brush');}
   }
   if (PASS_DELIVERY_BEFORE && layer.shapes.length) {

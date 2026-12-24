@@ -341,6 +341,9 @@ const planContentHashes=()=>{const hashes={};for(const key of ['valueplan','draw
 const CACHE_PLAN_HASHES=planContentHashes();
 const CACHE_CONTEXT={argv:CACHE_ARGV,planHashes:CACHE_PLAN_HASHES,targetSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root,opt('image','')))).digest('hex'),mode:opt('mode','fast'),backend:'cpu'};
 Object.assign(RUN_CACHE,{context:CACHE_CONTEXT,guard:TARGET_GUARD});
+// Steps whose inputs name everything they read (the paper, the palette, the separator, the pen's field, the stock brushes) are
+// kept across scripts. Under the whole command line each look of a session missed them all, for its script's file name.
+const STEP_CACHE={...RUN_CACHE,context:{}};
 const CODE_HASH = RUN_CACHE.enabled ? codeHash(root, [ENTRY_FILE]) : '';
 const PALETTE_FROM_FILE = opt('palettefrom', '') && fs.existsSync(path.resolve(root, opt('palettefrom', ''))) ? crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root, opt('palettefrom', '')))).digest('hex') : '';
 SPEED_PROFILE?.add('setup:paper-and-cache-key', performance.now() - paperSetupStarted);
@@ -348,7 +351,7 @@ const paletteFitStarted = performance.now();
 Object.assign(ctx, { LINE_SOURCE, RUN_METHODS, MEDIUM_DECISION, SUBJECT_MEDIUM, argv0, argv, PIPELINE, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num,
   optTrack, NATIVE_PAINT_MODE,
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_COVERAGE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, liftResist,
-  VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out,
+  VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out, STEP_CACHE,
   CODE_STATE, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, holdInk, FAST_BODY_ENABLED,
   FAST_BODY_SPACING, BODY_CADENCE_RECORD, VALUE_CONFIG, VALUE_COUNTS,
   SOFT_WET_MM, WASH_SESSION, WALL_PHASES,

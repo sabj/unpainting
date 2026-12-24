@@ -34,6 +34,21 @@ const layoutOf = (config, mark) => markLayout(mark, scrapMm(config), mark.washSa
 const onGpuScrap = (config, T, mark, L) => config.gpuScrap > 0 && L.width * L.height >= config.gpuScrap / (!mark.washSample || mark.patch ? 2.5 : mark.damp ? 3 : T.intoWet ? 1 : 0);
 /** The same of a pool's job, before it is given to a worker. */
 const wantsGpu = (config, { kind, T, mark }) => { const m = mark ?? T.sample; return config.gpuScrap > 0 && Boolean(m) && onGpuScrap(config, T, { ...m, damp: m.damp || kind === 'damp' }, layoutOf(config, m)); };
+/**
+ * What a trial mark's reading depends on, for its place in the cache. A mark is tried at the final painting's cell size
+ * on a scrap of its own, so it reads the same for a look at half size, a look at a box and the final. The sheet's cells
+ * and the plan's commonest brush are left out; a scrap wider than the sheet is spaced as the sheet is, so it keeps them.
+ */
+export function swatchInputs(config, job) {
+  const mark = job.mark ?? job.T?.sample;
+  if (!mark) return { config, job };
+  const { brush, BRUSH, GCHUNK, w, cellMm, paperSize, CAL, STOCK_TECHNIQUES, PAPER_OPTS, ...own } = config;
+  const { mmPerCell, coldPress, ...paper } = PAPER_OPTS, { mmPerCell: _, ...relief } = coldPress ?? {}, damp = mark.damp || job.kind === 'damp';
+  return { job, config: { ...own, paper, relief: coldPress ? relief : null, cellMm: +scrapMm(config).toFixed(6),
+    ...(layoutOf(config, mark).width >= w ? { w } : {}),
+    // a mark laid into damp paint has a stock wash under it
+    ...(damp ? { under: CAL?.['wet on wet'], wash: STOCK_TECHNIQUES?.find(T => T.name === 'wet on wet') } : {}) } };
+}
 const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {}, worker: idleGpu }); idleGpu = null; return scrap; };
 /** Take the scrap off again. The GPU thread is kept for this thread's next one: starting one takes longer than a mark does. */
 const offGpu = scrap => { idleGpu = scrap._gpu.release(); };
@@ -125,7 +140,7 @@ const scrapSwatches = (techniques, drySwatch = (scrap,max,o,options)=>physicalDr
       const r=scrapMark(T,{...T.sample,damp});
       // a patch is read for the film its overlapping lanes leave where they reach (mark-swatch.mjs washPatch)
       if(T.sample.patch)return {technique:T,plain:{delivered:r.covered,all:r.covered,escape:0,edge:null,lift:0},graded:null};
-      const plain={delivered:r.mass,all:r.mass,escape:1-r.whole/r.mass,edge:null,lift:r.lift??0,...(r.nativeFootprintCells?{nativeFootprintCells:r.nativeFootprintCells}: {})};
+      const plain={delivered:r.mass,all:r.mass,escape:1-r.whole/r.mass,edge:null,lift:r.lift??0,...(r.nativeFootprintCells?{nativeFootprintCells:r.nativeFootprintCells}: {}),...(r.executionPaperSample?{executionPaperSample:true}:{})};
       return {technique:T,plain,graded:null};
     }
     const env = envOf(squareOf(T));

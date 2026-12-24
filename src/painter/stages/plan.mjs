@@ -35,13 +35,13 @@ import {loadStructuralVectors} from '../../planner/drawing/structural-guide.mjs'
 
 export async function plan(ctx) {
 const { JSONL, argv0, argv, PIPELINE, opt, num, optTrack, SPEED_PROFILE,
-  root, out, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, holdInk, VALUE_CONFIG,
+  root, out, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, STEP_CACHE, holdInk, VALUE_CONFIG,
   phaseMark, w, h, n, lum, paperRGB, CODE_HASH,
   PALETTE_FROM_FILE, paletteFitStarted, AUX_GPU } = ctx;
 const { rgb: STUDY_RGB } = ctx.PREPARED;
 const studyPalette = ctx.PREPARED.script ? null : ctx.PREPARED.palette;
 const paletteReference=studyPalette?.referenceRGB??WHITE_PAPER_RGB;
-const PALETTE = (await cachedStep({ ...RUN_CACHE, name: 'palette', code: codeHash(root,[],{dependencies:['src/palette/palettepick.mjs','src/palette/palettewide.mjs','src/palette/paint-guard.mjs','src/painter/study-intake.mjs','src/painter/study-intake.mjs','src/planner/washes/sheet-tone.mjs','src/physics/gpu/palette-gpu.mjs','src/physics/gpu/palette-gpu.wgsl']}), track: optTrack, inputs: { backend: AUX_GPU ? 'gpu' : 'cpu', study: studyPalette, w, h, paperRGB, paletteReference,from: PALETTE_FROM_FILE } }, async () => {
+const PALETTE = (await cachedStep({ ...STEP_CACHE, name: 'palette', code: codeHash(root,[],{dependencies:['src/palette/palettepick.mjs','src/palette/palettewide.mjs','src/palette/paint-guard.mjs','src/painter/study-intake.mjs','src/painter/study-intake.mjs','src/planner/washes/sheet-tone.mjs','src/physics/gpu/palette-gpu.mjs','src/physics/gpu/palette-gpu.wgsl']}), track: optTrack, inputs: { backend: AUX_GPU ? 'gpu' : 'cpu', study: studyPalette, w, h, paperRGB, paletteReference,from: PALETTE_FROM_FILE } }, async () => {
   if (!studyPalette) {
     if (num('paintsextend',0) !== 0) throw Error('without a palette study, scripts require declared pans and --paintsextend 0');
     const keys = opt('paints','').split(',').filter(Boolean);
@@ -180,7 +180,7 @@ const FINISH = MASK_FINISH ?? FINISH_FIELD;
 
 // The separator's reading of the source: which cells are pen line, which are wash. Read once; the ink's colour, the
 // line budget and the gate on the pen all use it.
-const SEP = (await cachedStep({...RUN_CACHE,name:'separator',code:codeHash(root,[],{dependencies:['src/planner/drawing/inkwash.mjs']}),track:optTrack,inputs:{STUDY_RGB,w,h,paperRGB}},async()=>separate(STUDY_RGB,w,h,paperRGB))).value;
+const SEP = (await cachedStep({...STEP_CACHE,name:'separator',code:codeHash(root,[],{dependencies:['src/planner/drawing/inkwash.mjs']}),track:optTrack,inputs:{STUDY_RGB,w,h,paperRGB}},async()=>separate(STUDY_RGB,w,h,paperRGB))).value;
 // the pen-and-wash ink recipe is for pen drawings; on a brush or photo source it adds pen lines the source lacks
 if (INK_RECIPE.recipe === 'wash' && opt('drawing','first') !== 'none' && 100 * SEP.stats.ink / n < 0.5) console.log(`!!! --inkrecipe wash: the target shows ${(100 * SEP.stats.ink / n).toFixed(2)}% pen line, under --penfirst ${0.5}%; the recipe is meant for pen drawings and pen-and-wash, and will draw pen lines this source may not have`);
 // The pen-line share every pen or pencil choice below reads (outline medium, drawing stages, line source): one
