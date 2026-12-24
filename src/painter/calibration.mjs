@@ -19,7 +19,7 @@ import {availableParallelism} from 'node:os';
 import {valueTechnique} from '../planner/config/value-shared.mjs';
 import {instrumentKey, swatchTechnique, chargedFromOwnSwatch} from '../planner/config/instrument-cal.mjs';
 import {scriptStrokePaths} from '../planner/script/script-stroke-paths.mjs';
-import {contactSweeps} from '../planner/washes/cover-width.mjs';
+import {contactSweeps, countedPressed} from '../planner/washes/cover-width.mjs';
 import {inputHash} from '../planner/config/run-cache.mjs';
 import {TUFT} from '../physics/tuft-section.mjs';
 
@@ -198,10 +198,12 @@ export function createCalibrationPool(config, cache, size = Math.max(1, Math.min
 
 export const swatchJob=job=>({...job,T:swatchTechnique(job.T),...(job.mark?{mark:{...job.mark,depth:swatchDepth(job.mark.depth)}}:{})});
 export const swatchJobKey=job=>{job=swatchJob(job);return job.kind==='mark'?`mark|${instrumentKey(job.T)}|${markKey(job.mark)}`:inputHash(job);};
-/** How many of a script wash's lanes lie over each cell of it, counted as the painter counts the overlap it divides the charge by. */
+/** How many of a wash's lanes lie over each cell of it, counted as the painter counts the overlap it divides the charge by
+ *  (paint.mjs coverPaths): a script's at the brush's full width, Auto's rounds at the width they are pressed to. */
 function washDepth(sh,{SC,W2,H2,w,sheetMm,splay}) {
   const paths=scriptStrokePaths(sh._valuePlan.strokes,{scale:SC,cellsPerMm:W2/sheetMm,splay});
-  return sweepCover(paths.flatMap(path=>contactSweeps(path,{pressed:false,separate:false})),sheetMask(sh.mask,{SC,W2,H2,w}),W2,H2);
+  const script=Boolean(sh._valuePlan.script),strokes=sh._valuePlan.strokes;
+  return sweepCover(paths.flatMap((path,i)=>contactSweeps(path,{pressed:countedPressed({separate:false,authoredLane:script,kind:strokes[i].kind??'sweep',round:path[0]?.round,side:Boolean(path[0]?.side)}),separate:false})),sheetMask(sh.mask,{SC,W2,H2,w}),W2,H2);
 }
 const sheetMask=(coarse,{SC,W2,H2,w})=>{if(SC===1)return coarse;const mask=new Uint8Array(W2*H2);for(let y=0;y<H2;y++)for(let x=0;x<W2;x++)mask[y*W2+x]=coarse[((y/SC)|0)*w+((x/SC)|0)];return mask;};
 export function planSwatchJobs(layers,{SC,W2,H2,w,sheetMm,cover=true,coverPower=1,markCount=3,dampShare=.5,splay=.03}) {
@@ -209,7 +211,7 @@ export function planSwatchJobs(layers,{SC,W2,H2,w,sheetMm,cover=true,coverPower=
  for(const layer of layers)for(const sh of layer.shapes??[]){
   if(!sh._valuePlan)continue;
   const baseT=valueTechnique(sh._valuePlan);
-  if(sh._valuePlan.script&&!isMarkPassage(sh)&&Array.isArray(sh._valuePlan.strokes)&&!isDampPassage(sh,dampShare))sh._washDepth=patchDepth(washDepth(sh,{SC,W2,H2,w,sheetMm,splay}));
+  if(!isMarkPassage(sh)&&Array.isArray(sh._valuePlan.strokes)&&sh._valuePlan.strokes.length&&!isDampPassage(sh,dampShare))sh._washDepth=patchDepth(washDepth(sh,{SC,W2,H2,w,sheetMm,splay}));
   const T=washInstrument(baseT,sh);if(!chargedFromOwnSwatch(T,{instrumentOn:true,authored:false}))continue;
   planned.set(instrumentKey(T),T);add({kind:'wash',T});
   const damp=isDampPassage(sh,dampShare);
@@ -267,6 +269,13 @@ const patched = (T, sample) => ({ ...T, sample, sampleKey: inputHash(sample) });
  *  Taken for a third, wet washes lapped by a half to two thirds dried with 0.62 to 0.83 of their paint. */
 const lappedAsLaid = (T, sh) => (T.intoWet && !Number.isFinite(T.lap) && sh._washDepth > 1.5 ? { ...T, lap: +Math.min(0.7, Math.round((1 - 1 / sh._washDepth) * 10) / 10).toFixed(1) } : T);
 
+/** Auto's dry wash of several lanes is tried as a patch too. From one of its strokes alone on dry paper the charge for lapped
+ *  lanes was read too high a delivery: Manet's shawl, 725 strokes, dried with 0.59 of its paint, a grey for a near black.
+ *  A wash of a few short touches is its gestures, and keeps the swatch of one. */
+const AUTO_LANES = 4, AUTO_LONG = 3;
+const autoPatch = (T, sh, list, mark) => (sh._washDepth > 0 && !T.intoWet && mark && !mark.flat && list.length >= AUTO_LANES && mark.lengthMm >= AUTO_LONG * mark.radiusMm ? washPatch(mark, sh._washDepth, { pressed: true }) : null);
+const autoTechnique = (T, sh, list, mark) => { const own = techniqueForMark(T, mark), sample = own && autoPatch(T, sh, list, mark); return sample ? patched(own, sample) : own; };
+
 export function washInstrument(T, sh) {
   if(!isMarkPassage(sh)&&sh?._valuePlan?.script&&Array.isArray(sh._valuePlan.strokes)){
     const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1),sample=patchOf(T,sh,mark);
@@ -274,7 +283,7 @@ export function washInstrument(T, sh) {
   }
   if(isMarkPassage(sh)||sh?._valuePlan?.script||!Array.isArray(sh?._valuePlan?.strokes))return T;
   const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1);
-  return techniqueForMark(T,mark)??T;
+  return autoTechnique(T,sh,sh._valuePlan.strokes,mark)??T;
 }
 
 /** A mixed-size wash passage (e.g. 13 mm belly + 7 mm + 3 mm edge refinement)
@@ -295,7 +304,7 @@ export function washInstrumentsByGroup(T, sh) {
       out.push({ group, technique: T });
     } else {
       const [mark] = representativeMarks(list, 1);
-      const tech = script ? (mark && patchOf(T, sh, mark) ? patched(T, patchOf(T, sh, mark)) : null) : techniqueForMark(T, mark);
+      const tech = script ? (mark && patchOf(T, sh, mark) ? patched(T, patchOf(T, sh, mark)) : null) : autoTechnique(T, sh, list, mark);
       if (tech) out.push({ group, technique: tech });
     }
   }

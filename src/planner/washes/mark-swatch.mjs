@@ -221,20 +221,21 @@ const PATCH_CELLS = 10, PATCH_LONGEST = 24;   // brush radius in scrap cells at 
  * its middle stroke up to PATCH_LONGEST radii, at that stroke's pressure, load and speed. Read in the middle for the film
  * left where the lanes reach. One lane alone lands on dry paper only, where a wash lands mostly on its own wet neighbour,
  * and short lanes of a stand-in brush laid less than long ones do: charged from those, a 25 mm round's wash on dry paper
- * dried 25 to 40% deeper than its mix. Lengths and pressures are rounded so like washes share a swatch.
+ * dried 25 to 40% deeper than its mix. Lengths and pressures are rounded so like washes share a swatch. `pressed`: the
+ * depth was counted at the width the brush is pressed to (Auto's washes), not at its full width.
  */
-export function washPatch(mark, depth) {
+export function washPatch(mark, depth, { pressed = false } = {}) {
   const R = Math.round(mark.radiusMm * 10) / 10, ps = mark.points.map(q => q[2] ?? 1).filter(p => p >= TUFT.liftPressure).sort((a, b) => a - b);
   if (!(R > 0) || !ps.length) return null;
   const p = Math.max(0.1, Math.round(ps[ps.length >> 1] * 10) / 10), long = Math.min(PATCH_LONGEST * R, 1.33 ** Math.round(Math.log(Math.max(2 * R, mark.lengthMm)) / Math.log(1.33)));
   const vs = mark.points.map(q => q[3]).filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b), v = vs.length ? [1.35 ** Math.round(Math.log(vs[vs.length >> 1]) / Math.log(1.35))] : [];
   const land = Math.min(R, long / 4), points = [[0, 0, 0.3 * p, ...v], [land, 0, p, ...v], [long - land, 0, p, ...v], [long, 0, 0.3 * p, ...v]];
-  return { ...Object.fromEntries(['kit', 'held', 'waterLoad'].filter(k => mark[k] != null).map(k => [k, mark[k]])), flat: false, seed: 5, radiusMm: R, lengthMm: long, pressure: p, points, native: true, washSample: true, patch: patchDepth(depth) };
+  return { ...Object.fromEntries(['kit', 'held', 'waterLoad'].filter(k => mark[k] != null).map(k => [k, mark[k]])), flat: false, seed: 5, radiusMm: R, lengthMm: long, pressure: p, points, native: true, washSample: true, patch: patchDepth(depth), ...(pressed ? { countedPressed: true } : {}) };
 }
 
 /** The patch set out on the scrap: enough lanes that the middle ones have all their neighbours; the mask is that middle. */
 function patchLayout(mark, sheetMm, scale) {
-  const mm = Math.max(sheetMm, mark.radiusMm / PATCH_CELLS), r = mark.radiusMm / mm, pitch = 2 * r / mark.patch, copies = Math.ceil(mark.patch) + 3, pad = Math.ceil(1.5 * r + 6);
+  const mm = Math.max(sheetMm, mark.radiusMm / PATCH_CELLS), r = mark.radiusMm / mm, pitch = 2 * (mark.countedPressed ? pressedRadius(r, mark.pressure) : r) / mark.patch, copies = Math.ceil(mark.patch) + 3, pad = Math.ceil(1.5 * r + 6);
   const [raw] = scriptStrokePaths([{ ...mark, kind: 'sweep' }], { scale, cellsPerMm: 1 / mm, splay: 0.03 });
   const x0 = Math.min(...raw.map(p => p.x)), y0 = raw[0].y, long = Math.max(...raw.map(p => p.x)) - x0;
   const width = Math.ceil(long + 2 * pad), height = Math.ceil((copies - 1) * pitch + 2 * pad), mask = new Uint8Array(width * height);
