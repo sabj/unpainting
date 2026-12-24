@@ -11,7 +11,7 @@
 
 Each judge reads each question twice, once with either painting shown first. A reading is 1, 0 or a tie (0.5). Each
 part gives a share, and the shares are added as strengths (log odds), as Elo adds them: a part that sees no
-difference says nothing, and two that disagree by as much cancel. A share of 0.75 or more is a clear verdict; under
+difference says nothing, and two that disagree pull against each other. Handling counts half (see WEIGHT). A share of 0.75 or more is a clear verdict; under
 that, call it too close (in an exam with known answers those were little better than a coin).
 
   python3 finish.py pair ORIGINAL A.png B.png [--forms DIR] [--out DIR]
@@ -19,7 +19,8 @@ that, call it too close (in an exam with known answers those were little better 
 
 `pair` judges any two paintings of any picture. `runs` finds ROOT/<artist>/<picture>/plate/painting.png, judges the
 artists against each other on every picture at least two of them have painted, and prints a table; --usd only says
-what it would cost. --forms is a folder with labels.json (names, kinds and boxes) and, if there is one, the mask
+what it would cost. --also "Auto 0.6.2=PREPARED/{picture}/*/painting/plate/painting.png" adds paintings kept
+elsewhere, the newest that fits. --forms is a folder with labels.json (names, kinds and boxes) and, if there is one, the mask
 named-sam.png with its receipt.json; without it the windows go by detail and tone by the sheet alone. Readings are kept
 in --out and never paid for twice. The key is OPENROUTER_API_KEY.
 
@@ -38,7 +39,7 @@ PANEL = "finish3"
 # ---------------------------------------------------------------- windows
 
 # How much a named form asks to be seen at full size, by its kind or, for labels that call a hand "other", its name.
-WEIGHT = {"eye": 6, "face": 6, "head": 6, "animal": 5, "figure": 4, "person": 4, "hand": 4, "boat": 2, "window": 1,
+KINDS = {"eye": 6, "face": 6, "head": 6, "animal": 5, "figure": 4, "person": 4, "hand": 4, "boat": 2, "window": 1,
           "chimney": 1, "roof": 1, "arch": 1, "tower": 2, "flower": 1, "bird": 3, "clothing": 1, "hair": 1, "wall": 1, "tree": 1}
 BROAD = ("sky", "water", "ground", "foliage", "shadow", "path", "background")   # washes: nothing in them to get wrong
 
@@ -49,9 +50,9 @@ def weight(thing):
         return 0.0
     if kind in ("other", "clothing", ""):
         for w in re.findall(r"[a-z]+", name):
-            if w.rstrip("s") in WEIGHT:
-                return float(max(WEIGHT[w.rstrip("s")], WEIGHT.get(kind, 0)))
-    return float(WEIGHT.get(kind, 1))
+            if w.rstrip("s") in KINDS:
+                return float(max(KINDS[w.rstrip("s")], KINDS.get(kind, 0)))
+    return float(KINDS.get(kind, 1))
 
 
 def boxes_of(things):
@@ -313,6 +314,9 @@ def copied(original, painting, wins):
 
 CLIP = 0.05            # no part counts for more than 95 to 5
 CLEAR = 0.75
+# Handling is one of the three things the likeness question asks about. The separate question, which hides the original,
+# sees the same thing again, so it counts half; in full, handling would be two thirds of what the judges say.
+WEIGHT = {"likeness": 1.0, "handling": 0.5, "tone": 1.0}
 
 
 def strength(share):
@@ -321,8 +325,8 @@ def strength(share):
 
 
 def join(shares):
-    """The parts' shares for A as one share: strengths added. A part that was not read is left out."""
-    return 1 / (1 + math.exp(-sum(strength(s) for s in shares if s is not None)))
+    """{part: share for A} as one share: strengths added, each at its weight. A part that was not read is left out."""
+    return 1 / (1 + math.exp(-sum(WEIGHT[k] * strength(s) for k, s in shares.items() if s is not None)))
 
 
 def verdict(share):
@@ -422,7 +426,7 @@ def score(a, b, jobs, got, measured):
     ta, tb = measured[a], measured[b]
     shares = {"likeness": mean(parts["likeness"]), "handling": mean(parts["handling"]), "tone": tone_share(ta["tone"]["off"], tb["tone"]["off"])}
     copies = [n for n in (a, b) if measured[n]["copied"] > COPIED]
-    whole = None if lost or copies else join(shares.values())
+    whole = None if lost or copies else join(shares)
     return {"a": a, "b": b, "share": None if whole is None else round(whole, 4), "verdict": "copied: " + ", ".join(copies) if copies else "unfinished" if lost else verdict(whole),
             "parts": {k: None if v is None else round(v, 4) for k, v in shares.items()}, "readings": sum(map(len, parts.values())), "missing": lost,
             "measured": {a: ta, b: tb}, "faults": said}
@@ -460,8 +464,9 @@ def describe(r, say=print):
             say(f"      {x}")
 
 
-def found(root, subjects, pictures=None):
-    """{picture: {artist: painting}} from ROOT/<artist>/<picture>/plate/painting.png. A folder that is no registered picture is not counted."""
+def found(root, subjects, pictures=None, also=()):
+    """{picture: {artist: painting}} from ROOT/<artist>/<picture>/plate/painting.png. A folder that is no registered
+    picture is not counted. `also`: "NAME=PATTERN" of paintings kept elsewhere, {picture} standing for the picture."""
     out, other = {}, []
     for f in sorted(glob.glob(os.path.join(root, "*", "*", "plate", "painting.png"))):
         artist, pic = f.split(os.sep)[-4:-2]
@@ -469,6 +474,12 @@ def found(root, subjects, pictures=None):
             other.append(f"{artist}/{pic}")
         elif not pictures or pic in pictures:
             out.setdefault(pic, {})[artist] = f
+    for x in also:
+        name, pattern = x.split("=", 1)
+        for pic in out:
+            hit = sorted(glob.glob(pattern.replace("{picture}", glob.escape(pic))), key=os.path.getmtime)
+            if hit:
+                out[pic][name] = hit[-1]
     return out, other
 
 
@@ -502,6 +513,7 @@ def main(argv=None, say=print, post=None):
     r.add_argument("--subjects", required=True)
     r.add_argument("--named-forms")
     r.add_argument("--pictures", default="")
+    r.add_argument("--also", action="append", default=[], metavar="NAME=PATTERN")
     r.add_argument("--usd", action="store_true")
     for x in (p, r):
         x.add_argument("--out", default=os.path.join(os.path.expanduser("~/.cache"), "unpaint", "finish"))
@@ -517,7 +529,7 @@ def main(argv=None, say=print, post=None):
         reg = json.load(fh)
     reg = {s["id"]: s for s in (reg["subjects"] if isinstance(reg, dict) else reg)}
     base = os.path.dirname(os.path.realpath(a.subjects))
-    pics, other = found(a.root, reg, [x for x in a.pictures.split(",") if x])
+    pics, other = found(a.root, reg, [x for x in a.pictures.split(",") if x], a.also)
     if other:
         say("left out, no registered picture: " + ", ".join(other))
     plan = {k: matches(v, k) for k, v in pics.items() if len(v) > 1}

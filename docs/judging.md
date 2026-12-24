@@ -24,11 +24,43 @@ Matches only ever compare two paintings of the same picture, so a hard picture i
 
 Why not `ΔE` or `SSIM`? In an open-book control (`L4b`), models could read the target's pixels with Python. Their colour error dropped a lot, but the judges still marked the muddy, overworked paint down against honest washes.
 
+## Finished paintings, the new judge
+
+The published 0.6 scores use the prompt above. `finish.py` replaces it for new comparisons. It asks three questions about two paintings of one picture.
+
+| Part | Who answers | What they see | Weight |
+|---|---|---|---|
+| Likeness | Muse Glimmer 1.5, Inkling 2 Small, Qwen4 35B A3B | the original and both paintings, whole and at full size on faces, eyes, hands and figures | 1 |
+| Handling | the same three | both paintings, whole and at full size on the broad edges; the original is hidden | 1/2 |
+| Tone | a ruler | lightness and colour of broad areas, half by the sheet, half by the named forms | 1 |
+
+Each judge answers each question twice, with either painting first, so a pair takes 12 readings (about a cent). A tie is half a win. The three shares are added as log odds, the way Elo adds strength, so a part that sees no difference changes nothing. Handling counts half because likeness already asks about it. 0.75 or more is a clear verdict. Below that I call it too close.
+
+The ruler is there because no judge model I tried can see a sheet 12 L* too light or dark. It has four fixed numbers:
+
+| Number | Value | Why |
+|---|---|---|
+| Near enough | 5 | seven of nine paintings by programs that read the original's pixels land within it, so reading pixels earns nothing more |
+| Smallest lead that counts | 1 | a moved part or ragged edges alone shift the number by less |
+| Scale | 3 | a sheet 12 L* off all over loses about 9 to 1, as a lost eye does with the judges |
+| Blur | 1.5% of the long side | copied detail is gone before anything is measured |
+
+A sheet whose finest detail follows the original's above 0.8 gets no score. Paintings in the exam reach 0.59, L4b's 0.72, and the original's own pixels under a smoothing filter 0.88 to 0.96.
+
+```sh
+export OPENROUTER_API_KEY=...
+python3 bench/scorer/finish.py pair ORIGINAL A.png B.png --forms data/named-forms/PICTURE
+python3 bench/scorer/finish.py runs RUNS --subjects data/SUBJECTS.json --named-forms data/named-forms --out OUT
+```
+
+`runs` reads `RUNS/<artist>/<picture>/plate/painting.png` and judges every picture that two artists have painted. `--usd` prints the cost and stops.
+
 ## Checks
 
 | Check | Command | Catches |
 |---|---|---|
 | Scorer | `python3 bench/scorer/score.py --profile 0.6 --out OUT RUN...` | quality and process readings against Auto |
+| Finished paintings | `python3 bench/scorer/finish.py pair ORIGINAL A.png B.png` | which of two paintings is better, and in what |
 | Judge exam | `python3 bench/scorer/exam.py make SET.json OUT`, then `ask` and `table` | faults the judges of finished paintings cannot see, or prefer |
 | Overfit scan | `node bench/guard/subject-scan.mjs` | code that branches on a subject's name, hash or size |
 | Target guard | `node bench/guard/lint-target-use.mjs`, `node bench/guard/copy-test.mjs` | code that reads the target or copies a planted pattern |

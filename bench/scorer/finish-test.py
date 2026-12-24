@@ -107,10 +107,12 @@ class Tone(unittest.TestCase):
 
 class Joining(unittest.TestCase):
     def test_parts_add_and_a_tie_says_nothing(self):
-        self.assertAlmostEqual(F.join([.8, .5, None]), .8)
-        self.assertAlmostEqual(F.join([.8, .2]), .5)
-        self.assertGreater(F.join([.8, .7]), .8)
-        self.assertLess(F.join([1, 1, 1]), 1)
+        j = lambda l, h, t: F.join({"likeness": l, "handling": h, "tone": t})
+        self.assertAlmostEqual(j(.8, .5, None), .8)
+        self.assertAlmostEqual(j(.8, .5, .2), .5)
+        self.assertGreater(j(.8, .7, .5), .8)
+        self.assertGreater(j(.8, .2, .5), .5)      # handling counts half
+        self.assertLess(j(1, 1, 1), 1)
         self.assertEqual([F.verdict(x) for x in (.75, .74, .25)], ["A", "too close", "B"])
 
     def test_copied_pixels_are_seen(self):
@@ -193,6 +195,10 @@ class Asking(unittest.TestCase):
             args = ["runs", d + "/runs", "--subjects", d + "/subjects.json", "--out", d + "/out"]
             never = mock.Mock(side_effect=AssertionError)
             self.assertEqual(F.main(args + ["--usd"], say=say, post=never), [])
+            os.makedirs(d + "/kept/alone/c1")
+            painted(a, 5).save(d + "/kept/alone/c1/painting.png")
+            pics, _ = F.found(d + "/runs", {"pic": 1, "alone": 1}, also=["Auto=" + d + "/kept/{picture}/*/painting.png"])
+            self.assertEqual({k: sorted(v) for k, v in pics.items()}, {"pic": ["one", "two"], "alone": ["Auto", "one"]})
             with mock.patch.dict(os.environ, KEY, clear=True):
                 got = F.main(args, say=say, post=lambda cfg, m, c, max_tokens=0: (reply("tie"), {"cost": 0}))
             self.assertEqual([(r["picture"], r["a"], r["b"]) for r in got], [("pic", "one", "two")])
