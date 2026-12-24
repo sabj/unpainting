@@ -363,19 +363,18 @@ ${sums}
   FMG[baseFR + o] = F * u.fmKeep; FMG[baseFR + PB + o] = s; FMG[baseFR + 2u * PB + o] = id;
 }
 
-// the dry over (stepfull.mjs dryEnd; the film is still through it): no pigment is fresh, and the next step takes what
-// stands as laid, each block's suspended pigment over its wet cells, row by row, as the last step's (film-mix.mjs
-// filmMixWake).
-@compute @workgroup_size(64)
-fn fmix_wake(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let wc = (u.w + 3u) / 4u; let nc = wc * ((u.h + 3u) / 4u); let PB = u.K * nc; if (gid.x >= PB) { return; }
-  let baseFR = 3u * u.K * (${FM_MAX_COMP}u * nc);
-  let k = gid.x / nc; let b = gid.x % nc; let x0 = (b % wc) * 4u; let y0 = (b / wc) * 4u;
-  var s = 0.0;
-  for (var y = y0; y < y0 + 4u && y < u.h; y++) {
-    for (var x = x0; x < x0 + 4u && x < u.w; x++) { let i = y * u.w + x; if (M[i] == 1u) { s = s + G[k * u.n + i]; } }
-  }
-  FMG[baseFR + gid.x] = 0.0; FMG[baseFR + PB + gid.x] = s; FMG[baseFR + 2u * PB + gid.x] = f32(atomicLoad(&CTR[15]));
+// the dry over (stepfull.mjs dryEnd; the film is still through it): advance CTR[15] so every block outside the active
+// tiles (including tiles that dried and left TL during the dry) has ST < CTR[15] and starts fresh on the next step
+// (identical to FR = 0, GE = 0, ST = old CTR[15] for dry blocks), then refresh only active tiles in TL.
+@compute @workgroup_size(1)
+fn fmix_wake() {
+  atomicAdd(&CTR[15], 1u);
+  ARGS[21] = ARGS[3]; ARGS[22] = u.nAct; ARGS[23] = 1u;
+}
+@compute @workgroup_size(16, 16)
+fn fmix_wake_tiles(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+${sums}
+  FMG[baseFR + o] = 0.0; FMG[baseFR + PB + o] = s; FMG[baseFR + 2u * PB + o] = id;
 }
 
 fn fmStir(g: f32, f: f32) -> f32 { if (g > 0.0) { return f / g; } return 0.0; }

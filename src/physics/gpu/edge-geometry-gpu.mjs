@@ -4,6 +4,7 @@
 // or introducing any CPU fallback.
 import { dispatch1D } from './dispatch-1d.mjs';
 import { EF_BMAX, EF_RMAX } from './edge-feed-wgsl.mjs';
+import { EF_FOOT_DIRTY_OFFSET } from './active-tile-dispatch.mjs';
 import { structuredPressureWgsl } from './drying-pressure-wgsl.mjs';
 import {
   efBoxDiscoveryWgsl,
@@ -221,6 +222,7 @@ export class GpuEdgeGeometry {
     ));
 
     const enc = d.createCommandEncoder();
+    if (B.CTR && enc.clearBuffer) enc.clearBuffer(B.CTR, EF_FOOT_DIRTY_OFFSET, 4);
     const pass = enc.beginComputePass();
     // Refresh EFP on the GPU for ef_box_filter and per-box contact/prep kernels (never read back to host).
     pass.setPipeline(sheet.p.ef_pack);
