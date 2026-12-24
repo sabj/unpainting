@@ -55,12 +55,12 @@ export const CLI_MOST = Object.freeze({ agy: 3, claude: 6, codex: 6, muse: 2, ml
 const KEPT_ENV = ['UNPAINT_SUBJECTS', 'UNPAINT_PREPARED', 'UNPAINT_VM_CLI', 'UNPAINT_VM_REPO', 'UNPAINT_VM_SSH_CONFIG', 'UNPAINT_VM_ENV_FILE', 'UNPAINT_VM_JOBS', 'PAINTER_SEG_PYTHON', 'PAINTER_SAM_CHECKPOINT'];
 const TEXTS = ['AUTHOR-BRIEF.md', 'BRIEF.md', 'ROUNDS-BRIEF.md', 'SESSION-BRIEF.md', 'SESSION-README.md', 'levels.mjs'].map(f => `harness/${f}`);
 
-/** The painter and the brief of a commit: {painter: its src/ tree, brief: the texts an artist reads}. Null for an unknown commit. */
+/** The painter and the brief of a commit: {painter: its src/ tree, brief: the texts an artist reads, release}. Null for an unknown commit. */
 const versions = new Map();
 export function versionAt(commit, root = ROOT) {
   const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   if (commit === 'HEAD') commit = git('rev-parse', 'HEAD');
-  if (!versions.has(commit)) { let v = null; try { v = { painter: git('rev-parse', `${commit}:src`).slice(0, 8), brief: sha8(git('ls-tree', commit, '--', ...TEXTS)) }; } catch { /* a commit this repository has not */ } versions.set(commit, v); }
+  if (!versions.has(commit)) { let v = null; try { v = { painter: git('rev-parse', `${commit}:src`).slice(0, 8), brief: sha8(git('ls-tree', commit, '--', ...TEXTS)), release: JSON.parse(git('show', `${commit}:package.json`)).version }; } catch { /* a commit this repository has not */ } versions.set(commit, v); }
   return versions.get(commit);
 }
 const studiesOf = pins => sha8(pins.map(String));
@@ -77,14 +77,15 @@ export function runsIn(dirs, root = ROOT) {
     const a = r.author, st = r.runStatus ?? runStatus(dir), painting = ['painting.png', 'painting.jpg'].map(x => path.join(dir, 'plate', x)).find(x => fs.existsSync(x)) ?? null, looks = a.session?.looks ?? [];
     const v = r.code?.dirty ? null : versionAt(r.code?.commit, root);
     const row = { folder: dir, author: a.key, name: a.name, picture: r.subject.id, level: a.key === 'auto' ? 'Auto' : a.level ?? a.session?.level ?? null, started: r.started ?? null, status: st.status, reasons: st.reasons ?? [], failure: r.failure ?? null, painting,
-      painter: v?.painter ?? `unknown (${(r.code?.commit ?? 'no commit').slice(0, 8)}${r.code?.dirty ? ', with changes' : ''})`, brief: v?.brief ?? null, studies: studiesOf((r.studies ?? []).map(s => s.sha256)), original: r.subject.sourceAbs, registry: r.subject.registry,
+      painter: v?.painter ?? `unknown (${(r.code?.commit ?? 'no commit').slice(0, 8)}${r.code?.dirty ? ', with changes' : ''})`, brief: v?.brief ?? null, release: v?.release ?? null, studies: studiesOf((r.studies ?? []).map(s => s.sha256)), original: r.subject.sourceAbs, registry: r.subject.registry,
       machine: r.render?.workerKind === 'vm' ? r.render.worker : r.render ? 'here' : null, looks: looks.length };
     const auto = a.prepared?.from && path.join(a.prepared.from, 'painting');
-    if (a.key !== 'auto' && auto && fs.existsSync(path.join(auto, 'run.json'))) autos.set(`${row.picture} ${row.painter} ${row.studies}`, auto);
+    if (a.key !== 'auto' && auto && fs.existsSync(path.join(auto, 'run.json'))) autos.set(fs.realpathSync(auto), { painter: row.painter, release: row.release, studies: row.studies });
     return row;
   };
   for (const d of dirs) walk(path.resolve(d), 3);
-  for (const auto of new Set([...autos.values()].map(d => fs.realpathSync(d)))) if (!rows.some(r => r.folder === auto)) rows.push(rowOf(auto, readJson(path.join(auto, 'run.json'))));
+  // an older prepared folder may name a commit that is gone: the session that was handed it says whose painting it is
+  for (const [dir, as] of autos) { const r = rows.find(r => r.folder === dir) ?? rows[rows.push(rowOf(dir, readJson(path.join(dir, 'run.json')))) - 1]; if (r.painter.startsWith('unknown')) Object.assign(r, as); }
   return [...new Map(rows.map(r => [r.folder, r])).values()];
 }
 

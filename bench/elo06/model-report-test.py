@@ -1,0 +1,96 @@
+import importlib.util, json, os, sys, tempfile, unittest
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import model_report as M  # noqa: E402
+
+SP = M.spreads("single")
+
+
+def made_up(rng, truth, pictures, tries, s, judges=3, lean=170):
+    """A test whose truth is known: (paintings, readings, each model's strength on these pictures). Every painting meets every other of its picture."""
+    fit = {(m, p): rng.normal(0, s["picture"]) for m in truth for p in range(pictures)}; P, th = [], []
+    for m in truth:
+        for p in range(pictures):
+            for _ in range(1 if m == "auto" else tries):
+                P.append((m, p, m != "auto")); th.append(truth[m] + fit[m, p] + (rng.normal(0, s["session"]) if m != "auto" else 0))
+    taste, R = rng.normal(0, s["taste"], (len(P), judges)), []
+    for i in range(len(P)):
+        for j in range(i):
+            if P[i][1] == P[j][1] and P[i][0] != P[j][0]:
+                noise = rng.normal(0, s["pair"])
+                R += [(i, j, g, o, rng.binomial(2, M.gap.win(th[i] - th[j] + taste[i, g] - taste[j, g] + noise + o * lean)), 2) for g in range(judges) for o in (1, -1)]
+    return P, R, {m: truth[m] + np.mean([fit[m, p] for p in range(pictures)]) for m in truth}
+
+
+class Statistics(unittest.TestCase):
+    def test_ranges_hold_the_truth(self):
+        # 40 made-up quick tests of three models and Auto; more were run by hand (work/062/jobs/model-RESULT.md)
+        rng = np.random.default_rng(4); held = {"these": [], "like": []}; sure = []
+        truth = {"auto": 0.0, "a": -200.0, "b": 100.0, "c": 400.0}
+        for _ in range(40):
+            P, R, here = made_up(rng, truth, 5, 1, SP["draws"][rng.integers(10)]); g = M.strengths(P, R, SP, draws=60); m = g["models"]; z = m.index("auto")
+            for k, t in (("these", here), ("like", truth)):
+                d = g[k] - g[k][:, [z]]; lo, hi = np.quantile(d, (.025, .975), axis=0); held[k] += [lo[i] <= t[q] - t["auto"] <= hi[i] for i, q in enumerate(m) if q != "auto"]
+            for i in range(len(m)):
+                for j in range(i):
+                    c = (g["these"][:, i] > g["these"][:, j]).mean()
+                    if max(c, 1 - c) >= M.SURE:
+                        sure.append((c > .5) == (here[m[i]] > here[m[j]]))
+        for k, v in held.items():
+            self.assertGreater(np.mean(v), .9, k)
+        self.assertGreater(len(sure), 60); self.assertGreater(np.mean(sure), .95)
+
+    def test_more_pictures_narrow_the_range_for_any_picture(self):
+        w = lambda pictures: (lambda r: r["like"][1] - r["like"][0])(next(r for r in M.table_of(*made_up(np.random.default_rng(1), {"auto": 0.0, "a": 200.0}, pictures, 1, SP["median"])[:2], SP)[0] if r["model"] == "a"))
+        self.assertGreater(w(5), 1.3 * w(15))
+
+    def test_ranks_are_shared_until_a_gap_is_sure(self):
+        # x and y win half against each other and all against z; Auto is 1000 with no range
+        P = [(m, p, m != "auto") for m in ("x", "y", "z", "auto") for p in range(5)]; at = lambda m, p: "x y z auto".split().index(m) * 5 + p; R = []
+        for p in range(5):
+            for a, b, w in (("x", "y", 1), ("x", "z", 2), ("y", "z", 2), ("x", "auto", 2), ("y", "auto", 2), ("z", "auto", 0)):
+                R += [(at(a, p), at(b, p), j, o, w, 2) for j in range(3) for o in (1, -1)]
+        rows, chance = M.table_of(P, R, SP); by = {r["model"]: r for r in rows}
+        self.assertEqual([by[m]["rank"] for m in ("x", "y", "auto", "z")], [1, 1, 3, 4]); self.assertEqual((by["auto"]["score"], by["auto"]["these"]), (1000, (1000, 1000)))
+        self.assertGreater(chance["x", "z"], .99); self.assertAlmostEqual(chance["x", "y"], .5, delta=.05)
+        rows, _ = M.table_of(P + [("unread", 0, True)], R, SP); self.assertNotIn("unread", [r["model"] for r in rows])
+
+
+class Disk(unittest.TestCase):
+    def run_row(self, **k):
+        return {"folder": f"/r/{k}", "author": "a", "picture": "cat", "level": "L4", "started": "1", "status": "clean", "failure": None, "painting": None, "painter": "p1", "brief": "b1", "release": "0.6.2", "studies": "s1", "machine": "here", "original": None, **k}
+
+    def test_versions_are_never_in_one_table(self):
+        rows = [self.run_row(author="a"), self.run_row(author="b"), self.run_row(author="c", painter="p2"), self.run_row(author="d", brief="b2"), self.run_row(author="e", level="L2"), self.run_row(author="f", studies="s2"), self.run_row(author="g", status="machine failure"),
+                self.run_row(author="auto", level="Auto", painting="/x"), self.run_row(author="auto", level="Auto", painting="/y", painter="p2")]
+        got = [("".join(r["author"] for r in t["runs"]), {p: a["painting"] for p, a in t["autos"].items()}) for t in M.tables({"runs": rows})]
+        self.assertEqual(sorted(got, key=str), sorted([("ab", {"cat": "/x"}), ("c", {"cat": "/y"}), ("d", {"cat": "/x"}), ("e", {"cat": "/x"}), ("f", {})], key=str))
+
+    def test_readings_count_by_the_paintings_files_and_a_missing_painting_loses(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = {}
+            for n in ("a", "b", "auto"):
+                files[n] = f"{d}/{n}.png"
+                with open(files[n], "w") as f:
+                    f.write(n)
+            sha = {n: M.sha_file(f) for n, f in files.items()}; os.makedirs(f"{d}/cache/single")
+            for k, (x, y) in {"1": ("a", "b"), "2": ("b", "a"), "3": ("a", "elsewhere")}.items():      # the same pair kept either way round
+                with open(f"{d}/cache/single/{k}.json", "w") as f:
+                    json.dump({"key": k, "keyOf": {"paintings": [sha[x], sha.get(y, "0")]}, "readings": [{"judge": "j", "aShownFirst": x == "a", "win": "A" if x == "a" else "B", "why": "w"}] * 2}, f)
+            rows = [self.run_row(author="a", painting=files["a"]), self.run_row(author="b", painting=files["b"]), self.run_row(author="c", failure="nothing handed in", status="model failure"), self.run_row(author="auto", painting=files["auto"], level="Auto")]
+            t = M.tables({"runs": rows})[0]; E = M.entrants(t); C = M.counts(E, M.load_readings([d, d]), "single"); S = M.shares(E, C); i = {e["model"]: k for k, e in enumerate(E)}
+            # a was seen first and won in all four; each kept reading counts once, though its folder is named twice
+            self.assertEqual([(o, w, n) if x == i["a"] else (-o, n - w, n) for x, y, _, o, w, n in C if {x, y} == {i["a"], i["b"]}], [(1, 4, 4)])
+            self.assertEqual(S[i["a"], i["b"]], 1.0); self.assertEqual(S[i["c"], i["a"]], 0.0); self.assertEqual(S[i["auto"], i["c"]], 1.0)
+
+    def test_pairs(self):
+        E = [{"model": m, "picture": p, "try": t, "sha": f"{m}{p}{t}"} for m in "abcdefg" for p in (1, 2) for t in (1, 2)] + [{"model": "auto", "picture": p, "try": 1, "sha": f"auto{p}"} for p in (1, 2)]
+        few = [e for e in E if e["model"] in ("a", "b", "auto")]
+        self.assertEqual(len(M.wanted(few, {"auto"})), 2 * (2 * 2 + 2))                      # each painting meets Auto, and try meets try
+        self.assertEqual(len(M.wanted(E, {"auto", "a"})), 2 * (14 + 12), "seven models meet the references only: all meet Auto, the others meet a's first")
+        self.assertEqual(len(M.wanted(E, {"auto"}, close=lambda x, y: {x, y} == {"b", "c"})), 2 * (14 + 2))
+
+
+if __name__ == "__main__":
+    unittest.main()
