@@ -7,7 +7,7 @@
 // lands at the mix's planned film. Nothing here reads the sheet or the subject.
 import { makePaper } from '../../physics/paper.mjs';
 import { coherent, createSheet, thickness } from '../../physics/sheet.mjs';
-import { SWATCH } from '../config/scrap-swatch.mjs';
+import { SCRAP_DRY, SWATCH } from '../config/scrap-swatch.mjs';
 import { roundHalfWidth } from '../../physics/round-width.mjs';
 import { scriptStrokePaths } from '../script/script-stroke-paths.mjs';
 import { splitLoads, lapLoads, RELOAD_LAP } from '../config/brushes.mjs';
@@ -330,7 +330,7 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
   }
   const observed=mask===null?Uint8Array.from(thickness(scrap)[channel],v=>v>0):null;
   // a reading of the mark's whole paint needs neither the last flow nor the dry: both only move it about the scrap
-  if (settled) { for (let q = 0; q < 60; q++) step(scrap, physics); dry(scrap, 20000, physics, { levelMax: 400, dt: 4 }); }
+  if (settled) { for (let q = 0; q < 60; q++) step(scrap, physics); dry(scrap, 20000, physics, SCRAP_DRY); }
   const deposited=thickness(scrap)[channel];
   // Only unresolved point-scale calibration asks for an observed footprint.
   // The candidate-contact bound includes untouched cells; measure the pigment

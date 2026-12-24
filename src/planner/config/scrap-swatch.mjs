@@ -6,6 +6,9 @@ import { makePaper } from '../../physics/paper.mjs';
 import { coherent, createSheet, thickness } from '../../physics/sheet.mjs';
 import { openEdgeShare } from '../../physics/wash.mjs';
 
+/** How a scrap dries once its paint has settled: soon in the long steps the sheet dries by. Dried in 400 short ones first, the
+ *  readings were the same to 0.2% and took twice the time; undried they were up to 7% off, the rim not yet drawn out. */
+export const SCRAP_DRY = Object.freeze({ levelMax: 20, dt: 14 });
 export const SWATCH = Object.freeze({ width: 90, height: 90, x0: 20, y0: 20, x1: 70, y1: 70, want: 0.3 });
 
 /** The swatch's square as a 0/1 field over the scrap. */
@@ -92,7 +95,7 @@ export function scrapDelivery(T, { mask, paths, bedPaths = null, pigment, physic
   }
   if (!finish) return null;
   for (let q = 0; q < 60; q++) step(scrap, physics);
-  dry(scrap, 20000, physics, { levelMax: 400, dt: 4 });
+  dry(scrap, 20000, physics, SCRAP_DRY);
   const th = thickness(scrap)[channel];
   let got = 0, all = 0, c = 0; for (let i = 0; i < SN; i++) { all += th[i]; if (mask[i]) { got += th[i]; c++; } }
   if (!c) throw Error('scrap swatch: empty measurement area');
