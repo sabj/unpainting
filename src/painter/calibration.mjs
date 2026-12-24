@@ -290,7 +290,9 @@ export function washInstrument(T, sh) {
  * needs each distinct brush shape/size calibrated with its own physical swatch. */
 export function washInstrumentsByGroup(T, sh) {
   const script=Boolean(sh?._valuePlan?.script);
-  if(isMarkPassage(sh)||(script&&!(sh._washDepth>0&&!T.intoWet&&!sh._valuePlan.dampParent))||!Array.isArray(sh?._valuePlan?.strokes))return [];
+  if(isMarkPassage(sh)||!Array.isArray(sh?._valuePlan?.strokes))return [];
+  // a script's wash laid into wet or damp paint: see balanceGroups
+  const beside=script&&!(sh._washDepth>0&&!T.intoWet&&!sh._valuePlan.dampParent);
   const buckets = new Map();
   for (const s of sh._valuePlan.strokes) {
     const normalized = { ...s, flat: s.kind === 'lane' || Boolean(s.flat) };
@@ -304,11 +306,22 @@ export function washInstrumentsByGroup(T, sh) {
       out.push({ group, technique: T });
     } else {
       const [mark] = representativeMarks(list, 1);
-      const tech = script ? (mark && patchOf(T, sh, mark) ? patched(T, patchOf(T, sh, mark)) : null) : autoTechnique(T, sh, list, mark);
+      const tech = beside ? techniqueForMark(T, mark) : script ? (mark && patchOf(T, sh, mark) ? patched(T, patchOf(T, sh, mark)) : null) : autoTechnique(T, sh, list, mark);
       if (tech) out.push({ group, technique: tech });
     }
   }
   return out;
+}
+
+/**
+ * The charges of a script's wet or damp wash, brush size by brush size. The wash keeps the charge its technique's swatch
+ * gives it for its widest brush; a smaller one gets as much more or less as its own swatch asks beside the widest's. With
+ * one charge for all, the 3 and 1.2 mm strokes of a cat's eye laid by three rounds got half their paint and the eye was
+ * lost. `cals`: Map group -> charge from its own swatch. At most `most`.
+ */
+export function balanceGroups(charge, cals, most) {
+  const size = g => Number(g.split(':')[1]), widest = [...cals.keys()].reduce((a, b) => (size(b) > size(a) ? b : a)), base = cals.get(widest);
+  return new Map([...cals].map(([g, c]) => [g, base > 0 && c > 0 && Number.isFinite(c / base) ? Math.min(Math.max(most, charge), charge * c / base) : charge]));
 }
 
 // Drier production load than the scrap calibration; pigment per load is unchanged.

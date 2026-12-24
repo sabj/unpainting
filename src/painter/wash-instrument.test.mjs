@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {washInstrument,washInstrumentsByGroup,washBrushGroup,washCalibration} from './calibration.mjs';
+import {washInstrument,washInstrumentsByGroup,washBrushGroup,washCalibration,balanceGroups} from './calibration.mjs';
 import {instrumentKey,swatchTechnique} from '../planner/config/instrument-cal.mjs';
 import {markLayout} from '../planner/washes/mark-swatch.mjs';
 const T={name:'wet on dry',water:.65,wetMix:.55,bridge:.78,bridgeSoft:2.2,passes:1,intoWet:false};
@@ -72,4 +72,17 @@ test('a script wash whose strokes the artist drew is tried lapped as they overla
  assert.equal(washInstrument({...wet,lap:.4},drawn(2.5)).lap,.4,'lanes the planner laid say their own lap');
  assert.equal(washInstrument(wet,drawn(undefined)),wet,'laid into damp paint: its depth is not counted, and it keeps the damp swatch');
  const dry=washInstrument(T,drawn(2.5));assert.equal(dry.sample.patch,2.5);assert.equal(dry.lap,undefined);
+});
+
+test('a script\'s wet wash of three brushes charges the small ones by their own swatch beside the widest\'s',()=>{
+ const stroke=(r,p)=>({kind:'sweep',radiusMm:r,points:[[0,0,p],[6,0,p],[12,0,p]]}), eye={_valuePlan:{kind:'wash',script:{},strokes:[stroke(2.5,.47),stroke(1.5,.3),stroke(.6,.18)]}};
+ const groups=washInstrumentsByGroup({...T,intoWet:true},eye);
+ assert.deepEqual(groups.map(g=>g.group),['round:2.5','round:1.5','round:0.6']);
+ assert.deepEqual(groups.map(g=>g.technique.pressure),[.47,.3,.18]);
+ // Auto's readings of the cat's left eye: the script gave all three 6.86
+ const got=balanceGroups(6.86,new Map([['round:2.5',7.82],['round:1.5',16],['round:0.6',12.07]]),16);
+ assert.equal(got.get('round:2.5'),6.86,'the wash as a whole is charged as before');
+ assert.ok(Math.abs(got.get('round:1.5')-14.04)<.01&&Math.abs(got.get('round:0.6')-10.59)<.01);
+ assert.equal(balanceGroups(10,new Map([['round:2',4],['round:1',12]]),16).get('round:1'),16,'held');
+ assert.equal(balanceGroups(5,new Map([['round:2',0],['round:1',12]]),16).get('round:1'),5,'a widest brush that reads nothing changes nothing');
 });
