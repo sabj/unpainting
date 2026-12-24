@@ -208,7 +208,6 @@ GRID = 512             # the long side the sheets are measured at
 BLUR = 0.015           # of the long side: broad tone only, so copied detail earns nothing
 GOOD = 5.0             # sheets made by reading the original's pixels land within this, 7 of 9: nearer earns nothing
 SEEN = 1.0             # a moved part or a ragged edge alone shifts the number by up to 0.7 in nine cases of ten: a smaller lead is a tie
-BARE = 80.0            # the lightest part of a sheet with bare paper showing is at least this light: 82 to 99 on 22 originals, 73 on the Manet, which is painted all over
 SCALE = 3.0            # a sheet pushed 12 L* the wrong way all over (about 8 on this scale) loses 9 to 1, as a lost eye does
 
 
@@ -256,34 +255,23 @@ def broad(im, size):
 def tone(original, painting, folder=None):
     """How far a sheet's lightness and colour are from the original's, in CIELAB steps. "off" is the mean of two: the
     sheet, every place alike, and the named forms, each by its mean and counted by its width, so that a wrong face is
-    not lost beside a large right sky. Old paper has yellowed and ours has not: the original is taken as it is, or
-    cleaned part or all of the way to white paper, whichever suits the painting best. Where no bare paper shows it is
-    taken as it is. Cleaning forgives a light sheet and never a dark one: see "Finished paintings" in docs/judging.md."""
+    not lost beside a large right sky. The original is
+    taken as it is, its old paper too: the painter tints its paper like the original's (--paperbase source), so a sheet
+    that is too light has no excuse a dark one lacks."""
     import numpy as np
-    from PIL import Image
-    from skimage.color import rgb2lab
     s = GRID / max(original.size)
     size = (round(original.size[0] * s), round(original.size[1] * s))
     o, p, forms = broad(original, size), broad(painting, size), form_masks(folder, size)
     width = np.sqrt([m.sum() for _, m in forms])
-    paper = np.percentile(o[..., 0], 97)
-    light = o[o[..., 0] >= paper - 3]
-    gain = np.array([max(0.0, 97.0 - paper), -np.median(light[:, 1]), -np.median(light[:, 2])])
-    with np.errstate(all="ignore"):
-        bare = np.percentile(rgb2lab(np.asarray(original.convert("RGB").resize(size, Image.BOX), float) / 255)[..., 0], 97) >= BARE
     span = lambda a: float(np.subtract(*np.percentile(a[..., 0], [95, 5])))
-    best = None
-    for t in (0, 0.25, 0.5, 0.75, 1) if bare else (0,):
-        q = o + t * gain * np.clip(o[..., :1] / max(paper, 1), 0, 1)      # dark paint hides the paper under it
-        sheet = float(np.sqrt(((p - q) ** 2).sum(-1)).mean())
-        d = np.array([(p[m] - q[m]).mean(0) for _, m in forms]).reshape(-1, 3)
-        e = np.sqrt((d ** 2).sum(1))
-        by_form = float((e * width).sum() / width.sum()) if len(d) else sheet
-        if best is None or (sheet + by_form) / 2 < best["off"]:
-            best = {"off": (sheet + by_form) / 2, "sheet": sheet, "forms": by_form, "lightness": float((p - q)[..., 0].mean()),
-                    "contrast": span(p) / max(1.0, span(q)), "colour": float(np.hypot((p - q)[..., 1], (p - q)[..., 2]).mean()),
-                    "worst": [[forms[i][0], round(float(d[i, 0]), 1), round(float(np.hypot(d[i, 1], d[i, 2])), 1)] for i in np.argsort(-e * width)[:3]]}
-    return {k: round(v, 3) if isinstance(v, float) else v for k, v in best.items()}
+    sheet = float(np.sqrt(((p - o) ** 2).sum(-1)).mean())
+    d = np.array([(p[m] - o[m]).mean(0) for _, m in forms]).reshape(-1, 3)
+    e = np.sqrt((d ** 2).sum(1))
+    by_form = float((e * width).sum() / width.sum()) if len(d) else sheet
+    out = {"off": (sheet + by_form) / 2, "sheet": sheet, "forms": by_form, "lightness": float((p - o)[..., 0].mean()),
+           "contrast": span(p) / max(1.0, span(o)), "colour": float(np.hypot((p - o)[..., 1], (p - o)[..., 2]).mean()),
+           "worst": [[forms[i][0], round(float(d[i, 0]), 1), round(float(np.hypot(d[i, 1], d[i, 2])), 1)] for i in np.argsort(-e * width)[:3]]}
+    return {k: round(v, 3) if isinstance(v, float) else v for k, v in out.items()}
 
 
 def tone_share(off_a, off_b):

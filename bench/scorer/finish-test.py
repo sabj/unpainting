@@ -115,17 +115,13 @@ class Tone(unittest.TestCase):
             self.assertEqual(len(t["worst"]), 1)
             self.assertGreater(t["forms"], t["sheet"])
 
-    def test_yellowed_paper_is_no_fault(self):
-        a = np.full((600, 800, 3), 250.0)
-        a[200:400, 200:500] = 120
-        old = im(a * np.array([.93, .88, .74]))
-        self.assertLess(F.tone(old, im(a))["off"], 3)
-
-    def test_a_sheet_with_no_bare_paper_is_not_cleaned(self):
-        a = original() * .75      # painted all over: nothing lighter than 70 L*
-        light, dark = (F.tone(im(a), im(a + d))["off"] for d in (30, -30))
-        self.assertGreater(light, 9)
-        self.assertLess(abs(light - dark), 3)
+    def test_a_sheet_too_light_loses_as_one_too_dark_does(self):
+        old = np.full((600, 800, 3), 250.0) * np.array([.93, .88, .74])      # yellowed paper, a dark block on it
+        old[200:400, 200:500] = 90
+        for a in (old, original() * .75):
+            light, dark = (F.tone(im(a), im(a + d))["off"] for d in (-30, 30))
+            self.assertGreater(min(light, dark), 0.6 * max(light, dark))
+            self.assertLess(F.tone_share(max(light, dark), 0), 0.4)
 
     def test_small_leads_are_ties(self):
         self.assertEqual(F.tone_share(6.0, 6.9), 0.5)

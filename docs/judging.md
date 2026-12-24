@@ -47,7 +47,7 @@ The ruler is there because no judge model I tried can see a sheet 12 L* too ligh
 
 A sheet whose finest detail follows the original's above 0.75 gets no score. Honest paintings (91) reach 0.63, L4b's 0.72, and the original's own pixels under a smoothing filter 0.79 to 0.96, also when they are moved, stretched or bent a little.
 
-The ruler forgives light sheets. Old paper has yellowed, so the original may be cleaned towards white paper before a painting is measured, as far as suits that painting. On 23 originals a copy 12 L* too dark all over reads 12 off every time. One 12 L* too light reads 2.3 to 9.9, and is a clear loss on 7 of the 23 (22 without cleaning). Where no bare paper shows, as on the Manet, nothing is cleaned.
+The ruler takes the original as it is, its old paper too: the painter tints its own paper like the original's, so a sheet that is too light has no excuse a dark one lacks. On 17 originals a copy 12 L* too light all over reads 6 to 12 off and is a clear loss on 14; one 12 L* too dark reads 12 off and loses on all 17. The three are mostly white paper, which cannot get lighter.
 
 Two paintings of different sizes are compared at the size of the smaller one. A pair's result does not depend on what else is in the folder.
 
