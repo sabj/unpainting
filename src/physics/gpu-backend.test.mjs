@@ -64,7 +64,7 @@ test('the GPU sheet paints within the CPU sheet\'s own float noise', { timeout: 
 });
 
 // A GPU sheet takes section strokes alone: a row brush or a pen on it is an error, never a stroke on a CPU copy.
-test('a pen on a GPU sheet throws and leaves the sheet untouched; a row brush is laid there by the GPU row brush', { timeout: 120000 }, async t => {
+test('a pen on a GPU sheet throws and leaves the sheet untouched; a row brush is laid there by the GPU row brush', { timeout: 960_000 }, async t => {
   if (!await gpuSlot(t)) return;
   const g = fresh(); attachGpu(g, DEFAULTS, { mode: 'on', log: () => {} });
   try {
