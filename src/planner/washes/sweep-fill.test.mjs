@@ -84,3 +84,20 @@ test('growMm >= mmPerCell never paints the padded bounding-box frame or falsely 
   }
   assert.ok(plan.uncovered < 0.05, `empty keepOutGrid must not shrink lanes away from polygon edges (uncovered=${plan.uncovered})`);
 });
+
+test('a wide brush runs over a speck of kept paper, and a small one goes round a small light', async () => {
+  const { laneFill } = await import('./sweep-fill.mjs');
+  const mm = .5, box = (w, h) => [{ points: [[0, 0], [w, 0], [w, h], [0, h]] }], kit = [1.2, 3, 5, 10, 17, 38];
+  const grid = (w, h, kept) => { const W = w / mm + 4, H = h / mm + 4, mask = new Uint8Array(W * H); for (const [x, y, n] of kept) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) mask[(y / mm + j) * W + x / mm + i] = 1; return { mask, width: W, height: H, mm }; };
+  // a wall 200 x 120 mm with four dots of 0.5 mm: it used to leave a fifth of such a wall bare round them
+  const dots = [[60, 40, 1], [100, 70, 1], [140, 50, 1], [120, 90, 1]], wall = laneFill(box(200, 120), { kitMm: kit, mmPerCell: mm, spine: false, keepOutGrid: grid(200, 120, dots) });
+  assert.ok(wall.uncovered < .005, `bare ${wall.uncovered}`);
+  const plain = laneFill(box(200, 120), { kitMm: kit, mmPerCell: mm, spine: false });
+  assert.deepEqual(wall.strokes, plain.strokes);
+  // a light 10 mm across in the same wall is kept, and so is one of 1 mm in a shape 12 mm across
+  for (const [w, h, light] of [[200, 120, [100, 60, 20]], [12, 9, [5, 4, 2]]]) {
+    const kept = laneFill(box(w, h), { kitMm: kit, mmPerCell: mm, spine: false, keepOutGrid: grid(w, h, [light]) });
+    const [x, y, n] = light, inLight = (px, py) => px > x + .3 && px < x + n * mm - .3 && py > y + .3 && py < y + n * mm - .3;
+    assert.ok(!kept.strokes.some(s => s.points.some(q => inLight(q[0], q[1]))), `a stroke runs through the light of ${w} mm`);
+  }
+});

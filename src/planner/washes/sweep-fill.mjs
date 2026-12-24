@@ -124,6 +124,29 @@ function dropSmall(m, gw, gh, least) {
   }
 }
 
+/** A brush runs over a speck, a hole in its shape or a dot of kept paper, narrower than this share of its own width. */
+const SPECK = 1 / 20;
+
+/**
+ * Sets the parts of `m` that hold `value`, touch no edge of the grid and have fewer than `least` cells to the other value.
+ * With `only`, a part any cell of which is set there is left as it is.
+ */
+function dropSpecks(m, value, gw, gh, least, only = null) {
+  const seen = new Uint8Array(m.length), stack = [];
+  for (let s = 0; s < m.length; s++) {
+    if (m[s] !== value || seen[s]) continue;
+    const cells = []; let keep = false;
+    stack.push(s); seen[s] = 1;
+    while (stack.length) {
+      const i = stack.pop(), x = i % gw, y = (i / gw) | 0;
+      if (cells.length <= least) cells.push(i);
+      if (!x || !y || x === gw - 1 || y === gh - 1 || only?.[i]) keep = true;
+      for (const j of [x ? i - 1 : -1, x < gw - 1 ? i + 1 : -1, i - gw, i + gw]) if (j >= 0 && j < m.length && m[j] === value && !seen[j]) { seen[j] = 1; stack.push(j); }
+    }
+    if (!keep && cells.length < least) for (const i of cells) m[i] = 1 - value;
+  }
+}
+
 function invertMask(m) {
   const o = new Uint8Array(m.length);
   for (let i = 0; i < o.length; i++) o[i] = 1 - m[i];
@@ -512,12 +535,19 @@ export function laneFill(loops, { kitMm, growMm = 0, keepOut = null, keepOutGrid
       for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) if(mask[y*width+x]) barred[gy*gw+gx]=1;
     }
   }
+  // The widest brush this shape takes runs over its specks. Steering round one lifted a 38 mm brush for four of its
+  // radii, and small brushes filled the gap as a slab with dark rims (Manet's wall). A small shape takes a small brush,
+  // so the light in an eye is kept.
+  const room = 2 * distance(inside, gw, gh).reduce((a, b) => Math.max(a, b), 0) * pitch * FATTEST;
+  const speck = ((kit.findLast(w => w <= room) ?? small) * SPECK / pitch) ** 2;
+  if (barred) dropSpecks(barred, 1, gw, gh, speck);
   if (barred) for (let i = 0; i < gn; i++) if (barred[i]) inside[i] = 0;
   const dBar = barred ? distance(invertMask(barred), gw, gh, null, false) : null;
   if (growMm > 0) {
     const out = distance(invertMask(inside), gw, gh, null, false);
     for (let i = 0; i < gn; i++) if (!inside[i] && out[i] * pitch <= growMm && !barred?.[i]) inside[i] = 1;
   }
+  dropSpecks(inside, 0, gw, gh, speck, barred);
   let area = 0; for (let i = 0; i < gn; i++) area += inside[i];
   if (!area) return { strokes: [], brushMm: 0, angle: 0, depthMm: 0, areaMm2: 0, uncovered: 0 };
   const covered = new Uint8Array(gn); let strokes = [];
