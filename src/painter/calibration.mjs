@@ -29,10 +29,11 @@ import {attachGpu} from '../physics/gpu/link.mjs';
 export const GPU_SCRAP = 40000;
 const scrapMm = config => (config.PAPER_OPTS.mmPerCell ?? config.cellMm ?? 0) * config.w / config.FINAL_W;
 const layoutOf = (config, mark) => markLayout(mark, scrapMm(config), mark.washSample ? { scale: config.PAPER_OPTS.scale ?? 1 } : undefined);
-/** Is this mark tried on the GPU? `L`: its layout. */
-const onGpuScrap = (config, T, mark, L) => config.gpuScrap > 0 && Boolean(mark.washSample) && !mark.patch && (mark.damp || T.intoWet) && L.width * L.height >= (mark.damp ? config.gpuScrap / 3 : config.gpuScrap);
+/** Is this mark tried on the GPU? `L`: its layout. One that is dried on its scrap, a patch or a separate mark, takes the
+ *  processor far longer than one read as the brush lifts. */
+const onGpuScrap = (config, T, mark, L) => config.gpuScrap > 0 && L.width * L.height >= config.gpuScrap / (!mark.washSample || mark.patch ? 2.5 : mark.damp ? 3 : T.intoWet ? 1 : 0);
 /** The same of a pool's job, before it is given to a worker. */
-const wantsGpu = (config, { kind, T, mark }) => { const m = mark ?? T.sample; return config.gpuScrap > 0 && Boolean(m?.washSample) && onGpuScrap(config, T, { ...m, damp: m.damp || kind === 'damp' }, layoutOf(config, m)); };
+const wantsGpu = (config, { kind, T, mark }) => { const m = mark ?? T.sample; return config.gpuScrap > 0 && Boolean(m) && onGpuScrap(config, T, { ...m, damp: m.damp || kind === 'damp' }, layoutOf(config, m)); };
 const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {}, worker: idleGpu }); idleGpu = null; return scrap; };
 /** Take the scrap off again. The GPU thread is kept for this thread's next one: starting one takes longer than a mark does. */
 const offGpu = scrap => { idleGpu = scrap._gpu.release(); };

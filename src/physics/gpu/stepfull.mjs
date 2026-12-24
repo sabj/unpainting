@@ -1673,7 +1673,9 @@ export function adaptiveFastDryChunk(state, tiles = Infinity, options) {
   // remove surface water much faster than uniform evap alone. Bound every surface-wet probe by the measured
   // evaporation horizon (capped at 16 steps) so dampOnly, light levelling and the quiet pore tail engage promptly
   // instead of overshooting into 150-200 wasted steps after surface dryness.
-  if (!state.analyticTail || state.adaptiveUsed) return 50;
+  // The first looks come soon: a small wash is dry within ten or twenty of these steps, and the rest of a block of 50 did
+  // nothing, at the full price of a step each (steps on a dry sheet change nothing, so the paint is the same to the bit).
+  if (!state.analyticTail || state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
   const maxWater = state.lastCounters && new Float32Array(state.lastCounters.buffer, state.lastCounters.byteOffset, state.lastCounters.length)[7];
   if (Number.isFinite(maxWater) && maxWater >= 0 && options?.evap > 0 && state.dt > 0) {
     if (maxWater > 0) return Math.min(16, Math.max(1, Math.ceil(maxWater / (options.evap * state.dt))));
