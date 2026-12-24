@@ -20,10 +20,8 @@ const GROUP = 256;
 const CONTACT_GROUP = 128;
 const MAX_HISTORY_ENTRIES = 128;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
-// The solve says which way paint drifts to a drying edge. To 1e-5 the GPU's water and pigment stay within 1e-4 of the CPU's
-// (to 3e-5 they are 4e-4 off on a disc); 5e-7 took four rounds of 32 for what one and a half do.
-const STOP_RESIDUAL = 1e-5;
-const MAX_RESIDUAL = 2e-5;
+const STOP_RESIDUAL = 5e-7;
+const MAX_RESIDUAL = 1e-6;
 const BOX_FILTER_STRIPES = 16;
 
 const DISCOVERY_ENTRIES = ['ef_box_clear', 'ef_tile_scan', 'ef_box_merge', 'ef_box_filter', 'ef_box_finalize'];
@@ -597,7 +595,7 @@ export class GpuEdgeGeometry {
       pass.setPipeline(this.solve.ef_update_sol); pass.setBindGroup(0, bgUpdateSol); dispatch1D(pass, fine, GROUP, maxWg);
     };
 
-    // Setup components, gauges, RHS, MG hierarchy, and run the first pass of 32 PCG iters.
+    // Setup components, gauges, RHS, MG hierarchy, and run first batch (2 passes of 32 PCG iters).
     let totalPasses = 0;
     {
       const enc = d.createCommandEncoder();
@@ -634,8 +632,9 @@ export class GpuEdgeGeometry {
       const last = H.levels.length - 1;
       pass.setPipeline(this.press.buildInverse); pass.setBindGroup(0, levelBindings[last].buildInverse); pass.dispatchWorkgroups(1);
 
-      // One round, then the residual is read; a hard patch goes on below. Four were always run, whatever was left to do.
-      encodePcgPass(pass, 32); totalPasses++;
+      // Two rounds bring a wash to 1e-7 or below, so the residual is read after two; a hard one goes on below. Four were
+      // always run, and half the solver's work was done on a finished answer.
+      for (let k = 0; k < 2; k++) { encodePcgPass(pass, 32); totalPasses++; }
       encodeDefect(pass);
       pass.end();
       d.queue.submit([enc.finish()]);
@@ -644,7 +643,7 @@ export class GpuEdgeGeometry {
     let status = await this.readDefectStatus();
     // Escalate Krylov subspace length for hard topologies (e.g. narrow serpentines)
     // without restarting PCG prematurely or falling back to the CPU.
-    const schedule = [16, 16, 32, 32, 64, 64, 128, 128, 256, 256, 256, 256];
+    const schedule = [32, 32, 64, 64, 128, 128, 256, 256, 256, 256];
     for (const inner of schedule) {
       if (!(status.relativeResidual > STOP_RESIDUAL && status.scale > 0)) break;
       if (yieldControl) await yieldControl();

@@ -393,7 +393,7 @@ test('GPU geometry cache survives dry->glaze without re-solving, evicts safely, 
     await assert.rejects(sheet.efRefresh(), /more than 256/);
 
     device.setDiscovery({ feeding: [{ box: [10, 10, 60, 60], f1: 9, f2: 8, h1: 7, h2: 6 }] });
-    device.setSolve({ activeCount: 500, relativeResidual: 5e-3, scale: 1e-3, iterations: 400, numComps: 1 });
+    device.setSolve({ activeCount: 500, relativeResidual: 5e-6, scale: 1e-3, iterations: 400, numComps: 1 });
     sheet.ef.stale = true;
     await assert.rejects(sheet.efRefresh(), /drying pressure did not converge/);
 
@@ -603,7 +603,7 @@ test('96-bit fixed-point sum + double-single mean and ping-pong chamfer/geo matc
     if (lev[q] >= 3 && lev[q] <= dmax) levFull[(y0 + ly) * w + (x0 + lx)] = lev[q];
   }
   const solve = dryingPressure(cpuGeo.order, cpuGeo.n, levFull, w, cpuGeo.ex, fx, fy, pr);
-  assert.ok(solve.relativeResidual <= 1e-5);
+  assert.ok(solve.relativeResidual <= 1e-6);
   for (let k = 0; k < cpuGeo.n; k++) {
     const i = cpuGeo.order[k];
     assert.ok(Math.abs(fx[i] - cpuGeo.fx[i]) < 1e-10);
