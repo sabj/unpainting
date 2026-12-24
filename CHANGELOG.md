@@ -17,6 +17,8 @@ Painting
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
 - A named form's outline no longer cuts into the paper when a picture has one study.
+- A wide wash has no pale wedges between its lanes. Small patches used to be laid after the wide lanes had begun to set, one coat against the lanes' two. The edge is now cut in first, small strokes go before the wide ones, and each load is charged for the strokes that share its ground.
+- A brush pressed so lightly that it touches no paper on its trial scrap takes its technique's usual charge. It used to stop the painting.
 
 L4B (experimental)
 - `harness/open-book/l4b-auto.mjs` paints L4B Auto: the code planner's washes, corrected against the original over a few proofs, with marks read from it.
@@ -31,6 +33,10 @@ Inputs
 
 Harness
 - Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself. That script now starts painting after about two minutes.
+- Previews are painted in the painter's fast mode. Sonnet 5.6's cat script takes 60 seconds on an M4 mini where it took 121. Finals stay in full mode, and take 87.
+- A preview of part of the sheet lays only what can reach its box. It also measures named forms inside the box alone: forms outside it used to be read on bare paper and called too pale.
+- Trial marks share GPU engines that stay warm, stop once their reading is settled, and run longest first. Turner's take 30 seconds where they took 116.
+- Passages of a script that lie clear of each other are laid while the first one dries.
 - Drying does less work on a sheet that is already dry, and a wash checks its paper once. One cat script paints in 174 to 190 seconds where it took 215 to 230.
 - The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, the edge watch and the paint film run on wet tiles, and the sheet is dried only for a wash whose own strokes meet wet paint. Auto's Manet at half size dried 311 times and now dries 56, and paints in half the time on an M4.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
@@ -43,6 +49,11 @@ Harness
 - A plan prepared after the sync is sent to the render VM with its job.
 - `passage-delivery.jsonl`, which nothing reads, is written only with `UNPAINT_DELIVERY_LOGS=1`.
 - `bench/guard/command-humanity.mjs` reports how mechanical a painting's strokes are. It changes no score.
+
+Judging finished paintings
+- `bench/scorer/rulers.py` measures faults that vision models miss: saw-tooth edges, blur, lost forms, and the worst form's tone. Only faults cost.
+- Judges see ten full-size places, two at a time, where they saw three. One place is wherever the two paintings differ most.
+- On three pictures it was not tuned on (39 pairs with one known fault each), the judge gives 28 clear right answers where it gave 23, and 7 wrong leans where it gave 6. Asked again, 3% of clear verdicts change, down from 7%. Small drawing faults still often pass: a missing feature or a shifted part.
 
 ## 0.6.1 (release candidate)
 
