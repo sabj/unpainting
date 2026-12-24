@@ -64,3 +64,12 @@ test('mixed-size wash passages get distinct physical swatches for 3, 7, 13 mm ro
  assert.equal(washCalibration(reading,{flat:true,radiusMm:6.5}),2.0);
  assert.equal(washBrushGroup({kind:'lane',radiusMm:6.5}),'flat:6.5');
 });
+
+test('a script wash whose strokes the artist drew is tried lapped as they overlap: a dry one as a patch, a wet one on lapped lanes',()=>{
+ const strokes=sh._valuePlan.strokes,drawn=(depth,more={})=>({_washDepth:depth,_valuePlan:{kind:'wash',strokes,script:{},...more}}),wet={...T,name:'wet on wet',intoWet:true};
+ assert.equal(washInstrument(wet,drawn(2.5)).lap,.6);assert.equal(washInstrument(wet,drawn(2)).lap,.5);assert.equal(washInstrument(wet,drawn(9)).lap,.7);
+ assert.equal(washInstrument(wet,drawn(1.4)),wet,'about a third, as the stock lanes are');
+ assert.equal(washInstrument({...wet,lap:.4},drawn(2.5)).lap,.4,'lanes the planner laid say their own lap');
+ assert.equal(washInstrument(wet,drawn(undefined)),wet,'laid into damp paint: its depth is not counted, and it keeps the damp swatch');
+ const dry=washInstrument(T,drawn(2.5));assert.equal(dry.sample.patch,2.5);assert.equal(dry.lap,undefined);
+});

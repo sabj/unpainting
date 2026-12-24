@@ -263,11 +263,14 @@ export function washCalibration(reading, st) {
  *  as patches, wet washes of 7 to 12 mm rounds took 1.3 to 1.8 times their paint. */
 const patchOf = (T, sh, mark) => (sh?._washDepth > 0 && !T.intoWet && !sh._valuePlan.dampParent && mark && !mark.flat ? washPatch(mark, sh._washDepth) : null);
 const patched = (T, sample) => ({ ...T, sample, sampleKey: inputHash(sample) });
+/** A wet wash whose strokes the artist drew says nothing of how far they lap: its swatch is lapped as they are counted to.
+ *  Taken for a third, wet washes lapped by a half to two thirds dried with 0.62 to 0.83 of their paint. */
+const lappedAsLaid = (T, sh) => (T.intoWet && !Number.isFinite(T.lap) && sh._washDepth > 1.5 ? { ...T, lap: +Math.min(0.7, Math.round((1 - 1 / sh._washDepth) * 10) / 10).toFixed(1) } : T);
 
 export function washInstrument(T, sh) {
   if(!isMarkPassage(sh)&&sh?._valuePlan?.script&&Array.isArray(sh._valuePlan.strokes)){
     const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1),sample=patchOf(T,sh,mark);
-    return sample?patched(T,sample):T;
+    return sample?patched(T,sample):lappedAsLaid(T,sh);
   }
   if(isMarkPassage(sh)||sh?._valuePlan?.script||!Array.isArray(sh?._valuePlan?.strokes))return T;
   const [mark]=representativeMarks(sh._valuePlan.strokes.map(s=>({...s,flat:s.kind==='lane'||Boolean(s.flat)})),1);

@@ -160,15 +160,16 @@ const stroke=(b,target,points,options)=>{
   if(beside&&ctx.VALUE_PASSAGE&&!ctx.VALUE_PASSAGE.besideDone){ctx.VALUE_PASSAGE.besideDone=true;const nb=neighbors.filter(i=>!ctx.VALUE_OWN_CONTACT.has(i));if(nb.length)({waits:besideWaits,elapsed:besideElapsed}=waitBesideDamp({observe:()=>measurePaper(target,nb,{uniform:false}),step:o=>step(target,o),O}));JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'beside-damp',intent:ctx.VALUE_ACTIVE.id,neighbourCells:nb.length,waits:besideWaits,elapsed:besideElapsed})+'\n');}
   let paper=null,own=false;
   if(paint&&!wetMove&&!beside){
-    // Full checks each fresh hard edge against the live sheet; Fast checks the passage reach once.
-    const VP=ctx.VALUE_PASSAGE;
-    if(fastMode&&VP&&VP.reach===undefined)VP.reach=passageReach(target.clip,target.w,target.h)??(VP.paths?pathsReach(VP.paths,target.w,target.h):null);
-    const gate=wetOnDryGate({cells,neighbors,own:{has:i=>ctx.VALUE_OWN_CONTACT.has(i)},mode:NATIVE_PAINT_MODE.mode,texture:ctx.VALUE_ACTIVE.texture,observeCells:getObservationCells(),passage:fastMode&&VP?.reach?{start:!VP.checked,reach:VP.reach}:null,
+    // A separate mark checks its fresh hard edge against the live sheet; a wash checks its whole reach once, at its start:
+    // what is wet there afterwards is the wash's own water, crept past its last lane, and no reason to stop and dry it.
+    const VP=ctx.VALUE_PASSAGE,once=Boolean(VP?.once);
+    if(once&&VP.reach===undefined)VP.reach=passageReach(target.clip,target.w,target.h)??(VP.paths?pathsReach(VP.paths,target.w,target.h):null);
+    const gate=wetOnDryGate({cells,neighbors,own:{has:i=>ctx.VALUE_OWN_CONTACT.has(i)},mode:once?'fast':NATIVE_PAINT_MODE.mode,texture:ctx.VALUE_ACTIVE.texture,observeCells:getObservationCells(),passage:once&&VP.reach?{start:!VP.checked,reach:VP.reach}:null,
       measure:(c,kind)=>measurePaper(target,c,fastMode?(kind==='gate'?{uniform:SPEED_UNIFORM_PAPER,stats:'gate'}:fastPaperOpts):{uniform:false,stats:'gate'}),dry:()=>dry(target,30000,O,{levelMax:140,dt:2})});
-    paper=gate.paper;own=gate.own;if(fastMode&&VP?.reach)VP.checked=true;
+    paper=gate.paper;own=gate.own;if(once&&VP.reach)VP.checked=true;
     if(gate.dried) JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'hard-edge-wait',intent:ctx.VALUE_ACTIVE.id,sitting:ctx.VALUE_ACTIVE.sitting??null,paper})+'\n');
     if(gate.dried)check('value-plan dry-paper contact gate failed',paper.dry,{id:ctx.VALUE_ACTIVE.id,band:ctx.VALUE_ACTIVE.valueBand,waterMax:paper.waterMax,saturationMax:paper.saturationMax});
-    if(!fastMode&&!paper)paper=observe();
+    if(!fastMode&&!paper&&!VP?.checked)paper=observe();
   }else if(paint&&(!fastMode||(!intoOwnWash&&!(ownBed&&ctx.VALUE_ACTIVE.move==='wet on wet')))){
     paper=observe();
   }
