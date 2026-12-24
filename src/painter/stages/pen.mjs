@@ -66,7 +66,7 @@ export function createFilmShooter(ctx, { frameFormat: FRAME_FORMAT, writeFrame, 
 
 export async function penPlan(ctx) {
 if (ctx.opt('gpu','on') !== 'off' && ctx.GPU_INFO?.backend !== 'gpu') throw Error('requested GPU backend is unavailable; refusing CPU fallback');
-const { opt, num, optTrack, NATIVE_PAINT_MODE, FRAME_POLICY, root, out, RUN_CACHE, VALUE_CONFIG, 
+const { opt, num, optTrack, NATIVE_PAINT_MODE, FRAME_POLICY, root, out, RUN_CACHE, STEP_CACHE, VALUE_CONFIG, 
   phaseMark, srcMeta, PX_RAW, TARGET_GUARD, w, h, n, paperRGB, PIGS, COLOUR_BUDGET, 
   EDGE, FINISH, SEP, STAGE_PLAN, FACE_INK, REQUESTED_DRAW_MEDIUM, STYLE_ON, STYLE_INK_DEFAULT, 
   GRAPHITE_PROFILE, OUTLINE_MEDIUM, INK, PENCIL, GRAPHITE, GRAPHITE_AT, LAYIN_ONLY, SC, W2, H2, N2, PB, paper, INKRES, 
@@ -197,7 +197,7 @@ async function planPenInner(planD0, { first = false, fine = false } = {}) {
   // --penblur: scale of the ridge field the pen reads (default 1); coarser gives one line to follow, not a braid.
   const PENBLUR = 1;
   const sigmas = [0.8,1.2,1.8].map(v=>v*K*PENBLUR);
-  const field = (await cachedStep({...RUN_CACHE,name:'pen-field',code:codeHash(root,[],{dependencies:['src/physics/draw.mjs']}),track:optTrack,inputs:{DRAW_SOURCE,inkWant,w,h,sigmas}},async()=>lineField(DRAW_SOURCE,inkWant,w,h,{sigmas}))).value;
+  const field = (await cachedStep({...STEP_CACHE,name:'pen-field',code:codeHash(root,[],{dependencies:['src/physics/draw.mjs']}),track:optTrack,inputs:{DRAW_SOURCE,inkWant,w,h,sigmas}},async()=>lineField(DRAW_SOURCE,inkWant,w,h,{sigmas}))).value;
   for (let i = 0; i < n; i++) if (EDGE(i)) field[i] = 0;
   // drawn first, the pen also keeps off the scan's border (--silmargin, default 0.04), which the separator reads as line
   if (first) { const mg = 0.04, mx = Math.round(mg * w), my = Math.round(mg * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < mx || y < my || x >= w - mx || y >= h - my) field[y * w + x] = 0; }

@@ -336,11 +336,16 @@ setWashSplat(WASH_SPLAT_SETTINGS.enabled,{water:WASH_SPLAT_SETTINGS.water});
 // W2_CACHE_DIR moves the cache: pure, code-and-input-hashed planner entries, so a repeat target reuses them.
 // (--washplan edit:EDIT.json,STUDIES is keyed as its studies alone: the edit is applied to the plan AFTER the cached
 // steps and is no input of theirs, so an edit of a plan already made reads that plan from the cache instead of making it again)
-const CACHE_ARGV = {}; for(let i=0;i<argv.length;i++)if(argv[i].startsWith('--')) { const key=argv[i],value=argv[i+1]?.startsWith('--')?true:argv[++i];if(!['--out','--pausedir','--resumestate','--resumeprefix','--allowdirty','--speedprofile','--speedcpu'].includes(key))CACHE_ARGV[key]=outputRelative(key==='--washplan'&&typeof value==='string'?value.replace(/^edit:[^,]*,/,''):value,out); }
+// (a script is keyed by what it says: each look of a session has its own copy)
+const scriptByContent=value=>{const f=/^script:(.+)$/.exec(value)?.[1];return f&&fs.existsSync(path.resolve(root,f))?'script:'+crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root,f))).digest('hex'):value;};
+const CACHE_ARGV = {}; for(let i=0;i<argv.length;i++)if(argv[i].startsWith('--')) { const key=argv[i],value=argv[i+1]?.startsWith('--')?true:argv[++i];if(!['--out','--pausedir','--resumestate','--resumeprefix','--allowdirty','--speedprofile','--speedcpu'].includes(key))CACHE_ARGV[key]=outputRelative(key==='--washplan'&&typeof value==='string'?scriptByContent(value.replace(/^edit:[^,]*,/,'')):value,out); }
 const planContentHashes=()=>{const hashes={};for(const key of ['valueplan','drawingfile','drawinglast']){const f=opt(key,'');if(f)for(const suffix of ['', '-lines.json','-lines.json.gz','-vectors.json']){const p=path.resolve(root,f+suffix);if(fs.existsSync(p)&&fs.statSync(p).isFile())hashes[key+suffix]=planFileDigest(p,out);}}return hashes;};
 const CACHE_PLAN_HASHES=planContentHashes();
 const CACHE_CONTEXT={argv:CACHE_ARGV,planHashes:CACHE_PLAN_HASHES,targetSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root,opt('image','')))).digest('hex'),mode:opt('mode','fast'),backend:'cpu'};
 Object.assign(RUN_CACHE,{context:CACHE_CONTEXT,guard:TARGET_GUARD});
+// Steps whose inputs name everything they read (the paper, the palette, the separator, the pen's field, the stock brushes) are
+// kept across scripts. Under the whole command line each look of a session missed them all, for its script's file name.
+const STEP_CACHE={...RUN_CACHE,context:{}};
 const CODE_HASH = RUN_CACHE.enabled ? codeHash(root, [ENTRY_FILE]) : '';
 const PALETTE_FROM_FILE = opt('palettefrom', '') && fs.existsSync(path.resolve(root, opt('palettefrom', ''))) ? crypto.createHash('sha256').update(fs.readFileSync(path.resolve(root, opt('palettefrom', '')))).digest('hex') : '';
 SPEED_PROFILE?.add('setup:paper-and-cache-key', performance.now() - paperSetupStarted);
@@ -348,7 +353,7 @@ const paletteFitStarted = performance.now();
 Object.assign(ctx, { LINE_SOURCE, RUN_METHODS, MEDIUM_DECISION, SUBJECT_MEDIUM, argv0, argv, PIPELINE, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num,
   optTrack, NATIVE_PAINT_MODE,
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_COVERAGE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, liftResist,
-  VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out,
+  VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out, STEP_CACHE,
   CODE_STATE, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, holdInk, FAST_BODY_ENABLED,
   FAST_BODY_SPACING, BODY_CADENCE_RECORD, VALUE_CONFIG, VALUE_COUNTS,
   SOFT_WET_MM, WASH_SESSION, WALL_PHASES,

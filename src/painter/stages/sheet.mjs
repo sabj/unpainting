@@ -108,7 +108,7 @@ export function installNativeRecording(ctx, { opticalUnder = () => null, gpuPost
 export async function sheetAndBrushes(ctx) {
 const { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, opt, num, optTrack, NATIVE_PAINT_MODE,
   SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, VALUE_CONTACT_WORK,
-  SPEED_PROFILE, SPEED_COVERAGE, root, out, RUN_CACHE, VALUE_CONFIG, VALUE_COUNTS,
+  SPEED_PROFILE, SPEED_COVERAGE, root, out, RUN_CACHE, STEP_CACHE, VALUE_CONFIG, VALUE_COUNTS,
   WASH_SESSION, phaseMark, w, h, n, FINAL_W, createBrush, physicalStroke: untracedStroke, candidateContact, TONE_MODE,
   SHEET_TONE, CALIBRATED_PLAN, PAPER_RULE, paperRGB, lum, WASH_SPLAT_SETTINGS, CODE_HASH, PIGS,
   setClip, COLOUR_TRACE, OUTLINE, STAGE_PLAN, REQUESTED_DRAW_MEDIUM, INK_WIDTH_FLOOR_MM, INK_DAMP,
@@ -273,7 +273,7 @@ function aboveDensity(D, floor) { const o = new Float32Array(D.length); for (let
 // the paper's cache key: the code of both makers, and which one made it (the GPU's f32 paper is not the CPU's)
 const PAPER_CODE = ['src/physics/paper.mjs', 'src/physics/gpu/paper-gpu.mjs'], PAPER_BACKEND = AUX_GPU ? 'gpu' : 'cpu';
 const GPU_PAPER_OUTPUT = { reliefSamples: false }; // the painter uses the surface/height planes and only tests for physical relief
-const paper = (await cachedStep({...RUN_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS,{...GPU_PAPER_OUTPUT,throat:'paint-device'}):makePaper(W2,H2,PAPER_OPTS))).value;
+const paper = (await cachedStep({...STEP_CACHE,name:'paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2,H2,PAPER_OPTS,backend:PAPER_BACKEND}},async()=>AUX_GPU?makePaperGpu(AUX_GPU.device,W2,H2,PAPER_OPTS,{...GPU_PAPER_OUTPUT,throat:'paint-device'}):makePaper(W2,H2,PAPER_OPTS))).value;
 
 {
  const shaped=num('shapedmarks',0)>0;
@@ -414,7 +414,7 @@ ctx.PROBE = PROBE;
 if (PROBE) setClip(ctx.sheet, PROBE.clip);
 const ABLATE = new Set("".split(',').filter(Boolean));
 // --inkres N: the pens draw on their own sheet at N times the resolution and the output is N times as wide (src/planner/drawing/ink-res.mjs).
-const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...RUN_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts,backend:PAPER_BACKEND}},async()=>makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts,GPU_PAPER_OUTPUT))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
+const INKRES = num('inkres', 1) > 1 ? await (async () => { const N=Math.round(num('inkres',1)),opts={...PAPER_OPTS,scale:(PAPER_OPTS.scale??1)*N};const finePaper=(await cachedStep({...STEP_CACHE,name:'fine-paper',code:codeHash(root,[],{dependencies:PAPER_CODE}),track:optTrack,inputs:{W2:W2*N,H2:H2*N,PAPER_OPTS:opts,backend:PAPER_BACKEND}},async()=>makePaperGpu(AUX_GPU.device,W2*N,H2*N,opts,GPU_PAPER_OUTPUT))).value; return makeInkRes({paper:finePaper, N: num('inkres', 1), W2, H2, paperOpts: PAPER_OPTS, pigments: SHEET_PIGS, inkAt: PIGS.length, graphiteAt: GRAPHITE ? GRAPHITE_AT : null, main: ctx.sheet, pad: opt('inkrespad', '') === '' ? null : num('inkrespad', 0.25) * (Math.round(num('inkres', 1)) - 1), gain: num('inkresgain', 1.3 * Math.pow(540 / W2, 0.78)) }); })() : null;
 const PEN_STATE_GATE = true, PEN_STATE_AUDIT = [];
 
 const TARGET_EDGE_FILL=new Float32Array(N2);
@@ -479,8 +479,9 @@ const penDraw = (sh,gs,want,w,h,o0) => {
 };
 const OUT_W = INKRES ? INKRES.width : W2, OUT_H = INKRES ? INKRES.height : H2;
 // --encloseease e: a dry cell held by water on more sides fills more easily (src/physics/sheet.mjs). Set only when used.
+const holeSpanAt = mm => Math.max(1, Math.round(num('holerim', 0) / mm));
 const O = { ...DEFAULTS, fixedBed: num('fixedbed', 1), edgeEvap: num('edge', DEFAULTS.edgeEvap), granFill: num('granfill', 0), slideCap: 1, ...PHYS, ...(num('encloseease', 0) > 0 ? { encloseEase: num('encloseease', 0) } : {}),
-  ...(num('holerim', 0) > 0 ? { holeSpan: Math.max(1, Math.round(num('holerim', 0) / (PB ? PB.mmPerCell : num('sheetmm', DEFAULT_SHEET_MM) / W2))) } : {}),
+  ...(num('holerim', 0) > 0 ? { holeSpan: holeSpanAt(PB ? PB.mmPerCell : num('sheetmm', DEFAULT_SHEET_MM) / W2) } : {}),
   ...(num('holefill', 0) > 0 ? { holeFill: Math.max(1, Math.round(num('holefill', 0) / (PB ? PB.mmPerCell : num('sheetmm', DEFAULT_SHEET_MM) / W2))) } : {}) };
 // --holefill mm: a dry hollow the wash surrounds within mm fills where it is lower than the wet paper beside it.
 // --holerim mm: a dry hole the wash holds on all four sides within mm dries without a dark rim.
@@ -739,13 +740,17 @@ const swatchBrush = () => {
   const [kind, mm] = [...by].sort((a, b) => b[1] - a[1])[0][0].split(' ');
   return { radius: Math.max(SC, Number(mm) * cpm), flat: kind === 'flat' };
 };
-const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
+// (a scrap has the final painting's cells, so a pinhole is as many of them across as it is in the final)
+const SWATCH_O = O.holeSpan ? { ...O, holeSpan: holeSpanAt((PB?.mmPerCell ?? num('sheetmm', DEFAULT_SHEET_MM) / W2) * w / FINAL_W) } : O;
+// Every brush is tried in full mode, a look's too: a look is charged as its final will be, and the final finds its marks kept
+const SWATCH_MODE = 'full';
+const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O:SWATCH_O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:SWATCH_MODE},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
  options:{gradedwash:opt('gradedwash','1'),calpipe:'0',undercover:opt('undercover','1'),underfloor:num('underfloor',.4),overlap:.15,slack:num('slack',.5),land:.06,lift:.10,washfree:num('washfree',.4),strength:num('strength',2.2),waterscale:num('waterscale',1),drymix:num('drymix',1),loadedcontact:num('loadedcontact',0)}};
 const SWATCH_CACHE={dir:RUN_CACHE.dir,enabled:RUN_CACHE.enabled,code:codeHash(root,[],{dependencies:['src/painter/calibration.mjs','src/physics/brush.mjs']})};
 let swatches;
 const scrapSwatches=(...args)=>swatches.scrapSwatches(...args),scrapMark=(...args)=>swatches.scrapMark(...args);
 const gradedReading = g => (g ? { all: g.all, escape: g.escape, edge: g.edge } : null);
-const CAL_RESULT = await cachedStep({...RUN_CACHE,name:'calibration',code:SWATCH_CACHE.code,track:optTrack,inputs:SWATCH_CONFIG},async () => {
+const CAL_RESULT = await cachedStep({...STEP_CACHE,name:'calibration',code:SWATCH_CACHE.code,track:optTrack,inputs:SWATCH_CONFIG},async () => {
   const out = {};
   const pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);let readings;
   try{readings=await Promise.all(STOCK_TECHNIQUES.map(T=>pool.run({kind:'wash',T})));}finally{await pool.close();}
@@ -777,7 +782,7 @@ const DAMP_CHARGE_MOST = num('dampchargemost', 8);
 // --dampshare s: a script's passage is laid into wet paint, and charged from a swatch laid so, when at least this share
 // of its cells already hold paint of its own wet sitting (damp-swatch.mjs isDampPassage). Default 0.5.
 const DAMP_SHARE = num('dampshare', 0.5);
-const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(NATIVE_PAINT_MODE.mode, options));
+const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(SWATCH_MODE, options));
 const preparedSwatches=new Map();
 ctx.SWATCH_PROFILE={planned:0,cached:0,preparedReads:0,unpreparedReads:0};
 const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(job));if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
