@@ -11,6 +11,8 @@ Painting
 - Strokes and scripted washes dry at the darkness they were mixed for. Dry strokes were held to 0.8 of their paint and tried on scraps too coarse to read a brush over 3 mm: a 3 mm stroke mixed for L* 20 dried at 30, and now dries at 23. A big dry wash took a quarter to a third too much paint, and a wet wash the artist drew as strokes took 0.62 to 0.83 of its own.
 - A wash is laid in one go. Water that crept past the last lane used to count as wet paper from somewhere else, so the sheet was dried in the middle of the wash and the rest went on as a second layer, a dark band with saw-teeth.
 - Auto's dry washes of several lanes are tried as patches of themselves before they are painted, as an artist's are. Its large washes keep 93% of their planned paint where they kept 67%.
+- A wide brush runs over specks narrower than a twentieth of its width. One white dot in a study lifted a 38 mm brush for four of its radii, and small brushes filled the gap: Manet's wall looked like broken slate.
+- Small brushes finish a wide wet wash with the wash's own paint. They were charged 3.5 times as much and left dark patches at its edges.
 - Paper has a finer tooth, set by the texture of flat washes in seven scanned watercolours, and a wash granulates the same on coarse cells as on fine ones.
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
@@ -19,6 +21,7 @@ Painting
 L4B (experimental)
 - `harness/open-book/l4b-auto.mjs` paints L4B Auto: the code planner's washes, corrected against the original over a few proofs, with marks read from it.
 - `harness/l4b-seed.mjs` writes that painting out as a script, and `UNPAINT_L4B_SEEDS` starts L4b sessions from it.
+- A seed keeps the drawing of Auto's painting. Without it the cat lost an eye that is mostly pencil lines.
 - Sessions get a catalogue of the original's regions, marks and lines, a list of the forms their last proof lacks, and a cap on strokes and scattered marks. The best-scoring full proof becomes the final.
 - A wash the plan gives no paint is left out of a seed and recorded. One such wash used to stop Manet.
 - A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
