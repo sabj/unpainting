@@ -116,3 +116,16 @@ test('on a VM shared with other work a painting takes its turn: it waits for the
   assert.equal(fs.readFileSync(path.join(dir, 'said'), 'utf8'), 'waited\npainted\n'); assert.ok(Date.now() - t0 < 5000);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a painter killed on the VM ended by a signal, as on this Mac; a disk filled there and a VM that never comes back are the machine\'s too', async () => {
+  const { endOf } = await import('./vm-dispatch.mjs'), { gpuFault } = await import('./run-status.mjs'), { lookFault } = await import('./look.mjs');
+  assert.deepEqual([0, 1, 3].map(endOf), [0, 1, 3].map(exit => ({ exit, signal: null }))); assert.deepEqual([137, 134, 139].map(rc => endOf(rc).signal), ['SIGKILL', 'SIGABRT', 'SIGSEGV']);
+  assert.ok(gpuFault(lookFault(endOf(137), {})), 'its look is painted again');
+  const vm = standInVm(3);
+  try {
+    const one = vm.paint('a'); await vm.until(() => vm.starts().length === 1); process.kill(Number(vm.starts()[0]), 'SIGKILL');
+    const got = await one; assert.equal(got.signal, 'SIGKILL'); assert.equal(got.exit, null);
+    const two = vm.paint('b'); await vm.until(() => vm.starts().length === 2); vm.down(true);
+    await assert.rejects(two, e => e.machine === true, 'a VM that is gone past the wait');
+  } finally { vm.end(); }
+});

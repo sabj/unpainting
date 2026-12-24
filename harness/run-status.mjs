@@ -43,7 +43,7 @@ export const gpuFault = text => (GPU_LOST.test(text) ? 'was lost while it painte
 const NOT_PREPARED = /is not prepared for this code/;
 const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|GPU device error: |device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
 /** A provider that refused or failed: out of usage, too many calls, down. */
-export const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
+export const PROVIDER = /usage[_ ]limit|hit your (?:\w+ )?limit|out of usage|RESOURCE_EXHAUSTED|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
 
 /** The pictures a transcript's own viewer was refused and never opened after (viewer-check.mjs). */
 export const refusedPictures = (cli, out, pictures = []) => (cli && /operation not permitted|permission denied|EPERM|EACCES/i.test(out) ? viewerRefusals({ steps: readTranscript(cli, out).steps, pictures, own: [/"cwd":"([^"]+)"/.exec(out)?.[1]] }) : []);
@@ -80,12 +80,15 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
   if (s) {
     // the model's command
     const err = readText(path.join(author, 'S.err.txt'), 1 << 20), out = readText(path.join(author, 'S.out.txt'));
+    const lastWords = () => (cli ? readTranscript(cli, out).text.trim() : '');
+    // it answered in words, ended well and did nothing: that is the model's own answer, unless the words are its provider's
+    const declined = () => s.exit === 0 && lastWords() !== '' && !(lastWords().length < 400 && PROVIDER.test(lastWords()));
     if (s.ended === 'not started') machine.push(`the model's command was not started: ${String(s.error ?? '').slice(0, 160)}`);
-    else if (!s.standIn && (s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted) machine.push('the model never answered (no tool call, no look, nothing handed in)');
+    else if (!s.standIn && (s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted && !declined()) machine.push('the model never answered (no tool call, no look, nothing handed in)');
     if (s.rounds?.length && s.rounds.every(x => x.error)) machine.push(`no round was answered: ${String(s.rounds[0].error).slice(0, 160)}`);
     const said = PROVIDER.exec(err);
     if (said && !s.budgetReached && (!s.submitted || (s.exit != null && s.exit !== 0))) machine.push(`its provider refused or failed (S.err.txt: ${said[0]})`);
-    if (s.exit != null && s.exit !== 0 && !s.budgetReached && s.ended === 'done') machine.push(`the model's command exited ${s.exit}${s.error ? `: ${String(s.error).slice(0, 120)}` : ''}`);
+    if (s.exit != null && s.exit !== 0 && !s.budgetReached && s.ended === 'done') machine.push(`the model's command exited ${s.exit}${lastWords() ? `: ${lastWords().slice(0, 160)}` : ''}`);
     // the elapsed safety stop: the wall clock (GPU waits on it) ran out, not the model's own time or budget
     const br = s.budgetReached;
     if (br?.safetyStop && !/author minutes/.test(br.what ?? '')) machine.push(`cut off by the elapsed safety stop (${br.what})`);
@@ -116,7 +119,8 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
 /** The status written into the run's run.json as runStatus; returns it. */
 export function writeRunStatus(dir, opts) {
   const st = { ...runStatus(dir, opts), at: new Date().toISOString() }, f = path.join(dir, 'run.json'), r = readJson(f);
-  if (r) { r.runStatus = st; fs.writeFileSync(f, JSON.stringify(r, null, 1) + '\n'); }
+  // written beside and moved in: a full disk must not cost the record
+  if (r) { r.runStatus = st; try { fs.writeFileSync(`${f}.new`, JSON.stringify(r, null, 1) + '\n'); fs.renameSync(`${f}.new`, f); } catch (e) { fs.rmSync(`${f}.new`, { force: true }); throw e; } }
   return st;
 }
 

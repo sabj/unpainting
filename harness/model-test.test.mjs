@@ -14,7 +14,8 @@ const until = async (f, what) => { for (let i = 0; i < 400; i++) { if (f()) retu
 
 // A stand-in for harness/cli.mjs: it prepares, passes a preflight and paints in moments. A file in ctl/ named for a
 // cell's <picture>--<author> makes its session go wrong once: "hang" (it paints until ctl/go is there), "final" (it
-// hands in and then hangs at its final), "refused" (its provider is out of usage), "broken" (every try fails).
+// hands in and then hangs at its final), "refused" (its provider is out of usage), "limit" (the same, said in the transcript only), "declined" (the model
+// answers in words and paints nothing), "broken" (every try fails).
 const FAKE = `import fs from 'node:fs'; import path from 'node:path';
 const [picture, word, ...o] = process.argv.slice(2), v = k => (o.includes(k) ? o[o.indexOf(k) + 1] : null), ctl = process.env.CTL, out = v('--out'), a = v('--author');
 const put = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof x === 'string' ? x : JSON.stringify(x)); };
@@ -25,10 +26,12 @@ if (word === 'prepare') { const d = path.join(process.env.UNPAINT_PREPARED, pict
 else if (word === 'preflight') { const bad = how(a); if (bad) put(path.join(out, 'preflight/S.err.txt'), 'Error: You have hit your usage limit until Dec 28'); put(path.join(out, 'preflight.json'), { rows: [{ ok: !bad, seconds: 1, error: bad ? 'exit 1' : null }] }); }
 else {
   const w = v('--from') ? null : how(picture + '--' + a), session = { ended: 'done', exit: 0, toolCallsTotal: 3, looks: [{}], submitted: {} };
-  const run = x => put(path.join(out, 'run.json'), { mode: 'paint', started: 'x', subject: { id: picture }, code: { commit: '${COMMIT}' }, author: { key: a, name: a, level: v('--level'), from: v('--from'), session }, studies: [], render: { workerKind: 'local' }, results: { painting: 'x', backend: { backend: 'gpu', fallback: false } }, ...x });
+  const run = x => put(path.join(out, 'run.json'), { mode: 'paint', started: 'x', subject: { id: picture }, code: { commit: '${COMMIT}' }, author: { key: a, name: a, cli: 'claude', level: v('--level'), from: v('--from'), session }, studies: [], render: { workerKind: 'local' }, results: { painting: 'x', backend: { backend: 'gpu', fallback: false } }, ...x });
   if (w === 'hang') await hang();
   if (w === 'final') { run({ results: null, finalNotPainted: true, failure: 'the final was not painted: the run stopped while it was being painted' }); await hang(); }
   if (w === 'broken') { put(path.join(out, 'author/looks.jsonl'), JSON.stringify({ notPainted: 'GPU gone' }) + '\\n'); run({}); process.exit(1); }
+  if (w === 'declined') { Object.assign(session, { toolCallsTotal: 0, looks: [], submitted: null }); put(path.join(out, 'author/S.out.txt'), JSON.stringify({ type: 'result', result: 'I would rather not paint this.' })); run({ results: {}, failure: 'nothing handed in' }); process.exit(1); }
+  if (w === 'limit') { Object.assign(session, { submitted: null, exit: 1 }); put(path.join(out, 'author/S.out.txt'), JSON.stringify({ type: 'result', is_error: true, result: "You've hit your session limit \u00b7 resets 3am" })); run({ results: {}, failure: 'nothing handed in' }); process.exit(1); }
   if (w === 'refused') { Object.assign(session, { submitted: null, exit: 1 }); put(path.join(out, 'author/S.err.txt'), 'usage_limit'); run({ results: {}, failure: 'nothing handed in' }); process.exit(1); }
   put(path.join(out, 'plate/painting.png'), a); run({});
 }`;
@@ -140,5 +143,51 @@ test('a run another script paints is taken in while it goes on: running, stopped
     const cells = cellsOf({ kind: 'quick', models: ['neon-m', 'haiku55-m'], pictures: [cat] }), test = { have: [dir], pins: { ...versionAt('HEAD'), studies: { [cat]: rows.find(r => r.author === 'haiku55-m').studies } } };
     assert.deepEqual([...keptElsewhere(test, cells, () => true).keys()], ['mittens--haiku55-m--L4']); assert.equal(keptElsewhere({ ...test, pins: { ...test.pins, painter: 'p2' } }, cells, () => true).size, 0);
     assert.equal(keptElsewhere({ ...test, same: ['p2', versionAt('HEAD').painter], pins: { ...test.pins, painter: 'p2' } }, cells, () => true).size, 1, 'a painter that was found to paint alike');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('two copies started at the same moment: one drives, and nothing is prepared or painted twice', async t => {
+  for (let i = 0; i < 4; i++) {
+    const l = lab(t, { machines: 'here=4' }), said = await Promise.all([l.go(), l.go(), l.go()].map(c => c.end)), log = l.log();
+    assert.equal(said.filter(x => /already running/.test(x)).length, 2, said.join('\n---\n')); assert.equal(said.filter(x => /nothing is left to paint/.test(x)).length, 1);
+    assert.equal(log.filter(x => x.startsWith('prepare')).length, 2); assert.equal(log.filter(x => x.startsWith('paint')).length, 4);
+  }
+});
+
+test('a model that answers in words and paints nothing has failed by itself and is not asked again; a limit said in the transcript rests the model', async t => {
+  const l = lab(t, { tries: 1 }); l.set('mittens-closeup-qs--opus56-m', 'declined'); l.set('turner-esseillon-qs--neon-m', 'limit');
+  assert.match(await l.go().end, /nothing is left to paint/);
+  assert.equal(readJson(path.join(l.out, 'mittens--opus56-m--L4', 'run.json')).runStatus.status, 'model failure'); assert.equal(l.log().filter(x => x.startsWith('paint mittens-closeup-qs opus56-m')).length, 1);
+  assert.equal(l.log().filter(x => x.startsWith('paint turner-esseillon-qs neon-m')).length, 2); assert.equal(l.log().filter(x => x.startsWith('preflight') && x.includes('neon-m')).length, 2, 'asked again before the second session');
+});
+
+test('a painting without its record, or a record without its painting, is the machine\'s loss and is said', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'half-'))), cat = 'mittens-closeup-qs', put = (f, x) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), typeof x === 'string' ? x : JSON.stringify(x)); };
+  const record = (key, more = {}) => ({ mode: 'paint', started: '2', subject: { id: cat }, code: { commit: COMMIT }, studies: [{ sha256: 's' }], author: { key, name: key, level: 'L4', cli: 'claude', session: { ended: 'done', exit: 0, toolCallsTotal: 3, looks: [{}], submitted: {} } }, results: { painting: 'x', backend: { backend: 'gpu', fallback: false } }, ...more });
+  try {
+    put(`opus56-m/${cat}/plate/painting.png`, 'p');                                                       // no record and no author folder
+    put(`sonnet56-m/${cat}/plate/painting.png`, 'p'); put(`sonnet56-m/${cat}/author/looks.jsonl`, ''); put(`sonnet56-m/${cat}/run.json`, '{"mode":"pai');   // cut off while it was written
+    put(`haiku55-m/${cat}/run.json`, record('haiku55-m'));                                                 // the painting is gone
+    put(`neon-m/${cat}/run.json`, record('neon-m', { results: {}, failure: 'nothing handed in' }));        // the model's own
+    const rows = runsIn([dir], undefined, ''), by = a => rows.find(r => r.author === a); assert.equal(rows.length, 4);
+    for (const a of ['opus56-m', 'sonnet56-m']) { assert.equal(by(a).status, 'stopped'); assert.match(by(a).reasons.join(), /painting is there and its record \(run\.json\) is not/); }
+    assert.equal(by('haiku55-m').status, 'machine failure'); assert.match(by('haiku55-m').reasons.join(), /painting is not there/); assert.equal(by('neon-m').status, 'model failure');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a folder set aside is named so; a model\'s failure stays counted under any name, and the first try is the one that stands', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aside-'))), cat = 'mittens-closeup-qs', put = (f, x) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), typeof x === 'string' ? x : JSON.stringify(x)); };
+  const record = (key, started, more = {}) => ({ mode: 'paint', started, subject: { id: cat }, code: { commit: COMMIT }, studies: [], author: { key, name: key, level: 'L4', cli: 'claude', session: { ended: 'done', exit: 0, toolCallsTotal: 3, looks: [{}], submitted: {} } }, results: { painting: 'x', backend: { backend: 'gpu', fallback: false } }, ...more });
+  try {
+    put(`opus56-m/${cat}/run.json`, record('opus56-m', '2')); put(`opus56-m/${cat}/plate/painting.png`, 'p');
+    put(`opus56-m/${cat}-stopped-1798089000/run.json`, record('opus56-m', '1', { results: {}, failure: 'nothing handed in' }));
+    put(`neon-m/${cat}-lostlook-1223/author/looks.jsonl`, '{"look":1}\n{"notPainted":"the painter ended with exit 1 before the sheet was dry"}\n'); put(`neon-m/${cat}-lostlook-1223/author/look-paints/2-1.log`, 'GpuDeviceError: GPU device error: device lost (unknown)');
+    put(`neon-m/${cat}/author/looks.jsonl`, '{"look":1}\n{"notPainted":"the painter ended with exit 1 before the sheet was dry"}\n'); put(`neon-m/${cat}.log`, "[x] look 2: the machine's GPU did not start (try 1 of 3); painted again in 60 s, nothing counted\n");
+    const rows = runsIn([dir], undefined, `node harness/cli.mjs ${cat} paint --author neon-m --out ${dir}/neon-m/${cat}`), by = f => rows.find(r => r.folder === path.join(dir, f));
+    assert.deepEqual(rows.map(r => [path.basename(r.folder) !== cat, r.setAside]).filter(([a, b]) => a !== b), []);
+    assert.equal(by(`opus56-m/${cat}-stopped-1798089000`).status, 'model failure'); assert.match(by(`neon-m/${cat}-lostlook-1223`).reasons.join(), /look lost on the machine/); assert.deepEqual(by(`neon-m/${cat}-lostlook-1223`).gpu, ['look 1 lost']);
+    assert.match(by(`neon-m/${cat}`).reasons.join(), /look lost on the machine.*stop it and run it again/); assert.deepEqual(by(`neon-m/${cat}`).gpu, ['look 2 painted again']);
+    const cells = cellsOf({ kind: 'quick', models: ['opus56-m'], pictures: [cat] }), kept = keptElsewhere({ have: [dir], pins: { ...versionAt('HEAD'), studies: { [cat]: rows.find(r => r.author === 'opus56-m').studies } } }, cells, () => true);
+    assert.equal([...kept.values()][0].status, 'model failure', 'a second try does not replace the first');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

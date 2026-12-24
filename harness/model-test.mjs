@@ -32,7 +32,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cellArgs, cellName, gridCells, takeLock, dropLock, pruneLookPaints } from './rebench.mjs';
-import { runStatus, writeRunStatus, refusedPictures, SCORED, PROVIDER } from './run-status.mjs';
+import { gpuFault, runStatus, writeRunStatus, refusedPictures, SCORED, PROVIDER } from './run-status.mjs';
 import { loadRunSets, picturesAt } from './run-sets.mjs';
 import { preparedRoot, preparedKey, preparedStudyPins } from './prepared.mjs';
 import { loadRegistry, registryPath, resolveSubject } from './subjects.mjs';
@@ -41,7 +41,8 @@ import { vmCall, vmRepo } from './vm-call.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.dirname(HERE), SELF = fileURLToPath(import.meta.url);
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(`${f}.new`, JSON.stringify(v, null, 1) + '\n'); fs.renameSync(`${f}.new`, f); };
+const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const mine = `${f}.new-${process.pid}`; fs.writeFileSync(mine, JSON.stringify(v, null, 1) + '\n'); fs.renameSync(mine, f); };
+const readText = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const list = v => v.split(',').filter(Boolean), sha8 = v => crypto.createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, 8);
 /** Whether process `pid` runs a command that names `what` (after a restart the number may be another process's). */
 const runs = (pid, what) => { try { return execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).includes(what); } catch { return false; } };
@@ -74,6 +75,14 @@ function statusOf(dir, r) {
   return was?.status === 'machine failure' && st.status !== 'machine failure' && !fs.existsSync(path.join(dir, 'run-status-override.json')) ? was : st;
 }
 const isAuthor = (() => { let known; return k => (known ??= new Map(readJson(path.join(HERE, 'authors.json')).authors.map(a => [a.key, a]))).get(k) ?? null; })();
+const paintingIn = dir => ['painting.png', 'painting.jpg'].map(x => path.join(dir, 'plate', x)).find(x => fs.existsSync(x)) ?? null;
+/** What the GPU did to a session: looks lost for good, looks and finals that were painted again (by its record, or the log beside its folder). */
+function gpuMet(dir, r) {
+  const at = path.join(dir, 'author', 'look-paints'), logs = (() => { try { return fs.readdirSync(at).filter(f => f.endsWith('.log')); } catch { return []; } })();
+  const lost = logs.filter(f => gpuFault(readText(path.join(at, f)))).map(f => `look ${/-(\d+)\.log$/.exec(f)?.[1] ?? '?'} lost`);
+  const again = r?.author?.gpuFaults?.map(f => f.look) ?? [...readText(`${dir}.log`).matchAll(/ look (\d+): the machine's GPU [^\n]*painted again/g)].map(m => m[1]), finals = (r?.finalTries ?? []).filter(t => t.workerFailure && gpuFault(`${t.failure}`)).length;
+  return [...lost, ...[...new Set(again)].map(n => `look ${n} painted again`), ...(finals ? ['the final painted again'] : [])];
+}
 /** The live command that paints into `dir` has it as its --out, in the process list `ps`. */
 const paintsInto = (dir, ps) => new RegExp(`--out ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'm').test(ps);
 
@@ -86,22 +95,25 @@ export function runsIn(dirs, root = ROOT, ps = processes()) {
   const walk = (d, deep) => {
     const r = readJson(path.join(d, 'run.json'));
     if (r?.author && r.subject && r.mode === 'paint') rows.push(rowOf(fs.realpathSync(d), r));
-    else if (!r && fs.existsSync(path.join(d, 'author'))) { const o = openOf(fs.realpathSync(d)); if (o) rows.push(o); }
+    else if (!r && (fs.existsSync(path.join(d, 'author')) || paintingIn(d))) { const o = openOf(fs.realpathSync(d)); if (o) rows.push(o); }
     else if (deep > 0) for (const p of folders(d)) walk(p, deep - 1);
   };
-  const live = dir => paintsInto(dir, ps);
+  const live = dir => paintsInto(dir, ps), asideOf = (dir, picture) => new RegExp(`^${picture}-(?!-)`).test(path.basename(dir));     // <picture>-<why>: a folder somebody moved out of the way of a new session
   const openOf = dir => {
     const names = dir.split(path.sep).slice(-3), base = path.basename(dir), author = names.flatMap(n => [n, ...n.split('--')]).map(isAuthor).find(Boolean), picture = pictures.find(p => names.some(n => n === p || n.startsWith(`${p}-`) || n.startsWith(`${p}--`)));
     if (!author || !picture) return null;
-    const out = path.join(dir, 'author', 'S.out.txt'), text = (() => { try { return fs.readFileSync(out, 'utf8'); } catch { return ''; } })(), unseen = refusedPictures(author.cli, text), ledger = (() => { try { return fs.readFileSync(path.join(dir, 'author', 'looks.jsonl'), 'utf8'); } catch { return ''; } })();
-    const status = live(dir) ? 'running' : 'stopped', level = /--(L\d\w?)(--|$)/.exec(base)?.[1] ?? /--level (L\d\w?)/.exec(ps.split('\n').find(l => paintsInto(dir, l)) ?? '')?.[1] ?? null;
-    return { folder: dir, author: author.key, name: author.name, picture, level, started: null, status, reasons: [...(status === 'stopped' ? ['stopped before the session handed anything in'] : []), ...(unseen.length ? [`its own image viewer ${status === 'running' ? 'is' : 'was'} refused its pictures (${unseen.map(x => x.file).slice(0, 4).join(', ')})${status === 'running' ? ': stop it and run it again' : ''}`] : [])],
+    const text = readText(path.join(dir, 'author', 'S.out.txt')), ledger = readText(path.join(dir, 'author', 'looks.jsonl')), unseen = refusedPictures(author.cli, text), on = live(dir), again = on ? ': stop it and run it again' : '';
+    const level = /--(L\d\w?)(--|$)/.exec(base)?.[1] ?? /--level (L\d\w?)/.exec(ps.split('\n').find(l => paintsInto(dir, l)) ?? '')?.[1] ?? null, lost = (ledger.match(/^\{"notPainted":/gm) ?? []).length;
+    const why = [...(on ? [] : [paintingIn(dir) ? 'a painting is there and its record (run.json) is not: nothing says how it was made' : 'stopped before the session handed anything in']),
+      ...(unseen.length ? [`its own image viewer ${on ? 'is' : 'was'} refused its pictures (${unseen.map(x => x.file).slice(0, 4).join(', ')})${again}`] : []), ...(lost ? [`${lost} look${lost > 1 ? 's' : ''} lost on the machine${again}`] : [])];
+    return { folder: dir, author: author.key, name: author.name, picture, setAside: asideOf(dir, picture), level, started: null, status: on ? 'running' : 'stopped', reasons: why, gpu: gpuMet(dir, null),
       failure: null, painting: null, painter: null, brief: null, release: null, studies: null, original: null, registry: null, machine: null, looks: (ledger.match(/^\{"look":/gm) ?? []).length };
   };
   const rowOf = (dir, r) => {
-    const a = r.author, st = r.failure && live(dir) ? { status: 'running', reasons: ['its final is being painted'] } : statusOf(dir, r), painting = ['painting.png', 'painting.jpg'].map(x => path.join(dir, 'plate', x)).find(x => fs.existsSync(x)) ?? null, looks = a.session?.looks ?? [];
+    const a = r.author, painting = paintingIn(dir), looks = a.session?.looks ?? []; let st = r.failure && live(dir) ? { status: 'running', reasons: ['its final is being painted'] } : statusOf(dir, r);
+    if (['clean', 'budget stop'].includes(st.status) && !painting) st = { status: 'machine failure', reasons: ['its record says it was painted, and the painting is not there'] };
     const v = r.code?.dirty ? null : versionAt(r.code?.commit, root);
-    const row = { folder: dir, author: a.key, name: a.name, picture: r.subject.id, level: a.key === 'auto' ? 'Auto' : a.level ?? a.session?.level ?? null, started: r.started ?? null, status: st.status, reasons: st.reasons ?? [], failure: st.status === 'running' ? null : r.failure ?? null, painting,
+    const row = { folder: dir, author: a.key, name: a.name, picture: r.subject.id, setAside: a.key !== 'auto' && asideOf(dir, r.subject.id), gpu: gpuMet(dir, r), level: a.key === 'auto' ? 'Auto' : a.level ?? a.session?.level ?? null, started: r.started ?? null, status: st.status, reasons: st.reasons ?? [], failure: st.status === 'running' ? null : r.failure ?? null, painting,
       painter: v?.painter ?? `unknown (${(r.code?.commit ?? 'no commit').slice(0, 8)}${r.code?.dirty ? ', with changes' : ''})`, brief: v?.brief ?? null, release: v?.release ?? null, studies: studiesOf((r.studies ?? []).map(s => s.sha256)), original: r.subject.sourceAbs, registry: r.subject.registry,
       machine: r.render?.workerKind === 'vm' ? r.render.worker : r.render ? 'here' : null, looks: looks.length };
     const auto = a.prepared?.from && path.join(a.prepared.from, 'painting');
@@ -127,7 +139,7 @@ export function cellsOf(test, runSets = loadRunSets()) {
 /** Finished sessions kept in other folders that stand for cells not done here, one try each: Map(cell name -> its run). */
 export function keptElsewhere(test, cells, isTodo) {
   const alike = p => p === test.pins.painter || [p, test.pins.painter].every(x => test.same?.includes(x));
-  const spare = test.have.length ? runsIn(test.have).filter(r => SCORED.includes(r.status) && alike(r.painter) && r.brief === test.pins.brief && r.studies === test.pins.studies[r.picture]) : [], out = new Map();
+  const spare = test.have.length ? runsIn(test.have).filter(r => SCORED.includes(r.status) && alike(r.painter) && r.brief === test.pins.brief && r.studies === test.pins.studies[r.picture]).sort((a, b) => String(a.started).localeCompare(String(b.started))) : [], out = new Map();     // the first try first: a later one does not replace a model's failure
   for (const c of cells) if (spare.length && isTodo(c)) { const i = spare.findIndex(r => r.author === c.author && r.picture === c.picture && r.level === c.level); if (i >= 0) out.set(cellName(c), spare.splice(i, 1)[0]); }
   return out;
 }
@@ -151,7 +163,8 @@ export function cellNow(out, c, { since = 0, settle = false } = {}) {
   if (owner && runs(owner.pid, `${name}--`)) return { state: 'running', machine: owner.machine ?? null, fails: 0 };
   if (settle) {
     dropLock(out, c);
-    const put = (from, to, why) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.rmSync(to, { recursive: true, force: true }); fs.renameSync(from, to); if (why) fs.writeFileSync(path.join(to, 'why.txt'), `${why}\n`); return to; };
+    fs.mkdirSync(path.join(out, '_failed'), { recursive: true });
+    const put = (from, to, why) => { fs.mkdirSync(path.dirname(to), { recursive: true }); if (fs.existsSync(to)) fs.renameSync(to, path.join(out, '_failed', `${path.basename(to)}--no-record-${Date.now()}`)); fs.renameSync(from, to); if (why) fs.writeFileSync(path.join(to, 'why.txt'), `${why}\n`); return to; };
     for (const w of at('_waves')) {
       const r = readJson(path.join(w, 'run.json')), stamp = w.slice(-13);
       if (!r) { put(w, path.join(out, '_failed', `${name}--${stamp}`), 'stopped before the session handed anything in'); continue; }
@@ -162,7 +175,7 @@ export function cellNow(out, c, { since = 0, settle = false } = {}) {
   }
   const whys = at('_failed').filter(f => Number(f.slice(-13)) >= since).map(f => { try { return fs.readFileSync(path.join(f, 'why.txt'), 'utf8').trim(); } catch { return 'no reason kept'; } });
   // a provider out of usage says little of the cell: three of those count as one failure
-  const refused = w => /its provider refused|never answered/.test(w), more = { fails: whys.reduce((n, w) => n + (refused(w) ? 1 / 3 : 1), 0), last: whys.at(-1) ?? null, refused: whys.length > 0 && refused(whys.at(-1)) };
+  const refused = w => /its provider refused|never answered/.test(w) || PROVIDER.test(w), more = { fails: whys.reduce((n, w) => n + (refused(w) ? 1 / 3 : 1), 0), last: whys.at(-1) ?? null, refused: whys.length > 0 && refused(whys.at(-1)) };
   const where = d => readJson(path.join(d, 'where.json'))?.machine ?? null, run = readJson(path.join(out, name, 'run.json')), kept = at('_kept').at(-1);
   if (run) return { state: 'done', status: run.runStatus?.status ?? runStatus(path.join(out, name)).status, machine: where(path.join(out, name)), ...more };
   return kept ? { state: 'kept', kept, machine: where(kept) ?? 'here', ...more } : { state: 'todo', ...more };
@@ -180,8 +193,8 @@ export function envOn(machine, out, kept = {}) {
 
 const freeGb = dir => { const s = fs.statfsSync(dir); return s.bavail * s.bsize / 2 ** 30; };
 /** Why nothing should be started on a machine now, or null: out of reach, another painter, a full disk. */
-async function notReady(machine, env, painter) {
-  if (machine === 'here') { const gb = freeGb(ROOT); return gb < LEAST_FREE_GB ? `this Mac has ${gb.toFixed(0)} GB free, a session needs ${LEAST_FREE_GB}` : null; }
+async function notReady(machine, env, painter, out) {
+  if (machine === 'here') { const gb = Math.min(freeGb(ROOT), freeGb(out)); return gb < LEAST_FREE_GB ? `this Mac has ${gb.toFixed(0)} GB free, a session needs ${LEAST_FREE_GB}` : null; }
   let said; try { said = await vmCall(['vm', 'exec', '--vm-id', machine, '--timeout-seconds', '20', '--command', `cd ${vmRepo(env)} && echo "TREE=$(git rev-parse HEAD:src)" && df -k . | tail -1`], { env: { ...env, UNPAINT_VM_WAIT_MINUTES: '0' }, tries: 1, say: () => {} }); } catch { return `${machine} cannot be reached`; }
   const tree = /^TREE=(\w{8})/m.exec(said)?.[1], gb = Number(/\s(\d+)\s+\d+%/.exec(said)?.[1]) / 2 ** 20;
   if (tree !== painter) return `${machine} has another painter (${tree ?? 'none'}, this test is ${painter}) in ${vmRepo(env)}`;
@@ -231,7 +244,7 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
     const row = readJson(path.join(dir, 'preflight.json'))?.rows?.[0];
     if (row?.ok) { Object.assign(x, { ok: true, passed: true, fails: 0, why: null }); say(`${k}: preflight passed (${row.seconds ?? '?'} s)`); return; }
     const text = ['S.err.txt', 'S.out.txt'].map(f => { try { return fs.readFileSync(path.join(dir, 'preflight', f), 'utf8'); } catch { return ''; } }).join('\n');
-    const why = /[^"\n{}]*(?:usage limit|out of usage)[^"\n{}]*/i.exec(text)?.[0] ?? PROVIDER.exec(text)?.[0] ?? row?.error ?? `a step of it is missing (${dir}.log)`;
+    const why = /[^"\n{}]*(?:usage limit|out of usage|hit your)[^"\n{}]*/i.exec(text)?.[0] ?? PROVIDER.exec(text)?.[0] ?? row?.error ?? `a step of it is missing (${dir}.log)`;
     Object.assign(x, { fails: x.fails + 1, why: `preflight not passed: ${why.trim().slice(0, 200)}`, again: Date.now() + (x.passed ? 120 : 8) * tickMs }); say(`${k}: ${x.why}`);
   };
   const prepare = async (id, machine) => {
@@ -268,7 +281,7 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
       if (pictures.some(ready)) for (const [k, x] of models) if (!x.ok && !going.has(k) && !leftOut(k) && Date.now() >= x.again && cells.some(c => c.author === k && now(c).state === 'todo')) start(k, { cli: null }, () => preflight(k));
       for (const [machine, most] of machines()) while (count(g => g.machine === machine) < most) {
         if (!next(machine)) break;
-        const no = await notReady(machine, envOn(machine, out, test.env), test.pins.painter); once(machine, no); if (no) break;
+        const no = await notReady(machine, envOn(machine, out, test.env), test.pins.painter, out); once(machine, no); if (no) break;
         const job = next(machine); if (!job || (job.c && !takeLock(out, job.c))) break;
         start(job.name, { machine, cli: job.cli ?? null }, job.go);
       }
@@ -344,6 +357,23 @@ export function openTest(out, o, models, dry = false) {
   return test;
 }
 
+/**
+ * Makes this process the one that drives the test in `out`, or says which one does. Every driver takes the next number,
+ * by a link that only one can make, and only when the one before it is gone: of any that start together one goes on.
+ */
+export function takeDriver(out, alive = pid => runs(pid, 'model-test.mjs')) {
+  const dir = path.join(out, '_drivers'), me = { pid: process.pid, at: new Date().toISOString() }, mine = path.join(dir, `new-${process.pid}`); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(mine, JSON.stringify(me));
+  try {
+    for (;;) {
+      const all = fs.readdirSync(dir).filter(f => /^\d+$/.test(f)).map(Number).sort((a, b) => a - b), last = all.at(-1) ?? 0, there = last ? readJson(path.join(dir, String(last))) : null;
+      if (there && there.pid !== process.pid && alive(there.pid)) return there;
+      try { fs.linkSync(mine, path.join(dir, String(last + 1))); } catch (e) { if (e.code === 'EEXIST') continue; throw e; }
+      writeJson(path.join(out, 'driver.json'), me); return null;
+    }
+  } finally { fs.rmSync(mine, { force: true }); }
+}
+
 async function main() {
   const o = parse(process.argv.slice(2)), [word, arg, ...rest] = o.words;
   o.given = { machines: process.argv.includes('--machines'), jobs: process.argv.includes('--jobs') };
@@ -377,7 +407,7 @@ async function main() {
     if (o.stay) { process.exitCode = await new Promise(r => child.on('close', r)); return; }
     child.unref(); console.log(`started in the background (process ${child.pid}).\n  how far it is: node harness/model-test.mjs status ${out}\n  its log:       ${path.join(out, 'test.log')}\n  after a stop:  node harness/model-test.mjs go ${out}`); return;
   }
-  writeJson(path.join(out, 'driver.json'), { pid: process.pid, at: new Date().toISOString() });
+  const other = takeDriver(out); if (other) throw new Error(`this test is already running (process ${other.pid} since ${other.at}): this second start ends here`);
   if (process.platform === 'darwin') spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore', detached: true }).unref();   // no idle sleep while it runs
   const say = t => console.log(`[${new Date().toISOString().slice(0, 19).replace('T', ' ')}] ${t}`), test = readJson(path.join(out, 'test.json'));
   const left = await drive(out, { say }); writeJson(path.join(out, 'left.json'), left);

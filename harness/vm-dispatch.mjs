@@ -11,6 +11,7 @@
 //   UNPAINT_VM_TAKE_TURNS  1: one painting at a time there, other work's paintings waited for up to half an hour
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -122,6 +123,8 @@ export const claimCommand = (dir, owner, pause) => `if [ "$(cat ${dir}/rc 2>/dev
   `echo "OWNER=$(cat ${dir}/owner 2>/dev/null)"; echo "STATE=$S"; mkdir -p ${dir}/in${pause ? ` ${dir}/pause` : ''}; [ $S != new ] || echo ${owner} > ${dir}/owner`;
 /** The shell line that starts a job once, however often it is asked. */
 export const startCommand = (dir, line) => `[ -f ${dir}/pid ] || { nohup sh -c ${q(`(${line}) > ${dir}/run.log 2>&1; echo $? > ${dir}/rc.new; mv ${dir}/rc.new ${dir}/rc`)} > /dev/null 2>&1 < /dev/null & echo $! > ${dir}/pid; }`;
+/** How a painter ended, by its shell's exit code: 128 and a signal's number is a painter that was killed (the VM out of memory, or going down), the machine's fault as it is on this Mac. */
+export const endOf = rc => { const signal = Object.entries(os.constants.signals).find(([, n]) => rc === 128 + n)?.[0] ?? null; return { exit: signal ? null : rc, signal }; };
 /** The shell words that print a job's exit code, RUNNING, or GONE when its painter ended without one. */
 export const stateWords = dir => `$(cat ${dir}/rc 2>/dev/null || { ${alive(dir)} && echo RUNNING; } || cat ${dir}/rc 2>/dev/null || echo GONE)`;
 // the painters running on the VM, whoever started them; ours take turns under one lock
@@ -269,7 +272,7 @@ async function paintOnVm(command, { cwd, logFile, onLine = () => {}, pollMs = 50
     } catch { /* no backend.json */ }
 
     return await new Promise(res => log.end(() => res({
-      exit, signal: null, seconds: Math.round((Date.now() - t0) / 1000),
+      ...endOf(exit), seconds: Math.round((Date.now() - t0) / 1000),
       vm: { vmId, remoteCommit, remoteSrcTree, adapter, ...(state === 'new' ? {} : { found: state }) },
     })));
   } catch (e) {
