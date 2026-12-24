@@ -30,6 +30,8 @@ const COMPS = 256;
 // workgroup takes.
 const ROUNDS = [[3000, [7, 7]], [30000, [11, 11]], [Infinity, [20, 20, 12]]];
 const SMALL = 1024;
+// What follows for a box those leave unsettled. One long passage, or paint in thousands of islands, takes a few thousand.
+const HARD_ROUNDS = [16, 32, 64, 128, ...Array(48).fill(256)];
 const BATCH_MOST = 16;
 const STATUS_BYTES = 96;
 
@@ -370,7 +372,7 @@ export class GpuEdgeGeometry {
       }
       if (status.unsettled) throw new Error('GPU edge geometry: distance or component labelling did not converge');
     }
-    for (const inner of [16, 32, 64, 128, 256, 256]) {
+    for (const inner of HARD_ROUNDS) {
       if (!(status.relativeResidual > STOP_RESIDUAL && status.scale > 0)) break;
       if (yieldControl) await yieldControl();
       const batch = this.openBatch();

@@ -14,6 +14,8 @@ const WASHES = {
   // paint has one long way round: the pressure needs more rounds than are encoded
   'a spiral two cells wide': M => { let x = 20, y = 20, a = 260, b = 180, d = 0; const at = (u, v) => { M[v * W + u] = M[v * W + u + 1] = M[(v + 1) * W + u] = M[(v + 1) * W + u + 1] = 1; };
     while (a > 8 && b > 8) { const n = d % 2 ? b : a, [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][d % 4]; for (let k = 0; k < n; k++) { at(x, y); x += dx; y += dy; } if (d % 2) b -= 6; else a -= 6; d++; } },
+  // a dry brush over rough paper: islands and long crooked ways between them, both of the above at once
+  'paint broken into islands': M => { for (let y = 15; y < 205; y++) for (let x = 15; x < 285; x++) if (rnd() < 0.6) M[y * W + x] = 1; },
   // more puddles than the usual solve allows for
   'five hundred puddles': M => { for (let y = 10; y < 210; y += 10) for (let x = 10; x < 285; x += 11) for (let k = 0; k < 9; k++) M[(y + (k / 3 | 0)) * W + x + k % 3] = 1; },
   'three wet cells': M => { M[100 * W + 100] = M[100 * W + 101] = M[101 * W + 101] = 1; },
