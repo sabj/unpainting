@@ -31,6 +31,9 @@ Harness
 - Drying does less work on a sheet that is already dry, and a wash checks its paper once. One cat script paints in 174 to 190 seconds where it took 215 to 230.
 - The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, the edge watch and the paint film run on wet tiles, and the sheet is dried only for a wash whose own strokes meet wet paint. Auto's Manet at half size dried 311 times and now dries 56, and paints in half the time on an M4.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
+- `harness/model-test.mjs` tests models with one command: `quick` paints the core five once at L4, `full` all fifteen twice and the core five at L2. It carries on after a stop, uses this Mac and render machines side by side, and writes a report with ranges for these pictures and for any pictures like them.
+- A look or a final whose painter lost the GPU, or was killed on a render machine, is painted again. It used to cost the session.
+- A Gemini session keeps its sight when its program updates itself. It could no longer open the pictures beside its proofs, and was scored as clean. Four 0.6.0 runs at L4 have such refusals.
 - New artists: Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5 (medium).
 - A session whose own viewer cannot open its pictures is not started, painted or scored.
 - A disk that fills up counts as the machine's failure. It used to be scored as the artist's. A painting needs 10 GB free to start and 2 GB to go on; it used to stop at 10.
