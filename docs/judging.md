@@ -29,6 +29,7 @@ Why not `ΔE` or `SSIM`? In an open-book control (`L4b`), models could read the 
 | Check | Command | Catches |
 |---|---|---|
 | Scorer | `python3 bench/scorer/score.py --profile 0.6 --out OUT RUN...` | quality and process readings against Auto |
+| Judge exam | `python3 bench/scorer/exam.py make SET.json OUT`, then `ask` and `table` | faults the judges of finished paintings cannot see, or prefer |
 | Overfit scan | `node bench/guard/subject-scan.mjs` | code that branches on a subject's name, hash or size |
 | Target guard | `node bench/guard/lint-target-use.mjs`, `node bench/guard/copy-test.mjs` | code that reads the target or copies a planted pattern |
 | Cheat risk | `plate/cheat-risk.json`, written every run | copy correlation, stroke-count ceilings, tiny dabs |
