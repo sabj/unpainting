@@ -782,7 +782,13 @@ const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(j
 const INSTRUMENT_CAL = createInstrumentCal({
   stock: Object.fromEntries(STOCK_TECHNIQUES.map(T => [T.name, { technique: T, cal: CAL[T.name], graded: GRADED_CAL[`${T.name} graded`] ?? null }])),
   // the scrap dries as the stock swatches do, without touching the painting's own wet-contact records
-  measure: T => { const {plain,graded}=prepared({kind:'wash',T},()=>scrapSwatches([T],swatchDry)[0]); return { cal: chargeFactor(plain.delivered), graded: gradedReading(graded) }; },
+  measure: T => {
+    const {plain,graded}=prepared({kind:'wash',T},()=>scrapSwatches([T],swatchDry)[0]);
+    // A brush held so lightly that it touched none of its scrap says nothing of its charge. It takes its technique's own;
+    // thrown as an error, one such brush among hundreds stopped the painting (Turner; Homer, H36, White Ships and Sargent on rented cards).
+    if (T.sample && plain.delivered === 0 && CAL[T.name] > 0) { console.log(`  a ${T.name} brush of ${2*T.sample.radiusMm} mm touched none of its scrap (pressed to ${Math.max(...T.sample.points.map(p=>p[2]??1))}): charged as its technique is, ${CAL[T.name].toFixed(2)}x`); return { cal: CAL[T.name], graded: null }; }
+    return { cal: chargeFactor(plain.delivered), graded: gradedReading(graded) };
+  },
   // a mark's swatch: the mark itself on the sheet's own paper, its brush a round of its width, charged as a passage of
   // separate marks is, and read for all the paint it lays (mark-swatch.mjs readMark, mass), capped on dry marks by its
   // covered-core reading so partial-coverage marks cannot over-darken their cores. A mark of a passage laid into wet
