@@ -618,7 +618,7 @@ function sectionStroke(brush, sheet, path, { spacing = 0.7, between, lift = true
   if (rec) collectFlows(rec, () => steps);
   sheet.clock = sheet.clock ?? 0;
   sheet._contactBrush = brush;
-  const rad = new Float64Array(S), geom = { pts: null, S, rad, flat: brush.flat, bx: 1, by: 0, thick: 0, onBox: null, observedMask: candidateMask };
+  const rad = new Float64Array(S), geom = { pts: null, S, rad, flat: brush.flat, bx: 1, by: 0, thick: 0, onBox: null, observedMask: candidateMask, solid: candidateMask ? { lo: new Int32Array(h), end: new Int32Array(h) } : null };
   const noise1 = vr ? sectionField(1046) : null, noise2 = vr ? sectionField(1058) : null;
   let noiseInv1 = 0, noiseInv2 = 0;
   if (vr) {
