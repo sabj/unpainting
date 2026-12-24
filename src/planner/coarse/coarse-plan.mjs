@@ -24,7 +24,7 @@ import { measureWashBoundaries } from '../washes/wash-boundaries.mjs';
 //      - soft wet-beside-wet joins (move: 'beside damp' in the same wet bin) vs crisp wet-on-dry (dried between bins).
 //   3. Premix each wash over the accumulated film and the opening drawing.
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -328,6 +328,37 @@ function simplifyStudyInMemory(rgb, pw, ph, mmX, paperCol) {
   return { labels, regions, rampMm, rampMaxMm: RAMP_MAX_MM, srcMmPerPx: mmX, source: 'in-memory' };
 }
 
+/** Where simplify.py's reading of a study is kept: by the file's content and the sheet's width. */
+function studyReadDir(filePath, sheetWidthMm, cacheRoot = null) {
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 16);
+  const base = cacheRoot || (process.env.W2_CACHE_DIR ? path.join(process.env.W2_CACHE_DIR, 'simplify') : path.join(os.tmpdir(), 'unpaint-simplify-cache'));
+  return path.join(base, `${hash}-${sheetWidthMm.toFixed(2)}`);
+}
+const readsUnderWay = new Map(); // the directory a reading will be in -> the one it is being written to
+/**
+ * Read studies side by side while the painter does other things. The plan needs them one after another and waits for each
+ * (simplifyStudySync). A reading is put in its place only when it is whole; one that fails is done again by the plan,
+ * which then says why.
+ */
+export function startStudyReads(files, sheetWidthMm) {
+  const py = findSimplifyPython(); if (!py) return;
+  for (const file of new Set(files)) {
+    if (!fs.existsSync(file)) continue;
+    const dir = studyReadDir(file, sheetWidthMm), part = `${dir}.part-${process.pid}`;
+    if (fs.existsSync(dir) || readsUnderWay.has(dir)) continue;
+    fs.mkdirSync(part, { recursive: true });
+    const child = spawn('/bin/sh', ['-c', '"$0" -B "$1" "$2" --out "$3" --sheet-mm "$4" && [ ! -d "$5" ] && mv "$3" "$5" || : > "$3.failed"', py, SIMPLIFY_CLI, file, part, String(sheetWidthMm), dir], { stdio: 'ignore' });
+    child.on('error', () => {}); child.unref(); readsUnderWay.set(dir, part);
+  }
+}
+/** Wait for a reading under way. This thread is stopped meanwhile, so it looks for the directory: no event can reach it. */
+function awaitStudyRead(dir, most = 120000) {
+  const part = readsUnderWay.get(dir); if (!part) return;
+  const still = new Int32Array(new SharedArrayBuffer(4)), end = performance.now() + most;
+  while (!fs.existsSync(dir) && !fs.existsSync(`${part}.failed`) && performance.now() < end) Atomics.wait(still, 0, 0, 10);
+  readsUnderWay.delete(dir); fs.rmSync(`${part}.failed`, { force: true });
+}
+
 /** Run prepare/simplify/simplify.py on a study file (cached by content hash + sheetWidthMm). */
 function simplifyStudySync({ filePath, rgb, pw, ph, mmX, sheetWidthMm, paperCol, wantRamps = true, cacheRoot = null }) {
   if (!filePath) return simplifyStudyInMemory(rgb, pw, ph, mmX, paperCol);
@@ -336,10 +367,8 @@ function simplifyStudySync({ filePath, rgb, pw, ph, mmX, sheetWidthMm, paperCol,
   const py = findSimplifyPython();
   if (!py) throw new Error('missing Python environment for study simplification');
 
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 16);
-  const key = `${hash}-${sheetWidthMm.toFixed(2)}`;
-  const baseCache = cacheRoot || (process.env.W2_CACHE_DIR ? path.join(process.env.W2_CACHE_DIR, 'simplify') : path.join(os.tmpdir(), 'unpaint-simplify-cache'));
-  const outDir = path.join(baseCache, key);
+  const outDir = studyReadDir(filePath, sheetWidthMm, cacheRoot);
+  awaitStudyRead(outDir);
   const regionsFile = path.join(outDir, 'regions.json');
   const rampsFile = path.join(outDir, 'ramps.png');
 

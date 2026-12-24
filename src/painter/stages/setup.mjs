@@ -5,6 +5,7 @@ import {EpochCells} from '../../planner/config/epoch-cells.mjs';
 import {setStrict, writeContinuedChecks} from '../../physics/checks.mjs';
 import {scaleBrushForDensity} from '../../physics/brush-density.mjs';
 import {painterBrushOptions, isSection} from './painter-brush.mjs';
+import {startStudyReads} from '../../planner/coarse/coarse-plan.mjs';
 import {framePolicy} from '../speed/frame-policy.mjs';
 import {recordingPolicy} from './recording.mjs';
 import {startSpeedProfile} from '../speed/profile.mjs';
@@ -302,6 +303,8 @@ if (ANCHORS) {
 const PREPARED = await preparedPaintingInputs({ spec: opt('washplan','required'), root, w, h,
   source: path.resolve(root,opt('image')), paletteFrom: opt('palettefrom',''), drawingOnly: num('drawingonly',0)>0 });
 PREPARED.aim = null;
+// the plan reads each study's shapes with a slow tool, one after another: they are read side by side from here on
+if (PREPARED.stack?.studies && opt('planfile','own') === 'own') startStudyReads(PREPARED.stack.studies.map(st => st.filePath).filter(Boolean), num('sheetmm', DEFAULT_SHEET_MM));
 ctx.px = PREPARED.rgb;
 const lum = i => 0.2126 * PREPARED.rgb[i * 3] + 0.7152 * PREPARED.rgb[i * 3 + 1] + 0.0722 * PREPARED.rgb[i * 3 + 2];
 const TONE_MODE = argv0.includes('--tonestage') ? opt('tonestage','0') : SOURCE_PAPER.toned ? 'auto' : '0', PAPER_RULE = false;
