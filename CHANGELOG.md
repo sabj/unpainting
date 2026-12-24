@@ -53,7 +53,7 @@ Harness
 Judging finished paintings
 - `bench/scorer/rulers.py` measures faults that vision models miss: saw-tooth edges, blur, lost forms, and the worst form's tone. Only faults cost.
 - Judges see ten full-size places, two at a time, where they saw three. One place is wherever the two paintings differ most.
-- On three pictures it was not tuned on (39 pairs with one known fault each), the judge gives 28 clear right answers where it gave 23, and 7 wrong leans where it gave 6. Asked again, 3% of clear verdicts change, down from 7%. Small drawing faults still often pass: a missing feature or a shifted part.
+- On three pictures it was not tuned on (39 pairs with one known fault each), the judge gives 28 clear right answers where it gave 23, and 7 wrong leans where it gave 6. Asked again, 3% of clear verdicts change, down from 7%. A shifted part still often passes: it was clear on one picture of the three.
 
 ## 0.6.1 (release candidate)
 
