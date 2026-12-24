@@ -498,7 +498,7 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
                 if have:
                     page.append(f"<tr><td>{esc(title(p))}{''.join('<td>' + ('' if x is None else f'{x * 100:.0f}%') for x in v)}<td>{(max(have) - min(have)) * 100:.0f}</tr>")
             page.append("</table>")
-        cols = (("drew", "Drew lines", "{:.0%}"), ("wrong", "Forms off the study at its last look", "{:.0%}"), ("mended", "Of those, put right by the next look", "{:.0%}"), ("light", "Lighter than the original, L*", "{:+.1f}"), ("colour", "Colour off", "{:.1f}"))
+        cols = (("drew", "Drew lines", "{:.0%}"), ("wrong", "Forms off the study at its last whole look", "{:.0%}"), ("mended", "Of those, put right by the next look", "{:.0%}"), ("light", "Lighter than the original, L*", "{:+.1f}"), ("colour", "Colour off", "{:.1f}"))
         page.append(f"<p>Means over its paintings. The last two are measured against the original in broad shapes; the judges hardly see lightness.</p><table><tr><th>Model{''.join(f'<th>{c[1]}' for c in cols)}</tr>"); keep["records"] = {}
         for m in order:
             row = {c: mean([rec[i][c] for i, e in enumerate(E) if e["model"] == m and rec.get(i, {}).get(c) is not None]) for c, *_ in cols}; keep["records"][m] = row

@@ -39,6 +39,8 @@ const GPU_LOST = /GPU device error: |device (?:was )?lost/, GPU_START = /GPU she
  * (src/physics/gpu/device-health.mjs); on 23 Dec one fault did either to six painters at once.
  */
 export const gpuFault = text => (GPU_LOST.test(text) ? 'was lost while it painted' : GPU_START.test(text) ? 'did not start, or the painter crashed' : null);
+/** A painter killed on a render VM, in records from before vm-dispatch.mjs named the signal: 128 and its number (137, out of memory). */
+const KILLED = /painter ended with exit 1(?:29|[34]\d|5[0-9])\b/;
 /** The picture's plan or painting that the level hands over was missing: no model was asked anything. */
 const NOT_PREPARED = /is not prepared for this code/;
 const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|GPU device error: |device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
@@ -58,7 +60,7 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
 
   // the final
   const fin = r.finalTries ?? [];
-  if (r.failure && (r.failure === STOPPED_AT_FINAL || fin.some(t => t.workerFailure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
+  if (r.failure && (r.failure === STOPPED_AT_FINAL || fin.some(t => t.workerFailure) || KILLED.test(r.failure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
   else if (NOT_PREPARED.test(r.failure ?? '')) machine.push(`the model was not started: ${String(r.failure).slice(0, 200)}`);
   else if (fin.filter(t => t.workerFailure).length) notes.push(`the final was painted again after ${fin.filter(t => t.workerFailure).length} machine fault(s)`);
   const be = r.results?.backend;
