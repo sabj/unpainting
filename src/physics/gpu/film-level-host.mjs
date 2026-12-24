@@ -16,7 +16,7 @@ const backRunOn = o => (o.levelFloor ?? 0) > 0 && (o.invade ?? 0) > 0;
 
 /** Initial parallel budgets. Both CG and transport continue in the same step when a box needs more. */
 // Start with 64 parallel iterations (a flooded bed's solves take 40 to 60); same-step continuation preserves convergence for harder solves.
-export const levelBudget = (tiles = 0) => ({ tiles, iters: 64, subs: tiles >= 256 ? 16 : 6, boxes: 16, total: null, recent: [], light: false, since: 0, lightSteps: 0, few: +(globalThis.process?.env?.FEW ?? 2), count: Infinity });
+export const levelBudget = (tiles = 0) => ({ tiles, iters: 64, subs: tiles >= 256 ? 16 : 6, boxes: 16, total: null, recent: [], light: false, since: 0, lightSteps: 0, few: 2, count: Infinity });
 
 // Budgets concern scheduling alone: every solve/transport still finishes in this step at the same tolerance.
 // Keep each dt regime's learned demand through stroke / levelling / fast-dry transitions.
