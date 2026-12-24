@@ -10,6 +10,7 @@ Painting
 - A scripted wash has a clean end. Its lanes left a row of points up to a brush's width deep; the same brush is now pulled once along the end.
 - Strokes and scripted washes dry at the darkness they were mixed for. Dry strokes were held to 0.8 of their paint and tried on scraps too coarse to read a brush over 3 mm: a 3 mm stroke mixed for L* 20 dried at 30, and now dries at 23. A big dry wash took a quarter to a third too much paint, and a wet wash the artist drew as strokes took 0.62 to 0.83 of its own.
 - A wash is laid in one go. Water that crept past the last lane used to count as wet paper from somewhere else, so the sheet was dried in the middle of the wash and the rest went on as a second layer, a dark band with saw-teeth.
+- Auto's dry washes of several lanes are tried as patches of themselves before they are painted, as an artist's are. Its large washes keep 93% of their planned paint where they kept 67%.
 - Paper has a finer tooth, set by the texture of flat washes in seven scanned watercolours, and a wash granulates the same on coarse cells as on fine ones.
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
@@ -22,10 +23,15 @@ L4B (experimental)
 - A wash the plan gives no paint is left out of a seed and recorded. One such wash used to stop Manet.
 - A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
 
+Inputs
+- Bonington, Tiepolo and Morisot get toned studies, which closes the check left open in 0.6.1. Their 0.6.1 studies had more than one named form in ten over 8 L* off the original. With the 0.6.0 studies 124 of 230 forms were off, so L3 and L4 artists were told to paint too pale; with these 10 are.
+
 Harness
 - Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself. That script now starts painting after about two minutes.
 - Drying does less work on a sheet that is already dry, and a wash checks its paper once. One cat script paints in 174 to 190 seconds where it took 215 to 230.
+- The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, the edge watch and the paint film run on wet tiles, and the sheet is dried only for a wash whose own strokes meet wet paint. Auto's Manet at half size dried 311 times and now dries 56, and paints in half the time on an M4.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
+- New artists: Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5 (medium).
 - A session whose own viewer cannot open its pictures is not started, painted or scored.
 - A disk that fills up counts as the machine's failure. It used to be scored as the artist's. A painting needs 10 GB free to start and 2 GB to go on; it used to stop at 10.
 - A plan prepared after the sync is sent to the render VM with its job.
