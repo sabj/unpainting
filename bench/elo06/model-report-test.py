@@ -41,6 +41,14 @@ class Statistics(unittest.TestCase):
             self.assertGreater(np.mean(v), .9, k)
         self.assertGreater(len(sure), 60); self.assertGreater(np.mean(sure), .95)
 
+    def test_a_large_gap_is_not_pulled_toward_nothing(self):
+        # taking the single likeliest strengths read a gap of 800 as about 700
+        rng = np.random.default_rng(8); got, true = [], []
+        for _ in range(12):
+            P, R, here = made_up(rng, {"auto": 0.0, "a": 800.0, "b": 400.0}, 10, 2, SP["median"]); g = M.strengths(P, R, SP, draws=200, every_spread=False); m = g["models"]
+            got.append((g["these"][:, m.index("a")] - g["these"][:, m.index("auto")]).mean()); true.append(here["a"] - here["auto"])
+        self.assertAlmostEqual(np.mean(got) / np.mean(true), 1, delta=.05)
+
     def test_more_pictures_narrow_the_range_for_any_picture(self):
         w = lambda pictures: (lambda r: r["like"][1] - r["like"][0])(next(r for r in M.table_of(*made_up(np.random.default_rng(1), {"auto": 0.0, "a": 200.0}, pictures, 1, SP["median"])[:2], SP)[0] if r["model"] == "a"))
         self.assertGreater(w(5), 1.3 * w(15))

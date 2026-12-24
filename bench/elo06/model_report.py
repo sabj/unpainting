@@ -68,14 +68,18 @@ class Design:
         return self.columns.setdefault(key, len(self.columns))
 
     def fit(self, s, x=None):
-        """The likeliest unknowns under the spreads `s` (Newton), and the mean and covariance of what is asked."""
+        """The mean and covariance of what is asked, under the spreads `s`, and where it stopped. The bell curve
+        nearest to what the readings allow: each reading's odds are averaged over what is still open about it. The single
+        likeliest values, used before, pulled a gap toward nothing (790 points read as 671 in a full test)."""
         prior = 1 / np.square(np.array([{**s, "model": MODEL_SD, "lean": LEAN_SD}[k[0]] / K for k in self.columns])); X, n = self.X, self.n
-        x = np.zeros(len(prior)) if x is None else x
-        for _ in range(60):
-            p = 1 / (1 + np.exp(-(X @ x))); H = (X.T @ X.multiply((n * p * (1 - p))[:, None])).toarray() + np.diag(prior)
-            step = np.linalg.solve(H, X.T @ (self.wins - n * p) - prior * x); x = x + step * min(1.0, 2.0 / max(1e-9, abs(step).max()))
-            if abs(step).max() < 1e-4:
-                return x, self.C @ x, self.C @ np.linalg.solve(H, self.C.T)
+        x, v = (np.zeros(len(prior)), np.zeros(len(n))) if x is None else x; at, weight = np.polynomial.hermite_e.hermegauss(15); weight = weight / weight.sum(); pace, last = 1.0, np.inf
+        for _ in range(300):
+            p = 1 / (1 + np.exp(-((X @ x)[:, None] + np.sqrt(v)[:, None] * at))); H = (X.T @ X.multiply((n * ((p * (1 - p)) @ weight))[:, None])).toarray() + np.diag(prior)
+            cov = np.linalg.inv(H); step = cov @ (X.T @ (self.wins - n * (p @ weight)) - prior * x); wide = np.maximum(0, np.asarray(X.multiply(X @ cov).sum(1)).ravel()); size = max(abs(step).max(), abs(np.sqrt(wide) - np.sqrt(v)).max())
+            if size < 1e-3:      # a sixth of a point
+                return (x, v), self.C @ x, self.C @ cov @ self.C.T
+            pace, last = max(.2, .7 * pace) if size > .8 * last else pace, size      # clean sweeps overshoot at full pace
+            x = x + step * pace * min(1.0, 2.0 / max(1e-9, abs(step).max())); v = v + pace * (wide - v)
         raise ValueError("the fit did not settle")
 
 
