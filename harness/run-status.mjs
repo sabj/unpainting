@@ -2,7 +2,8 @@
 // A run's status before it is scored, from its run.json and logs: clean, budget stop, model failure, disqualified,
 // or machine failure. Only a machine failure is left out of the scores (bench/scorer runs.py): a lost look, a VM
 // error, a GPU fault, a model command that never answered or was cut off by its provider, the elapsed safety stop
-// (the wall clock that GPU waits fill), a painting off the declared render backend, a shell that the machine broke.
+// (the wall clock that GPU waits fill), a painting off the declared render backend, a shell that the machine broke,
+// pictures of its looks that the session's own viewer was refused (it painted without seeing its work).
 // A model failure (nothing handed in) and a disqualification are scored as failures, as before; a disqualification
 // found false by hand is marked so in run-status-override.json ({"status": "machine failure", "why": "..."}).
 //
@@ -12,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readTranscript } from './session.mjs';
+import { viewerRefusals } from './viewer-check.mjs';
 
 export const STATUSES = Object.freeze(['clean', 'budget stop', 'model failure', 'disqualified', 'machine failure']);
 /** The statuses the scorer scores (a model failure and a disqualification are scored as failures). */
@@ -32,6 +35,9 @@ export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDIN
 const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
 /** A provider that refused or failed: out of usage, too many calls, down. */
 export const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
+
+/** The pictures a transcript's own viewer was refused and never opened after (viewer-check.mjs). */
+export const refusedPictures = (cli, out, pictures = []) => (cli && /operation not permitted|permission denied|EPERM|EACCES/i.test(out) ? viewerRefusals({ steps: readTranscript(cli, out).steps, pictures, own: [/"cwd":"([^"]+)"/.exec(out)?.[1]] }) : []);
 
 /** {status, reasons: [why it is not clean], notes: [what was seen and does not change it]} for the run folder `dir`. */
 export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
@@ -73,6 +79,9 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
     // the elapsed safety stop: the wall clock (GPU waits on it) ran out, not the model's own time or budget
     const br = s.budgetReached;
     if (br?.safetyStop && !/author minutes/.test(br.what ?? '')) machine.push(`cut off by the elapsed safety stop (${br.what})`);
+    // its own viewer refused its pictures: said by the record, or found in the transcript (until 23 Dec agy's refusals were not read)
+    const unseen = s.viewer?.refused?.length ? s.viewer.refused : refusedPictures(cli, out, s.eyesOnly?.pictures);
+    if (unseen.length) machine.push(`its own image viewer was refused ${unseen.length} of its pictures (${unseen.map(x => x.file).slice(0, 4).join(', ')})`);
     // agy's own sandbox refusing its shell (0.6: it could not nest in the harness profile)
     const refused = count(out, /exebox-\d+\.sb: Operation not permitted/);
     if (refused >= agySandboxMost) machine.push(`agy's own sandbox refused ${refused} of its shell commands`);

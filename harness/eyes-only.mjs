@@ -51,12 +51,16 @@ const q = s => `"${String(s).replace(/[\\"]/g, '\\$&')}"`, rx = s => String(s).r
  * `cwd`: the session's folder, its real path; `pictures`: eyesOnlyOf(); `viewers`: the programs that may read them
  * (viewersOf). Nothing in the folders that hold them can be written, moved or linked from inside the session (a
  * moved picture would be an ordinary file), nor the folder itself moved; a picture's bytes are read by a viewer only.
+ * agy replaces itself while it runs: whichever agy of the user's finds an update renames the program to
+ * agy.<number>.old, and macOS then knows every running session by that name. On 23 Dec six sessions lost sight of
+ * their looks that way. So the renamed program is a viewer too; no session can write where it lies.
  */
 export function eyesRule({ cwd, pictures, viewers }) {
   const folders = [...new Set([...pictures.map(f => f.split('/')[0]), 'looks', 'sees'])].map(d => `(subpath ${q(path.join(cwd, d))})`);
   const above = []; for (let p = cwd; p !== path.dirname(p); p = path.dirname(p)) above.push(`(literal ${q(p)})`);
   const held = [...pictures.map(f => `(literal ${q(path.join(cwd, f))})`), `(regex #"^${rx(cwd)}/${LOOK_PICTURES}$")`, `(regex #"^${rx(cwd)}/${SEE_PICTURES}$")`];
-  const but = viewers.length ? ` (require-not (require-any ${viewers.map(v => `(process-path ${q(v)})`).join(' ')}))` : '';
+  const renamed = viewers.filter(v => path.basename(v) === 'agy').map(v => ` (process-path-regex #"^${rx(v)}\\.[0-9]+\\.old$")`).join('');
+  const but = viewers.length ? ` (require-not (require-any ${viewers.map(v => `(process-path ${q(v)})`).join(' ')}${renamed}))` : '';
   return [`(deny file-write* ${folders.join(' ')})`, `(deny file-write-unlink ${above.join(' ')})`, `(deny file-read-data (require-all (require-any ${held.join(' ')})${but}))`];
 }
 

@@ -36,6 +36,12 @@ test('each run is classified from its run.json and logs: clean, budget stop, mod
     assert.equal(st(sess({ submitted: null }), { 'author/S.err.txt': 'API Error: status 529 overloaded_error' }).status, 'machine failure');
     assert.equal(st(sess(), { 'author/S.err.txt': '2026-12-11T14:01:20.452905Z ERROR request timed out' }).status, 'clean', 'a number in a timestamp is no HTTP status');
     assert.equal(st(sess(), { 'author/S.out.txt': 'exebox-1.sb: Operation not permitted\n'.repeat(6) }).status, 'machine failure');
+    // its own viewer refused a look's picture: said by the record, or (agy, whose record did not say it) found in the transcript
+    assert.equal(st(sess({ viewer: { refused: [{ file: 'looks/2/beside.png' }] } })).status, 'machine failure');
+    const agy = (i, ok) => JSON.stringify({ event: 'step_update', step_update: { step_index: i, state: ok ? 'DONE' : 'ERROR', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: '/private/var/x/unpaint-session-a/looks/2/beside.png' }, ...(ok ? {} : { error: { type: 'TOOL_ERROR', message: 'failed to read file: open /private/var/x/unpaint-session-a/looks/2/beside.png: operation not permitted' } }) } } });
+    const init = JSON.stringify({ event: 'init', init: { cwd: '/private/var/x/unpaint-session-a' } }), gemini = { ...sess(), author: { ...sess().author, cli: 'agy' } };
+    const blind = st(gemini, { 'author/S.out.txt': [init, agy(4, false)].join('\n') }); assert.equal(blind.status, 'machine failure'); assert.match(blind.reasons[0], /refused 1 of its pictures \(looks\/2\/beside\.png\)/);
+    assert.equal(st(gemini, { 'author/S.out.txt': [init, agy(4, false), agy(5, true)].join('\n') }).status, 'clean', 'opened on a second try');
     assert.equal(st({ ...sess(), renderBackend: { uniform: false, kinds: ['local:', 'vm:x'], differs: ['look 2 on the cloud VM x'] } }).status, 'machine failure');
     assert.equal(st({ ...sess({ cheat: { disqualified: true, reason: 'read a picture' } }) }).status, 'disqualified');
     assert.equal(st({ ...sess({ submitted: null }), failure: 'nothing handed in: the session\'s final choice.json was not taken' }).status, 'model failure');
