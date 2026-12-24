@@ -34,7 +34,6 @@ import {nativeBodyCadence} from '../runtime.mjs';
 import {nativeDryOptions} from '../runtime.mjs';
 import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {earlyDryBoundary} from '../wet-steps.mjs';
-import {pathsReach} from '../wet-steps.mjs';
 import {softenEdge} from '../wet-steps.mjs';
 import {SOFTEN_WATER} from '../../planner/washes/soften-lift.mjs';
 import {cachedStepSync, codeHash, digest, provenance} from '../../planner/config/run-cache.mjs';
@@ -244,9 +243,6 @@ if (ctx.RESUMING) { const at = awareRestore(); L_START = at.kind === 'start' ? 0
 else await awareBoundary({ kind: 'start' });
 if (!ctx.WASH_BASE && L_START < ctx.layers.length) ctx.WASH_BASE = cellRGB(render(), { w, h, SC, W2 });
 // a painting script's passages: planned colour against what the plate lays, measured on the next dry sheet (script-colour-check.mjs in script-exec.mjs)
-// How far a script's passage must lie from wet paint to be laid while that dries, mm: water creeps a little past a wash's edge
-const CLEAR_MM = 5;
-let LEFT_WET = -1; // the pass laid on a sheet still wet elsewhere
 // How much more or less than the wash's mean a load is charged for the strokes that share its ground, and the most it may differ
 const LAP_MOST = 1.7;
 const lapShare = (load, counts, mean, r) => {
@@ -260,14 +256,6 @@ const lapShare = (load, counts, mean, r) => {
     }
   }
   return n && mean > 0 ? Math.max(1 / LAP_MOST, Math.min(LAP_MOST, mean * n / sum)) : 1;
-};
-/** Can `next` be laid now, with `layer` still wet? Only an artist's own washes and marks: a lift, a blot, an eraser and a passage
- *  meant for damp paper keep the waits the script gives them. */
-const clearOfWet = (layer, next) => {
-  if (opt('dryelsewhere', '1') === '0' || !layer._script || !next?._script || next._keepWet || !layer.shapes.length || !next.shapes.length) return false;
-  if (next.shapes.some(sh => !Array.isArray(sh._valuePlan?.strokes) || sh._valuePlan.dampParent || sh._valuePlan.move === 'beside damp')) return false;
-  const mm = num('sheetmm', DEFAULT_SHEET_MM) / W2, reach = pathsReach(next.shapes.flatMap(sh => scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: 1 / mm, splay: WASH_FLAT_SPLAY })), W2, H2, Math.ceil(CLEAR_MM / mm));
-  return Boolean(reach?.length) && measurePaper(ctx.sheet, reach, { uniform: false, stats: 'gate' }).dry;
 };
 const SCRIPT_CHECK = ctx.RECORDING.reports && ctx.VALUE_PLAN?.summary?.source === 'painting script' ? createScriptColourCheck({ out, w, SC, W2 }) : null;
 // the sheet cells the pen's ink lies on (and one cell round them), which the script colour check leaves out
@@ -401,18 +389,7 @@ for (let L = L_START; L < ctx.layers.length; L++) {
     if (!inSession) ctx.VALUE_OWN_CONTACT.clear();
     const scriptSitting = Boolean(layer._script) && !layer._keepWet && sh === layer.shapes[0] && L > L_START;
     // The planned move governs drying, including inside a sitting.
-    // Auto's wash on dry paper waits for the sheet only where it meets wet paint: one laid clear of everything still wet
-    // goes on while that dries, as a painter works elsewhere on the sheet. (An artist's script says its own waits.) Dried
-    // before every wash, Auto's Manet stood still 364 times where 68 washes met wet paper.
-    const meetsWet = () => {
-      if (LEFT_WET === L && scriptSitting) return false; // measured when the passage before it was left to dry
-      if (sh._valuePlan.script || scriptSitting || L === 0 || opt('dryelsewhere', '1') === '0' || !Array.isArray(sh._valuePlan.strokes)) return true;
-      const reach = pathsReach(scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: W2 / num('sheetmm', DEFAULT_SHEET_MM), splay: WASH_FLAT_SPLAY }), W2, H2);
-      return !reach?.length || !measurePaper(ctx.sheet, reach, { uniform: false, stats: 'gate' }).dry;
-    };
-    const needs = passageNeedsDry({ technique: T, move: sh._valuePlan.move, inSession, keepWet: layer._keepWet, scriptSitting });
-    if (needs && !meetsWet()) { ctx.DRIED_ELSEWHERE = (ctx.DRIED_ELSEWHERE ?? 0) + 1; JSONL.append(path.join(out, 'value-commands.jsonl'), JSON.stringify({ kind: 'dry-under', intent: ctx.VALUE_ACTIVE.id, meaning: 'the paper this wash reaches is dry; the sheet is wet elsewhere and was not dried for it' }) + '\n'); }
-    else if (needs) {
+    if (passageNeedsDry({ technique: T, move: sh._valuePlan.move, inSession, keepWet: layer._keepWet, scriptSitting })) {
       clock('dry', () => dry(ctx.sheet, 30000, O, { levelMax: 140, dt: 2 }));
       const base = measurePaperDry(ctx.sheet);
       if (L > 0 && base.dry) checkInkHeld('the next dry sheet');
@@ -964,26 +941,21 @@ for (let L = L_START; L < ctx.layers.length; L++) {
   };
   const wetInto = num('wetmix', 0) > 0 && endOfValue && nextLayer && overlapShare() >= num('wetmixshare', 0.25);
   const earlyBoundary=nextLiftWet?false:earlyDryBoundary({minValue:EARLY_DRY_VALUE,value:layer.value,fullBoundary:endOfValue||nextOther,leaveWet:wetInto});
-  // A script's passages wait for dry paper too, but only for the paper they go onto: the next one, clear of all that is wet,
-  // is laid while this one dries, and they dry together.
-  const goesOn = !earlyBoundary && !sessionNext && !nextLiftWet && !wetInto && !filmed && (endOfValue || nextOther) && clearOfWet(layer, nextLayer);
-  if (goesOn) { LEFT_WET = L + 1; ctx.DRIED_ELSEWHERE = (ctx.DRIED_ELSEWHERE ?? 0) + 1; }
   if(earlyBoundary){const before=measurePaperDry(ctx.sheet),capture=!ctx.EARLY_DRY_CAPTURED;if(capture)await sharp(render(),{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,'early-dry-first-boundary-immediate.png'));const requested={levelMax:num('drylevel',140),dt:num('drydt',14),...watch};clock('dry',()=>dry(ctx.sheet,20000,O,requested));const after=measurePaperDry(ctx.sheet);JSONL.append(path.join(out,'early-dry-boundaries.jsonl'),JSON.stringify({pass:L+1,value:layer.value,nextPass:nextLayer?L+2:null,nextValue:nextLayer?.value??null,endOfValue,nextOther,before,after,requested,effective:nativeDryOptions(NATIVE_PAINT_MODE.mode,requested),changedOrder:['completed connected pass','ordinary physical dry','next original pass'],omittedBaselineIdleFlowSteps:num('settle',60),water:'unchanged original',pigment:'original prepared load and demand; delivered mass not inferred',actualDry:after.dry})+'\n');studyCheckpoint(layer,nextLayer,after,{pass:L+1,expectedDry:true});if(capture){await sharp(render(),{raw:{width:W2,height:H2,channels:3}}).png().toFile(path.join(out,'early-dry-first-boundary-dried.png'));ctx.EARLY_DRY_CAPTURED=true;}check('early numeric boundary did not establish measured dry paper',after.dry,{waterMax:after.waterMax,saturationMax:after.saturationMax});}
   // Fast: when an ordinary dry follows at once, its own slow (dt 1) level phase does the settling, held until the measured
   // surface is level; the idle steps before it only repeated that (--fastsettle sets how many remain, default 0)
   // A wash of the wash plan (layered-washes.mjs) is many sweeps laid into one wet film. It is left to level before it
   // dries, in fast mode too: dried at once, each sweep's own wet edge dried where it lay and the sweeps showed as stripes
   // with dark rims, never merging into one wash.
-  else if(!goesOn){const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else{for(let q=0;q<settle;q++)step(ctx.sheet,O);}});}
+  else{const oneWetWash=layer.shapes.some(sh=>Array.isArray(sh._valuePlan?.strokes));const dryFollows=NATIVE_PAINT_MODE.mode==='fast'&&!oneWetWash&&(wetInto||endOfValue||nextOther);const settle=dryFollows?Math.min(num('settle',60),0):num('settle',60);clock('flow',()=>{if(NATIVE_PAINT_MODE.mode==='fast'&&settle>=20&&(O.dt??1)<.5){for(const phase of rampedWaitSteps(settle,O.dt)){const opts=phase.dt===O.dt?O:{...O,dt:phase.dt};for(let q=0;q<phase.steps;q++)step(ctx.sheet,opts);}}else{for(let q=0;q<settle;q++)step(ctx.sheet,O);}});}
   colourMass('after-flow',{pass:L+1});
   for(const geometry of ctx.PASSAGE_GEOMETRY??[])if(geometry.brushDone&&geometry.pass===L)geometry.capture('after spreading');
   if (earlyBoundary) { /* Existing ordinary dry completed earlier, before idle flow. */ }
-  else if (goesOn) { /* the next passage is laid elsewhere meanwhile */ }
   else if (sessionNext || nextLiftWet) { /* --washsession 2, or a wet/damp lift or a tissue blot follows: keep sheet wet */ }
   else if (wetInto) clock('dry', () => dry(ctx.sheet, 20000, O, { levelMax: Math.round(num('drylevel', 140) * num('wetmix', 0.35)), dt: num('drydt', 14), ...watch }));
   else if (endOfValue || nextOther) clock('dry', () => dry(ctx.sheet, 20000, O, { levelMax: num('drylevel', 140), dt: num('drydt', 14), ...watch }));
   else if (!layer._sitting && layer.shapes.some(sh => sh.dryAfter)) clock('dry', () => dry(ctx.sheet, 3000, O, { levelMax: 90, dt: 6, ...watch }));
-  const driedNow = !goesOn && !sessionNext && !nextLiftWet && !wetInto && (endOfValue || nextOther);
+  const driedNow = !sessionNext && !nextLiftWet && !wetInto && (endOfValue || nextOther);
   const checkpointPaper = driedNow || ctx.RECORDING.reports ? measurePaperDry(ctx.sheet) : { dry: false, unread: true };
   if(checkpointPaper.dry&&ctx.WASH_DRY_PENDING?.length){
     const pending=ctx.WASH_DRY_PENDING,channels=PIGS.map((_,j)=>j),pass=L+1;
