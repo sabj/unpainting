@@ -19,7 +19,11 @@ export function recordingPolicy(word = 'medium') {
     onFilm: level === 'medium',
     // the film's frame count, given what was asked
     filmFrames: asked => (level === 'light' ? Math.min(asked, LIGHT_FILM_FRAMES) : asked),
-    /** How much of each wash's paint arrived, read when it is laid and again when it is dry (wash-delivery.jsonl, wash-dry-delivery.jsonl): a sixth of a look's painting time, and no look reads it. */
-    deliveries: level !== 'light',
+    /**
+     * What the finished run reports of its own making and no look reads: how much of each wash's paint arrived
+     * (wash-delivery.jsonl, wash-dry-delivery.jsonl), a script's planned colour against the laid one (script-colour.json),
+     * and how wet the sheet is after a wash that is known to be wet. Each stops the painter for the GPU: a sixth of a look.
+     */
+    reports: level !== 'light',
   });
 }

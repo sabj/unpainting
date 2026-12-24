@@ -8,7 +8,7 @@ const GiB = 1024 ** 3;
 // with 22 free dropped every entry after every painting, and each preview tried its brushes again.
 const RESERVE = 12 * GiB;
 const partition = /^paint-(?:plain|[0-9a-f]{10})$/;
-const entry = /^((?:paper|fine-paper|palette|separator|calibration|passage-swatch|value-plan|pen-field|fine-drawing|early-lines|floor-paths|ink-dark-match-[a-z0-9-]+)-[0-9a-f]{32})(?:\.json|-[0-9a-f]{16}\.bin)$/;
+const entry = /^((?:paper|fine-paper|palette|separator|calibration|passage-swatch|value-plan|pen-field|pen-share|fine-drawing|early-lines|floor-paths|ink-dark-match-[a-z0-9-]+)-[0-9a-f]{32})(?:\.json|-[0-9a-f]{16}\.bin)$/;
 const paper = /^paper-[0-9a-f]{32}\.bin$/;
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
 

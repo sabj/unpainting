@@ -29,7 +29,7 @@ import {planLinework} from '../../planner/drawing/linework-plan.mjs';
 import {inkCapOnScrap} from '../../planner/drawing/ink-scrap.mjs';
 import {eraseWeights, eraserDabs, ERASER_MM} from '../../planner/drawing/pencil-erase.mjs';
 import {planLines as planLineChoice} from '../../planner/drawing/drawing-plan.mjs';
-import {sourcePenShare} from '../../planner/drawing/pen-share.mjs';
+import {sourcePenShare, AUTO_INK_WIDTH} from '../../planner/drawing/pen-share.mjs';
 import {inkKFromSource} from '../../planner/drawing/ink-hue.mjs';
 import {loadStructuralVectors} from '../../planner/drawing/structural-guide.mjs';
 
@@ -186,7 +186,8 @@ if (INK_RECIPE.recipe === 'wash' && opt('drawing','first') !== 'none' && 100 * S
 // The pen-line share every pen or pencil choice below reads (outline medium, drawing stages, line source): one
 // reading at 1200 px wide (pen-share.mjs), so --width does not change what is pen. SEP is at the run's grid.
 // A run with a graphite outline, no line source and no ink plan never asks, so it skips the extra reading.
-const PEN_SHARE = await sourcePenShare({ image: path.resolve(root, opt('image')), sharp });
+const PEN_SHARE = (await cachedStep({ ...STEP_CACHE, name: 'pen-share', code: codeHash(root, [], { dependencies: ['src/planner/drawing/pen-share.mjs'] }), track: optTrack,
+  inputs: { picture: RUN_CACHE.context.targetSHA256, width: AUTO_INK_WIDTH } }, () => sourcePenShare({ image: path.resolve(root, opt('image')), sharp }))).value;
 // Removing ink from the wash target must not erase the evidence used to select finish ink.
 const DRAW_DENSITY = ctx.SRC;
 // The plan's line set and its linked stages (src/planner/drawing/linework-plan.mjs): the lines
