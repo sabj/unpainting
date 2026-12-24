@@ -2,7 +2,7 @@ import { installDrawingExecution } from './drawing-execution.mjs';
 import { createBrushReceiptJournal } from '../brush-receipt-spool.mjs';
 import { deliveryRecord, measuredUndercoat } from '../../planner/config/execution-delivery.mjs';
 import { prepareStudyLoads } from '../study-intake.mjs';
-import {washInstrument,washInstrumentsByGroup,balanceGroups} from '../calibration.mjs';
+import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
 import {paperUnder} from '../runtime.mjs';
 import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
@@ -882,7 +882,6 @@ const instrumentOf = (T, sh = null) => {
       if(damp){const r=INSTRUMENT_CAL.ofDamp(Tg);byGroup.set(group,{...r,...dampCharge(r.delivered,{lift:r.lift,under,dry:r.dry,most:DAMP_CHARGE_MOST}),under,damp});}
       else byGroup.set(group,INSTRUMENT_CAL.of(Tg));
     }
-    if(sh._valuePlan?.script&&(T.intoWet||damp)) for(const [group,cal] of balanceGroups(primary.cal,new Map([...byGroup].map(([g,r])=>[g,r.cal])),2*DAMP_CHARGE_MOST)) byGroup.set(group,{...byGroup.get(group),cal});
     return {...primary,byGroup};
   };
   if (ownSwatch(T) && damp) { const r = INSTRUMENT_CAL.ofDamp(T); return attachWashGroups({ ...r, ...dampCharge(r.delivered, { lift: r.lift, under, dry: r.dry, most: DAMP_CHARGE_MOST }), under, damp }); }
