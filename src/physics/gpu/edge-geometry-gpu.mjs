@@ -21,14 +21,14 @@ const GROUP = 256;
 const CONTACT_GROUP = 128;
 const MAX_HISTORY_ENTRIES = 128;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
-const STOP_RESIDUAL = 5e-7;
-const MAX_RESIDUAL = 1e-6;
+const STOP_RESIDUAL = 1e-4;
+const MAX_RESIDUAL = 2e-4;
 const BOX_FILTER_STRIPES = 16;
 // The most puddles in one box the usual solve allows for, the most boxes in one submission, and the bytes read back for each.
 const COMPS = 256;
 // Iterations encoded for each round of the pressure solve, by the box's cells, and the largest multigrid level one
 // workgroup takes.
-const ROUNDS = [[3000, [7, 7]], [30000, [11, 11]], [Infinity, [20, 20, 12]]];
+const ROUNDS = [[3000, [7]], [30000, [11]], [Infinity, [20]]];
 const SMALL = 1024;
 // What follows for a box those leave unsettled. One long passage, or paint in thousands of islands, takes a few thousand.
 const HARD_ROUNDS = [16, 32, 64, 128, ...Array(48).fill(256)];
