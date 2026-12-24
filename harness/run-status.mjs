@@ -65,7 +65,7 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
     // the model's command
     const err = readText(path.join(author, 'S.err.txt'), 1 << 20), out = readText(path.join(author, 'S.out.txt'));
     if (s.ended === 'not started') machine.push(`the model's command was not started: ${String(s.error ?? '').slice(0, 160)}`);
-    else if ((s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted) machine.push('the model never answered (no tool call, no look, nothing handed in)');
+    else if (!s.standIn && (s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted) machine.push('the model never answered (no tool call, no look, nothing handed in)');
     if (s.rounds?.length && s.rounds.every(x => x.error)) machine.push(`no round was answered: ${String(s.rounds[0].error).slice(0, 160)}`);
     const said = PROVIDER.exec(err);
     if (said && !s.budgetReached && (!s.submitted || (s.exit != null && s.exit !== 0))) machine.push(`its provider refused or failed (S.err.txt: ${said[0]})`);

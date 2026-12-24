@@ -162,7 +162,9 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
   const said = new Map(), once = (key, text) => { if (said.get(key) !== text) { said.set(key, text); if (text) say(text); } };
   const machines = () => { try { return readMachines(fs.readFileSync(path.join(out, 'machines'), 'utf8').trim() || test.machines); } catch (e) { if (e.code !== 'ENOENT') once('machines', e.message); return readMachines(test.machines); } };
   // what goes on now: a cell, picture or model by name, with its machine; and what a restart would forget
-  const going = new Map(), count = f => [...going.values()].filter(f).length, done = new Map(), prepares = new Map(), models = new Map(test.models.map(k => [k, { ok: false, passed: false, fails: 0, again: 0, why: null }]));
+  const going = new Map(), count = f => [...going.values()].filter(f).length, done = new Map(), prepares = new Map(), cliOf = new Map(cells.map(c => [c.author, c.cli]));
+  // the stand-in of a rehearsal (dry-rounds) has nothing to check
+  const models = new Map(test.models.map(k => [k, { ok: cliOf.get(k) === 'dry', passed: false, fails: 0, again: 0, why: null }]));
   let stopping = false, wake = () => {};
   for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { stopping = true; say('asked to stop: nothing new is started, what runs finishes'); wake(); });
 
@@ -282,6 +284,7 @@ export function openTest(out, o, models) {
   if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' }).trim()) throw new Error('this checkout has uncommitted changes: a test is painted by a commit');
   const f = path.join(out, 'test.json'), was = readJson(f);
   if (was) Object.assign(process.env, was.env);
+  for (const k of ['UNPAINT_SUBJECTS', 'UNPAINT_PREPARED']) if (process.env[k]) process.env[k] = path.resolve(process.env[k]);
   const v = versionAt('HEAD'), registry = loadRegistry(), kind = was?.kind === 'full' ? 'full' : o.kind ?? was?.kind, pictures = o.pictures ?? was?.pictures ?? null;
   const test = { schema: 'unpaint-model-test@1', started: was?.started ?? new Date().toISOString(), kind, models: [...new Set([...(was?.models ?? []), ...models])], pictures, machines: o.given?.machines ? o.machines : was?.machines ?? o.machines, jobs: o.given?.jobs ? o.jobs : was?.jobs ?? o.jobs, tries: o.tries, judge: Boolean(o.judge ?? was?.judge), panel: o.panel ?? was?.panel ?? null, have: [...new Set([...(was?.have ?? []), ...o.have])],
     env: Object.fromEntries(KEPT_ENV.filter(k => process.env[k]).map(k => [k, process.env[k]])), pins: { commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(), ...v, registry: registryPath(), studies: {} } };
