@@ -29,6 +29,10 @@ export function readbackAmount(v, capacity, what) {
   return v < 0 ? 0 : v;
 }
 
+// A question of the whole sheet is asked with a list of the cells water can have reached, up to this many: making and
+// sending more takes longer than the GPU's scan of every cell.
+const SHEET_LIST = 65536;
+const reachCells = (reach, n) => { const b = reach?.bounds; return b?.every(Number.isFinite) ? Math.max(0, b[2] - b[0] + 1) * Math.max(0, b[3] - b[1] + 1) : n; };
 const PLANES = K => 4 + 3 * K;
 // DOWN_TRACE=1: count rectangle reads by caller, printed at exit
 const DOWN_TRACE = typeof process !== 'undefined' && process.env.DOWN_TRACE === '1' ? new Map() : null;
@@ -41,7 +45,7 @@ const TIMEOUT_MS = 30 * 60 * 1000;
 // Maximum staging allocation for a speculative section-brush read.
 const PREFETCH_BYTES = 64 * 1024 * 1024;
 // the worker ops that only read the sheet: every other op counts as a change (GpuLink.version)
-const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'paperGateBatch', 'recordPaper', 'paperReceipts', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
+const READ_OPS = new Set(['graphiteContacts', 'fineGraphite', 'fineInit', 'fineWet', 'finePen', 'fineSettle', 'fineDeposit', 'fineDryRect', 'fineErase', 'fineRender', 'fineRead', 'fineWrite', 'down', 'downRects', 'paperCells', 'paperGate', 'sheetGate', 'paperGateBatch', 'recordPaper', 'paperReceipts', 'delta', 'idle', 'prof', 'dryStats', 'brushState', 'brushReceipts', 'lower', 'opticalInit', 'opticalFrame', 'opticalPort', 'opticalSnap', 'drainDrys', 'finish', 'deliveries', 'thicknessKeep', 'deliveryCells', 'held', 'adoptLayer', 'thicknessRead', 'kitWet', 'memory', 'keptGain', 'layerPicture', 'thicknessSums', 'keptRead', 'keptWrite', 'keptDrop', 'recordPort', 'recordSnap']);
 const OPT_KEYS = ['flow', 'flowIters', 'diffuse', 'evap', 'edgeEvap', 'edgeWidth', 'absorb', 'film', 'capRate', 'capEps', 'capDelta', 'settle', 'lift', 'looseLift', 'scour', 'liftDepth', 'rewetLift', 'wetEps', 'spill', 'spillHeight', 'dampEase', 'pinning', 'pinFibre', 'encloseEase', 'slideCap', 'holeFill', 'holeSpan', 'fibreFlow', 'carryDepth', 'flowDepth', 'gran', 'granFill', 'slide', 'slideFill', 'repose', 'hold', 'sizing', 'wickFilter', 'dt', 'capSigma', 'paperDry', 'marangoni', 'slope', 'filmDiffuse', 'filmDepth', 'glossyDiffuse', 'glossyFloor', 'glossyDepth', 'filmMix', 'filmMixHalf', 'filmMixTau', 'mmPerCell', 'edgeFlowDepth', 'edgeMm', 'reachMm', 'holdDepth', 'coSettle', 'level', 'levelFloor', 'invade', 'push', 'puddle', 'meniscus', 'meniscusMm', 'tiltX', 'tiltY'];
 
 export class GpuLink {
@@ -379,11 +383,20 @@ export class GpuLink {
   /** Measure this instant on the device. Omitted reach cells are exactly dry; keep their multiplicity. */
   measurePaper(sheet, cells, reach, full) {
     this.paperStale(sheet);
+    if (cells.fullSheet && !full && cells.length === this.n && reachCells(reach, this.n) > SHEET_LIST) return this.measureSheet();
     const q = this.paperQuery(cells, reach, full);
     if (q.result) return q.result;
     const result = this.reducePaper(q.indices, q.total, q.full);
     this.rememberPaper(q, result);
     return result;
+  }
+  /** Every cell of the sheet: those out of the water's reach are exactly dry, so they change nothing in the answer. */
+  measureSheet() {
+    const known = this.sheetState;
+    if (known?.version === this.version) { this.stats.paperGateReuse = (this.stats.paperGateReuse ?? 0) + 1; return known.result; }
+    this.call({ op: 'sheetGate' }); this.notePaperTransfer(1);
+    const result = this.decodePaper(this.rectData, this.n, false);
+    this.sheetState = { version: this.version, result }; return result;
   }
   paperQuery(cells, reach, full) {
     const { w, paper } = this, wetCells = reach?.wetCells, epoch = reach?.exactEpoch;

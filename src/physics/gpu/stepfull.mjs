@@ -1193,6 +1193,11 @@ export class GpuSheet {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.read(this,indices,ranks);
   }
+  /** Observation only: the wettest cell of the whole sheet, and how much of it is moist. */
+  async readSheetGate() {
+    this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
+    return this.paperGate.readSheet(this);
+  }
   async readPaperGateBatch(queries) {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.readMany(this,queries);

@@ -189,6 +189,7 @@ export class Engine {
 
   // --- reductions and reads
   paperGate({ indices, ranks }) { return this.gpu.readPaperGate(indices, ranks); }
+  sheetGate() { return this.gpu.readSheetGate(); }
   async paperGateBatch({ queries, out }) { out.set(await this.gpu.readPaperGateBatch(queries)); }
   recordPaper({ queries, first }) { this.gpu.recordPaper(queries, first); }
   paperReceipts({ out }) { return this.gpu.paperGate.readReceipts(out); }

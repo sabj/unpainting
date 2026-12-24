@@ -58,12 +58,13 @@ export class PaperGate {
     try{return new Float32Array(rb.getMappedRange(0,bytes).slice(0));}finally{rb.unmap();}
   }
   // The ranks are indices within the reached cells, or -1 for an implicit zero beyond the wet reach.
-  encodeSummary(sheet,indices,ranks){
+  encodeSummary(sheet,indices,ranks,given=null){
     const d=this.device,groups=Math.ceil(indices.length/256),b=sheet.b;
-    const cells=this.buffer('cells',indices.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+    const cells=given??this.buffer('cells',indices.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
     const partial=this.buffer('partial',groups*36,GPUBufferUsage.STORAGE);
     const output=this.buffer('output',PAPER_SUMMARY_BYTES,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST);
-    d.queue.writeBuffer(cells,0,indices);d.queue.writeBuffer(this.count,0,Uint32Array.of(indices.length,groups,sheet.w,0));
+    if(!given)d.queue.writeBuffer(cells,0,indices);
+    d.queue.writeBuffer(this.count,0,Uint32Array.of(indices.length,groups,sheet.w,0));
     // One pass: a pass of its own for each of the ten dispatches, with a clear between, took more time than the reading.
     const enc=d.createCommandEncoder(),pass=enc.beginComputePass();
     this.dispatch(pass,this.reduceCells,[b.W,b.S,b.PAPER,cells,partial,this.count],groups);
@@ -83,6 +84,16 @@ export class PaperGate {
   }
   read(sheet,indices,ranks=null){
     const {enc,output}=this.encodeSummary(sheet,indices,ranks);
+    return this.readback(enc,output,PAPER_SUMMARY_BYTES);
+  }
+  /** The same of every cell of the sheet, whose numbers stay here: a list made and sent for each question took far longer than the answer. */
+  readSheet(sheet){
+    const n=sheet.n;
+    if(this.everyN!==n){
+      this.every?.destroy();this.every=this.device.createBuffer({size:n*4,usage:GPUBufferUsage.STORAGE,mappedAtCreation:true});this.everyN=n;
+      const all=new Uint32Array(this.every.getMappedRange());for(let i=0;i<n;i++)all[i]=i;this.every.unmap();
+    }
+    const {enc,output}=this.encodeSummary(sheet,{length:n},null,this.every);
     return this.readback(enc,output,PAPER_SUMMARY_BYTES);
   }
   /** Measure all groups at the same sheet instant with one map of the compact records. */
@@ -145,5 +156,5 @@ export class PaperGate {
     const enc=d.createCommandEncoder(),pass=enc.beginComputePass();this.dispatch(pass,this.gatherPipeline,[sheet.b.W,sheet.b.S,null,cells,output,this.count],groups);pass.end();
     return this.readback(enc,output,bytes);
   }
-  destroy(){this.clearReceipts();for(const key of ['cells','partial','output','rb','count','hist','rankState','rounds'])this[key]?.destroy();}
+  destroy(){this.clearReceipts();for(const key of ['every','cells','partial','output','rb','count','hist','rankState','rounds'])this[key]?.destroy();}
 }

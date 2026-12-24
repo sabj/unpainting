@@ -109,3 +109,19 @@ test('one physical map transports independent compact Metal observations of same
     assert.throws(()=>measurePaperBatch(sheet,groups),/Non-finite paper state/);
   } finally {link?.close();if(saved===undefined)delete process.env.GPU_PROF;else process.env.GPU_PROF=saved;}
 });
+
+test('a dry check of a widely wet sheet, scanned whole on the GPU, answers as the list of its cells does', { timeout: 120000 }, async t => {
+  const { createSheet, deposit, step, DEFAULTS: O } = await import('../sheet.mjs'), { makePaper } = await import('../paper.mjs'), { attachGpu } = await import('./link.mjs'), { measurePaper, measurePaperDry } = await import('../../planner/washes/wetdry.mjs');
+  const w = 320, h = 260, s = createSheet(makePaper(w, h, { seed: 9, mmPerCell: 0.4 }), [{ K: [0.46, 0.29, 0.05], S: [0.02, 0.02, 0.02], rho: 0.047, omega: 0.5, gamma: 0.85 }]), ops = [];
+  for (let y = 6; y < h - 6; y++) for (let x = 6; x < w - 6; x++) deposit(s, y * w + x, 0.2 + 0.1 * Math.sin(x / 9) * Math.cos(y / 7), [0.2]);
+  try { attachGpu(s, { ...O, mmPerCell: 0.4, dt: 0.1 }, { mode: 'on', log() {} }); } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return t.skip(`no GPU: ${e.message}`); }
+  try {
+    const link = s._gpu, call = link.call.bind(link); link.call = m => { ops.push(m.op); return call(m); };
+    for (let i = 0; i < 5; i++) step(s, { ...O, mmPerCell: 0.4, dt: 0.1 });
+    const whole = measurePaperDry(s), listed = measurePaper(s, Array.from({ length: w * h }, (_, i) => i), { stats: 'gate' });
+    assert.ok(ops.includes('sheetGate') && ops.includes('paperGate'), ops.join(' '));
+    for (const k of ['cells', 'waterMax', 'saturationMax', 'moistShare', 'dry']) assert.equal(whole[k], listed[k], k);
+    assert.equal(whole.dry, false); assert.ok(whole.waterMax > 0.1);
+    ops.length = 0; assert.deepEqual(measurePaperDry(s), whole); assert.deepEqual(ops, [], 'asked again of the same sheet, it is not measured again');
+  } finally { s._gpu.close(); }
+});
