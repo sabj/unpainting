@@ -572,7 +572,7 @@ export class GpuEdgeGeometry {
 
     const encodeDefect = pass => {
       pass.setPipeline(this.solve.ef_defect_clear); pass.setBindGroup(0, bgDefectClear); dispatch1D(pass, numComps, GROUP, maxWg);
-      pass.setPipeline(this.solve.ef_defect); pass.setBindGroup(0, bgDefect); dispatch1D(pass, fine, GROUP, maxWg);
+      pass.setPipeline(this.solve.ef_defect); pass.setBindGroup(0, bgDefect); pass.dispatchWorkgroups(tileX, tileY);
       pass.setPipeline(this.solve.ef_defect_finish); pass.setBindGroup(0, bgDefectFinish); pass.dispatchWorkgroups(1);
     };
     const encodePcgPass = (pass, innerIters) => {
@@ -621,7 +621,7 @@ export class GpuEdgeGeometry {
       pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_init_rhs_mask, [
         [0, solveU], [8, lev], [13, compId], [14, compStats], [15, compMean], [11, exBuf], [16, mask], [17, rhsDs], [18, solDs], [10, state],
       ]));
-      dispatch1D(pass, fine, GROUP, maxWg);
+      pass.dispatchWorkgroups(tileX, tileY);
 
       // Build structured MG operators directly on GPU
       pass.setPipeline(this.press.buildFine); pass.setBindGroup(0, levelBindings[0].buildFine); pass.dispatchWorkgroups(groups);
