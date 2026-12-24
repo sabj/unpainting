@@ -6,7 +6,7 @@ import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
 import {paperUnder} from '../runtime.mjs';
 import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
-import {planSwatchJobs,swatchJobKey,validateDryMark} from '../calibration.mjs';
+import {planSwatchJobs,swatchJobKey,validateDryMark,swatchesAhead} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
 import {createCalibrationPool, GPU_SCRAP, longestFirst} from '../calibration.mjs';
 import {createSwatchCalibration} from '../calibration.mjs';
@@ -783,9 +783,10 @@ const DAMP_CHARGE_MOST = num('dampchargemost', 8);
 // of its cells already hold paint of its own wet sitting (damp-swatch.mjs isDampPassage). Default 0.5.
 const DAMP_SHARE = num('dampshare', 0.5);
 const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(SWATCH_MODE, options));
-const preparedSwatches=new Map();
+let ahead=null;
+const readAhead=job=>ahead?.read(swatchJobKey(job))??null;
 ctx.SWATCH_PROFILE={planned:0,cached:0,preparedReads:0,unpreparedReads:0};
-const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(job));if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
+const prepared=(job,fallback)=>{const result=readAhead(job);if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
 const INSTRUMENT_CAL = createInstrumentCal({
   stock: Object.fromEntries(STOCK_TECHNIQUES.map(T => [T.name, { technique: T, cal: CAL[T.name], graded: GRADED_CAL[`${T.name} graded`] ?? null }])),
   // the scrap dries as the stock swatches do, without touching the painting's own wet-contact records
@@ -802,7 +803,7 @@ const INSTRUMENT_CAL = createInstrumentCal({
   // paint (mark.damp) is tried over a damp wash; its reading carries what its brush took up of the wash, and
   // instrumentOf reckons the passage's own factor from both.
   measureMark: (T, mark) => {
-    const job={kind:'mark',T,mark},r=prepared(job,()=>scrapMark(T,mark)),ready=preparedSwatches.get(swatchJobKey(job))?.validated;
+    const job={kind:'mark',T,mark},r=prepared(job,()=>scrapMark(T,mark)),ready=readAhead(job)?.validated;
     if(ready?.error)throw new Error(ready.error);
     const validated=ready??validateDryMark(SWATCH_CONFIG,T,mark,r);
     return { cal: validated?.cal??chargeFactor(r.mass), validatedAtLoad: Boolean(validated), applied:validated?.applied,
@@ -903,11 +904,11 @@ const instrumentOf = (T, sh = null) => {
 if (ctx.VALUE_PLAN) {
  const {jobs,planned}=planSwatchJobs(ctx.layers,{SC,W2,H2,w,sheetMm:num('sheetmm',DEFAULT_SHEET_MM),cover:opt('cover','1')!=='0',coverPower:1,markCount:MARK_SWATCHES,dampShare:DAMP_SHARE,splay:WASH_FLAT_SPLAY});
  ctx.SWATCH_PROFILE.planned=jobs.size;
- const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
- try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
- SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
- for(const T of planned.values())INSTRUMENT_CAL.of(T);
- if (ctx.layers.some(l => l._sitting)) {
+ // A sitting's washes are loaded from all their marks together, before the first; a script's washes each wait for their own
+ const together=ctx.layers.some(l=>l._sitting),started=performance.now();
+ ahead=swatchesAhead(SWATCH_CONFIG,SWATCH_CACHE,together?longestFirst(jobs):[...jobs]);ctx.SWATCH_PROFILE.cached=ahead.kept;ctx.SWATCHES_AHEAD=ahead;
+ if (together) {
+   for(const T of planned.values())INSTRUMENT_CAL.of(T);
    const loads = prepareStudyLoads(ctx.layers, instrumentOf);
    ctx.layers = loads.layers;
    fs.writeFileSync(path.join(out, 'study-load-sittings.json'), JSON.stringify(loads.record, null, 2));
