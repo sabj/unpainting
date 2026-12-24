@@ -136,7 +136,7 @@ const FRAME_POLICY = framePolicy({ video: OUTPUT_VIDEO, keepAll: num('keepallfra
 // --recording full|medium|light: native frames after every stroke, at the film's frames (default), or at the ends only
 // with a film of at most 40 frames (src/painter/stages/recording.mjs)
 const RECORDING = recordingPolicy(opt('recording', 'medium'));
-const SPEED_PROFILE = startSpeedProfile(num('speedprofile', 0) > 0);
+const SPEED_PROFILE = startSpeedProfile(num('speedprofile', 0));
 const CPU_PROFILE = num('speedcpu', 0) > 0 ? await import('../speed/profile.mjs').then(m => m.startCpuProfile()) : null;
 const AUX_GPU = await getAuxGpuDevice(GPU_MODE);
 void 0; // tracing is selected from argv while GPU modules load

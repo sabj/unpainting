@@ -8,9 +8,10 @@ import { Session } from 'node:inspector';
 
 // Awaited encode/write durations include libvips queue time and may overlap.
 // GPU operation durations include queued work; never sum them with GPU samples.
-export function startSpeedProfile(enabled) {
-  if (!enabled) return null;
-  Object.assign(process.env, { GPU_PROF: '1', GPU_TIMESTAMPS: '1', GPU_TIMESTAMP_KERNELS: '1' });
+// 1: the stages' times. 2: the GPU's kernels timed as well, which splits its passes and slows the painting.
+export function startSpeedProfile(level) {
+  if (!(level > 0)) return null;
+  if (level > 1) Object.assign(process.env, { GPU_PROF: '1', GPU_TIMESTAMPS: '1', GPU_TIMESTAMP_KERNELS: '1' });
   const stages = {};
   const images = { calls: 0, ms: 0, frameCalls: 0, frameMs: 0 };
   const original = sharp.prototype.toFile;
