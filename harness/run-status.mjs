@@ -2,7 +2,8 @@
 // A run's status before it is scored, from its run.json and logs: clean, budget stop, model failure, disqualified,
 // or machine failure. Only a machine failure is left out of the scores (bench/scorer runs.py): a lost look, a VM
 // error, a GPU fault, a model command that never answered or was cut off by its provider, the elapsed safety stop
-// (the wall clock that GPU waits fill), a painting off the declared render backend, a shell that the machine broke.
+// (the wall clock that GPU waits fill), a painting off the declared render backend, a shell that the machine broke,
+// pictures of its looks that the session's own viewer was refused (it painted without seeing its work).
 // A model failure (nothing handed in) and a disqualification are scored as failures, as before; a disqualification
 // found false by hand is marked so in run-status-override.json ({"status": "machine failure", "why": "..."}).
 //
@@ -12,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readTranscript } from './session.mjs';
+import { viewerRefusals } from './viewer-check.mjs';
 
 export const STATUSES = Object.freeze(['clean', 'budget stop', 'model failure', 'disqualified', 'machine failure']);
 /** The statuses the scorer scores (a model failure and a disqualification are scored as failures). */
@@ -23,12 +26,29 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
 const readText = (f, most = 64 << 20) => { try { const st = fs.statSync(f); if (st.size > most) { const fd = fs.openSync(f, 'r'), b = Buffer.alloc(most); fs.readSync(fd, b, 0, most, st.size - most); fs.closeSync(fd); return b.toString('utf8'); } return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const count = (text, re) => (text.match(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)) ?? []).length;
 
+/** The failure in the record a session leaves when it hands in, until its final is painted (cli.mjs): the machine stopped in between. */
+export const STOPPED_AT_FINAL = 'the final was not painted: the run stopped while it was being painted';
 /** The painter's water-step guard stops a look on the model's own plan: that is not the machine. */
 const GUARD = /water steps|water-step guard|ten times the water/i;
 /** A full disk: the painter stops recording, or cannot start, however good the script is. */
 export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device/i;
-const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
-const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
+const GPU_LOST = /GPU device error: |device (?:was )?lost/, GPU_START = /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(?:ABRT|SEGV|BUS|KILL)|napi_throw/;
+/**
+ * What befell the GPU, in words, by a painter's log and how it ended, or null. The machine's fault, whatever the script:
+ * the painting is made again. A painter that loses the GPU partway may crash, or say so and end with exit 1
+ * (src/physics/gpu/device-health.mjs); on 23 Dec one fault did either to six painters at once.
+ */
+export const gpuFault = text => (GPU_LOST.test(text) ? 'was lost while it painted' : GPU_START.test(text) ? 'did not start, or the painter crashed' : null);
+/** A painter killed on a render VM, in records from before vm-dispatch.mjs named the signal: 128 and its number (137, out of memory). */
+const KILLED = /painter ended with exit 1(?:29|[34]\d|5[0-9])\b/;
+/** The picture's plan or painting that the level hands over was missing: no model was asked anything. */
+const NOT_PREPARED = /is not prepared for this code/;
+const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|GPU device error: |device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
+/** A provider that refused or failed: out of usage, too many calls, down. */
+export const PROVIDER = /usage[_ ]limit|hit your (?:\w+ )?limit|out of usage|RESOURCE_EXHAUSTED|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
+
+/** The pictures a transcript's own viewer was refused and never opened after (viewer-check.mjs). */
+export const refusedPictures = (cli, out, pictures = []) => (cli && /operation not permitted|permission denied|EPERM|EACCES/i.test(out) ? viewerRefusals({ steps: readTranscript(cli, out).steps, pictures, own: [/"cwd":"([^"]+)"/.exec(out)?.[1]] }) : []);
 
 /** {status, reasons: [why it is not clean], notes: [what was seen and does not change it]} for the run folder `dir`. */
 export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
@@ -40,7 +60,8 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
 
   // the final
   const fin = r.finalTries ?? [];
-  if (r.failure && (fin.some(t => t.workerFailure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
+  if (r.failure && (r.failure === STOPPED_AT_FINAL || fin.some(t => t.workerFailure) || KILLED.test(r.failure) || /did not stay on the GPU|GPU|signal|vm-dispatch|backend\.json/i.test(r.failure) || MACHINE_LOG.test(r.failure))) machine.push(`the final was not painted: ${String(r.failure).slice(0, 200)}`);
+  else if (NOT_PREPARED.test(r.failure ?? '')) machine.push(`the model was not started: ${String(r.failure).slice(0, 200)}`);
   else if (fin.filter(t => t.workerFailure).length) notes.push(`the final was painted again after ${fin.filter(t => t.workerFailure).length} machine fault(s)`);
   const be = r.results?.backend;
   if (r.results?.painting && be && (be.backend !== 'gpu' || be.fallback !== false)) machine.push(`the final did not stay on the GPU (backend ${be.backend}, fallback ${be.fallback})`);
@@ -61,15 +82,21 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
   if (s) {
     // the model's command
     const err = readText(path.join(author, 'S.err.txt'), 1 << 20), out = readText(path.join(author, 'S.out.txt'));
+    const lastWords = () => (cli ? readTranscript(cli, out).text.trim() : '');
+    // it answered in words, ended well and did nothing: that is the model's own answer, unless the words are its provider's
+    const declined = () => s.exit === 0 && lastWords() !== '' && !(lastWords().length < 400 && PROVIDER.test(lastWords()));
     if (s.ended === 'not started') machine.push(`the model's command was not started: ${String(s.error ?? '').slice(0, 160)}`);
-    else if ((s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted) machine.push('the model never answered (no tool call, no look, nothing handed in)');
+    else if (!s.standIn && (s.toolCallsTotal ?? 0) === 0 && !(s.looks?.length) && !(s.rounds?.length) && !s.submitted && !declined()) machine.push('the model never answered (no tool call, no look, nothing handed in)');
     if (s.rounds?.length && s.rounds.every(x => x.error)) machine.push(`no round was answered: ${String(s.rounds[0].error).slice(0, 160)}`);
     const said = PROVIDER.exec(err);
     if (said && !s.budgetReached && (!s.submitted || (s.exit != null && s.exit !== 0))) machine.push(`its provider refused or failed (S.err.txt: ${said[0]})`);
-    if (s.exit != null && s.exit !== 0 && !s.budgetReached && s.ended === 'done') machine.push(`the model's command exited ${s.exit}${s.error ? `: ${String(s.error).slice(0, 120)}` : ''}`);
+    if (s.exit != null && s.exit !== 0 && !s.budgetReached && s.ended === 'done') machine.push(`the model's command exited ${s.exit}${lastWords() ? `: ${lastWords().slice(0, 160)}` : ''}`);
     // the elapsed safety stop: the wall clock (GPU waits on it) ran out, not the model's own time or budget
     const br = s.budgetReached;
     if (br?.safetyStop && !/author minutes/.test(br.what ?? '')) machine.push(`cut off by the elapsed safety stop (${br.what})`);
+    // its own viewer refused its pictures: said by the record, or found in the transcript (until 23 Dec agy's refusals were not read)
+    const unseen = s.viewer?.refused?.length ? s.viewer.refused : refusedPictures(cli, out, s.eyesOnly?.pictures);
+    if (unseen.length) machine.push(`its own image viewer was refused ${unseen.length} of its pictures (${unseen.map(x => x.file).slice(0, 4).join(', ')})`);
     // agy's own sandbox refusing its shell (0.6: it could not nest in the harness profile)
     const refused = count(out, /exebox-\d+\.sb: Operation not permitted/);
     if (refused >= agySandboxMost) machine.push(`agy's own sandbox refused ${refused} of its shell commands`);
@@ -94,7 +121,8 @@ export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
 /** The status written into the run's run.json as runStatus; returns it. */
 export function writeRunStatus(dir, opts) {
   const st = { ...runStatus(dir, opts), at: new Date().toISOString() }, f = path.join(dir, 'run.json'), r = readJson(f);
-  if (r) { r.runStatus = st; fs.writeFileSync(f, JSON.stringify(r, null, 1) + '\n'); }
+  // written beside and moved in: a full disk must not cost the record
+  if (r) { r.runStatus = st; try { fs.writeFileSync(`${f}.new`, JSON.stringify(r, null, 1) + '\n'); fs.renameSync(`${f}.new`, f); } catch (e) { fs.rmSync(`${f}.new`, { force: true }); throw e; } }
   return st;
 }
 

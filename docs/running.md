@@ -73,6 +73,14 @@ JUDGE_ROUTE=openrouter .venv-seg/bin/python bench/scorer/score.py --profile 0.6 
 
 Local judges instead of OpenRouter: [scoring](../bench/docs/scoring.md#running-it).
 
+Test a model in one go, with a report of what it painted, what failed and why, its time and cost:
+
+```sh
+node harness/model-test.mjs quick opus56-m --out work/test-opus56          # five pictures once; `full` paints fifteen twice
+node harness/model-test.mjs status work/test-opus56                       # how far it is; `go` carries on after a stop
+node harness/model-test.mjs report work/test-opus56 --judge               # has the paintings read (costs money)
+```
+
 Check a fresh clone:
 
 ```sh

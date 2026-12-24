@@ -37,8 +37,8 @@ export const PRUNE_AFTER = Object.freeze(['clean', 'budget stop']);
 export const KEEP_IN_LOOK = Object.freeze(['painting.png', 'backend.json', 'run-card.json', 'code-state.json']);
 
 const short = id => (id === 'white-ships-1488-qs' ? 'ships' : id.split('-')[0]);
-/** A cell's folder name: <picture>--<author>--<level> (the 0.6 lanes' names). */
-export const cellName = c => `${short(c.picture)}--${c.author}--${c.level}`;
+/** A cell's folder name: <picture>--<author>--<level> (the 0.6 lanes' names), and --t2 on for a second try of it. */
+export const cellName = c => `${short(c.picture)}--${c.author}--${c.level}${c.try > 1 ? `--t${c.try}` : ''}`;
 
 /** Every cell of the grid, Auto first, then level by level, model by model. */
 export function gridCells({ models, levels = LEVELS, pictures, authorsFile = path.join(HERE, 'authors.json') }) {
@@ -54,8 +54,8 @@ export function gridCells({ models, levels = LEVELS, pictures, authorsFile = pat
 }
 
 /** The arguments of the cell's painting (harness/cli.mjs). */
-export function cellArgs(c, wave) {
-  return [process.env.UNPAINT_REBENCH_CLI ?? path.join(HERE, 'cli.mjs'), c.picture, 'paint', '--author', c.author, ...(c.level === 'Auto' ? [] : ['--level', c.level, '--work', WORK[c.level]]), '--jobs', '1', '--out', wave];
+export function cellArgs(c, wave, jobs = 1) {
+  return [process.env.UNPAINT_REBENCH_CLI ?? path.join(HERE, 'cli.mjs'), c.picture, 'paint', '--author', c.author, ...(c.level === 'Auto' ? [] : ['--level', c.level, '--work', WORK[c.level]]), '--jobs', String(jobs), '--out', wave];
 }
 
 /** What is on disk for a cell: {state: 'done' | 'failed' | 'todo', status, tries}. */
