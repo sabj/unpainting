@@ -6,9 +6,8 @@ zone, and being closer to the original than a sound watercolour earns nothing, s
 edge over honest brushwork.
 
   ragged      saw-tooth or stepped contour oscillation absent from the original
-  specks      dark or coloured dots and bare-paper holes where the original is smooth
   lost_forms  named forms whose interior contrast or rim edge has vanished
-  edges       sheets blurred out of focus all over, or cut into flat hard-rimmed poster shapes
+  blur        a sheet out of focus all over
   worst_form  named forms whose broad CIELAB tone strays far from the original
 """
 import math, os, re, warnings
@@ -18,7 +17,6 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as N
 from skimage.color import rgb2lab
-from skimage.feature import canny
 from skimage.measure import find_contours
 
 from common import load_rgb
@@ -29,19 +27,19 @@ BROAD = ("sky", "water", "ground", "foliage", "shadow", "path", "background")
 
 FINE_PX, MID_PX, COARSE_PX = 1200, 768, 512
 
+# Each ruler is kept because it catches its fault on exam pictures it was not tuned on. Two more were tried and dropped:
+# specks caught none of those and charged half of all real sheets (whiskers, pencil letters), and hard edges marked down
+# every Mittens, whose original is soft.
 # Dead zones tuned on the training half of the exam. Below each floor the ruler returns zero.
 RAGGED_GOOD = 0.095
-SPECK_GOOD = 2.6
 FORM_KEEP = 0.45
 LOST_GOOD = 0.22
 SOFT_FLOOR = 0.62
-HARD_CEIL = 0.13
 FORM_TONE_GOOD = 10.5
 
 SEEN = 0.4             # leads smaller than this are ties
 SCALE = 1.8            # log-odds step size for ruler share
 
-RING = ((-6, 0), (6, 0), (0, -6), (0, 6), (-4, -4), (-4, 4), (4, -4), (4, 4))
 
 
 def _as_image(x):
@@ -186,83 +184,6 @@ def ragged(original, painting, forms=None):
     return round(_ragged_from(_lab_at(o, sz), _lab_at(p, sz)), 3)
 
 
-# ---------------------------------------------------------------- specks and holes
-
-def _defect_fields(lab):
-    """Isolated dark or coloured specks and bare-paper holes surrounded on at least 7 of 8 compass directions by one
-    uniform wash. Continuous lines and wash edges share tone with at least two compass points and drop out."""
-    lp = cv2.GaussianBlur(lab, (0, 0), 0.65)
-    L = lp[..., 0]
-    paper = float(np.percentile(L, 97))
-    ring_L = np.stack([np.roll(L, (dy, dx), axis=(0, 1)) for dy, dx in RING], 0)
-    ring_ab = np.stack([np.roll(lp[..., 1:], (dy, dx), axis=(0, 1)) for dy, dx in RING], 0)
-    sl = np.sort(ring_L, axis=0)
-    uniform = (sl[6] - sl[1]) < 8.5
-    dark_step = sl[1] - L
-    chroma_step = np.sort(np.sqrt(((lp[None, ..., 1:] - ring_ab) ** 2).sum(-1)), axis=0)[1]
-    speck = np.where(uniform, np.maximum(dark_step, 0.85 * chroma_step), 0.0)
-    hole = np.where(uniform & (L >= paper - 3.5), L - sl[6], 0.0)
-    for arr in (speck, hole):
-        arr[:8, :] = 0; arr[-8:, :] = 0; arr[:, :8] = 0; arr[:, -8:] = 0
-    return speck, hole, paper
-
-
-def _specks_from(lo12, lp12):
-    Lo = lo12[..., 0]
-    eo = canny(Lo / 100.0, sigma=2.4, low_threshold=0.03, high_threshold=0.08)
-    so, ho, paper_o = _defect_fields(lo12)
-    away = N.distance_transform_edt(~eo) > 11.0
-    sm_lit = away & (cv2.GaussianBlur(Lo, (0, 0), 3.0) >= 38.0) & (cv2.GaussianBlur(so, (0, 0), 3.0) < 4.8)
-    sm_paint = away & (cv2.GaussianBlur(Lo, (0, 0), 3.0) <= paper_o - 12.0) & (cv2.GaussianBlur(ho, (0, 0), 3.0) < 4.5)
-    if sm_lit.sum() < 400 and sm_paint.sum() < 400:
-        return 0.0
-    sp, hp, _ = _defect_fields(lp12)
-    q_tail = min(9.5, float(np.percentile(sp[sm_lit], 99.3))) if sm_lit.sum() >= 400 else 6.0
-    thr_s = max(8.0, q_tail * 1.32 + 2.2)
-    thr_h = 10.5
-
-    def blobs(field, mask, thr, min_area):
-        cand = (field > thr) & mask
-        n_cc, _, stats, centroids = cv2.connectedComponentsWithStats(cand.astype(np.uint8), connectivity=8)
-        pts = np.zeros(mask.shape, np.float32)
-        for i in range(1, n_cc):
-            w_i, h_i, a_i = stats[i, 2], stats[i, 3], stats[i, 4]
-            if min_area <= a_i <= 90 and max(w_i, h_i) <= 13:
-                pts[int(centroids[i, 1]), int(centroids[i, 0])] = 1.0
-        return pts
-
-    sp_pts, so_pts = blobs(sp, sm_lit, thr_s, 2), blobs(so, sm_lit, thr_s, 2)
-    hp_pts, ho_pts = blobs(hp, sm_paint, thr_h, 5), blobs(ho, sm_paint, thr_h, 5)
-    rows, cols = sm_lit.shape
-    dens = []
-    for y in range(0, max(1, rows - 40), 48):
-        for x in range(0, max(1, cols - 40), 48):
-            al = int(sm_lit[y:y + 96, x:x + 96].sum())
-            ap = int(sm_paint[y:y + 96, x:x + 96].sum())
-            v = 0.0
-            if al >= 250:
-                ds = float(sp_pts[y:y + 96, x:x + 96].sum() - so_pts[y:y + 96, x:x + 96].sum())
-                if ds >= 3.0:
-                    v += (ds - 2.0) * (3000.0 / max(al, 2400.0))
-            if ap >= 250:
-                dh = float(hp_pts[y:y + 96, x:x + 96].sum() - ho_pts[y:y + 96, x:x + 96].sum())
-                if dh >= 3.0:
-                    v += (dh - 2.0) * (3000.0 / max(ap, 2400.0))
-            if v > 0:
-                dens.append(v)
-    dens.sort(reverse=True)
-    raw = float(np.mean(dens[:3])) if dens else 0.0
-    return max(0.0, (raw - SPECK_GOOD) * 0.9)
-
-
-def specks(original, painting, forms=None):
-    """Specks and bare-paper holes in places that are smooth in the original."""
-    del forms
-    o, p = _as_image(original), _as_image(painting)
-    sz = _grid_size(o, FINE_PX)
-    return round(_specks_from(_lab_at(o, sz), _lab_at(p, sz)), 3)
-
-
 # ---------------------------------------------------------------- lost named forms
 
 def _lost_forms_from(lo5, lp5, forms5, sz5):
@@ -338,11 +259,11 @@ def lost_forms(original, painting, forms=None):
     return round(_lost_forms_from(_lab_at(o, sz), _lab_at(p, sz), _forms_at(forms, sz), sz), 3)
 
 
-# ---------------------------------------------------------------- edge hardness
+# ---------------------------------------------------------------- blur
 
-def _edges_from(lo7, lp7):
-    """Global out-of-focus blur or posterized flat cut-out edges. Wet-in-wet watercolour keeps soft washes while
-    holding crisp accents on focal or dry-paper boundaries, so SOFT_FLOOR leaves loose wet handling at zero."""
+def _blur_from(lo7, lp7):
+    """How far the original's strongest edges are blurred. Wet-in-wet watercolour keeps crisp accents among its soft
+    washes, so SOFT_FLOOR leaves loose handling at zero."""
     Lo, Lp = lo7[..., 0], lp7[..., 0]
     gmag = lambda L, s: np.hypot(N.gaussian_filter(L, s, order=(1, 0)), N.gaussian_filter(L, s, order=(0, 1)))
     gof, goc = gmag(Lo, 1.3), gmag(Lo, 4.2)
@@ -356,27 +277,15 @@ def _edges_from(lo7, lp7):
     else:
         sr = 1.0
 
-    eo = canny(Lo / 100.0, sigma=1.8, low_threshold=0.015, high_threshold=0.045)
-    ep = canny(Lp / 100.0, sigma=1.8, low_threshold=0.015, high_threshold=0.045)
-    ho_share = float((gof[eo] / np.maximum(goc[eo], 0.3) > 2.35).mean()) if eo.sum() >= 30 else 0.0
-    hp_share = float((gpf[ep] / np.maximum(gpc[ep], 0.3) > 2.35).mean()) if ep.sum() >= 30 else 0.0
-    paper_p, paper_o = float(np.percentile(Lp, 97)), float(np.percentile(Lo, 97))
-    g25_p, g25_o = gmag(Lp, 2.5), gmag(Lo, 2.5)
-    paint_p = N.gaussian_filter(Lp, 2.5) < paper_p - 3.0
-    paint_o = N.gaussian_filter(Lo, 2.5) < paper_o - 3.0
-    flat_p = float((g25_p[paint_p] < 0.06).mean()) if paint_p.sum() >= 200 else 0.0
-    flat_o = float((g25_o[paint_o] < 0.06).mean()) if paint_o.sum() >= 200 else 0.0
-    hx = max(0.0, hp_share - ho_share) + max(0.0, flat_p * hp_share - flat_o * ho_share)
-
-    return max(0.0, (SOFT_FLOOR - sr) * 16.0) + max(0.0, (hx - HARD_CEIL) * 28.0)
+    return max(0.0, (SOFT_FLOOR - sr) * 16.0)
 
 
-def edges(original, painting, forms=None):
-    """Edges too hard or too soft against the original's, over the whole sheet."""
+def blur(original, painting, forms=None):
+    """The original's strong edges out of focus, over the whole sheet."""
     del forms
     o, p = _as_image(original), _as_image(painting)
     sz = _grid_size(o, MID_PX)
-    return round(_edges_from(_lab_at(o, sz), _lab_at(p, sz)), 3)
+    return round(_blur_from(_lab_at(o, sz), _lab_at(p, sz)), 3)
 
 
 # ---------------------------------------------------------------- worst form tone
@@ -408,18 +317,17 @@ def worst_form(original, painting, forms=None):
 # ---------------------------------------------------------------- combined rulers
 
 def measure(original, painting, forms=None):
-    """All five fault rulers computed from one CIELAB pass, plus their sum `off`."""
+    """All four fault rulers computed from one CIELAB pass, plus their sum `off`."""
     o, p = _as_image(original), _as_image(painting)
-    sz12, sz7, sz5 = _grid_size(o, FINE_PX), _grid_size(o, MID_PX), _grid_size(o, COARSE_PX)
-    lo12, lp12 = _lab_at(o, sz12), _lab_at(p, sz12)
-    lo7, lp7 = _resize_lab(lo12, sz7), _resize_lab(lp12, sz7)
-    lo5, lp5 = _resize_lab(lo12, sz5), _resize_lab(lp12, sz5)
+    sz7, sz5 = _grid_size(o, MID_PX), _grid_size(o, COARSE_PX)
+    # shrunk in two steps, as the dead zones were tuned
+    fine = _grid_size(o, FINE_PX); lo, lp = _lab_at(o, fine), _lab_at(p, fine)
+    lo7, lp7, lo5, lp5 = _resize_lab(lo, sz7), _resize_lab(lp, sz7), _resize_lab(lo, sz5), _resize_lab(lp, sz5)
     forms5 = _forms_at(forms, sz5)
     out = {
         "ragged": _ragged_from(lo7, lp7),
-        "specks": _specks_from(lo12, lp12),
         "lost_forms": _lost_forms_from(lo5, lp5, forms5, sz5),
-        "edges": _edges_from(lo7, lp7),
+        "blur": _blur_from(lo7, lp7),
         "worst_form": _worst_form_from(lo5, lp5, forms5, sz5),
     }
     out["off"] = sum(out.values())

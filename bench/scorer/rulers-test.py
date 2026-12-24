@@ -58,8 +58,8 @@ class Rulers(unittest.TestCase):
 
     def test_clean_sheet_and_small_jnd_nudges_score_zero_and_pixel_copy_earns_nothing(self):
         m = R.measure(self.orig, self.clean, self.masks)
-        self.assertEqual(m, {"ragged": 0.0, "specks": 0.0, "lost_forms": 0.0, "edges": 0.0, "worst_form": 0.0, "off": 0.0})
-        for fn in (R.ragged, R.specks, R.lost_forms, R.edges, R.worst_form):
+        self.assertEqual(m, {"ragged": 0.0, "lost_forms": 0.0, "blur": 0.0, "worst_form": 0.0, "off": 0.0})
+        for fn in (R.ragged, R.lost_forms, R.blur, R.worst_form):
             self.assertEqual(fn(self.orig, self.clean, self.masks), 0.0)
         # Pixel copy of the original gets 0.0 and ties the honest wash at 0.5
         copy_m = R.measure(self.orig, self.orig, self.masks)
@@ -75,21 +75,6 @@ class Rulers(unittest.TestCase):
         self.assertGreater(R.share(0.0, R.ragged(self.orig, jagged, self.masks)), 0.7)
         # When the original itself has those jagged edges, the painting is not marked down for them
         self.assertEqual(R.ragged(jagged, jagged, self.masks), 0.0)
-
-    def test_specks_catches_dots_and_holes_in_smooth_places_only(self):
-        h, w = self.arr.shape[:2]
-        sky_skin = np.zeros((h, w), bool)
-        sky_skin[60:260, 420:860] = True
-        speckled = Image.fromarray(X.specks(np.asarray(self.clean, float), sky_skin, 1 / 500, w / 1400, np.random.default_rng(5)).astype("uint8"))
-        self.assertGreater(R.specks(self.orig, speckled, self.masks), 2.0)
-
-        # Bare-paper white pinholes clustered inside a painted smooth tower wash also register
-        holed = self.clean.copy()
-        d = ImageDraw.Draw(holed)
-        for py in range(220, 310, 16):
-            for px in range(180, 265, 16):
-                d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(248, 248, 248))
-        self.assertGreater(R.specks(self.orig, holed, self.masks), 2.0)
 
     def test_lost_forms_catches_erased_form_and_accepts_folder_masks(self):
         h, w = self.arr.shape[:2]
@@ -109,25 +94,19 @@ class Rulers(unittest.TestCase):
             self.assertEqual(R.lost_forms(self.orig, self.clean, td), 0.0)
             self.assertGreater(R.lost_forms(self.orig, erased, td), 1.5)
 
-    def test_edges_catches_global_blur_and_hard_cutouts_while_sparing_soft_wet_washes(self):
+    def test_blur_catches_a_sheet_out_of_focus_and_spares_soft_wet_washes(self):
         from PIL import ImageFilter
         a = np.asarray(self.clean, float)
         blurred = Image.fromarray(np.stack([N.gaussian_filter(a[..., i], 6.5) for i in range(3)], -1).astype("uint8"))
-        self.assertGreater(R.edges(self.orig, blurred, self.masks), 1.8)
+        self.assertGreater(R.blur(self.orig, blurred, self.masks), 1.8)
 
-        # Posterized flat cut-out shapes over a continuously shaded original trigger the hard-edge penalty
-        y, x = np.mgrid[0:a.shape[0], 0:a.shape[1]].astype(float)
-        graded = np.clip(145 + 55 * np.sin(x / 85) + 40 * np.cos(y / 75), 20, 245)
-        soft_orig = Image.fromarray(np.stack([graded, graded * 0.95, graded * 0.88], -1).astype("uint8"))
-        cutout = soft_orig.quantize(6, Image.Quantize.MAXCOVERAGE, kmeans=3).filter(ImageFilter.ModeFilter(9)).convert("RGB")
-        self.assertGreater(R.edges(soft_orig, cutout, None), 2.0)
-
+        y = np.mgrid[0:a.shape[0], 0:a.shape[1]].astype(float)[0]
         # Loose wet watercolour: blur 75% of the sheet heavily while keeping crisp focal accents on face and upper tower
         wet = np.stack([N.gaussian_filter(a[..., i], 5.0) for i in range(3)], -1)
         focal = self.masks[1][1] | (self.masks[0][1] & (y < 0.42 * a.shape[0]))
         keep = N.gaussian_filter(focal.astype(float), 6.0)[..., None]
         wet_sheet = Image.fromarray(np.clip(wet * (1 - keep) + a * keep, 0, 255).astype("uint8"))
-        self.assertEqual(R.edges(self.orig, wet_sheet, self.masks), 0.0)
+        self.assertEqual(R.blur(self.orig, wet_sheet, self.masks), 0.0)
 
     def test_worst_form_catches_one_form_14_L_off_that_sheet_mean_hides(self):
         from skimage.color import lab2rgb, rgb2lab
