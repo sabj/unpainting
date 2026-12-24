@@ -94,3 +94,9 @@ test('UNPAINT_GPU_LOCK starts a GPU painting under lockf and leaves every other 
     assert.ok(fs.existsSync(lock), 'the lock file is kept (-k)');
   } finally { if (was == null) delete process.env.UNPAINT_GPU_LOCK; else process.env.UNPAINT_GPU_LOCK = was; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a painter that only tries brushes ahead of a look takes no GPU place', () => {
+  const at = out => `  41 /opt/bin/node --max-old-space-size=9000 src/painter/paint-plate.mjs --gpu on --width 543 --out ${out}`;
+  assert.equal(gpuPaints(at('/runs/cat/author/look-paints/3-2')).length, 1);
+  assert.equal(gpuPaints(at('/runs/cat/author/brushes-ahead/3')).length, 0);
+});

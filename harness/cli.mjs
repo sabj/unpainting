@@ -18,7 +18,7 @@ import { loadRegistry, resolveSubject, checkInputs } from './subjects.mjs';
 import { DEFAULT_DRAWING_STYLE } from './drawing-style.mjs';
 import { prepareDrawing } from './prepare-drawing.mjs';
 import { buildCommand, describeRun, shellLine, runFolder } from './command.mjs';
-import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, segPythonFor, runPainter, collectResults } from './run.mjs';
+import { refuseExtraGpuPaint, gpuPaintCount, cacheDirFor, switchesOf, segEnvFor, segPythonFor, runPainter, collectResults, AHEAD_FOLDER } from './run.mjs';
 import { renderer } from './render.mjs';
 import { FINAL_WAIT_HOURS, FINAL_TRIES, EXIT_KEPT, waitTicker, paintWithRetries, keptNote } from './final-wait.mjs';
 import { expandRunSets, standardSheetOnly } from './run-sets.mjs';
@@ -389,6 +389,26 @@ async function compileOnce(r, choice, script, plate, edit, opts = {}) {
  * that failed or did not stay on the GPU is no look. The same choice of the same subject is painted once in a run,
  * whoever looks. Nothing of this machine's paths is in what the model reads.
  */
+/**
+ * While an author reads its script's plan, the brushes the script's next look needs are tried and kept, so that look does not
+ * start with them: they were half of a session's first look. The look waits for the trial when it is asked for sooner. A
+ * trial that fails is no fault: the look tries its brushes itself.
+ */
+const triedAhead = new Map();
+function tryBrushes(r, choice, script, dir, n) {
+  if (render.pool || process.env.UNPAINT_VM_ID || !script) return;
+  const key = `${r.spec.id}:${JSON.stringify(script)}`; if (triedAhead.has(key)) return;
+  triedAhead.set(key, (async () => {
+    const plate = path.join(dir, AHEAD_FOLDER, String(n)), scriptFile = `${plate}.script.json`;
+    try {
+      const full = await specWith(r, choice), small = await specWith(r, choice, lookSets(withChoice(req.sets, choice), full.sheet.cells));
+      fs.mkdirSync(path.dirname(plate), { recursive: true }); fs.writeFileSync(scriptFile, JSON.stringify(script, null, 1) + '\n');
+      const command = buildCommand(small, { mode: 'paint', out: plate, known, dirty: codeState(ROOT).dirty, segEnv: envOf(r), script: { file: scriptFile, paints: script.palette } });
+      await runPainter({ ...command, env: { ...command.env, UNPAINT_TRY_BRUSHES: '1' } }, { cwd: ROOT, logFile: `${plate}.log` });
+    } catch (e) { say(r, `the brushes of plan ${n} were not tried ahead: ${tidy(e.message)}`); }
+    finally { fs.rmSync(plate, { recursive: true, force: true }); }
+  })());
+}
 const lookedAt = new Map();
 function paintLook(r, choice, script, plate, at, edit, compiled, ask = {}) {
   const key = `${r.spec.id}:${r.spec.variant ?? ''}:${choiceKey(choice, script ? JSON.stringify(script) : edit ? JSON.stringify(edit) : '')}:${ask.until ?? ''}:${ask.region ? ask.region.box.join(',') : ''}`;
@@ -398,6 +418,7 @@ function paintLook(r, choice, script, plate, at, edit, compiled, ask = {}) {
 async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask = {}) {
   if (!compiled?.ok) return { ok: false, error: tidy(compiled?.error ? `the plan did not compile: ${compiled.error}` : 'the choice did not compile') };
   // a look of a region: the script's passages that touch the box, painted by themselves (look-cost.mjs)
+  if (script) await triedAhead.get(`${r.spec.id}:${JSON.stringify(script)}`);
   const inRegion = ask.region ? scriptInRegion(script, ask.region.box) : null;
   if (ask.region && !script) return { ok: false, error: 'a look of a region is painted for an own script only' };
   if (inRegion && !inRegion.kept) return { ok: false, error: `no passage of the script touches the region ${ask.region.box.join(', ')} mm` };
@@ -714,6 +735,7 @@ async function sessionRun(r) {
       const candidates = autoBudget ? candidateKeeper(path.join(dir, 'candidates'), { budget: autoBudget }) : null;
       const compileWithBudget = async (choice, script, n, edit) => {
         const res = await compileChoice(r, choice, script, path.join(dir, 'plans', String(n)), edit);
+        if (res?.ok) tryBrushes(r, choice, script, dir, n);
         if (!autoBudget) return capPlan(res, autoBudget);
         const raw = script ? rawOf.get(script) ?? script : null, capped = capPlan(res, autoBudget, raw);
         if (script && capped?.ok) candidates.add({ choice, script, raw, result: capped, plan: n });

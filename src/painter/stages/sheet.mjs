@@ -742,7 +742,9 @@ const swatchBrush = () => {
 };
 // (a scrap has the final painting's cells, so a pinhole is as many of them across as it is in the final)
 const SWATCH_O = O.holeSpan ? { ...O, holeSpan: holeSpanAt((PB?.mmPerCell ?? num('sheetmm', DEFAULT_SHEET_MM) / W2) * w / FINAL_W) } : O;
-const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O:SWATCH_O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
+// Every brush is tried in full mode, a look's too: a look is charged as its final will be, and the final finds its marks kept
+const SWATCH_MODE = 'full';
+const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O:SWATCH_O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:SWATCH_MODE},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
  options:{gradedwash:opt('gradedwash','1'),calpipe:'0',undercover:opt('undercover','1'),underfloor:num('underfloor',.4),overlap:.15,slack:num('slack',.5),land:.06,lift:.10,washfree:num('washfree',.4),strength:num('strength',2.2),waterscale:num('waterscale',1),drymix:num('drymix',1),loadedcontact:num('loadedcontact',0)}};
 const SWATCH_CACHE={dir:RUN_CACHE.dir,enabled:RUN_CACHE.enabled,code:codeHash(root,[],{dependencies:['src/painter/calibration.mjs','src/physics/brush.mjs']})};
 let swatches;
@@ -780,7 +782,7 @@ const DAMP_CHARGE_MOST = num('dampchargemost', 8);
 // --dampshare s: a script's passage is laid into wet paint, and charged from a swatch laid so, when at least this share
 // of its cells already hold paint of its own wet sitting (damp-swatch.mjs isDampPassage). Default 0.5.
 const DAMP_SHARE = num('dampshare', 0.5);
-const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(NATIVE_PAINT_MODE.mode, options));
+const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(SWATCH_MODE, options));
 const preparedSwatches=new Map();
 ctx.SWATCH_PROFILE={planned:0,cached:0,preparedReads:0,unpreparedReads:0};
 const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(job));if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
@@ -904,6 +906,8 @@ if (ctx.VALUE_PLAN) {
  const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
  try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
  SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
+ // the harness has a script's brushes tried while its author reads the plan (harness/cli.mjs tryBrushes): they are kept, and nothing is painted
+ if (process.env.UNPAINT_TRY_BRUSHES === '1') { console.log(`brushes tried ahead of a look: ${ctx.SWATCH_PROFILE.planned}, of them kept already ${ctx.SWATCH_PROFILE.cached}`); process.exit(0); }
  for(const T of planned.values())INSTRUMENT_CAL.of(T);
  if (ctx.layers.some(l => l._sitting)) {
    const loads = prepareStudyLoads(ctx.layers, instrumentOf);
