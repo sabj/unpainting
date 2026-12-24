@@ -4,14 +4,14 @@ import { lookSets, lookCells, lookFromPlan, lookSizeNote } from './look.mjs';
 
 test('native region settings keep final cells and remove stale width and finalwidth overrides', () => {
   const settings = lookSets([['width', '500'], ['finalwidth', '900'], ['video', '1'], ['paper', 'cold']], 1200, { full: true });
-  assert.deepEqual(settings, [['paper', 'cold'], ['width', '1200'], ['video', '0'], ['recording', 'light']]);
+  assert.deepEqual(settings, [['paper', 'cold'], ['width', '1200'], ['video', '0'], ['recording', 'light'], ['mode', 'fast']]);
 });
 
 test('every look is half the cells across and tells the painter the final painting\'s cells', () => {
   assert.equal(lookCells(1086), 543); assert.equal(lookCells(20), 16);
-  assert.deepEqual(lookSets([['seed', '3'], ['width', '900'], ['finalwidth', '7']], 1086), [['seed', '3'], ['width', '543'], ['finalwidth', '1086'], ['video', '0'], ['recording', 'light']]);
+  assert.deepEqual(lookSets([['seed', '3'], ['width', '900'], ['finalwidth', '7']], 1086), [['seed', '3'], ['width', '543'], ['finalwidth', '1086'], ['video', '0'], ['recording', 'light'], ['mode', 'fast']]);
   // a sheet already at the least size is its own final
-  assert.deepEqual(lookSets([], 16), [['width', '16'], ['video', '0'], ['recording', 'light']]);
+  assert.deepEqual(lookSets([], 16), [['width', '16'], ['video', '0'], ['recording', 'light'], ['mode', 'fast']]);
 });
 
 test('a look encodes no film and records lightly, whatever the run records of its final', () => {
@@ -19,6 +19,10 @@ test('a look encodes no film and records lightly, whatever the run records of it
   assert.deepEqual(sets.filter(([k]) => ['video', 'recording'].includes(k)), [['video', '0'], ['recording', 'light']]);
   // the film's frames asked are kept (light caps them at 40), and the marks are still recorded
   assert.deepEqual(sets.filter(([k]) => ['frames', 'marks'].includes(k)), [['frames', '48'], ['marks', '1']]);
+});
+
+test('a look is painted fast whatever the run asks of its final', () => {
+  assert.deepEqual(lookSets([['mode', 'full']], 1086).filter(([k]) => k === 'mode'), [['mode', 'fast']]);
 });
 
 test('the code planner\'s plan (as it stands, tuned or edited) is painted from its kept plan; a script from the script', () => {

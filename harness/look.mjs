@@ -29,17 +29,22 @@ export const lookFromPlan = kind => kind !== 'script';
  * (src/painter/stages/recording.mjs). Recording only reads the sheet: the look's painting is the same.
  */
 const LOOK_RECORDING = Object.freeze([['video', '0'], ['recording', 'light']]);
-const RECORDING_KEYS = new Set(LOOK_RECORDING.map(([k]) => k));
+/**
+ * A look is painted in the painter's fast mode (src/painter/runtime.mjs): the same marks, dried in longer steps. A
+ * hundred-wash script dries to the same picture (0.3 mean colour difference, under 1% of it past 2) in two thirds of the time. The final is painted in full.
+ */
+const LOOK_PAINTING = Object.freeze([['mode', 'fast']]);
+const LOOK_KEYS = new Set(['width', 'finalwidth', ...[...LOOK_RECORDING, ...LOOK_PAINTING].map(([k]) => k)]);
 
 /**
  * The run's --set list for a look's painting: the same, with the cells across of the look and, when the look is smaller
  * than the painting, the painting's own cells (finalwidth: the painter then reckons what it reckons from the cells
  * across, its swatches first, as the final painting will; src/planner/config/look-scale.mjs), recorded lightly
- * (LOOK_RECORDING), whatever the run records of its final.
+ * (LOOK_RECORDING) and painted fast (LOOK_PAINTING), whatever the run asks of its final.
  */
 export function lookSets(sets, cells, { full = false } = {}) {
   const small = full ? cells : lookCells(cells);
-  return [...sets.filter(([k]) => k !== 'width' && k !== 'finalwidth' && !RECORDING_KEYS.has(k)), ['width', String(small)], ...(small < cells ? [['finalwidth', String(cells)]] : []), ...LOOK_RECORDING];
+  return [...sets.filter(([k]) => !LOOK_KEYS.has(k)), ['width', String(small)], ...(small < cells ? [['finalwidth', String(cells)]] : []), ...LOOK_RECORDING, ...LOOK_PAINTING];
 }
 
 /**
