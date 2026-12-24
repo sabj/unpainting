@@ -1,5 +1,6 @@
 // Options and the source image.
 // Stage 1 of 7 of src/painter/paint-plate.mjs. The stages run in order and share one object, ctx: see the entry file.
+import {warmGpu} from '../../physics/gpu/link.mjs';
 import {PRESSURE_SOLVER} from '../../physics/drying-pressure.mjs';
 import {EpochCells} from '../../planner/config/epoch-cells.mjs';
 import {setStrict, writeContinuedChecks} from '../../physics/checks.mjs';
@@ -168,6 +169,8 @@ if (SPEED_RENDER_THREADS > 1) {
 }
 // The GPU may be working while the painter uses its own CPU pool. Budget its helpers from the cores left over.
 ctx.gpuEdgeThreads = Math.max(1, Math.min(cpuThreads, availableParallelism() - Math.max(cpuThreads, ctx.opticalThreads)));
+// The GPU's thread opens its device and compiles the kernels while the plan is made; the sheet takes it over (sheet.mjs).
+ctx.GPU_THREAD = GPU_MODE === 'on' ? warmGpu({ edgeThreads: ctx.gpuEdgeThreads, fixedBed: true }) : null;
 const root = path.resolve(path.dirname(ENTRY_FILE), '..', '..');
 const out = path.resolve(root, opt('out', 'work/plate'));
 // The source is not enlarged: the sheet's cells across (--width x --scale) against the source's pixels across, checked

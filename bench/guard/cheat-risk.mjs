@@ -222,6 +222,15 @@ async function writeStrip(files, out, W, H) {
   return out;
 }
 
+/** The painting's five stages in a row (stages/strip.jpg), the one part of this a look shows: none of the readings below. */
+export async function stageStrip({ run, marks, stagesDir = path.join(run, 'stages') }) {
+  const paint = findPainting(run), pm = await sharp(paint).metadata(), W = Math.min(540, pm.width), H = Math.round(W * pm.height / pm.width);
+  const { frames } = readFrames(run, marks ?? readMarks(run)), picks = pickStages(frames);
+  if (!frames.length) return null;
+  fs.mkdirSync(stagesDir, { recursive: true });
+  return writeStrip(STAGES.map(p => (p === 100 ? paint : path.join(run, picks[p].src))), path.join(stagesDir, 'strip.jpg'), W, H);
+}
+
 export async function cheatRisk({ run, target = null, sheetMm, marks, keys = '', keybox = '', stagesDir = path.join(run, 'stages') }) {
   // A running painter already holds its tape. Reuse it rather than reading a
   // native recording into a single string that can exceed V8's string limit.

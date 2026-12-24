@@ -495,7 +495,7 @@ if (opt('nobox', '') === 'check') process.env.CHECKBOX = '1';
 if (opt('needcells', '') === '0') process.env.NEEDCELLS_OFF = '1'; // A/B: the dry-brush marks and drags read the CPU copy as it stands
 // a run that paints nothing (--gpu off) stopped at its value preview above; no painting reaches here without the GPU
 if (ctx.GPU_MODE !== 'on') throw new Error(`the sheet is about to be painted with --gpu ${ctx.GPU_MODE}: there is no CPU painter`);
-const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads }), nativePaintMode: NATIVE_PAINT_MODE };
+const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads, worker: ctx.GPU_THREAD }), nativePaintMode: NATIVE_PAINT_MODE };
 if (GPU_INFO.backend !== 'gpu' || !ctx.sheet._gpu) throw new Error('the GPU sheet did not attach; nothing is painted on the CPU');
 ctx.BRUSH_RECEIPTS = createBrushReceiptJournal({ out, JSONL, sheet: ctx.sheet });
 console.log(backendLine(GPU_INFO));

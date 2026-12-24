@@ -1198,6 +1198,18 @@ export class GpuLink {
 }
 
 /**
+ * Start a GPU thread ahead of its sheet: it opens the device and compiles a painting's kernels, several at once, while the
+ * painter reads its plan (a second and a half, one after another, when the sheet was put on the GPU and in its first steps).
+ * Hand it to attachGpu as `worker`, with the same `edgeThreads`.
+ */
+export function warmGpu({ edgeThreads = 1, fixedBed = false } = {}) {
+  const memory = Object.fromEntries(Object.entries({ ctrl: 64, err: 512, adapterMetadata: 4096, strokePlanMetadata: 32, rect: 16, layer: 16, ring: 16, done: 4, sum: 16, top: 16 }).map(([k, bytes]) => [k, new SharedArrayBuffer(bytes)]));
+  const worker = new Worker(fileURLToPath(new URL('./node-host.mjs', import.meta.url)), { workerData: { ...memory, health: deviceHealth(), options: engineOptions(process.env), edgeThreads } });
+  worker.unref(); worker.on('error', () => {}); worker.postMessage({ op: 'warm', fixedBed });
+  return worker;
+}
+
+/**
  * Put `sheet` on the GPU if the mode allows and a GPU is there. mode: 'off' | 'auto' | 'on'. Returns
  * { backend: 'gpu' | 'cpu', mode, adapter?, reason? }. A missing GPU always throws; CPU requires explicit off.
  */

@@ -10,7 +10,7 @@ import {sourceScaleRecord} from './source-scale.mjs';
 import {check} from '../../physics/checks.mjs';
 import {DEFAULT_SHEET_MM} from '../../physics/sheet-size.mjs';
 import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
-import {tapeStats, panelSVG} from '../stroke-stats.mjs';
+import {tapeStats, tapeCounts, panelSVG} from '../stroke-stats.mjs';
 import {evaluateGate, printGate} from '../stroke-gate.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +32,7 @@ import {intermediates} from '../../palette/composite.mjs';
 import {densityOf} from '../../palette/plan-optics.mjs';
 import {gaussian} from '../../planner/config/density.mjs';
 import {writeGuardReport} from '../../../bench/guard/no-target.mjs';
-import {cheatRisk} from '../../../bench/guard/cheat-risk.mjs';
+import {cheatRisk, stageStrip} from '../../../bench/guard/cheat-risk.mjs';
 import {createImageWriteQueue} from './image-write-queue.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
 
@@ -251,7 +251,9 @@ let inkJpgP = null;
   }
 }
 // Final contribution stats need both the finished painting and the exported ink layer.
-if (MARKTAPE) {
+// (a look keeps the counts alone: what its strokes carry is read off a finished painting)
+if (MARKTAPE && !ctx.RECORDING.reports) { JSONL.flush(); fs.writeFileSync(path.join(out, 'stroke-stats.json'), JSON.stringify(tapeCounts(exportedMarkTape), null, 2)); }
+else if (MARKTAPE) {
   JSONL.flush();
   await Promise.all([paintingPngP, inkJpgP]);
   const strokeStats = await tapeStats(exportedMarkTape, out);
@@ -313,9 +315,12 @@ if (OUTPUT_VIDEO) {
 }
 phaseMark('film');
 // Every finished painting gets a cheat-risk score (bench/guard/cheat-risk.mjs); a high score asks for review, not exclusion.
-// The guard's report is written first so the score can read it.
+// The guard's report is written first so the score can read it. A look is no finished painting: it gets its row of stages, and
+// no cheat-risk.json, without which nothing is promoted (bench/guard/promote-check.mjs).
 if (TARGET_GUARD.mode !== 'off') writeGuardReport(TARGET_GUARD, out, { image: opt('image', '') });
-try {
+if (!ctx.RECORDING.reports) {
+  try { await stageStrip({ run: out, marks: exportedMarkTape }); } catch (e) { console.error(`stage strip: ${e.message}`); process.exitCode = 4; }
+} else try {
   const risk = await cheatRisk({ run: out, sheetMm: num('sheetmm', DEFAULT_SHEET_MM), marks: exportedMarkTape });
   fs.writeFileSync(path.join(out, 'cheat-risk.json'), JSON.stringify(risk, null, 1));
   console.log(`cheat risk: ${risk.level} (${risk.risk})${risk.flags.length ? `, flags ${risk.flags.join(', ')}` : ''}${risk.review ? '; review the stage strip before showing this painting' : ''}`);

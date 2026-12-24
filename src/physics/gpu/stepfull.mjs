@@ -188,6 +188,7 @@ function warmExtraPipelines(device, base, afterDone) {
     for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
       for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
     }
+    for (const r of [2, 4, 8, 16]) warmExtra('ef_gate', { ROUND: r }, `ef_gate#${r}`);
     const warmLv = (name, constants) => warmExtra(name, constants, `${name}#${JSON.stringify(constants)}`);
     warmLv('lv_boxes', { LVLIGHT: 1 });
     for (const LVPAR of [0, 1]) for (const LVMEN of [0, 1]) warmLv('lv_dist', { LVPAR, LVMEN });
