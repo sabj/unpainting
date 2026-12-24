@@ -132,7 +132,7 @@ const scrapMark = (T, mark) => {
     observe: () => measurePaper(scrap, cells, { uniform: false }), gate: () => measurePaper(scrap, cells, { stats: 'gate' }), advance: () => step(scrap, { ...O, dt: 2 }), createBrush, dip, thirsty, stroke }); };
   const settle = (scrap, cells) => { const observe = () => measurePaper(scrap, cells, { uniform: false }); layIntoWetBed({ paper: observe(), observe, step: o => step(scrap, o), O, info: { scrap: 'wet on wet mark swatch', cells: cells.length } }); };
   const env = { width: L.width, height: L.height, native: L.native, loadCells: L.native ? loadCells : null, pigment: PIGS[0], physics: O, paperOptions: { ...PAPER_OPTS, seed: 5, mmPerCell: L.mm, ...(PAPER_OPTS.coldPress ? { coldPress: { ...PAPER_OPTS.coldPress, mmPerCell: L.mm } } : {}) },
-    upright: mark.held === 'fixed' ? true : UPRIGHT, water: T => scriptWaterLoad(WET(T), mark, PB), dip, stroke, step, settle, prepareBed,
+    upright: mark.held === 'fixed' ? true : UPRIGHT, water: T => scriptWaterLoad(WET(T), mark, PB), dip, stroke, step, settle, prepareBed, settled: !mark.washSample || Boolean(mark.patch),
     dry: mark.washSample ? ()=>{} : (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(NATIVE_PAINT_MODE.mode, options)), paintBrush: (r, T) => createBrush(opts(r, T)) };
   if(mark.washSample&&!L.mask.some(Boolean)){
     // A sub-cell point can fall between every centre used by the geometric

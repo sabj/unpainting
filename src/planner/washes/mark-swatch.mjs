@@ -298,7 +298,7 @@ function nativeMarkLayout(mark, mm,scale) {
  * footprint's, the share of the footprint the paint covers (cells holding at least a quarter of the core's film), and
  * the mean film over those covered cells, over want.
  */
-export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, charge, upright, water, paintBrush, dip, stroke, step, dry, prepareBed = null, settle = null, scrap: given = null, channel = 0, width = SWATCH.width, height = SWATCH.height, loadCells = null, native = false }) {
+export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, charge, upright, water, paintBrush, dip, stroke, step, dry, prepareBed = null, settle = null, scrap: given = null, channel = 0, width = SWATCH.width, height = SWATCH.height, loadCells = null, native = false, settled = true }) {
   if (!Number.isInteger(T.passes) || T.passes < 1) throw new RangeError(`mark swatch: ${T.name} needs a whole number of passes, got ${T.passes}`);
   const SW = width, SH = height, { want } = SWATCH;
   // `scrap`: a scrap already holding a damp wash (damp-swatch.mjs); the mark's paint goes into its pigment `channel` and is read there
@@ -327,8 +327,8 @@ export function markDelivery(T, { mask, paths, pigment, physics, paperOptions, c
     }
   }
   const observed=mask===null?Uint8Array.from(thickness(scrap)[channel],v=>v>0):null;
-  for (let q = 0; q < 60; q++) step(scrap, physics);
-  dry(scrap, 20000, physics, { levelMax: 400, dt: 4 });
+  // a reading of the mark's whole paint needs neither the last flow nor the dry: both only move it about the scrap
+  if (settled) { for (let q = 0; q < 60; q++) step(scrap, physics); dry(scrap, 20000, physics, { levelMax: 400, dt: 4 }); }
   const deposited=thickness(scrap)[channel];
   // Only unresolved point-scale calibration asks for an observed footprint.
   // The candidate-contact bound includes untouched cells; measure the pigment
