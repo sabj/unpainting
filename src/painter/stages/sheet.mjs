@@ -136,6 +136,9 @@ const stroke=(b,target,points,options)=>{
   if(ctx.VALUE_ACTIVE.shaped)options={...options,upright:ctx.VALUE_ACTIVE.script&&options?.upright===true?true:ctx.VALUE_ACTIVE.brush?.contact==='point'?false:washStrokeHold(points[0]?.round===true)};
   const fastMode=NATIVE_PAINT_MODE.mode==='fast',fastPaperOpts=fastMode?{uniform:SPEED_UNIFORM_PAPER,stats:'gate'}:{uniform:SPEED_UNIFORM_PAPER};
   const gpuResidentSection=Boolean(target._gpu?.resident&&b.model==='section');
+  // The record of a stroke keeps the paper under it and round it as read on the GPU just before it is laid (primary,
+  // neighbors), fetched later with the rest. Where it does, no other reading is waited for only to be written down: a
+  // wait lets the GPU run dry, twice for every stroke laid into wet paper.
   const canDeferReceipt=Boolean(ctx.WASH_RECEIPT&&gpuResidentSection&&ctx.BRUSH_RECEIPTS);
   // An undipped brush may have lost its last pigment or picked some up. The actual
   // continuation state decides the footprint and prewetting before the next stroke.
@@ -169,8 +172,8 @@ const stroke=(b,target,points,options)=>{
     paper=gate.paper;own=gate.own;if(once&&VP.reach)VP.checked=true;
     if(gate.dried) JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'hard-edge-wait',intent:ctx.VALUE_ACTIVE.id,sitting:ctx.VALUE_ACTIVE.sitting??null,paper})+'\n');
     if(gate.dried)check('value-plan dry-paper contact gate failed',paper.dry,{id:ctx.VALUE_ACTIVE.id,band:ctx.VALUE_ACTIVE.valueBand,waterMax:paper.waterMax,saturationMax:paper.saturationMax});
-    if(!fastMode&&!paper&&!VP?.checked)paper=observe();
-  }else if(paint&&(!fastMode||(!intoOwnWash&&!(ownBed&&ctx.VALUE_ACTIVE.move==='wet on wet')))){
+    if(!fastMode&&!canDeferReceipt&&!paper&&!VP?.checked)paper=observe();
+  }else if(paint&&!canDeferReceipt&&(!fastMode||(!intoOwnWash&&!(ownBed&&ctx.VALUE_ACTIVE.move==='wet on wet')))){
     paper=observe();
   }
   // a wet bed is judged by its typical cell (median standing water), so it is read cell by cell, never as uniform paper
@@ -195,8 +198,8 @@ const stroke=(b,target,points,options)=>{
       const prepOpts={upright:options.upright,lift:false,spacing:options.spacing};
       const bedPoints=ctx.VALUE_ACTIVE.markEdge?.edge==='soft'?chargeBedPoints(points):points;
       const preparation=(()=>{try{return prepareWetBed({settings:brushSettings(b),bristles:b.hairs.length,seed:911+ctx.VALUE_COMMAND,pigments:SHEET_PIGS.length,target,points:bedPoints,prepOpts,observe:observeBed,gate:()=>measurePaper(target,getObservationCells(),{stats:'gate'}),advance:()=>ctx.clock('flow',()=>step(target,{...O,dt:2})),createBrush,dip,thirsty,stroke,glossy:isGlossy});}catch(e){e.message=`passage ${ctx.VALUE_ACTIVE.id} (value band ${ctx.VALUE_ACTIVE.valueBand}, ${(freshCells.length?freshCells:cells).length} cells in its footprint): ${e.message}`;throw e;}})();paper=preparation.paper;
-      JSONL.append(path.join(out,'passage-material-preparation.jsonl'),JSON.stringify({intent:ctx.VALUE_ACTIVE.id,admission:'actual allowed paint footprint; adjacent paper inspected separately',neighbors:fastMode?null:measurePaper(target,neighbors),...preparation})+'\n');
-      if(preparation.adaptation){adaptedTouch=true;console.log(`MATERIAL ADAPTATION: ${ctx.VALUE_ACTIVE.id}: ${preparation.adaptation} (${cells.length} cells, moist ${(paper.moistShare*100).toFixed(1)}%)`);}
+      JSONL.append(path.join(out,'passage-material-preparation.jsonl'),JSON.stringify({intent:ctx.VALUE_ACTIVE.id,admission:'actual allowed paint footprint; adjacent paper inspected separately',neighbors:fastMode||canDeferReceipt?null:measurePaper(target,neighbors),...preparation})+'\n');
+      if(preparation.adaptation){adaptedTouch=true;console.log(`MATERIAL ADAPTATION: ${ctx.VALUE_ACTIVE.id}: ${preparation.adaptation} (${cells.length} cells, ${paper?`moist ${(paper.moistShare*100).toFixed(1)}%`:'laid as the paper is'})`);}
       else preparedBed=true;
     }
   }

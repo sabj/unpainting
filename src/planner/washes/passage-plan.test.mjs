@@ -105,3 +105,16 @@ test('styled dry passages honor overUnder and glaze hints while preserving load 
     });
   }
 });
+
+test('a wet bed waits exactly as many steps when it is read seldom as when it is read after every one', () => {
+  // the water of a bed as it soaks in and dries: fast at first, then slower
+  for (const [W0, a] of [[0.6, 0.05], [0.3, 0.02], [0.9, 0.12], [0.16, 0.004], [0.5, 0.01]]) {
+    const at = n => W0 * Math.exp(-a * n) * 0.6 + W0 * 0.4 * Math.exp(-a * n / 6);
+    const paperAt = n => ({ moistShare: 0.95, waterP50: at(n), waterMax: at(n), saturationMax: 0.9 });
+    let n = 0, reads = 0;
+    const r = preparePassageBed({ observe: () => { reads++; return paperAt(n); }, wet: () => assert.fail('already wet'), pickup() {}, advance: () => { n++; } });
+    let k = 0; while (at(k) > 0.15) k++;
+    assert.equal(n, k, `stopped after ${n} steps, read every step it is ${k}`); assert.equal(r.adaptation, undefined);
+    assert.ok(reads <= 4 + 3 * Math.ceil(Math.log2(k + 1)), `${reads} readings for ${k} steps`);
+  }
+});

@@ -83,10 +83,17 @@ export function preparePassageBed({ observe, wet, pickup, advance = null, maxAct
       // can instead let an already wet film absorb and lose its shine.
       if (advance) {
         let steps = 0;
+        // Reading the paper waits for the GPU, so it is not read after every step: half the steps the last rate says are
+        // left, then read again. Water goes ever more slowly, so half never passes the step it would have stopped on.
+        // Near the end, and wherever the damp itself is close to breaking up, it is read step by step.
+        let run = 1;
         while (bedWater(paper) > maxWater && paper.moistShare >= moistShare && steps < 256) {
-          advance();
-          steps++;
+          const was = bedWater(paper), n = Math.min(run, 256 - steps);
+          for (let j = 0; j < n; j++) advance();
+          steps += n;
           paper = observe();
+          const rate = (was - bedWater(paper)) / n;
+          run = rate > 0 && paper.moistShare >= Math.min(1, moistShare + 0.1) ? Math.max(1, Math.min(32, Math.floor(0.5 * (bedWater(paper) - maxWater) / rate))) : 1;
         }
         actions.push({ operation: 'wait for ordinary absorption and evaporation', steps, before, after: paper });
       } else {
