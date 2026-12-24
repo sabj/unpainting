@@ -56,7 +56,7 @@ import { writeWorkSheets } from './work-sheets.mjs';
 import { logReads, logReadCounts } from './seen.mjs';
 import { ownTemp, release as releaseTemp } from './own-temp.mjs';
 import { refusedBackend, runBackend, paintedOn } from './render-backend.mjs';
-import { writeRunStatus, FULL_DISK, STOPPED_AT_FINAL } from './run-status.mjs';
+import { writeRunStatus, FULL_DISK, gpuFault, STOPPED_AT_FINAL } from './run-status.mjs';
 import { eyesOnlyOf, pictureReadsByCode, guardRecord, isProgram, EYES_ONLY_WORDS } from './eyes-only.mjs';
 import { checkViewer, viewerRefusals, refusalWatch, refusalWords } from './viewer-check.mjs';
 import { PREFLIGHT_MINUTES, PREFLIGHT_GRACE_MINUTES, PREFLIGHT_FILE, preflightTask, preflightRow, preflightLine } from './preflight.mjs';
@@ -267,7 +267,10 @@ async function paintTry(r, commandFor, plate, logFile, tick) {
       const why = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400) : null;
       failure = `the painter ended with exit ${done.exit ?? done.signal}${why ? `: ${why}` : ''}`;
       // a disk that filled up is the machine's failure too: the painting itself may be whole
-      if (fs.existsSync(logFile) && FULL_DISK.test(fs.readFileSync(logFile, 'utf8'))) { workerFailure = true; failure = `the disk was full: ${failure}`; }
+      const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+      if (FULL_DISK.test(log)) { workerFailure = true; failure = `the disk was full: ${failure}`; }
+      // so is a GPU that failed: the painter may end by itself then, with exit 1
+      else if (gpuFault(log)) { workerFailure = true; failure = `the machine's GPU ${gpuFault(log)}: ${failure}`; }
     }
   } catch (e) { failure = e.message; if (e.machine) workerFailure = true; }   // the render VM, not the painting (vm-dispatch.mjs)
   // the water-step guard stopped it: a stop as resource management, recorded and never scored; never tried again
@@ -422,7 +425,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     // under load is the machine's fault, never
     // the author's: the same look is painted again after a minute, up to 3 times, and only a painted look is counted
     const readLog = () => (fs.existsSync(`${plate}.log`) ? fs.readFileSync(`${plate}.log`, 'utf8') : '');
-    let done, results, fault;
+    let done, results, fault, gpuDown = null;
     for (let tries = 1; ; tries++) {
       done = await lookSlot(async () => {
         let ended;
@@ -446,9 +449,10 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
       results = collectResults(plate, 'paint'); if (stoppedAt) Object.assign(results, { state: 'finished', painting: stoppedAt.sheet });
       const logText = readLog();
       fault = stoppedAt ? stoppedLookFault(logText) : lookFault(done, results);
-      const gpuDown = fault && !stoppedAt && /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(ABRT|SEGV|BUS|KILL)|napi_throw/.test(`${fault}\n${logText}`);
+      gpuDown = fault && !stoppedAt ? gpuFault(`${fault}\n${logText}`) : null;
       if (!gpuDown || tries > 3) break;
-      say(r, `look ${at.look}: the machine's GPU did not start (try ${tries} of 3); painted again in 60 s, nothing counted`);
+      (record.author.gpuFaults ??= []).push({ look: at.look, at: new Date().toISOString(), how: gpuDown });
+      say(r, `look ${at.look}: the machine's GPU ${gpuDown} (try ${tries} of 3); painted again in 60 s, nothing counted`);
       // the painter paints only into an empty folder: the failed attempt's files go, with its log
       fs.rmSync(plate, { recursive: true, force: true }); fs.rmSync(`${plate}.log`, { force: true }); stoppedAt = null; rendered = null; started = null;
       await new Promise(res => setTimeout(res, 60000));
@@ -461,7 +465,7 @@ async function paintLookOnce(r, choice, script, plate, at, edit, compiled, ask =
     if (fault) {
       const why = logText.split('\n').filter(l => /(^|\s)(Error|TypeError|RangeError)\b/.test(l)).pop()?.trim().slice(0, 400);
       say(r, `look ${at.look} NOT PAINTED: ${fault}${why ? ` (${why})` : ''}`);
-      return { ok: false, error: tidy(`${fault}${why ? `: ${why}` : ''}`) };
+      return { ok: false, error: tidy(gpuDown ? `the machine's GPU failed four times; nothing in your choice caused it` : `${fault}${why ? `: ${why}` : ''}`) };
     }
     if (!stoppedAt && done.seconds > 0) lookHistory.record(sessionKey, { kind: lookKind, cellShare, seconds: done.seconds });
     // a rounds look sends back the sheet only (ask.sheetOnly): nothing is measured against a study and no picture beside the subject is made
@@ -962,12 +966,11 @@ async function sessionRun(r) {
  */
 // the machine's GPU failing to start, or the painter crashing on a signal under load, is the machine's fault: the same
 // final is painted again after a minute, up to 3 times (a final is the hand-in painted, the author is not asked again)
-const MACHINE_FAULT = /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(ABRT|SEGV|BUS|KILL)|napi_throw/;
 async function paintChoice(r, ...args) {
   for (let tries = 1; ; tries++) {
     await paintChoiceOnce(r, ...args);
     const f = r.record.failure;
-    if (!f || r.record.guardStop || tries > 3 || !MACHINE_FAULT.test(String(f))) return;
+    if (!f || r.record.guardStop || tries > 3 || !gpuFault(String(f))) return;
     say(r, `final: the machine's GPU did not start or the painter crashed (try ${tries} of 3); painted again in 60 s`);
     // the painter paints only into an empty folder: the failed attempt's plate goes
     r.record.failure = null; if (r.record.plate) fs.rmSync(r.record.plate, { recursive: true, force: true }); await new Promise(res => setTimeout(res, 60000));

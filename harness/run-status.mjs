@@ -32,9 +32,16 @@ export const STOPPED_AT_FINAL = 'the final was not painted: the run stopped whil
 const GUARD = /water steps|water-step guard|ten times the water/i;
 /** A full disk: the painter stops recording, or cannot start, however good the script is. */
 export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device/i;
+const GPU_LOST = /GPU device error: |device (?:was )?lost/, GPU_START = /GPU sheet is unavailable|GPU worker boot timed out|exit SIG(?:ABRT|SEGV|BUS|KILL)|napi_throw/;
+/**
+ * What befell the GPU, in words, by a painter's log and how it ended, or null. The machine's fault, whatever the script:
+ * the painting is made again. A painter that loses the GPU partway may crash, or say so and end with exit 1
+ * (src/physics/gpu/device-health.mjs); on 23 Dec one fault did either to six painters at once.
+ */
+export const gpuFault = text => (GPU_LOST.test(text) ? 'was lost while it painted' : GPU_START.test(text) ? 'did not start, or the painter crashed' : null);
 /** The picture's plan or painting that the level hands over was missing: no model was asked anything. */
 const NOT_PREPARED = /is not prepared for this code/;
-const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
+const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|GPU device error: |device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
 /** A provider that refused or failed: out of usage, too many calls, down. */
 export const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
 

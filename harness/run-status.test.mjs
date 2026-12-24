@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runStatus, writeRunStatus, STOPPED_AT_FINAL } from './run-status.mjs';
+import { spawnSync } from 'node:child_process';
+import { gpuFault, runStatus, writeRunStatus, STOPPED_AT_FINAL } from './run-status.mjs';
 
 function run(record, files = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-'));
@@ -50,4 +51,15 @@ test('each run is classified from its run.json and logs: clean, budget stop, mod
     const o = runStatus(d); assert.equal(o.status, 'machine failure'); assert.match(o.notes[0], /was disqualified/);
     const w = writeRunStatus(d); assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'run.json'), 'utf8')).runStatus.status, w.status);
   } finally { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a GPU lost partway is the machine\'s fault in the painter\'s own words, whatever kind of device error it was', () => {
+  // the painter's own module says it, in a process of its own, as paint-plate.mjs does: exit 1 and no signal
+  const says = why => { const x = spawnSync(process.execPath, ['--input-type=module', '-e', `import { deviceHealth, markBroken, assertHealthy } from ${JSON.stringify(new URL('../src/physics/gpu/device-health.mjs', import.meta.url).href)}; const h = deviceHealth(); markBroken(h, ${JSON.stringify(why)}); assertHealthy(h);`], { encoding: 'utf8' }); assert.equal(x.status, 1); return x.stderr; };
+  for (const why of ['device lost (unknown) Metal command buffer failed: Discarded (victim of GPU error/recovery)', 'internal: mapping failed', 'validation: [Invalid CommandBuffer] is invalid']) {
+    const log = says(why), d = run({ ...sess(), results: null, failure: 'the final was not painted: the painter ended with exit 1' }, { 'run.log': log });
+    try { assert.equal(gpuFault(log), 'was lost while it painted'); assert.equal(runStatus(d).status, 'machine failure', why); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  }
+  assert.match(gpuFault('the painter ended with exit SIGABRT before the sheet was dry\n'), /crashed/); assert.match(gpuFault('GPU worker boot timed out'), /did not start/);
+  assert.equal(gpuFault('the painter ended with exit 1 before the sheet was dry\nTypeError: x is not a function'), null, 'a script the painter cannot paint is the artist\'s');
 });
