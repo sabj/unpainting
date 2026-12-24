@@ -886,6 +886,9 @@ export const SIGN_IN_EXPOSURE = 'a session\'s shell can read the model tool\'s o
 
 const kindOfCommand = c => { const m = /(?:^|[\s;&|/])unpaint\s+(status|plan|look|cost|show|see|wait)\b/.exec(c); return m ? `unpaint ${m[1]}` : 'shell'; };
 
+/** What a failed agy step says: its error is an object inside tool_info. */
+const agyError = s => { const e = s.tool_info?.error ?? s.error ?? null; return e == null ? null : typeof e === 'string' ? e : e.message ?? JSON.stringify(e); };
+
 /**
  * A session's transcript read: {text (its last message), tokens, tokensIn, tokensOut (null where the command does not
  * report them apart), costUSD (the command's own report, or null), calls: {kind: count}, commands: [shell
@@ -917,7 +920,7 @@ export function readTranscript(cli, out) {
         else { count(/^(read_file|view_file|list_dir|find_by_name|grep_search)$/.test(name) ? 'read file' : /^(write_to_file|replace_file_content|multi_replace_file_content|sed_file)$/.test(name) ? 'write file' : name);
           const places = Object.entries(par).filter(([k, v]) => typeof v === 'string' && /path|file|dir|uri|cwd/i.test(k)).map(([, v]) => v); if (places.length) commands.push(`${name} ${places.join(' ')}`); stepOf(s.step_index, kindOf(name), places.join(' '), name); }
       }
-      if (d.event === 'step_update' && s?.step_type === 'tool' && s.state && s.state !== 'ACTIVE') ended(byId.get(s.step_index), { failed: s.state !== 'DONE', output: s.tool_info?.output ?? s.error ?? null });
+      if (d.event === 'step_update' && s?.step_type === 'tool' && s.state && s.state !== 'ACTIVE') ended(byId.get(s.step_index), { failed: s.state !== 'DONE', output: s.tool_info?.output ?? agyError(s) ?? '' });   // a picture it opened has no words: '' says the step has ended
       if (d.event === 'step_update' && s?.step_type === 'agent_response') { if (s.text_delta) said.set(s.step_index, (said.get(s.step_index) ?? '') + s.text_delta); if (s.usage?.total_tokens) { tokens = (tokens ?? 0) + s.usage.total_tokens; add('freshIn', s.usage.input_tokens); add('cachedIn', s.usage.cache_read_tokens); add('out', s.usage.output_tokens); add('thinking', s.usage.thinking_tokens); } }
       if (d.event === 'result' && d.result?.response) text = String(d.result.response);
       continue;

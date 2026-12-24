@@ -1,0 +1,143 @@
+{
+ "what": "Spreads (standard deviations, Elo points on the scale of a single reading) of L4 and other paintings of 0.6.0 on the core five, from the cached readings of 218 paintings by 17 model settings. picture: how much a model suits a picture. session: luck of one session. taste: one judge about one painting. pair: noise of one pairing. draws: ten draws from the fit, for the range.",
+ "quality": {
+  "median": {
+   "picture": 293,
+   "session": 131,
+   "taste": 173,
+   "pair": 90
+  },
+  "draws": [
+   {
+    "picture": 263,
+    "session": 158,
+    "taste": 178,
+    "pair": 106
+   },
+   {
+    "picture": 269,
+    "session": 127,
+    "taste": 182,
+    "pair": 54
+   },
+   {
+    "picture": 337,
+    "session": 143,
+    "taste": 148,
+    "pair": 83
+   },
+   {
+    "picture": 322,
+    "session": 128,
+    "taste": 163,
+    "pair": 88
+   },
+   {
+    "picture": 235,
+    "session": 156,
+    "taste": 161,
+    "pair": 55
+   },
+   {
+    "picture": 256,
+    "session": 83,
+    "taste": 184,
+    "pair": 100
+   },
+   {
+    "picture": 273,
+    "session": 90,
+    "taste": 155,
+    "pair": 82
+   },
+   {
+    "picture": 301,
+    "session": 162,
+    "taste": 170,
+    "pair": 95
+   },
+   {
+    "picture": 321,
+    "session": 168,
+    "taste": 163,
+    "pair": 95
+   },
+   {
+    "picture": 284,
+    "session": 86,
+    "taste": 176,
+    "pair": 73
+   }
+  ]
+ },
+ "process": {
+  "median": {
+   "picture": 165,
+   "session": 231,
+   "taste": 160,
+   "pair": 85
+  },
+  "draws": [
+   {
+    "picture": 154,
+    "session": 250,
+    "taste": 141,
+    "pair": 66
+   },
+   {
+    "picture": 220,
+    "session": 198,
+    "taste": 167,
+    "pair": 93
+   },
+   {
+    "picture": 178,
+    "session": 202,
+    "taste": 161,
+    "pair": 89
+   },
+   {
+    "picture": 137,
+    "session": 212,
+    "taste": 160,
+    "pair": 99
+   },
+   {
+    "picture": 205,
+    "session": 215,
+    "taste": 160,
+    "pair": 89
+   },
+   {
+    "picture": 212,
+    "session": 263,
+    "taste": 164,
+    "pair": 100
+   },
+   {
+    "picture": 214,
+    "session": 184,
+    "taste": 166,
+    "pair": 79
+   },
+   {
+    "picture": 106,
+    "session": 301,
+    "taste": 164,
+    "pair": 70
+   },
+   {
+    "picture": 141,
+    "session": 176,
+    "taste": 156,
+    "pair": 76
+   },
+   {
+    "picture": 212,
+    "session": 189,
+    "taste": 159,
+    "pair": 84
+   }
+  ]
+ }
+}

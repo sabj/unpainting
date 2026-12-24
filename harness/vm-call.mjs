@@ -9,7 +9,8 @@
 //   - a failure of an idempotent call (a status poll, a copy) is asked again with backoff;
 //   - a VM that cannot be reached for the moment (SSH cannot connect; the command line says it is not running) is
 //     waited out every 30 s for up to UNPAINT_VM_WAIT_MINUTES (default 30): the call was refused before it ran, so
-//     asking again never repeats its effect. Six quick tries ended a painting that was still running;
+//     asking again never repeats its effect. Six quick tries ended a painting that was still running. A link that
+//     drops during a call is waited out the same way when the call is safe to repeat;
 //   - a lapsed session credential is waited out too: the call is asked again every minute for up to
 //     UNPAINT_VM_AUTH_WAIT_MINUTES (default 240), so a run survives until fresh credentials arrive. In 0.6 that error
 //     ended the painting and crashed cli.mjs while the VM went on painting;
@@ -23,7 +24,9 @@ import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const AUTH_EXPIRED = /session renewal refused|start a new tool call/i, VM_NOT_RUNNING = /this vm is not running yet|connect to host \S+ port \d+: (?:connection refused|operation timed out|connection timed out|no route to host|network is unreachable)/i;
+const AUTH_EXPIRED = /session renewal refused|start a new tool call/i, VM_NOT_RUNNING = /this vm is not running yet|connect to host \S+ port \d+: (?:connection refused|operation timed out|connection timed out|no route to host|host is down|network is (?:unreachable|down))|could not resolve hostname|during banner exchange|kex_exchange_identification/i;
+// the link went while a call was under way: it may have run, so only a call that is safe to repeat is asked again
+const LINK_DROPPED = /connection (?:to \S+ )?(?:closed|reset)|broken pipe|lost connection|not responding|send disconnect/i;
 
 /** True when a failure is the lapsed session credential (asking again with the same credential cannot help). */
 export function authExpired(err) {
@@ -36,6 +39,9 @@ export function vmNotRunning(err) {
   const text = [err?.message, err?.stderr, err?.stdout].filter(Boolean).map(String).join('\n');
   return VM_NOT_RUNNING.test(text);
 }
+
+/** True when the link to the VM dropped during a call. */
+export const linkDropped = err => LINK_DROPPED.test([err?.message, err?.stderr].filter(Boolean).map(String).join('\n'));
 
 /** Settings from a credentials file (`export NAME=value` or `NAME=value`, optionally quoted); {} when unreadable. */
 export function readVmEnvFile(file) {
@@ -76,7 +82,8 @@ export function vmCommand(args, env = process.env) {
   if (args[0] === 'vm' && verb === 'cp' && args.length === 4) return { cmd: 'scp', args: ['-q', ...options, args[2], args[3]] };
   const id = value('--vm-id'), line = value('--command'), seconds = Number(value('--timeout-seconds'));
   if (args[0] !== 'vm' || verb !== 'exec' || !id || line === undefined || !(seconds > 0)) throw new Error(`vm-call: the SSH backend takes 'vm exec --vm-id ID --timeout-seconds N --command LINE' and 'vm cp SRC DST', not '${args.slice(0, 2).join(' ')} ...'`);
-  return { cmd: 'ssh', args: [...options, id, `bash -c ${sq(line)}`], timeout: (seconds + 30) * 1000 };
+  // a Mac's shell without a login does not find Homebrew's node
+  return { cmd: 'ssh', args: [...options, id, `bash -c ${sq(`PATH=$PATH:/opt/homebrew/bin; ${line}`)}`], timeout: (seconds + 30) * 1000 };
 }
 const authWaitMs = env => Math.max(0, Number(env.UNPAINT_VM_AUTH_WAIT_MINUTES ?? 240)) * 60000;
 const AUTH_EVERY_MS = 60000;
@@ -102,7 +109,7 @@ export async function vmCall(args, { opts = {}, tries = 6, idempotent = true, en
         if (now() - authSince >= authWaitMs(env)) throw e;
         await sleep(AUTH_EVERY_MS); continue;
       }
-      if (vmNotRunning(e)) {
+      if (vmNotRunning(e) || (idempotent && linkDropped(e))) {
         if (vmSince === null) { vmSince = now(); vmNote(say); }
         if (now() - vmSince >= vmWaitMs(env)) throw e;
         await sleep(VM_EVERY_MS); continue;

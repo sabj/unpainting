@@ -30,6 +30,10 @@ test('a command whose log does not count pictures clears a refusal when its next
   const step = (failed, output) => ({ kind: 'read', tool: 'view_file', text: 'inputs/source.png', failed, output, ...(failed ? { denied: [EP] } : {}) });
   assert.equal(viewerRefusals({ steps: [step(true, EP)], pictures, own }).length, 1); assert.equal(viewerRefusals({ steps: [step(true, EP), step(false, 'viewed')], pictures, own }).length, 0);
 });
+test('a refusal in an agy log, whose error is an object inside the step, is found', () => {
+  const l = JSON.stringify({ event: 'step_update', step_update: { step_index: 3, state: 'ERROR', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: '/t/unpaint-session-x/looks/2/beside.png' }, error: { type: 'TOOL_ERROR', message: 'failed to read file: open /t/unpaint-session-x/looks/2/beside.png: operation not permitted' } } } });
+  assert.deepEqual(viewerRefusals({ steps: readTranscript('agy', l).steps, pictures, own }).map(r => r.file), ['looks/2/beside.png']);
+});
 test('both spellings of a temporary folder are the session\'s own', () => {
   const steps = readTranscript('claude', line('a', 'Read', { file_path: '/var/folders/x/s/inputs/source.png' }, EP)).steps;
   assert.equal(viewerRefusals({ steps, pictures, own: ['/private/var/folders/x/s'] }).length, 1);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { seatbelt } from './session.mjs';
 import { eyesOnlyOf, isOriginal, viewersOf, eyesRule, pictureReadsByCode, guardRecord, isProgram } from './eyes-only.mjs';
 
@@ -52,6 +52,29 @@ test('under the session\'s profile a program is refused every picture and reads 
     assert.equal(guardRecord(found, { held: true }).cheat.disqualified, false, 'held sandbox blocked the read so zero pixels leaked: flagged, not hard-DQ');
     assert.equal(guardRecord(found, { held: false }).cheat.disqualified, true, 'unheld environment still hard-DQs');
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(`${cwd}-2`, { recursive: true, force: true }); }
+});
+
+// a program that tries to open a file twice a second: `agy FILE TIMES` (macOS kills copies of its own programs, so it is compiled)
+const VIEWER = `#include <stdio.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <unistd.h>
+int main(int n, char **a) { for (int i = 0; i < atoi(a[2]); i++) { char b[4]; int f = open(a[1], O_RDONLY); puts(f >= 0 && read(f, b, 4) > 0 ? "saw" : "refused"); fflush(stdout); if (f >= 0) close(f); usleep(500000); } }`;
+test('a viewer that updates itself under a running session keeps its sight', { skip: process.platform !== 'darwin' }, async t => {
+  // agy's updater renames the running program to agy.<number>.old and puts the new one in its place
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'eyes-update-'))), agy = path.join(dir, 'agy'), file = path.join(dir, 's/inputs/source.png');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'picture'); fs.writeFileSync(path.join(dir, 'v.c'), VIEWER);
+    try { execFileSync('/usr/bin/cc', ['-w', '-o', agy, path.join(dir, 'v.c')], { stdio: 'pipe' }); } catch { return t.skip('needs a C compiler'); }
+    const rule = viewers => ['(version 1)', '(allow default)', ...eyesRule({ cwd: path.join(dir, 's'), pictures: ['inputs/source.png'], viewers })].join('\n');
+    const seen = await new Promise(resolve => {
+      const child = spawn('sandbox-exec', ['-p', rule([agy]), agy, file, '5']); let out = '', moved = false; child.on('close', () => resolve(out.trim().split('\n')));
+      child.stdout.on('data', d => { out += d; if (!moved) { moved = true; fs.renameSync(agy, `${agy}.1798087074833058000.old`); fs.copyFileSync(`${agy}.1798087074833058000.old`, agy); } });
+    });
+    assert.deepEqual(seen, Array(5).fill('saw'));
+    fs.copyFileSync(agy, path.join(dir, 'agy.old')); assert.match(execFileSync('sandbox-exec', ['-p', rule([agy]), path.join(dir, 'agy.old'), file, '1'], { encoding: 'utf8' }), /refused/, 'another name is another program');
+    assert.doesNotMatch(rule(['/opt/bin/claude']), /process-path-regex/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the rule names the viewer by its program; with none, no process reads a picture', () => {
