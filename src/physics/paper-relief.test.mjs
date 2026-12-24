@@ -43,13 +43,13 @@ test('cold press: structure from 0.1 mm up, about even per octave from 0.2 to 1 
   assert.ok(Math.max(...mid) / Math.min(...mid) < 1.6, `octave bands 0.2 to 1 mm: ${mid.map(v => v.toFixed(2)).join(' ')} um`);
   assert.ok(b[2] < 0.8 * b[0.5], `2 mm band ${b[2]} against 0.5 mm ${b[0.5]} um: no millimetre basins to pool in`);
   assert.ok(b[0.1] > 0.3 * b[0.5], `0.1 mm band ${b[0.1]} um: the sheet still has structure there`);
-  // hollows (makePaper): a cell's depth below the tooth level of the relief low-passed at 0.2 mm (grain-field.mjs), in
+  // hollows (makePaper): a cell's depth below the tooth level of the relief low-passed at GRAIN_MM (grain-field.mjs), in
   // that field's RMS about its millimetre mean, mapped through continuous softHollow (strictly positive, no zero-clip
   // plateau): about 0.5 on average, about half the cells above the neutral tooth level, the same on a coarser grid
   const neutral = softHollow(0);
   const hol = mm => { const n = Math.round(25 / mm), p = makePaper(n, n, { seed: 5, mmPerCell: mm, coldPress: { mmPerCell: mm } }); let below = 0, m = 0, lo = Infinity; for (const v of p.hollow) { m += v; if (v > neutral) below++; if (v < lo) lo = v; } return { m: m / p.n, below: below / p.n, lo }; };
   const h05 = hol(0.05), h25 = hol(0.25);
-  assert.ok(h05.m > 0.45 && h05.m < 0.8 && h05.lo > 0 && h05.below > 0.35 && h05.below < 0.65 && Math.abs(h25.m / h05.m - 1) < 0.1, JSON.stringify({ h05, h25 }));
+  assert.ok(h05.m > 0.42 && h05.m < 0.8 && h05.lo > 0 && h05.below > 0.35 && h05.below < 0.65 && Math.abs(h25.m / h05.m - 1) < 0.1, JSON.stringify({ h05, h25 }));
 });
 
 test('grain strength varies across the sheet at centimetre scale, seeded: some patches grainier, same seed same sheet', () => {

@@ -27,10 +27,11 @@ async function gpu(t) {
 }
 
 // The first stroke against the CPU brush on a CPU sheet (the fixed reference; f32 against f64). The whole run (strokes, steps,
-// dry) against totals recorded on 2026-12-15 when this sheet still matched the Lab's old adapter bit for bit (Metal).
+// dry) against totals recorded on 2026-12-15 when this sheet still matched the Lab's old adapter bit for bit (Metal), and
+// again on 2026-12-23 for the 0.1 mm grain of 0.6.2 (at the old grain it still gave the earlier totals).
 const sum = a => { let s = 0; for (const v of a) s += v; return s; };
-const RECORDED = { W: 42.13674847918446, s: 12.729577335063368, G: [0.19560717407348152, 17.00827936437593], P: [0.00023178348912189506, 0.2616144942076062],
-  D: [0.00039760307000413775, 5.048523901263252], top: [21.770510393194854, 7.269952453207225], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
+const RECORDED = { W: 42.13674874743447, s: 12.729577322024852, G: [0.19553397601114986, 17.000131564172797], P: [0.00023182580563840816, 0.26155904235929484],
+  D: [0.00039786839310806954, 5.056614283123054], top: [21.77058221702464, 7.270068880694453], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
 test('a live sheet lays a stroke as the CPU brush does, then strokes, steps and dries to the recorded totals', async t => {
   const device = await gpu(t); if (!device) return;
   const live = await LiveSheet.create(device, { sheet: createSheet(paper(), PIGS), O: DEFAULTS });

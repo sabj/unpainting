@@ -4,7 +4,7 @@ import { dispatch1D } from './dispatch-1d.mjs';
 import { PAPER_GPU_WGSL } from './paper-gpu-wgsl.mjs';
 import { HEIGHT_SPAN_UM } from '../paper-relief.mjs';
 import { reliefFieldGpu, runRelief } from './relief-gpu.mjs';
-import { finishGrainSigma, GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
+import { discreteSigma, finishGrainSigma, GRAIN_MM, UNIT_MM, UNIT_SIDE_MM, HOLLOW_MM } from '../grain-field.mjs';
 import { SURFACE_MM } from '../paper.mjs';
 import { fibreThroat } from '../fibre-throat.mjs';
 import { encodeFibreThroatGpu, fibreThroatBufferSizes } from './fibre-throat-gpu.mjs';
@@ -431,7 +431,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
   // Knot grids, fibreThroat histogram/work buffers, and the physical Gaussian can exceed a plane at unusual scales.
   const sizes = [16, bytes, Math.ceil(n/256)*12, ...(readGpuThroat ? fibreThroatBufferSizes(w, h, { minUniformAlignment: device.limits?.minUniformBufferOffsetAlignment ?? 256 }) : [])];
   if (isPhys) {
-    sizes.push((2*Math.max(1,Math.ceil(3*(grainMm > 0 ? grainMm : GRAIN_MM)/physMm))+1)*4);
+    sizes.push((2*Math.max(1,Math.ceil(3*discreteSigma((grainMm > 0 ? grainMm : GRAIN_MM)/physMm)))+1)*4);
     for (const t of [...fieldData.tiles, fieldData.strength]) if (t) sizes.push(t.n * t.n * 4);
     if ((cockle.rmsMm ?? .03) > 0) {
       const [broad,fine]=cockle.waveMm ?? [14,4], x=(w-.5)*physMm, y=(h-.5)*physMm;
@@ -467,7 +467,7 @@ export async function makePaperGpu(device, w, h, options = {}, { reliefSamples =
   }
 
   const gMm = grainMm > 0 ? grainMm : GRAIN_MM;
-  const gKern = isPhys ? gaussKernel(gMm / physMm) : null;
+  const gKern = isPhys ? gaussKernel(discreteSigma(gMm / physMm)) : null;
   let hollowUnit = isPhys ? await grainUnitGpu(device, pipe, { seed, relief }, gMm) : 1;
 
   const ckRms = cockle.rmsMm ?? 0.03;

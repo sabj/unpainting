@@ -80,7 +80,7 @@ export const reposeStep = (repose, mmPerCell) => (mmPerCell > 0 ? repose * (mmPe
 // moment of the discrete filter when a grid undersamples the paper tooth: the sheet's
 // cells (a plain wash on 0.25 mm cells granulated 30% more than on 0.1 mm without it) and the finish's pixels.
 export const finishGrainSigma = pixelMm => discreteSigma(GRAIN_MM / pixelMm);
-function discreteSigma(s) {
+export function discreteSigma(s) {
   if (s >= 2 / 3) return s;
   let lo = s, hi = 1;
   for (let step = 0; step < 24; step++) {

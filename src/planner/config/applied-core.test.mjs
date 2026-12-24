@@ -5,7 +5,7 @@ import {createSheet,thickness,dry,DEFAULTS} from '../../physics/sheet.mjs';
 import {createBrush,dip,stroke} from '../../physics/brush.mjs';
 import * as swatch from './scrap-swatch.mjs';
 
-test('applied-load calibration measures concentration-dependent dry redistribution before accepting the 0.8 core',()=>{
+test('applied-load calibration measures concentration-dependent dry redistribution before accepting the planned core',()=>{
   const lay=factor=>{
     const want=.3,w=80,h=40;
     const sheet=createSheet(makePaper(w,h,{mmPerCell:.26,seed:9}),[{K:[.35,.49,.66],S:[.02,.02,.02],rho:.05,omega:1.4,gamma:0}]);
@@ -23,7 +23,7 @@ test('applied-load calibration measures concentration-dependent dry redistributi
   const scalar=swatch.chargeFactor(trial.mass,{dryMark:true,core:trial.core});
   const result=swatch.calibrateDryMark?swatch.calibrateDryMark(lay,trial):{cal:scalar,trials:[lay(scalar)]};
   const actual=lay(result.cal);
-  assert.ok(result.trials[0].core>.81,'the original scalar inversion reproduces the independent overshoot');
-  assert.ok(actual.core>.5&&actual.core<=.8,`actual core ${actual.core}`);
+  assert.ok(result.trials[0].core>1.01,'the original scalar inversion reproduces the independent overshoot');
+  assert.ok(actual.core>.9&&actual.core<=1,`actual core ${actual.core}`);
   assert.ok(result.trials.length>1,'acceptance requires a fresh applied-load measurement');
 });
