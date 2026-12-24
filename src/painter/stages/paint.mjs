@@ -35,6 +35,7 @@ import {nativeDryOptions} from '../runtime.mjs';
 import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
 import {earlyDryBoundary} from '../wet-steps.mjs';
 import {pathsReach} from '../wet-steps.mjs';
+import {bitsOf, clearOrder} from '../pass-order.mjs';
 import {softenEdge} from '../wet-steps.mjs';
 import {SOFTEN_WATER} from '../../planner/washes/soften-lift.mjs';
 import {cachedStepSync, codeHash, digest, provenance} from '../../planner/config/run-cache.mjs';
@@ -104,6 +105,22 @@ if (num('passmerge', 0) > 0 && GFLOOR) {
   const before = ctx.layers.reduce((a, l) => a + l.shapes.length, 0);
   for (const l of ctx.layers) l.shapes = mergeShapes(l.shapes, { n, tol: num('mergetol', 0.25), amt: num('mergeamt', 1.35), film: FILM_MASS });
   console.log(`pass merge: ${before} passages laid as ${ctx.layers.reduce((a, l) => a + l.shapes.length, 0)}, one per pass and mix`);
+}
+// How far a script's passage must lie from wet paint to be laid while that dries, mm: water creeps a little past a wash's edge
+const CLEAR_MM = 5;
+// A look dries its sheet less often: passages of a script that lie clear of each other may swap places (pass-order.mjs)
+if (!ctx.RECORDING.reports && !ctx.RESUMING && !opt('pausedir', '') && ctx.layers.length > 2 && ctx.layers.every(l => l._script || l._lift || l._blot || l._erase) && !ctx.DRAWING_PHASES?.phases?.length) {
+  const mm = num('sheetmm', DEFAULT_SHEET_MM) / W2, grid = { w: W2, h: H2 };
+  const plain = l => l.shapes.length > 0 && !l._lift && !l._blot && !l._erase && !l._keepWet && l.shapes.every(sh => Array.isArray(sh._valuePlan?.strokes) && !sh._valuePlan.dampParent && sh._valuePlan.move !== 'beside damp');
+  // one laid into the passage before it, a lift, a blot or an eraser keeps its place, and so does the passage it follows
+  const groups = ctx.layers.map((l, k) => {
+    if (!plain(l) || (ctx.layers[k + 1] && !plain(ctx.layers[k + 1]))) return null;
+    const paths = l.shapes.flatMap(sh => scriptStrokePaths(sh._valuePlan.strokes, { scale: SC, cellsPerMm: 1 / mm, splay: WASH_FLAT_SPLAY }));
+    const body = pathsReach(paths, W2, H2, 0), reach = pathsReach(paths, W2, H2, Math.ceil(CLEAR_MM / mm));
+    return body?.length && reach?.length ? { body: bitsOf(body, grid), reach: bitsOf(reach, grid) } : null;
+  });
+  const order = clearOrder(groups), moved = order.filter((k, at) => k !== at).length;
+  if (moved) { ctx.layers = order.map(k => ctx.layers[k]); console.log(`look: ${moved} of ${order.length} passages swap places with ones they do not touch, so the sheet dries less often`); }
 }
 // the broad first wash goes on before anything else (painterOrder and the colour order file it under its leading pan)
 const CANARY_STOP = canaryStopPass(num('canarystop', 0), ctx.layers.length);
@@ -244,8 +261,6 @@ if (ctx.RESUMING) { const at = awareRestore(); L_START = at.kind === 'start' ? 0
 else await awareBoundary({ kind: 'start' });
 if (!ctx.WASH_BASE && L_START < ctx.layers.length) ctx.WASH_BASE = cellRGB(render(), { w, h, SC, W2 });
 // a painting script's passages: planned colour against what the plate lays, measured on the next dry sheet (script-colour-check.mjs in script-exec.mjs)
-// How far a script's passage must lie from wet paint to be laid while that dries, mm: water creeps a little past a wash's edge
-const CLEAR_MM = 5;
 let LEFT_WET = -1; // the pass laid on a sheet still wet elsewhere
 // How much more or less than the wash's mean a load is charged for the strokes that share its ground, and the most it may differ
 const LAP_MOST = 1.7;
