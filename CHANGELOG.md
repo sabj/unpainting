@@ -8,6 +8,9 @@ Painting
 - Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 7%.
 - Washes have no white wedges in them. A recharged brush landed on its tip exactly where it had lifted, which left a triangle of paper on each side of the join; it now lands back in the wet wash. Auto also touches in any gap big enough to see. Its Manet plan had 94 of them and has 9.
 - A scripted wash has a clean end. Its lanes left a row of points up to a brush's width deep; the same brush is now pulled once along the end.
+- Strokes and scripted washes dry at the darkness they were mixed for. Dry strokes were held to 0.8 of their paint and tried on scraps too coarse to read a brush over 3 mm: a 3 mm stroke mixed for L* 20 dried at 30, and now dries at 23. A big dry wash took a quarter to a third too much paint, and a wet wash the artist drew as strokes took 0.62 to 0.83 of its own.
+- A wash is laid in one go. Water that crept past the last lane used to count as wet paper from somewhere else, so the sheet was dried in the middle of the wash and the rest went on as a second layer, a dark band with saw-teeth.
+- Paper has a finer tooth, set by the texture of flat washes in seven scanned watercolours, and a wash granulates the same on coarse cells as on fine ones.
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
 - A named form's outline no longer cuts into the paper when a picture has one study.
@@ -20,7 +23,8 @@ L4B (experimental)
 - A mark that falls on paint already as dark as paint gets is left out with a note. That stopped Manet too.
 
 Harness
-- Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke.
+- Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself. That script now starts painting after about two minutes.
+- Drying does less work on a sheet that is already dry, and a wash checks its paper once. One cat script paints in 174 to 190 seconds where it took 215 to 230.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
 - A session whose own viewer cannot open its pictures is not started, painted or scored.
 - A disk that fills up counts as the machine's failure. It used to be scored as the artist's. A painting needs 10 GB free to start and 2 GB to go on; it used to stop at 10.
