@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""The judge of finished paintings. Two paintings of one picture are compared on three things:
+"""The judge of finished paintings. Two paintings of one picture are compared on four things:
 
   likeness   are the picture's things there, well drawn, cleanly painted, in their own colours? Judges see the original
-             whole and close, and both paintings the same way. The close view is a window at the painting's full size
-             on the named forms: faces, eyes, hands and figures first, then the finest detail.
-  handling   is it good watercolour? Judges see both paintings whole and close, at the broad edges. The original is
-             left out, so being near its pixels earns nothing here.
+             whole and close, and both paintings the same way. Each close call shows two full-size windows drawn from up
+             to ten places: named forms, fine contour, smooth interiors, and where the two sheets differ most.
+  handling   is it good watercolour? Judges see both paintings whole and in two full-size wash-edge windows. The
+             original is left out, so being near its pixels earns nothing here.
   tone       how far lightness and colour are from the original's, over broad areas and form by form. Measured: no judge
              model we tried sees a sheet 12 L* too light or dark.
+  rulers     faults code can see (rulers.py): saw-tooth edges, a sheet out of focus, named forms that are lost, and the
+             worst named form's tone. Only faults cost; nothing is earned.
 
 Each judge reads each question twice, once with either painting shown first. A reading is 1, 0 or a tie (0.5). Each
 part gives a share, and the shares are added as strengths (log odds), as Elo adds them: a part that sees no
@@ -31,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import judge  # noqa: E402
+import rulers  # noqa: E402
 from common import load_rgb  # noqa: E402
 
 WHOLE_PX, WINDOW_PX = 768, 640
@@ -79,14 +82,67 @@ def energy(original, blur):
     return g
 
 
-def windows(original, size, things=None, forms=2):
-    """{"form1", "form2", ..., "wash"}: boxes in fractions of the sheet, each WINDOW_PX painting pixels square, so what
-    is shown is the painting at full size. `form` windows take in the most weight of named forms not yet seen, with
-    fine detail to settle ties and to stand in when nothing is named. `wash` is where the broad edges are, away from
-    the first form window. `size` is the painting's width and height in pixels."""
+def _diff_energy(im_a, im_b, shape_hw):
+    """Target-blind difference between two sheets on the 200-cell grid, symmetric in A and B, with 4% borders cleared."""
+    import warnings
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage as N
+    from skimage.color import rgb2lab
+    rows, cols = shape_hw
+
+    def prep(im):
+        a = np.asarray(im.convert("RGB").resize((cols, rows), Image.BOX), float) / 255.0
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            lab = rgb2lab(a)
+        sm = np.stack([N.gaussian_filter(lab[..., i], 1.5) for i in range(3)], -1)
+        ed = sum(np.hypot(*np.gradient(N.gaussian_filter(lab[..., i], 0.7))) for i in range(3))
+        return sm, N.gaussian_filter(ed, 1.5)
+
+    sa, ea = prep(im_a)
+    sb, eb = prep(im_b)
+    d = np.sqrt(((sa - sb) ** 2).sum(-1)) + 1.5 * np.abs(ea - eb)
+    by, bx = max(1, round(0.04 * rows)), max(1, round(0.04 * cols))
+    d[:by, :] = 0; d[-by:, :] = 0; d[:, :bx] = 0; d[:, -bx:] = 0
+    return d
+
+
+def diff_window(im_a, im_b, size, taken=()):
+    """One full-size window where A and B differ most, symmetric under swapping A and B."""
     import numpy as np
     wf, hf = min(1.0, WINDOW_PX / size[0]), min(1.0, WINDOW_PX / size[1])
-    # of two figures the larger one matters more; from half a window's width up they count in full
+    if wf >= 1.0 and hf >= 1.0:
+        return (0.0, 0.0, 1.0, 1.0)
+    s = 200 / max(size)
+    cols, rows = max(8, round(size[0] * s)), max(8, round(size[1] * s))
+    g = _diff_energy(im_a, im_b, (rows, cols))
+    t = np.zeros((rows + 1, cols + 1))
+    t[1:, 1:] = g.cumsum(0).cumsum(1)
+    bw, bh = max(1, round(wf * cols)), max(1, round(hf * rows))
+    spots = [(x, y) for y in range(0, rows - bh + 1, 2) for x in range(0, cols - bw + 1, 2)] or [(0, 0)]
+    total = lambda x, y: t[y + bh, x + bw] - t[y, x + bw] - t[y + bh, x] + t[y, x]
+    box = lambda x, y: (min(x / cols, 1 - wf), min(y / rows, 1 - hf), min(x / cols, 1 - wf) + wf, min(y / rows, 1 - hf) + hf)
+    inter = lambda a, b: max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    ov = lambda b: max((inter(b, q) / (wf * hf) for q in taken), default=0.0)
+    most = max((total(*sp) for sp in spots), default=0.0) or 1.0
+    best = max(((total(*sp) / most * (1.0 - 0.35 * ov(b)), sp, b)
+                for sp in spots for b in (box(*sp),) if ov(b) < 0.92), default=None)
+    return best[2] if best else box(*spots[0])
+
+
+def windows(original, size, things=None, forms=3, pair=None):
+    """Up to ten full-size WINDOW_PX boxes in fractions of the sheet: named forms (up to 3), places with much contour,
+    smooth places inside forms (2), wash edges (2), and one where A and B differ most when `pair` is given."""
+    import warnings
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage as N
+    from skimage.color import rgb2lab
+    wf, hf = min(1.0, WINDOW_PX / size[0]), min(1.0, WINDOW_PX / size[1])
+    if wf >= 1.0 and hf >= 1.0:
+        b0 = (0.0, 0.0, 1.0, 1.0)
+        return {"form1": b0, "wash": b0}
     size_of = lambda b: min(1.0, max(0.35, 2 * math.sqrt((b[2] - b[0]) * (b[3] - b[1]) / (wf * hf))))
     left = [(*b[:4], b[4] * size_of(b)) for b in boxes_of(things)]
     top = max([b[4] for b in left], default=1.0)
@@ -95,28 +151,71 @@ def windows(original, size, things=None, forms=2):
         t = np.zeros((g.shape[0] + 1, g.shape[1] + 1))
         t[1:, 1:] = g.cumsum(0).cumsum(1)
         return t
-    fine, broad = table(energy(original, 0.7)), table(energy(original, 3.0))
-    h, w = fine.shape[0] - 1, fine.shape[1] - 1
-    bw, bh = max(1, round(wf * w)), max(1, round(hf * h))
-    spots = [(x, y) for y in range(0, h - bh + 1, 2) for x in range(0, w - bw + 1, 2)]
+
+    fine_g, broad_g = energy(original, 0.7), energy(original, 3.0)
+    rows, cols = fine_g.shape
+    rough = N.maximum_filter(fine_g, 5)
+    sm_g = np.clip(np.percentile(rough, 70) - rough, 0.0, None)
+    rgb = np.asarray(original.convert("RGB").resize((cols, rows), Image.BOX), float) / 255.0
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        L = rgb2lab(rgb)[..., 0]
+    painted = 0.25 + 0.75 * np.clip((np.percentile(L, 97) - L) / 15.0, 0.0, 1.0)
+    fmask = np.full((rows, cols), 0.4 if things else 1.0)
+    for t in things or []:
+        b = [float(v) for v in t["box"]]
+        b = [v / 1000 for v in b] if max(b) > 1.5 else b
+        wt = 1.4 if weight(t) > 0 else 0.8
+        y0, y1 = max(0, round(b[1] * rows)), min(rows, round(b[3] * rows))
+        x0, x1 = max(0, round(b[0] * cols)), min(cols, round(b[2] * cols))
+        fmask[y0:y1, x0:x1] = np.maximum(fmask[y0:y1, x0:x1], wt)
+    smooth_g = sm_g * painted * fmask
+    by, bx = max(1, round(0.04 * rows)), max(1, round(0.04 * cols))
+    smooth_g[:by, :] = 0; smooth_g[-by:, :] = 0; smooth_g[:, :bx] = 0; smooth_g[:, -bx:] = 0
+
+    fine, broad, smooth = table(fine_g), table(broad_g), table(smooth_g)
+    bw, bh = max(1, round(wf * cols)), max(1, round(hf * rows))
+    spots = [(x, y) for y in range(0, rows - bh + 1, 2) for x in range(0, cols - bw + 1, 2)] or [(0, 0)]
     total = lambda t, x, y: t[y + bh, x + bw] - t[y, x + bw] - t[y + bh, x] + t[y, x]
-    box = lambda x, y: (min(x / w, 1 - wf), min(y / h, 1 - hf), min(x / w, 1 - wf) + wf, min(y / h, 1 - hf) + hf)
+    box = lambda x, y: (min(x / cols, 1 - wf), min(y / rows, 1 - hf), min(x / cols, 1 - wf) + wf, min(y / rows, 1 - hf) + hf)
     inter = lambda a, b: max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    most = {id(t): max(total(t, *s) for s in spots) or 1.0 for t in (fine, broad)}
-    out, taken = {}, []
-    clear = lambda b, lim: all(inter(b, t) <= lim * wf * hf for t in taken)
+    ov = lambda b, ts: max((inter(b, q) / (wf * hf) for q in ts), default=0.0)
+    cap_all = max(0.45, min(0.78, 2.5 * wf * hf))
+    most = {id(t): max((total(t, *sp) for sp in spots), default=0.0) or 1.0 for t in (fine, broad, smooth)}
+    out, taken, form_taken = {}, [], []
+
     for i in range(forms):
-        best = max(((sum(f[4] * inter(b, f) / ((f[2] - f[0]) * (f[3] - f[1])) for f in left) + 0.5 * top * total(fine, *s) / most[id(fine)], s, b)
-                    for s in spots for b in (box(*s),) if clear(b, 0.5)), default=None)
+        if i > 0 and not left:
+            break
+        best = max((((sum(f[4] * inter(b, f) / ((f[2] - f[0]) * (f[3] - f[1])) for f in left)
+                      + 0.5 * top * total(fine, *sp) / most[id(fine)]) * (1.0 - 0.35 * ov(b, taken)), sp, b)
+                    for sp in spots for b in (box(*sp),) if ov(b, form_taken) <= 0.5 and ov(b, taken) <= cap_all), default=None)
         if not best:
             break
         out[f"form{i + 1}"] = best[2]
-        taken.append(best[2])
+        taken.append(best[2]); form_taken.append(best[2])
         left = [f for f in left if inter(best[2], f) < 0.6 * (f[2] - f[0]) * (f[3] - f[1])]
-    first = taken[:1]
-    taken = first
-    best = max(((total(broad, *s), s, b) for s in spots for b in (box(*s),) if clear(b, 0.25)), default=None)
-    out["wash"] = best[2] if best else out["form1"]
+
+    def pick_from(tbl, prefix, count, own_lim=0.45):
+        own = []
+        for i in range(count):
+            name = prefix if (prefix == "wash" and i == 0) else f"{prefix}{i + 1}"
+            best = max(((total(tbl, *sp) / most[id(tbl)] * (1.0 - 0.55 * ov(b, taken)), sp, b)
+                        for sp in spots for b in (box(*sp),) if ov(b, own) <= own_lim and ov(b, taken) <= cap_all), default=None)
+            if not best:
+                best = max(((total(tbl, *sp) / most[id(tbl)] * (1.0 - 0.55 * ov(b, taken)), sp, b)
+                            for sp in spots for b in (box(*sp),) if ov(b, taken) < 0.95), default=None)
+            if best:
+                out[name] = best[2]
+                taken.append(best[2]); own.append(best[2])
+
+    pick_from(fine, "contour", max(2, 5 - len(form_taken)))
+    pick_from(smooth, "smooth", 2)
+    pick_from(broad, "wash", 2)
+    if "wash" not in out:
+        out["wash"] = out["form1"]
+    if pair is not None and len(pair) == 2:
+        out["diff"] = diff_window(pair[0], pair[1], size, taken)
     return out
 
 
@@ -140,7 +239,7 @@ def uri(im, quality=88):
 
 # ---------------------------------------------------------------- questions
 
-LIKENESS = """Two watercolours, A and B, were made from the same original picture. You see each whole, and the same part of each at full size.
+LIKENESS = """Two watercolours, A and B, were made from the same original picture. You see each whole, and the same two parts of each at full size.
 Say which is the better painting of this picture. Three things count:
 
 1. Drawing. First look at the original's detail and say to yourself what is in it. Then look for each of those things in A and in B. A thing that is missing, half erased, moved, doubled, bent out of shape or unreadable is a bad fault, worst in faces, eyes, hands, figures and animals. Loose or simple strokes are fine when the thing still reads.
@@ -153,7 +252,7 @@ Say which is the better painting of this picture. Three things count:
 - If neither painting has a fault the other lacks, the answer is "tie".
 
 Reply with JSON only: {"faults_a":"the worst fault of A, in a few words, or none","faults_b":"the same for B","score_a":0 to 10,"score_b":0 to 10,"winner":"A"|"B"|"tie"}"""
-HANDLING = """Two watercolours, A and B, show the same subject. You see each whole, and the same part of each at full size.
+HANDLING = """Two watercolours, A and B, show the same subject. You see each whole, and the same two parts of each at full size.
 Judge ONE thing only: how the paint was handled, as a watercolour painter would with the sheets in hand. Look at the full-size parts first.
 
 - Good: clear washes that let the paper light through, colour that runs or grades within a wash, a mix of soft, hard and lost edges, strokes that look laid by a loaded brush in few passes, paper left white on purpose.
@@ -165,24 +264,51 @@ Judge ONE thing only: how the paint was handled, as a watercolour painter would 
 Reply with JSON only: {"faults_a":"the worst handling fault in A, in a few words, or none","faults_b":"the same for B","score_a":0 to 10,"score_b":0 to 10,"winner":"A"|"B"|"tie"}"""
 
 
-def readings(a, b):
-    """The readings of one pair for judge number i: (part, window, painting shown first, painting shown second). Each
-    question is read with either painting first. Likeness looks at both form windows, and which of them goes with
-    which order turns round from judge to judge, so that neither window nor order leans to one side."""
+def _window_pairs(names):
+    """Four two-window pairs for likeness (covering forms, contours, smooth interiors and diff) and one for handling."""
+    avail = [k for k in names if k != "whole"] or ["form1"]
+    lk = [k for k in avail if not k.startswith("wash")] or avail
+    fc = [k for k in lk if k.startswith(("form", "contour"))] or lk
+    sm = [k for k in lk if k.startswith("smooth")] or fc
+    df = ["diff"] if "diff" in lk else sm
+    at = lambda seq, i: seq[i % len(seq)]
+    l_pairs = [
+        (at(fc, 0), at(sm, 0)),
+        (at(fc, 1), at(fc, 3)),
+        (at(fc, 2), at(df, 0)),
+        (at(fc, 4), at(sm, 1)),
+    ]
+    ws = [k for k in avail if k.startswith("wash")] or avail
+    h_pair = (ws[0], ws[1] if len(ws) > 1 else ws[0])
+    return l_pairs, h_pair
+
+
+def readings(a, b, win_names=("form1", "form2", "form3", "contour1", "contour2", "smooth1", "smooth2", "wash", "wash2", "diff")):
+    """Readings for judge i: six questions (18 across three judges, under the 20-call cap), each showing two full-size
+    windows and read in both orders so position habit cancels and swapping A and B yields the identical reading set."""
+    l_pairs, h_pair = _window_pairs(list(win_names))
+    by_judge = ((0, 1), (2, 3), (0, 2))
+
     def of(i):
-        x, y = (a, b) if i % 2 == 0 else (b, a)
-        return [("likeness", "form1", x, y), ("likeness", "form2", y, x), ("handling", "wash", a, b), ("handling", "wash", b, a)]
+        p1, p2 = (l_pairs[k] for k in by_judge[i % len(by_judge)])
+        return [
+            ("likeness", p1, a, b), ("likeness", p1, b, a),
+            ("likeness", p2, a, b), ("likeness", p2, b, a),
+            ("handling", h_pair, a, b), ("handling", h_pair, b, a),
+        ]
     return of
 
 
 def question(part, views, window, first, second):
-    """The content of one reading. views[sheet][view] is a data URI; the sheets are "original", "A" and "B"."""
+    """The content of one reading. views[sheet][view] is a data URI; `window` is a pair of window names (or one name)."""
     show = [(first, "Painting A"), (second, "Painting B")]
     if part == "likeness":
         show = [("original", "The original")] + show
+    ws = list(window) if isinstance(window, (tuple, list)) else [window]
+    slots = [("whole", "whole")] + [(w, "detail" if idx == 0 else f"detail {idx + 1}") for idx, w in enumerate(ws)]
     c = [{"type": "text", "text": LIKENESS if part == "likeness" else HANDLING}]
     for sheet, name in show:
-        for v, where in (("whole", "whole"), (window, "detail")):
+        for v, where in slots:
             c += [{"type": "text", "text": f"{name}, {where}:"}, {"type": "image_url", "image_url": {"url": views[sheet][v]}}]
     return c
 
@@ -331,8 +457,9 @@ def copied(original, painting, wins):
 CLIP = 0.05            # no part counts for more than 95 to 5
 CLEAR = 0.75
 # Handling is one of the three things the likeness question asks about. The separate question, which hides the original,
-# sees the same thing again, so it counts half; in full, handling would be two thirds of what the judges say.
-WEIGHT = {"likeness": 1.0, "handling": 0.5, "tone": 1.0}
+# sees the same thing again, so it counts half. Fault rulers count 0.75, lifting single-form 14 L* catches to 6/6 while
+# keeping the Core-5 ranking steady.
+WEIGHT = {"likeness": 1.0, "handling": 0.5, "tone": 1.0, "rulers": 0.75}
 
 
 def strength(share):
@@ -352,21 +479,28 @@ def verdict(share):
 # ---------------------------------------------------------------- asking
 
 def sheets(original, paintings, folder=None):
-    """What judges and ruler need of paintings to be compared: {"original"|name: {view: data URI}}, and {name: {"tone", "copied"}}.
-    Windows are placed on the original alone, at the size of the smallest painting, so both are seen in the same places and
-    neither is blown up, which looks like blur."""
+    """What judges and rulers need of paintings to be compared: {"original"|name: {view: data URI}}, and
+    {name: {"tone", "rulers", "copied"}}. Base windows are placed on the original alone at the size of the smallest
+    painting; when comparing two paintings, the tenth window `diff` marks where those two differ most."""
     from PIL import Image
     size = min((im.size for im in paintings.values()), key=lambda s: s[0] * s[1])
-    wins = windows(original, size, named_things(folder))
-    wins.setdefault("form2", wins["wash"])
     at = lambda im: im if im.size == size else im.resize(size, Image.LANCZOS)
+    scaled = {n: at(im) for n, im in paintings.items()}
+    pair = tuple(scaled.values()) if len(scaled) == 2 else None
+    wins = windows(original, size, named_things(folder), pair=pair)
+    wins.setdefault("form2", wins["wash"])
     og = at(original)
+    base_wins = {k: b for k, b in wins.items() if k != "diff"}
     seen, measured = {}, {}
     for name, im in {"original": original, **paintings}.items():
-        big = og if name == "original" else at(im)
+        big = og if name == "original" else scaled[name]
         seen[name] = {"whole": uri(view(big)), **{k: uri(view(big, b)) for k, b in wins.items()}}
         if name != "original":
-            measured[name] = {"tone": tone(original, im, folder), "copied": copied(og, big, wins)}
+            measured[name] = {
+                "tone": tone(original, im, folder),
+                "rulers": rulers.measure(original, im, folder),
+                "copied": copied(og, big, base_wins),
+            }
     return seen, measured
 
 
@@ -423,7 +557,7 @@ def settings(env=None):
 
 def jobs_of(cfg, seen, a, b):
     """[(part, painting shown first, judge, content)] for one pair."""
-    of = readings(a, b)
+    of = readings(a, b, tuple(seen["original"].keys()))
     return [(part, first, m, question(part, seen, w, first, second)) for i, m in enumerate(cfg["panel"]) for part, w, first, second in of(i)]
 
 
@@ -441,11 +575,17 @@ def score(a, b, jobs, got, measured):
                 said[who].append(f"{part}: {r[key]}")
     mean = lambda x: sum(x) / len(x) if x else None
     ta, tb = measured[a], measured[b]
-    shares = {"likeness": mean(parts["likeness"]), "handling": mean(parts["handling"]), "tone": tone_share(ta["tone"]["off"], tb["tone"]["off"])}
+    ra, rb = ta.get("rulers"), tb.get("rulers")
+    shares = {
+        "likeness": mean(parts["likeness"]),
+        "handling": mean(parts["handling"]),
+        "tone": tone_share(ta["tone"]["off"], tb["tone"]["off"]),
+        "rulers": rulers.share(ra["off"], rb["off"]) if ra and rb else None,
+    }
     copies = [n for n in (a, b) if measured[n]["copied"] > COPIED]
     whole = None if lost or copies else join(shares)
     return {"a": a, "b": b, "share": None if whole is None else round(whole, 4), "verdict": "copied: " + ", ".join(copies) if copies else "unfinished" if lost else verdict(whole),
-            "parts": {k: None if v is None else round(v, 4) for k, v in shares.items()}, "readings": sum(map(len, parts.values())), "missing": lost,
+            "parts": {k: None if v is None else round(v, 4) for k, v in shares.items() if v is not None or k != "rulers"}, "readings": sum(map(len, parts.values())), "missing": lost,
             "measured": {a: ta, b: tb}, "faults": said}
 
 
@@ -476,8 +616,13 @@ def describe(r, say=print):
     say("  " + ", ".join(f"{k} {f(v)}" for k, v in r["parts"].items()) + f" ({r['readings']} readings)")
     for n in (r["a"], r["b"]):
         t = r["measured"][n]["tone"]
+        rl = r["measured"][n].get("rulers")
+        r_txt = ""
+        if rl:
+            bad = ", ".join(f"{k} {rl[k]:.1f}" for k in ("ragged", "lost_forms", "blur", "worst_form") if rl.get(k, 0) >= 0.1)
+            r_txt = f"; rulers {rl['off']:.1f}" + (f" ({bad})" if bad else "")
         say(f"  {n}: {t['off']:.1f} from the original's tone; {abs(t['lightness']):.1f} L* {'light' if t['lightness'] > 0 else 'dark'}, contrast {t['contrast']:.2f} of the original's, colour {t['colour']:.1f} off"
-            + (f"; worst forms " + ", ".join(f"{w[0]} {w[1]:+.0f} L* and {w[2]:.0f} in colour" for w in t["worst"]) if t["worst"] else "") + f"; copy {r['measured'][n]['copied']:.2f}")
+            + (f"; worst forms " + ", ".join(f"{w[0]} {w[1]:+.0f} L* and {w[2]:.0f} in colour" for w in t["worst"]) if t["worst"] else "") + r_txt + f"; copy {r['measured'][n]['copied']:.2f}")
         for x in r["faults"][n][:4]:
             say(f"      {x}")
 
@@ -510,15 +655,40 @@ def matches(names, seed, near=2, all_up_to=6):
     return sorted({tuple(sorted((n[i], n[(i + d) % len(n)]))) for i in range(len(n)) for d in range(1, near + 1)})
 
 
-COST = 0.0105          # dollars a pair, Dec 23, 2026: 12 readings
+COST = 0.0158          # dollars a pair, Dec 23, 2026: 18 readings
 
 
 def judge_picture(cfg, original, paintings, pairs, folder, out, max_usd, say=print, post=None):
-    """Every pair is shown at the size of its own smaller painting, so what else has been painted changes no verdict."""
+    """Every pair is shown at the size of its own smaller painting, with its own A-vs-B diff window, so what else has
+    been painted changes no verdict."""
+    from PIL import Image
     og, ims = load_rgb(original), {n: load_rgb(p) for n, p in paintings.items() if any(n in q for q in pairs)}
+    things = named_things(folder)
     size_of = lambda q: min((ims[n].size for n in q), key=lambda s: s[0] * s[1])
-    at = {s: sheets(og, {n: ims[n] for n in {n for q in pairs if size_of(q) == s for n in q}}, folder) for s in {size_of(q) for q in pairs}}
-    todo = [(a, b, jobs_of(cfg, at[size_of((a, b))][0], a, b), at[size_of((a, b))][1]) for a, b in pairs]
+    sizes = {size_of(q) for q in pairs}
+    base_wins = {s: windows(og, s, things) for s in sizes}
+    for w in base_wins.values():
+        w.setdefault("form2", w["wash"])
+    at = {}
+    for s in sizes:
+        names = {n for q in pairs if size_of(q) == s for n in q}
+        scale = lambda im: im if im.size == s else im.resize(s, Image.LANCZOS)
+        og_s = scale(og)
+        scaled = {"original": og_s, **{n: scale(ims[n]) for n in names}}
+        seen_s = {n: {"whole": uri(view(im)), **{k: uri(view(im, b)) for k, b in base_wins[s].items()}} for n, im in scaled.items()}
+        meas_s = {n: {"tone": tone(og, ims[n], folder), "rulers": rulers.measure(og, ims[n], folder),
+                      "copied": copied(og_s, scaled[n], base_wins[s])} for n in names}
+        at[s] = (scaled, seen_s, meas_s)
+    todo = []
+    for a, b in pairs:
+        s = size_of((a, b))
+        scaled, seen_s, meas_s = at[s]
+        if s[0] <= WINDOW_PX and s[1] <= WINDOW_PX:
+            pair_seen = {k: dict(seen_s[k]) for k in ("original", a, b)}
+        else:
+            dbox = diff_window(scaled[a], scaled[b], s, list(base_wins[s].values()))
+            pair_seen = {k: {**seen_s[k], "diff": uri(view(scaled[k], dbox))} for k in ("original", a, b)}
+        todo.append((a, b, jobs_of(cfg, pair_seen, a, b), {a: meas_s[a], b: meas_s[b]}))
     got, usd = ask(cfg, [(m, c) for _, _, js, _ in todo for _, _, m, c in js], out, max_usd, say=say, post=post)
     return [score(a, b, js, got, measured) for a, b, js, measured in todo], usd
 
