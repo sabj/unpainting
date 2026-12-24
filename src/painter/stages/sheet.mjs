@@ -737,7 +737,7 @@ const swatchBrush = () => {
   const [kind, mm] = [...by].sort((a, b) => b[1] - a[1])[0][0].split(' ');
   return { radius: Math.max(SC, Number(mm) * cpm), flat: kind === 'flat' };
 };
-const SWATCH_CONFIG = {paperSize:[W2,H2],PIGS:[PIGS[0]],O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
+const SWATCH_CONFIG = {gpuScrap:GPU_INFO.backend==='gpu'?GPU_SCRAP:0,paperSize:[W2,H2],PIGS:[PIGS[0]],O,PAPER_OPTS,cellMm:PB?.mmPerCell??num('sheetmm',DEFAULT_SHEET_MM)/W2,GCHUNK,BRUSH,FINAL_W,UPRIGHT,WASH_FLAT_SPLAY,NATIVE_PAINT_MODE:{mode:NATIVE_PAINT_MODE.mode},PB:Boolean(PB),brushConfig:PB?.cfg??null,w,valuePlan:Boolean(ctx.VALUE_PLAN),uniform:SPEED_UNIFORM_PAPER,coverage:SPEED_COVERAGE,WASH_SPLAT_SETTINGS,brush:swatchBrush(),channels:(INK||GRAPHITE)?SHEET_PIGS.length:0,spacing:Boolean(mmSpacingDefault(FINAL_W)),STOCK_TECHNIQUES,
  options:{gradedwash:opt('gradedwash','1'),calpipe:'0',undercover:opt('undercover','1'),underfloor:num('underfloor',.4),overlap:.15,slack:num('slack',.5),land:.06,lift:.10,washfree:num('washfree',.4),strength:num('strength',2.2),waterscale:num('waterscale',1),drymix:num('drymix',1),loadedcontact:num('loadedcontact',0)}};
 const SWATCH_CACHE={dir:RUN_CACHE.dir,enabled:RUN_CACHE.enabled,code:codeHash(root,[],{dependencies:['src/painter/calibration.mjs','src/physics/brush.mjs']})};
 let swatches;
@@ -891,7 +891,7 @@ if (ctx.VALUE_PLAN) {
  const {jobs,planned}=planSwatchJobs(ctx.layers,{SC,W2,H2,w,sheetMm:num('sheetmm',DEFAULT_SHEET_MM),cover:opt('cover','1')!=='0',coverPower:1,markCount:MARK_SWATCHES,dampShare:DAMP_SHARE,splay:WASH_FLAT_SPLAY});
  ctx.SWATCH_PROFILE.planned=jobs.size;
  const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
- try{await Promise.all([...jobs].map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
+ try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
  SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
  for(const T of planned.values())INSTRUMENT_CAL.of(T);
  if (ctx.layers.some(l => l._sitting)) {

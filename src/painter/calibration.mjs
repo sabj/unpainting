@@ -22,6 +22,12 @@ import {scriptStrokePaths} from '../planner/script/script-stroke-paths.mjs';
 import {contactSweeps, countedPressed} from '../planner/washes/cover-width.mjs';
 import {inputHash} from '../planner/config/run-cache.mjs';
 import {TUFT} from '../physics/tuft-section.mjs';
+import {attachGpu} from '../physics/gpu/link.mjs';
+
+/** From this many cells a wet mark's scrap is held by the GPU engine the painting itself is stepped by. Starting it takes a
+ *  second, so smaller scraps are quicker on a processor. The two readings of a mark lie within about 1%. */
+export const GPU_SCRAP = 150000;
+const onGpu = (scrap, O) => { attachGpu(scrap, O, { mode: 'on', log: () => {} }); return scrap; };
 
 
 /** A mixed-size passage needs the reading of the instrument that will actually execute this stroke. */
@@ -41,11 +47,13 @@ export function createSwatchCalibration(config) {
  setSweepIntervals(config.coverage);setWashSplat(config.WASH_SPLAT_SETTINGS?.enabled,{water:config.WASH_SPLAT_SETTINGS?.water??2});
  const measurePaper=(target,cells,options={})=>rawMeasurePaper(target,cells,{uniform:config.uniform,...options});
  const swatchBrush=()=>brush;
+ let gpuHeld=false;
  const WET=T=>T.water>=0.3?Math.min(1,T.water*num('waterscale',1)):T.water;
  const MIX=T=>T.intoWet?T.wetMix:T.wetMix*num('drymix',1);
  const washBridge=(T,b)=>num('loadedcontact',0)>0&&!T.name.startsWith('dry brush')?0:b;
  const createBrush=o=>rawBrush(painterBrushOptions(o));
- const dip=(b,o)=>rawDip(b,channels>o.conc.length?{...o,conc:[...o.conc,...new Array(channels-o.conc.length).fill(0)]}:o);
+ // on a scrap the GPU holds the brush carries the scrap's one paint: its kernel wants as many as the sheet has
+ const dip=(b,o)=>rawDip(b,!gpuHeld&&channels>o.conc.length?{...o,conc:[...o.conc,...new Array(channels-o.conc.length).fill(0)]}:o);
  const dab=(o,t)=>spacing?{...o,spacing:(o?.spacing??0.7)*dabSpacingFactor({width:w,finalWidth:FINAL_W,onSheet:!t||t.w>=w})}:o;
  const stroke=(b,t,p,o)=>rawStroke(b,t,p,dab(o,t));
  const candidateContact=(b,t,p,o)=>rawContact(b,t,p,dab(o,t));
@@ -147,8 +155,11 @@ const scrapMark = (T, mark) => {
     lay: under => { const mask = washMask(), paths = washLanes(); scrapDelivery(DAMP_WASH(), { ...env, mask, paths, charge: SWATCH.want * num('strength', 2.2) * CAL['wet on wet'] / Math.max(1, sweepCover(paths, mask, L.width ?? SWATCH.width, L.height ?? SWATCH.height)), scrap: under, channel: DAMP_CHANNEL.under, finish: false }); } }) : null;
   if (!scrap) {
     let reading;
-    try { reading=markDelivery(T,{...env,mask:L.mask,paths:L.paths,charge:SWATCH.want*num('strength',2.2)/L.cover}); }
+    const wide = config.gpuScrap > 0 && mark.washSample && T.intoWet && L.width * L.height >= config.gpuScrap ? onGpu(createSheet(makePaper(L.width, L.height, env.paperOptions), [env.pigment]), O) : null;
+    gpuHeld = Boolean(wide);
+    try { reading=markDelivery(T,{...env,...(wide?{scrap:wide}:{}),mask:L.mask,paths:L.paths,charge:SWATCH.want*num('strength',2.2)/L.cover}); }
     catch(error){if(!mark.washSample||!mark.origin||!config.paperSize||!error.message.includes('no footprint'))throw error;}
+    finally { gpuHeld = false; wide?._gpu?.close(); }
     if(reading?.mass>0||!mark.washSample||!mark.origin||!config.paperSize)return measured(reading);
     // A point-scale scrap must not move a live contact onto different tooth.
     // Retry the same submitted gesture on an integer crop of its execution
@@ -195,6 +206,11 @@ export function createCalibrationPool(config, cache, size = Math.max(1, Math.min
  };
 }
 
+
+/** About how long a job takes beside another: its brush's reach along its path, a bed to wet first, a damp wash to lay under it. */
+const jobSize=({kind,T,mark})=>{const m=mark??T.sample;return (m?(m.lengthMm+4*m.radiusMm)*(m.radiusMm+2)*(m.patch?4:1):400)*(T.intoWet?4:1)*(kind==='damp'||m?.damp?6:1);};
+/** Jobs in the order a pool should take them: the longest first, so none is left running alone at the end. */
+export const longestFirst=jobs=>[...jobs].sort((a,b)=>jobSize(b[1])-jobSize(a[1]));
 
 export const swatchJob=job=>({...job,T:swatchTechnique(job.T),...(job.mark?{mark:{...job.mark,depth:swatchDepth(job.mark.depth)}}:{})});
 export const swatchJobKey=job=>{job=swatchJob(job);return job.kind==='mark'?`mark|${instrumentKey(job.T)}|${markKey(job.mark)}`:inputHash(job);};
