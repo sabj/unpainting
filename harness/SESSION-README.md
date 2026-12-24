@@ -87,8 +87,9 @@ the automatic painting of this subject is stopped and said so; it costs no look.
 What a look's painting is, exactly:
 
 - Your own script is written in millimetres, so a whole look paints the same script on half the cells across: the same
-  washes, strokes, water and drying, with a coarser grain than the final sheet. A region look (`--region`) paints the
-  touching passages at **native size** (full final cells) and pairs zoomed crops of your dried sheet, the
+  washes, strokes and water, with a coarser grain than the final sheet and the drying worked out in longer steps. A
+  region look (`--region`) paints the touching passages, as far as they can reach the box, at **native size** (full
+  final cells) and pairs zoomed crops of your dried sheet, the
   full-resolution source, and the middle study side by side in `looks/N/beside.png` so you can check fine brushwork and
   mark scale at 1:1.
 - The dried sheet shows what the plan's diagram cannot: brush marks, direction, soft and hard edges, how much

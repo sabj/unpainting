@@ -17,6 +17,7 @@ import {finalWidthOf, mmSpacingDefault, dabSpacingFactor} from '../../planner/co
 import {nativeBodyCadence} from '../runtime.mjs';
 import {nativePaintMode, nativeEdgeLagPolicy} from '../runtime.mjs';
 import {measurePaper as physicalMeasurePaper} from '../../planner/washes/wetdry.mjs';
+import {lookBox} from '../look-box.mjs';
 import {codeHash, digest} from '../../planner/config/run-cache.mjs';
 import {setPaperStore} from '../../physics/paper.mjs';
 import {diskPaperStore} from '../../physics/paper-store.mjs';
@@ -111,7 +112,10 @@ const SPEED_FLOW_RECT = num('speedflowrect', 1) > 0;
 setFlowRectangle(SPEED_FLOW_RECT, num('speedprofile', 0) > 0 ? ({ milliseconds }) => SPEED_PROFILE?.add('painting:flow-field', milliseconds) : null);
 const SPEED_FILM = num('speedfilm', 1) > 0;
 const SPEED_UNIFORM_PAPER = num('speeduniformpaper', 1) > 0;
-const measurePaper = (target, cells, options = {}) => physicalMeasurePaper(target, cells, { uniform: SPEED_UNIFORM_PAPER, ...options });
+// --lookbox sheet|x0,y0,x1,y1: a look at a box of the sheet, mm, lays only the strokes that can reach it. Default the whole sheet.
+let LOOK_BOX = null, LOOK_SHEET = null;
+const setLookBox = sheet => { LOOK_SHEET = sheet; LOOK_BOX = lookBox(opt('lookbox', 'sheet'), { cellMm: num('sheetmm', DEFAULT_SHEET_MM) / sheet.w, w: sheet.w }); return LOOK_BOX; };
+const measurePaper = (target, cells, options = {}) => physicalMeasurePaper(target, LOOK_BOX && target === LOOK_SHEET ? LOOK_BOX.cells(cells) : cells, { uniform: SPEED_UNIFORM_PAPER, ...options });
 const liftResist = target => {
   const started = performance.now();
   try { return physicalLiftResist(target, { byPlane: SPEED_FILM }); }
@@ -343,7 +347,7 @@ SPEED_PROFILE?.add('setup:paper-and-cache-key', performance.now() - paperSetupSt
 const paletteFitStarted = performance.now();
 Object.assign(ctx, { LINE_SOURCE, RUN_METHODS, MEDIUM_DECISION, SUBJECT_MEDIUM, argv0, argv, PIPELINE, OPTS_READ, optIdx, NAN_GIVEN, TEXT_READ, WORD_GIVEN, WORD_OK, opt, num,
   optTrack, NATIVE_PAINT_MODE,
-  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_COVERAGE, SPEED_UNIFORM_PAPER, measurePaper, liftResist,
+  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_COVERAGE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, liftResist,
   VALUE_CONTACT_WORK, OUTPUT_VIDEO, FRAME_POLICY, RECORDING, SPEED_PROFILE, CPU_PROFILE, PAINTER, root, out,
   CODE_STATE, INK_RECIPE, DRAWING_REGISTRATION, RUN_CACHE, holdInk, FAST_BODY_ENABLED,
   FAST_BODY_SPACING, BODY_CADENCE_RECORD, VALUE_CONFIG, VALUE_COUNTS,

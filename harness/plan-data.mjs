@@ -89,38 +89,50 @@ export async function beside(images, { height = 900, gap = 16 } = {}) {
   return sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).composite(parts.map(p => { const at = { input: p.buf, left: x, top: 0 }; x += p.w + gap; return at; })).png().toBuffer();
 }
 
+/** A mask's labels with those outside a box (mm) taken out. */
+function insideBox({ data, width, height }, [x0, y0, x1, y1], widthMm) {
+  const k = width / widthMm, inside = new Uint8Array(data.length);
+  for (let y = Math.max(0, Math.floor(y0 * k)), end = Math.min(height, Math.ceil(y1 * k)); y < end; y++) for (let x = Math.max(0, Math.floor(x0 * k)), last = Math.min(width, Math.ceil(x1 * k)); x < last; x++) inside[y * width + x] = data[y * width + x];
+  return inside;
+}
+
 /**
  * What a compiled plan tells its author. `plate` is the folder the plan compiled into; `run` the record's sheet,
  * subject, studies and masks; `script` the author's script when the plan is one. Returns {summary, rows, table (the
  * washes, one line each), formTable (each named form in the middle study and in the plan, marked both ways), marked}.
  * Reads the plan preview only for the form table. With `painting` (the dried sheet of a look's painting) the form
- * table sets the DRIED sheet against the study and the plan (formsTableDried) and `dried` is true.
+ * table sets the DRIED sheet against the study and the plan (formsTableDried) and `dried` is true. `region`: the box
+ * [x0, y0, x1, y1] mm of a look of a region: the sheet outside it is not painted, so each form is measured inside it,
+ * and a form that is not in it is not listed.
  */
-export async function planNumbers({ plate, planPreview, run, script = null, painting = null, hideForms = false, reference = 'study' }) {
+export async function planNumbers({ plate, planPreview, run, script = null, painting = null, hideForms = false, reference = 'study', region = null }) {
   if (reference !== 'study' && reference !== 'original') throw new Error(`planNumbers: reference is "study" or "original", not "${reference}"`);
   const plan = JSON.parse(fs.readFileSync(path.join(plate, 'value-plan.json'), 'utf8')), rows = planRows(plan), W = run.sheet.widthMm;
   const study = run.studies[Math.min(1, run.studies.length - 1)];
   let formTable = [], covered = {};
   if (!hideForms && run.masks?.mask && planPreview) {
     const { data, info } = await sharp(run.masks.mask).greyscale().raw().toBuffer({ resolveWithObject: true }), mask = { data, width: info.width, height: info.height };
+    const shown = region ? { ...mask, data: insideBox(mask, region, W) } : mask, measured = async file => formValues(await onGrid(file, mask), shown, run.masks.forms);
     // what each named form is measured against: the middle study (L1 to L4) or the original (L4b, open book)
-    const inStudy = formValues(await onGrid(reference === 'original' ? run.subject.sourceAbs : study.abs, mask), mask, run.masks.forms), inPlan = formValues(await onGrid(planPreview, mask), mask, run.masks.forms);
-    formTable = painting ? formsTableDried(inStudy, inPlan, formValues(await onGrid(painting, mask), mask, run.masks.forms), reference) : formsTable(inStudy, inPlan, reference);
+    const inStudy = await measured(reference === 'original' ? run.subject.sourceAbs : study.abs), inPlan = await measured(planPreview);
+    formTable = painting ? formsTableDried(inStudy, inPlan, await measured(painting), reference) : formsTable(inStudy, inPlan, reference);
     if (script) covered = formsCovered(plan, mask, run.masks.forms, W);
   }
   const table = script ? numbersTable(passageNumbers(plan, script), covered, { hideForms }) : rowsTable(rows);
-  return { summary: planSummary(plan), rows, table, formTable, dried: Boolean(painting), ...(reference === 'study' ? {} : { reference }), marked: { washes: table.filter(l => l.includes('!!')).length, forms: formTable.filter(l => l.includes('!!')).length } };
+  return { summary: planSummary(plan), rows, table, formTable, dried: Boolean(painting), ...(region ? { region } : {}), ...(reference === 'study' ? {} : { reference }), marked: { washes: table.filter(l => l.includes('!!')).length, forms: formTable.filter(l => l.includes('!!')).length } };
 }
 
 /** The text of a look's numbers: the form table, then the washes. */
-export function numbersText({ summary, table, formTable, dried = false, reference = 'study' }, { script = false, painted = null } = {}) {
+export function numbersText({ summary, table, formTable, dried = false, reference = 'study', region = null }, { script = false, painted = null } = {}) {
   // the measure's name: the middle study at L1 to L4, the original at L4b
   const its = reference === 'original' ? 'the original\'s' : 'the middle study\'s', it = reference === 'original' ? 'the original' : 'the study';
   const forms = dried ? `EACH NAMED FORM, MEASURED ON THE DRIED SHEET: ${its} mean lightness (L*, 0 black to 100 white) and its
 darks (the L* its darkest twentieth lies under), the same for your plan with every layer down, and the same for the
 sheet as it DRIED in this look's painting${painted ? ` (${painted})` : ''}. The dried sheet is what counts and it should MATCH ${it}, both
 ways: a form paler than ${it} is as wrong as one darker. A fault is marked !! (TOO PALE or TOO DARK). The paper
-is a little off white and the pencil drawing lies on the sheet, so a form left as bare paper reads about L* 95.` : `EACH NAMED FORM, MEASURED: ${its} mean lightness (L*, 0 black to 100 white) and its darks (the L* its darkest
+is a little off white and the pencil drawing lies on the sheet, so a form left as bare paper reads about L* 95.${region ? `
+Only what can reach the box ${region.join(', ')} mm was painted: each form is measured inside the box, and the rest of
+the sheet is unfinished.` : ''}` : `EACH NAMED FORM, MEASURED: ${its} mean lightness (L*, 0 black to 100 white) and its darks (the L* its darkest
 twentieth lies under), then the same for this plan with every layer down. The finished form should MATCH ${it},
 both ways: a form paler than ${it} is as wrong as one darker. A fault is marked !!.`;
   return `THE PLAN IN NUMBERS

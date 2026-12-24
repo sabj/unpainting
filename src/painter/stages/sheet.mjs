@@ -107,7 +107,7 @@ export function installNativeRecording(ctx, { opticalUnder = () => null, gpuPost
 
 export async function sheetAndBrushes(ctx) {
 const { WASH_FLAT_SPLAY, ENTRY_FILE, JSONL, opt, num, optTrack, NATIVE_PAINT_MODE,
-  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, VALUE_CONTACT_WORK,
+  SPEED_CONTACT, SPEED_VALUE_CACHE, SPEED_UNIFORM_PAPER, measurePaper, setLookBox, VALUE_CONTACT_WORK,
   SPEED_PROFILE, SPEED_COVERAGE, root, out, RUN_CACHE, VALUE_CONFIG, VALUE_COUNTS,
   WASH_SESSION, phaseMark, w, h, n, FINAL_W, createBrush, physicalStroke: untracedStroke, candidateContact, TONE_MODE,
   SHEET_TONE, CALIBRATED_PLAN, PAPER_RULE, paperRGB, lum, WASH_SPLAT_SETTINGS, CODE_HASH, PIGS,
@@ -131,6 +131,7 @@ const brushSettings=b=>{const {_pend,...settings}=b;return settings;};
 // --touchleastmm2 a: the least area a stroke must touch to be given a wet bed, mm2 (src/planner/config/tiny-touch.mjs). Default 1.2.
 const TOUCH_LEAST_MM2=num('touchleastmm2',1.2);
 const stroke=(b,target,points,options)=>{
+ if(target===ctx.sheet&&LOOK_BOX&&!LOOK_BOX.near(points))return {outsideLook:true};
  if(ctx.VALUE_ACTIVE&&target===ctx.sheet){
   // a wash plan's stroke says whether it is a round's (paint.mjs vectorPaths): a round turns with its path, a lane is swept
   if(ctx.VALUE_ACTIVE.shaped)options={...options,upright:ctx.VALUE_ACTIVE.script&&options?.upright===true?true:ctx.VALUE_ACTIVE.brush?.contact==='point'?false:washStrokeHold(points[0]?.round===true)};
@@ -397,6 +398,7 @@ const PHYS = Object.fromEntries((opt('physics', '') || '').split(',').filter(Boo
 // Settled grains roll into the hollows only until the slope is gone (slideCap 1, sheet.mjs): with no cap, heavy
 // granulation overfilled a neighbour, rolled back the next step, and dried as a one-cell checkerboard, not granulation.
 ctx.sheet = createSheet(paper, SHEET_PIGS); ctx.sheet._tape = 1;
+const LOOK_BOX = setLookBox(ctx.sheet);
 // WET_TRACE_PIGMENT=1 also records the whole sheet's pigment change under each stroke (slow: a full-sheet read per stroke)
 ctx.WET_TRACE = process.env.WET_TRACE ? createWetTrace({ file: process.env.WET_TRACE, sheet: ctx.sheet, contact: candidateContact, pigment: process.env.WET_TRACE_PIGMENT === '1' ? () => thicknessTotals(ctx.sheet).reduce((a, v) => a + v, 0) : null }) : null;
 if (ctx.WET_TRACE) process.once('exit', () => ctx.WET_TRACE.close());
