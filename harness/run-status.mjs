@@ -30,7 +30,8 @@ const GUARD = /water steps|water-step guard|ten times the water/i;
 /** A full disk: the painter stops recording, or cannot start, however good the script is. */
 export const FULL_DISK = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device/i;
 const MACHINE_LOG = /Native recording (?:failed|disk floor)|NATIVE RECORDING INCOMPLETE|ENOSPC|no space left on device|vm-dispatch:|session renewal refused|vm (?:exec|cp) .*fail|device (?:was )?lost|GPUDevice.*lost|uncaptured (?:WebGPU )?error|out of memory|ECONNRESET|killed by signal|SIGKILL|SIGSEGV|SIGBUS/i;
-const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
+/** A provider that refused or failed: out of usage, too many calls, down. */
+export const PROVIDER = /usage_limit|insufficient_quota|rate.?limit(?:ed)?|quota exceeded|out of credits|overloaded_error|Service Unavailable|internal server error|(?:status|HTTP|code)[ :=]*(?:429|500|502|503|529)\b/i;
 
 /** {status, reasons: [why it is not clean], notes: [what was seen and does not change it]} for the run folder `dir`. */
 export function runStatus(dir, { agySandboxMost = AGY_SANDBOX_MOST } = {}) {
