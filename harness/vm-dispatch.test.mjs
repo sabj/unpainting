@@ -116,3 +116,20 @@ test('on a VM shared with other work a painting takes its turn: it waits for the
   assert.equal(fs.readFileSync(path.join(dir, 'said'), 'utf8'), 'waited\npainted\n'); assert.ok(Date.now() - t0 < 5000);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a drawing prepared after the VM was synced is found in the command, and lands there whole or not at all', async () => {
+  const { preparedDrawings, placeDrawing } = await import('./vm-dispatch.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drawings-')), here = path.join(dir, 'here'), there = path.join(dir, 'there');
+  fs.mkdirSync(path.join(here, 'abc'), { recursive: true }); fs.mkdirSync(there); fs.writeFileSync(path.join(here, 'abc', 'drawing-lines.json'), '[1]');
+  const args = ['--drawingfile', path.join(here, 'abc', 'drawing'), '--drawinglast', path.join(dir, 'author', 'closing'), '--image', path.join(here, 'abc', 'x.png')];
+  assert.deepEqual(preparedDrawings(args, here), ['abc']);
+  const place = tgz => execFileSync('sh', ['-c', placeDrawing(there, 'abc', tgz)], { stdio: 'pipe' });
+  execFileSync('tar', ['-czf', path.join(there, 'a.tgz'), '-C', here, 'abc']); place('a.tgz');
+  assert.equal(fs.readFileSync(path.join(there, 'abc', 'drawing-lines.json'), 'utf8'), '[1]');
+  execFileSync('tar', ['-czf', path.join(there, 'b.tgz'), '-C', here, 'abc']); place('b.tgz'); // two paintings sent it at once
+  assert.deepEqual(fs.readdirSync(there), ['abc']);
+  fs.rmSync(path.join(there, 'abc'), { recursive: true }); fs.writeFileSync(path.join(there, 'c.tgz'), 'cut short');
+  assert.throws(() => place('c.tgz'));
+  assert.deepEqual(fs.readdirSync(there), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
