@@ -33,7 +33,8 @@ WHOLE_PX, CROP_PX = 768, 640
 FAULTS = {             # the three strengths
     "feature out": (1, 2, 3), "object out": (1, 2, 3), "shifted part": (0.015, 0.04, 0.09), "saw-tooth edges": (5, 11, 24),
     "speckle on skin": (1 / 2500, 1 / 800, 1 / 260), "blur": (1.2, 3, 7), "muddy tint": (0.2, 0.42, 0.68), "darker": (-3, -6, -12),
-    "lighter": (3, 6, 12), "lost contrast": (0.88, 0.72, 0.5), "wrong hue": (12, 30, 70)}
+    "lighter": (3, 6, 12), "lost contrast": (0.88, 0.72, 0.5), "wrong hue": (12, 30, 70),
+    "heavy washes": (1.15, 1.35, 1.7), "pale washes": (0.85, 0.7, 0.5)}   # all the paint darker or paler, the paper as it was
 LOCAL = ("feature out", "shifted part", "speckle on skin")   # faults in one place: the aimed view looks there
 
 
@@ -165,6 +166,9 @@ def faulty(a, fault, k, spec, name=""):
             L = L + v
         elif fault == "lost contrast":
             L = L.mean() + (L - L.mean()) * v
+        elif fault in ("heavy washes", "pale washes"):
+            white = np.percentile(L, 97)
+            L, A, B = np.where(L < white, white - (white - L) * v, L), A * v, B * v
         elif fault == "wrong hue":
             t = math.radians(v)
             A, B = A * math.cos(t) - B * math.sin(t), A * math.sin(t) + B * math.cos(t)
