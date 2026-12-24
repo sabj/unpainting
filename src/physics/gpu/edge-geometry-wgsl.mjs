@@ -422,13 +422,15 @@ fn ef_box_finalize() {
 
 // ---- Per-box contact distance (all sizes, any radius including > 64), edge weights,
 //      4-connected components, centroid gauges, double-single defect correction, and EFL/EFG assembly ----
+/** How many corner shapes ef_contact_flux remembers (a power of two), five words each. */
+export const CORNER_ENTRIES = 32768;
 export const efBoxSolveWgsl = `
 struct SolveU {
   w: u32, h: u32, x0: u32, y0: u32,
   cols: u32, rows: u32, fine: u32, holeSpan: u32,
   reach: u32, dmax: u32, radius: u32, samplesPerSide: u32,
   mm: f32, edgeMm: f32, edgeEvap: f32, pad: u32,
-  hasResist: u32, numComps: u32, par: u32, useSat: u32,
+  hasResist: u32, numComps: u32, stamp: u32, useSat: u32,
 }
 @group(0) @binding(0) var<uniform> u: SolveU;
 
@@ -606,7 +608,12 @@ fn ef_contact_horiz(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_
   }
   field[i] = best;
 }
-// Storage: EFP, field, fluxOut (3 <= 10).
+// A cell's flux is a function of its nine distances alone, whole numbers squared, and away from a straight edge it takes up
+// to 4,096 samples. A wash has the same few hundred corners everywhere, so what one has cost is kept for the painting:
+// entries of (stamp, key, key, key, flux), found by hash. An entry is read only by a later dispatch than wrote it.
+@group(0) @binding(27) var<storage, read_write> corners: array<atomic<u32>>;
+const CORNERS = ${CORNER_ENTRIES}u;
+// Storage: EFP, field, fluxOut, corners (4 <= 10).
 @compute @workgroup_size(128)
 fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
   let i = gid1d(gid, nwg, 128u);
@@ -643,6 +650,19 @@ fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
     }
     return;
   }
+  var slot = 0xffffffffu; var key = vec3<u32>(0u);
+  if (u.radius <= 31u) {
+    for (var yy = 0u; yy < 3u; yy++) { for (var xx = 0u; xx < 3u; xx++) { key[yy] |= field[base + yy * width + xx] << (10u * xx); } }
+    let hash = (((((key.x * 0x9e3779b1u) ^ key.y) * 0x85ebca6bu) ^ key.z)) * 0xc2b2ae35u;
+    for (var probe = 0u; probe < 4u; probe++) {
+      let e = 5u * (((hash >> 12u) + probe) & (CORNERS - 1u)); let stamp = atomicLoad(&corners[e]);
+      if (stamp == 0u) { if (atomicCompareExchangeWeak(&corners[e], 0u, u.stamp).exchanged) { slot = e; } break; }
+      if (stamp == u.stamp) { break; }
+      if (atomicLoad(&corners[e + 1u]) == key.x && atomicLoad(&corners[e + 2u]) == key.y && atomicLoad(&corners[e + 3u]) == key.z) {
+        fluxOut[i] = bitcast<f32>(atomicLoad(&corners[e + 4u])); return;
+      }
+    }
+  }
   let count = u.samplesPerSide;
   var sum = 0.0;
   for (var yy = 0u; yy < count; yy++) {
@@ -654,7 +674,11 @@ fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
       if (dist < E) { sum += (inverseSqrt(dist / E + 0.02) - tail) / norm; }
     }
   }
-  fluxOut[i] = sum / f32(count * count);
+  let flux = sum / f32(count * count); fluxOut[i] = flux;
+  if (slot != 0xffffffffu) {
+    atomicStore(&corners[slot + 1u], key.x); atomicStore(&corners[slot + 2u], key.y); atomicStore(&corners[slot + 3u], key.z);
+    atomicStore(&corners[slot + 4u], bitcast<u32>(flux));
+  }
 }
 
 // ---- Optional 2D summed-area table for dryShare when reach > 24 ----

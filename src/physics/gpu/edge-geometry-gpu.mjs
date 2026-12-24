@@ -14,6 +14,7 @@ import {
   EF_BOX_HEADER_WORDS,
   EF_BOX_FEED_OFFSET,
   EF_BOX_FEED_WORDS,
+  CORNER_ENTRIES,
 } from './edge-geometry-wgsl.mjs';
 
 const GROUP = 256;
@@ -25,9 +26,9 @@ const MAX_RESIDUAL = 1e-6;
 const BOX_FILTER_STRIPES = 16;
 // The most puddles in one box the usual solve allows for, the most boxes in one submission, and the bytes read back for each.
 const COMPS = 256;
-// Iterations encoded for each round of the pressure solve, in a box of LARGE cells or more too, and the largest multigrid
-// level one workgroup takes.
-const LARGE = 30000, ROUNDS = [10, 10, 6], ROUNDS_LARGE = [20, 20, 12];
+// Iterations encoded for each round of the pressure solve, by the box's cells, and the largest multigrid level one
+// workgroup takes.
+const ROUNDS = [[3000, [7, 7]], [30000, [11, 11]], [Infinity, [20, 20, 12]]];
 const SMALL = 1024;
 const BATCH_MOST = 16;
 const STATUS_BYTES = 96;
@@ -147,7 +148,7 @@ function writeSolveUniform(device, buffer, params) {
   u32[15] = 0; // pad: always 0 at runtime for Metal-safe double-single rounding
   u32[16] = params.hasResist ? 1 : 0;
   u32[17] = params.numComps ?? 0;
-  u32[18] = 0;
+  u32[18] = params.stamp;
   u32[19] = params.useSat ? 1 : 0;
   device.queue.writeBuffer(buffer, 0, buf);
 }
@@ -178,6 +179,7 @@ export class GpuEdgeGeometry {
     this.statusFree = [];
     this.retired = [];
     this.batches = 0;
+    this.stamp = 0;
     this.hard = Promise.resolve();
   }
 
@@ -290,6 +292,12 @@ export class GpuEdgeGeometry {
     batch.done = new Promise((resolve, reject) => { batch.resolve = resolve; batch.reject = reject; });
     batch.done.catch(() => {});
     return batch;
+  }
+
+  /** Send what a batch holds so far, so the GPU works on it while the rest is encoded. */
+  sendAhead(batch) {
+    this.device.queue.submit([batch.enc.finish()]);
+    batch.enc = this.device.createCommandEncoder();
   }
 
   async submitBatch(batch) {
@@ -437,7 +445,7 @@ export class GpuEdgeGeometry {
 
     writeSolveUniform(d, solveU, {
       w, h, x0, y0, cols, rows, fine, holeSpan, reach, dmax, radius, samplesPerSide,
-      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: comps, useSat,
+      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: comps, useSat, stamp: ++this.stamp,
     });
 
     const kernel = (pass, name, entries, pipe = this.solve[name]) => { pass.setPipeline(pipe); pass.setBindGroup(0, makeBindGroup(d, pipe, entries)); };
@@ -460,6 +468,8 @@ export class GpuEdgeGeometry {
     const enc = batch.enc;
     enc.clearBuffer(compStats, 0, comps * 64);
     enc.clearBuffer(scalar, 0, 32);
+    const corners = this.grow(S, 'corners', CORNER_ENTRIES * 20, stg | GPUBufferUsage.COPY_DST), rule = `${mm}:${edgeMm}`;
+    if (this.cornerRule !== rule) { enc.clearBuffer(corners); this.cornerRule = rule; }
     const pass = enc.beginComputePass();
     one(pass, 'ef_state_reset', [[10, state]]);
 
@@ -469,7 +479,7 @@ export class GpuEdgeGeometry {
     if (radius <= 64) all(pass, 'ef_contact_vert', [[0, solveU], [4, field], [5, vertical]], samples, CONTACT_GROUP);
     else all(pass, 'ef_contact_vert_sweep', [[0, solveU], [4, field], [5, vertical]], width, CONTACT_GROUP);
     all(pass, 'ef_contact_horiz', [[0, solveU], [4, field], [5, vertical]], samples, CONTACT_GROUP);
-    all(pass, 'ef_contact_flux', [[0, solveU], [1, B.EFP], [4, field], [6, flux]], fine, CONTACT_GROUP);
+    all(pass, 'ef_contact_flux', [[0, solveU], [1, B.EFP], [4, field], [6, flux], [27, corners]], fine, CONTACT_GROUP);
     if (useSat) {
       all(pass, 'ef_sat_rows', [[0, solveU], [1, B.EFP], [7, sat]], rows, CONTACT_GROUP);
       all(pass, 'ef_sat_cols', [[0, solveU], [7, sat]], cols, CONTACT_GROUP);
@@ -523,6 +533,7 @@ export class GpuEdgeGeometry {
     for (let l = 0; l < last; l++) run(pass, l + 1 < start ? 'halve' : 'galerkin', l, wide(l + 1));
     run(pass, 'invert', last, 1);
     pass.end();
+    this.sendAhead(batch);
 
     // ---- Double-single defect correction around the multigrid solver, then the compact result ----
     const encodeDefect = pass => {
@@ -552,10 +563,14 @@ export class GpuEdgeGeometry {
     const job = {
       cells, geo: geoOut, at, passes: 0,
       encodeRounds: (batch, rounds) => {
-        const slot = batch.jobs++, enc = batch.enc;
+        const slot = batch.jobs++;
+        rounds.forEach((inner, k) => {
+          if (k) this.sendAhead(batch);
+          const pass = batch.enc.beginComputePass(); encodePcgPass(pass, inner); pass.end(); job.passes++;
+        });
+        const enc = batch.enc;
         enc.clearBuffer(state, 40, 4);
         const pass = enc.beginComputePass();
-        for (const inner of rounds) { encodePcgPass(pass, inner); job.passes++; }
         encodeDefect(pass);
         const compact = this.solve.ef_extract_box;
         pass.setPipeline(compact);
@@ -580,7 +595,7 @@ export class GpuEdgeGeometry {
       },
     };
     // Two rounds of 5 to 10 iterations bring a wash to 1e-7 or below; what is encoded past that does nothing.
-    job.encodeRounds(batch, fine < LARGE ? ROUNDS : ROUNDS_LARGE);
+    job.encodeRounds(batch, ROUNDS.find(([cells]) => fine < cells)[1]);
     this.lastJob = job;
     return job;
   }
@@ -738,5 +753,6 @@ export class GpuEdgeGeometry {
     this.slots = [];
     this.statusFree = [];
     this.retired = [];
+    this.cornerRule = null;
   }
 }

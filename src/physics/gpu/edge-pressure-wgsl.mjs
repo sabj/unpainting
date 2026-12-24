@@ -218,26 +218,28 @@ fn galerkin(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let k = fullAt(o); for (var a = 0u; a < 25u; a++) { full[k + a] = acc[a]; }
 }
-@compute @workgroup_size(1)
-fn invert() {
-  let D = L.dims[L.last]; let m = D.y; var a: array<f32, 256>; var v: array<f32, 256>;
-  for (var q = 0u; q < m; q++) {
+// The inverse of the last level's matrix, 16 cells at most: a thread to a row.
+var<workgroup> gA: array<f32, 256>;
+var<workgroup> gV: array<f32, 256>;
+@compute @workgroup_size(16)
+fn invert(@builtin(local_invocation_index) q: u32) {
+  let D = L.dims[L.last]; let m = D.y; let mine = q < m;
+  if (mine) {
     let k = fullAt(D.x + q); let X = i32(q % D.z); let Y = i32(q / D.z);
     for (var e = 0u; e < 25u; e++) {
       let x = X + i32(e % 5u) - 2; let y = Y + i32(e / 5u) - 2; if (x < 0 || y < 0 || x >= i32(D.z) || y >= i32(D.w)) { continue; }
-      a[q * m + u32(y) * D.z + u32(x)] = full[k + e];
+      gA[q * m + u32(y) * D.z + u32(x)] = full[k + e];
     }
-    v[q * m + q] = 1.0; if (!(a[q * m + q] > 0.0)) { a[q * m + q] = 1.0; }
+    gV[q * m + q] = 1.0; if (!(gA[q * m + q] > 0.0)) { gA[q * m + q] = 1.0; }
   }
-  for (var k = 0u; k < m; k++) {
-    let d = a[k * m + k];
-    for (var j = 0u; j < m; j++) { a[k * m + j] /= d; v[k * m + j] /= d; }
-    for (var q = 0u; q < m; q++) {
-      if (q == k) { continue; } let f = a[q * m + k];
-      for (var j = 0u; j < m; j++) { a[q * m + j] -= f * a[k * m + j]; v[q * m + j] -= f * v[k * m + j]; }
-    }
+  workgroupBarrier();
+  for (var k = 0u; k < 16u; k++) {
+    if (q == k && k < m) { let d = gA[k * m + k]; for (var j = 0u; j < m; j++) { gA[k * m + j] /= d; gV[k * m + j] /= d; } }
+    workgroupBarrier();
+    if (mine && q != k && k < m) { let f = gA[q * m + k]; for (var j = 0u; j < m; j++) { gA[q * m + j] -= f * gA[k * m + j]; gV[q * m + j] -= f * gV[k * m + j]; } }
+    workgroupBarrier();
   }
-  for (var q = 0u; q < m * m; q++) { inv[q] = v[q]; }
+  if (mine) { for (var j = 0u; j < m; j++) { inv[q * m + j] = gV[q * m + j]; } }
 }
 
 // ---- One iteration ----
