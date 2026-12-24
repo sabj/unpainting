@@ -86,3 +86,10 @@ test('a script\'s wet wash of three brushes charges the small ones by their own 
  assert.equal(balanceGroups(10,new Map([['round:2',4],['round:1',12]]),16).get('round:1'),16,'held');
  assert.equal(balanceGroups(5,new Map([['round:2',0],['round:1',12]]),16).get('round:1'),5,'a widest brush that reads nothing changes nothing');
 });
+
+test('small brushes finish a wide wet wash from the same puddle, and keep their own charge in a small or a dry one',()=>{
+ const stroke=(r,p=1)=>({kind:'sweep',radiusMm:r,points:[[0,0,p],[40,0,p],[80,0,p]]}), wash=(...rs)=>({_valuePlan:{kind:'first wash',strokes:rs.map(r=>stroke(r))}});
+ assert.deepEqual(washInstrumentsByGroup({...T,intoWet:true},wash(19,5,2.5)),[]);
+ assert.equal(washInstrumentsByGroup({...T,intoWet:true},wash(5,2.5)).length,2);
+ assert.equal(washInstrumentsByGroup(T,wash(19,5,2.5)).length,3);
+});

@@ -286,6 +286,9 @@ export function washInstrument(T, sh) {
   return autoTechnique(T,sh,sh._valuePlan.strokes,mark)??T;
 }
 
+/** From this width (mm) a brush lays a wash that smaller ones only finish. The lanes' wide overlap starts here too (sweep-fill.mjs). */
+const PUDDLE_MM = 13;
+
 /** A mixed-size wash passage (e.g. 13 mm belly + 7 mm + 3 mm edge refinement)
  * needs each distinct brush shape/size calibrated with its own physical swatch. */
 export function washInstrumentsByGroup(T, sh) {
@@ -300,6 +303,10 @@ export function washInstrumentsByGroup(T, sh) {
     if (!buckets.has(group)) buckets.set(group, []);
     buckets.get(group).push(normalized);
   }
+  // A wet wash of a wide brush is finished with small ones from the same puddle. Tried on their own, most of what they lay
+  // spreads out of the mark and reads as lost; in the wash it stays, and Manet's wall got its edges 3.5 times as strong as
+  // its lanes, dark patches round the head.
+  if (T.intoWet && 2 * Math.max(...[...buckets.values()].flat().map(s => s.radiusMm || 0)) >= PUDDLE_MM) return [];
   const out = [];
   for (const [group, list] of buckets) {
     if (list[0].flat) {
