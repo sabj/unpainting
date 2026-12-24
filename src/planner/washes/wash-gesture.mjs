@@ -902,7 +902,7 @@ export function planWashGesture(loops, {
     // Cut the wash in, as a hand does: along its edge, wherever the lanes ended short of it. Filled gap by gap, the notches
     // between the ends of wide lanes at a slanting edge became rows of small wedges beside Manet's face, each with its own
     // rim, and half the strokes of a wash.
-    // They are laid first, and the lanes into them while they are wet: laid after the lanes, whose ends had begun to set, the
+    // Small strokes are laid first, and the lanes into them while they are wet: laid after the lanes, whose ends had begun to set, the
     // notches drained into them and dried pale and blue inside a brown rim.
     const edge = [];
     const cutIn = brush => {
@@ -940,7 +940,7 @@ export function planWashGesture(loops, {
       }
     };
     for (let b = bellyMm, k = 0; k < 2; k++) { b = smallerKit.findLast(wd => wd <= 0.5 * b); if (!(b >= CUT_LEAST_MM)) break; cutIn(b); }
-    strokes.unshift(...edge);
+    const lanes = strokes.splice(0); strokes.push(...edge);
     const minBareMm2 = Math.max(0.55, 0.38 * small * small);
     // how wide a bare part is across: twice the deepest cell's distance to its edge
     const gapWidth = comp => {
@@ -1024,7 +1024,8 @@ export function planWashGesture(loops, {
 
     let covCount = 0;
     for (let i = 0; i < ln; i++) if (paintable[i] && covered[i]) covCount++;
-    return { strokes, brushMm: bellyMm, uncovered: 1 - covCount / paintableCount, covCount };
+    // the edge, the small parts, then the wide lanes through them all
+    return { strokes: [...strokes, ...lanes], brushMm: bellyMm, uncovered: 1 - covCount / paintableCount, covCount };
   };
 
   let best = attemptWithBelly(primaryBelly);
