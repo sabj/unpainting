@@ -107,6 +107,14 @@ export function rewriteAndCollect(args, localDataDir, remoteJobIn, remotePauseDi
   return { remoteArgs: out, localOut, localPauseDir };
 }
 
+/** The prepared drawings (folders of work/drawing-prepared, named by content) a painter's command draws from. */
+export function preparedDrawings(args, root) {
+  const inside = args.filter((_, i) => /^--drawing(file|last)$/.test(args[i - 1])).map(v => path.relative(root, path.resolve(v))).filter(r => !r.startsWith('..') && !path.isAbsolute(r));
+  return [...new Set(inside.map(r => r.split(path.sep)[0]).filter(Boolean))];
+}
+/** The shell line that puts a drawing sent as `tgz` among the others in `dir`, whole or not at all. */
+export const placeDrawing = (dir, name, tgz) => `cd ${dir} && mkdir ${tgz}.d && tar -xzf ${tgz} -C ${tgz}.d && { [ -e ${name} ] || mv ${tgz}.d/${name} ${name}; }; rm -rf ${tgz} ${tgz}.d; [ -e ${name} ]`;
+
 const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
 /** The painting a job holds, by content: the code, the arguments, the files sent with it and the switches. */
 export function jobKey({ srcTree, args, uploads, settings }) {
@@ -164,6 +172,19 @@ async function paintOnVm(command, { cwd, logFile, onLine = () => {}, pollMs = 50
   if (remoteDirty > 0) throw new Error(`vm-dispatch: remote VM ${vmId} has ${remoteDirty} uncommitted src/ changes; refusing dispatch`);
   if (wantSrcTree && remoteSrcTree !== wantSrcTree) {
     throw new Error(`vm-dispatch: remote VM ${vmId} src/ tree (${remoteSrcTree}) != local HEAD:src (${wantSrcTree}); sync VM code before dispatching`);
+  }
+
+  // a drawing prepared here after vm-sync.mjs ran is not on the VM yet
+  const prepared = path.join(cwd, 'work', 'drawing-prepared'), dir = `${vmRepo()}/work/drawing-prepared`;
+  for (const name of preparedDrawings(command.args, prepared)) {
+    if (!fs.existsSync(path.join(prepared, name)) || /^HAS$/m.test(await exec(`[ -e ${dir}/${name} ] && echo HAS; true`))) continue;
+    const tgz = `${name}.${crypto.randomBytes(4).toString('hex')}.tgz`, local = path.join(os.tmpdir(), tgz);
+    try {
+      await execFileAsync('tar', ['-czf', local, '-C', prepared, name]);
+      await exec(`mkdir -p ${dir}`);
+      await vmRetry(['vm', 'cp', local, `${vmId}:${dir}/${tgz}`]);
+      await exec(placeDrawing(dir, name, tgz), 300);
+    } finally { fs.rmSync(local, { force: true }); }
   }
 
   const mergedEnv = { ...process.env, ...(command.env ?? {}) };

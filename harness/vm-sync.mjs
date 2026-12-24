@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // vm-sync.mjs VM[,VM...] [--set core|extended] [--ids ID,ID...]: puts this checkout on each render VM and checks it.
-// Sent: HEAD's files, the preparation files the painter reads for the pictures (the subject list, each picture's
+// Sent: HEAD's files (CODE_SENT), the preparation files the painter reads for the pictures (the subject list, each picture's
 // source, studies, drawing vectors, labels and named forms, and the plan part of its prepared folder for HEAD) and the
 // prepared drawings. vm-setup.sh then builds the VM's checkout (UNPAINT_VM_REPO). The VM passes when its src/ tree is
 // this checkout's and WebGPU reports an NVIDIA adapter; vm-dispatch.mjs refuses a VM whose tree differs.
@@ -17,6 +17,9 @@ import { preparedRoot, preparedKey } from './prepared.mjs';
 import { vmCall, vmRepo } from './vm-call.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+// HEAD's files a VM paints with: the films, documents and bench pictures are 171 of the packed archive's 175 MB, sent to each VM
+export const CODE_SENT = Object.freeze(['.', ':(exclude)demos', ':(exclude)docs', ':(exclude)examples', ...['png', 'jpg', 'webp'].map(x => `:(exclude,glob)bench/**/*.${x}`)]);
 
 /** {vms, set, ids} from the arguments. */
 export function parseArgs(argv) {
@@ -68,7 +71,7 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-sync-'));
   try {
     const registry = loadRegistry(), ids = a.ids ?? picturesAt(a.set, null, loadRunSets()).map(p => p.id);
-    git('archive', '-o', path.join(tmp, 'code.tgz'), 'HEAD');
+    git('archive', '-o', path.join(tmp, 'code.tgz'), 'HEAD', '--', ...CODE_SENT);
     const files = dataFiles(registry, ids, commit), list = path.join(tmp, 'data.list');
     fs.writeFileSync(list, files.join('\n') + '\n');
     execFileSync('tar', ['-czhf', path.join(tmp, 'data.tgz'), '-C', registry.base, '-T', list], { stdio: 'inherit' });

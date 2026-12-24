@@ -20,6 +20,11 @@ if [ ! -e "$UP/.unpainting-vm-ready" ]; then
   printf '{"file_format_version":"1.0.1","ICD":{"library_path":"libEGL_nvidia.so.0","api_version":"1.4.357"}}\n' > /etc/vulkan/icd.d/nvidia_egl.json
   touch "$UP/.unpainting-vm-ready"
 fi
+# Dawn checks the arguments of every indirect dispatch with a buffer and a dispatch of its own. On NVIDIA's Vulkan that takes
+# 0.6 ms each time, and a half-size painting makes 400,000: 412 s of painting on an RTX 4090, 102 s with the checks off, the same
+# sheet. node on the VM therefore starts with them off; DAWN_FLAGS from outside wins, and backend.json records it (dawnFlags).
+rm -f /usr/local/bin/node
+printf '#!/bin/sh\nexport DAWN_FLAGS="${DAWN_FLAGS-enable-dawn-features=skip_validation}"\nexec %s "$@"\n' "$(ls -d /opt/node-v25*/bin/node | tail -1)" > /usr/local/bin/node && chmod +x /usr/local/bin/node
 rm -rf "$REPO" && mkdir -p "$REPO/data" && cd "$REPO"
 tar -xzf "$UP/code.tgz"
 tar -xzf "$UP/data.tgz" -C data
