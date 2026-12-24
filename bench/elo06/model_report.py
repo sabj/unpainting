@@ -463,10 +463,11 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
                 if not duel:
                     text_.append(f"<li>{esc(nm(a['model']))} and {esc(nm(b['model']))} did not meet."); continue
                 v, i, j = duel[0]; why, first = next(((w, o) for x, w, o in whys[i, j] if x == 1 and w), ("", True)); A, B = (a, b) if first else (b, a); up = sum(x > .5 for x, *_ in duel); back = duel[-1]      # the judge calls the one it sees first A
-                text_.append(f"<li>{esc(nm(a['model']))} against {esc(nm(b['model']))}: ahead on {up} of {len(duel)}. Clearest on {esc(title(E[i]['picture']))} ({v * 100:.0f}% of the readings)" + (f". A judge, A being {esc(nm(A['model']))} and B {esc(nm(B['model']))}: \"{esc(why[:300])}\"" if why and v > .5 else ".") + (f" It lost {esc(title(E[back[1]]['picture']))} ({back[0] * 100:.0f}%)." if back[0] < .5 else ""))
-            page.append(f"<ul>{''.join(text_)}</ul><p>Share of its readings each won, by picture. The last column is how far apart the picture put them.</p><table><tr><th>Picture{''.join(f'<th>{esc(nm(m))}' for m in order)}<th>Spread</tr>")
+                text_.append(f"<li>{esc(nm(a['model']))} against {esc(nm(b['model']))}: ahead on {up} of {len(duel)}" + ("; its place comes from the other pairs" if not up else f". Clearest on {esc(title(E[i]['picture']))} ({v * 100:.0f}% of the readings)") + (f". A judge, A being {esc(nm(A['model']))} and B {esc(nm(B['model']))}: \"{esc(why[:300])}\"" if why and v > .5 else ".") + (f" It lost {esc(title(E[back[1]]['picture']))} ({back[0] * 100:.0f}%)." if up and back[0] < .5 else ""))
+            judged = [r["model"] for r in rows]
+            page.append(f"<ul>{''.join(text_)}</ul><p>Share of its readings each won, by picture. The last column is how far apart the picture put them.</p><table><tr><th>Picture{''.join(f'<th>{esc(nm(m))}' for m in judged)}<th>Spread</tr>")
             for p in pics:
-                v = [mean([x for x in (won(i) for i, e in enumerate(E) if e["picture"] == p and e["model"] == m) if x is not None]) for m in order]; have = [x for x in v if x is not None]
+                v = [mean([x for x in (won(i) for i, e in enumerate(E) if e["picture"] == p and e["model"] == m) if x is not None]) for m in judged]; have = [x for x in v if x is not None]
                 if have:
                     page.append(f"<tr><td>{esc(title(p))}{''.join('<td>' + ('' if x is None else f'{x * 100:.0f}%') for x in v)}<td>{(max(have) - min(have)) * 100:.0f}</tr>")
             page.append("</table>")
