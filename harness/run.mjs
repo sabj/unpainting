@@ -7,14 +7,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import { FRAME_FILE } from '../src/physics/frame-file.mjs';
 import { runPainterOnVm } from './vm-dispatch.mjs';
 
-/** A painter that only tries a script's brushes ahead of its look (cli.mjs tryBrushes): it paints nothing and takes no GPU place. */
-export const AHEAD_FOLDER = 'brushes-ahead';
-const AHEAD = new RegExp(`--out\\s+\\S*/${AHEAD_FOLDER}/`);
-
 /** The GPU paintings in a `ps -axo pid=,command=` listing: paint-plate runs that are not --gpu off. [{pid, command}] */
 export function gpuPaints(psText) {
   return psText.split('\n').map(l => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-    .filter(m => /^\S*node\s/.test(m[2]) && m[2].includes('paint-plate.mjs') && !/--gpu\s+off\b/.test(m[2]) && !AHEAD.test(m[2]))
+    .filter(m => /^\S*node\s/.test(m[2]) && m[2].includes('paint-plate.mjs') && !/--gpu\s+off\b/.test(m[2]))
     .map(m => ({ pid: Number(m[1]), command: m[2] }));
 }
 

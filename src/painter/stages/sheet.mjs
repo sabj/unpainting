@@ -906,8 +906,6 @@ if (ctx.VALUE_PLAN) {
  const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
  try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
  SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
- // the harness has a script's brushes tried while its author reads the plan (harness/cli.mjs tryBrushes): they are kept, and nothing is painted
- if (process.env.UNPAINT_TRY_BRUSHES === '1') { console.log(`brushes tried ahead of a look: ${ctx.SWATCH_PROFILE.planned}, of them kept already ${ctx.SWATCH_PROFILE.cached}`); process.exit(0); }
  for(const T of planned.values())INSTRUMENT_CAL.of(T);
  if (ctx.layers.some(l => l._sitting)) {
    const loads = prepareStudyLoads(ctx.layers, instrumentOf);
