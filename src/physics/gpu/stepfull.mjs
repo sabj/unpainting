@@ -684,12 +684,13 @@ export class GpuSheet {
     this.gpuAhead = false; this.epoch++; invalidateDryState(this);
   }
 
-  /** Encode flow steps. After every EARLY of them what is encoded goes to the GPU, which works while the rest is written. Returns the encoder to go on with. */
+  /** Encode flow steps. What is encoded goes to the GPU after the first step, after two more, then after every EARLY of them, and
+   *  it works while the rest is written: it usually stands idle when a batch starts. Returns the encoder to go on with. */
   encodeSteps(enc, steps, measure = false) {
     const all = this.o.dt === 0 ? 0 : steps * this.timeChunks;
-    for (let from = 0; from < all || from === 0; from += EARLY) {
+    for (let from = 0, size = 1; from < all || from === 0; from += size, size = Math.min(EARLY, 2 * size)) {
       if (from) { this.device.queue.submit([enc.finish()]); enc = this.device.createCommandEncoder(); }
-      const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure, from, from + EARLY); pass.end();
+      const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure, from, from + size); pass.end();
     }
     return enc;
   }
