@@ -204,9 +204,9 @@ def parse(raw):
 
 GRID = 512             # the long side the sheets are measured at
 BLUR = 0.015           # of the long side: broad tone only, so copied detail earns nothing
-GOOD = 5.0             # as near as sheets made by reading the original's pixels come: nearer earns nothing
-SEEN = 1.0             # what a moved part or a ragged edge alone does to the number: a smaller lead is a tie
-SCALE = 3.0            # a sheet the painter's own look would call wrong all over (8 L*) loses 9 to 1, as a lost eye does
+GOOD = 5.0             # sheets made by reading the original's pixels land within this, 7 of 9: nearer earns nothing
+SEEN = 1.0             # a moved part or a ragged edge alone shifts the number by up to 0.7 in nine cases of ten: a smaller lead is a tie
+SCALE = 3.0            # a sheet pushed 12 L* the wrong way all over (about 8 on this scale) loses 9 to 1, as a lost eye does
 
 
 def form_masks(folder, size):
@@ -377,7 +377,7 @@ def ask(cfg, jobs, out, max_usd=1.0, parallel=16, say=print, post=None):
             try:
                 raw, u = post(cfg, model, content, max_tokens=1024)
             except RuntimeError as e:
-                say(str(e)[:200], flush=True)
+                say(str(e)[:200])
                 break
             cost += float(u.get("cost") or 0)
             r = parse(raw)
@@ -454,12 +454,13 @@ def fit(results):
 
 def describe(r, say=print):
     f = lambda v: "  -  " if v is None else f"{v:.2f}"
-    say(f"{r['a']} against {r['b']}: {f(r['share'])} for {r['a']}, {r['verdict']}" + (f" ({r['missing']} readings missing)" if r["missing"] else ""))
+    v = {"A": f"{r['a']} is clearly better", "B": f"{r['b']} is clearly better"}.get(r["verdict"], r["verdict"])
+    say(f"{r['a']} against {r['b']}: {f(r['share'])}, {v}" + (f" ({r['missing']} readings missing)" if r["missing"] else ""))
     say("  " + ", ".join(f"{k} {f(v)}" for k, v in r["parts"].items()) + f" ({r['readings']} readings)")
     for n in (r["a"], r["b"]):
         t = r["measured"][n]["tone"]
         say(f"  {n}: {t['off']:.1f} from the original's tone; {abs(t['lightness']):.1f} L* {'light' if t['lightness'] > 0 else 'dark'}, contrast {t['contrast']:.2f} of the original's, colour {t['colour']:.1f} off"
-            + (f"; worst forms " + ", ".join(f"{w[0]} {w[1]:+.0f} L*" for w in t["worst"]) if t["worst"] else "") + f"; copy {r['measured'][n]['copied']:.2f}")
+            + (f"; worst forms " + ", ".join(f"{w[0]} {w[1]:+.0f} L* and {w[2]:.0f} in colour" for w in t["worst"]) if t["worst"] else "") + f"; copy {r['measured'][n]['copied']:.2f}")
         for x in r["faults"][n][:4]:
             say(f"      {x}")
 
@@ -502,7 +503,11 @@ def judge_picture(cfg, original, paintings, pairs, folder, out, max_usd, say=pri
     return [score(a, b, js, got, measured) for a, b, js in todo], usd
 
 
-def main(argv=None, say=print, post=None):
+def tell(*x):
+    print(*x, flush=True)
+
+
+def main(argv=None, say=tell, post=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="what", required=True)
     p = sub.add_parser("pair")
@@ -557,14 +562,14 @@ def main(argv=None, say=print, post=None):
 
 
 def table(done, say=print):
-    """Strengths, with the range they take when pictures are drawn again. Few pictures make that range too narrow (bench/elo06/gap.py)."""
+    """Strengths and, from five pictures up, the range they take when pictures are drawn again. With so few it is still too narrow."""
     ok = [r for r in done if r["share"] is not None]
     if not ok:
         return
     x, by, rng = fit(ok), {}, random.Random(6)
     for r in ok:
         by.setdefault(r["picture"], []).append(r)
-    draws = [fit([r for k in rng.choices(sorted(by), k=len(by)) for r in by[k]]) for _ in range(200)] if len(by) > 2 else []
+    draws = [fit([r for k in rng.choices(sorted(by), k=len(by)) for r in by[k]]) for _ in range(200)] if len(by) > 4 else []
     say(f"\n{len(ok)} pairs on {len(by)} pictures; {sum(r['verdict'] in ('A', 'B') for r in ok)} clear")
     say(f"{'artist':24}{'strength':>9}{'90% range':>14}{'pictures':>10}{'clear wins':>12}{'losses':>8}{'tone off':>10}")
     for n in sorted(x, key=lambda n: -x[n]):

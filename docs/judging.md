@@ -40,8 +40,8 @@ The ruler is there because no judge model I tried can see a sheet 12 L* too ligh
 
 | Number | Value | Why |
 |---|---|---|
-| Near enough | 5 | seven of nine paintings by programs that read the original's pixels land within it, so reading pixels earns nothing more |
-| Smallest lead that counts | 1 | a moved part or ragged edges alone shift the number by less |
+| Near enough | 5 | seven of nine L4b paintings, made by reading the original's pixels, land within it; nearer than that earns nothing |
+| Smallest lead that counts | 1 | a moved part or ragged edges alone shift the number by up to 0.7 in nine cases of ten |
 | Scale | 3 | a sheet 12 L* off all over loses about 9 to 1, as a lost eye does with the judges |
 | Blur | 1.5% of the long side | copied detail is gone before anything is measured |
 
@@ -54,6 +54,8 @@ python3 bench/scorer/finish.py runs RUNS --subjects data/SUBJECTS.json --named-f
 ```
 
 `runs` reads `RUNS/<artist>/<picture>/plate/painting.png` and judges every picture that two artists have painted. `--usd` prints the cost and stops.
+
+On an exam with known faults (12 pictures, 167 questions) it sees as much as the old prompt with the same judges and takes the wrong side 9 times where that took it 15 times. A sheet pushed 12 L* the wrong way loses clearly on all twelve pictures; judges alone call it a tie. What it misses: one wrong form on an otherwise right sheet moves the ruler little, and on a tall sheet the full-size views cover about 6% each, so ragged edges elsewhere can pass.
 
 ## Checks
 
