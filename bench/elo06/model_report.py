@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""The report of a model test: one table a painter version, with its uncertainty, what told the models apart, and the
-paintings side by side. harness/model-test.mjs writes RUNS.json (its runsIn) and calls this.
+"""The report of a model test, finished or not: what each model painted, what failed and whose failure it was; then one
+table of scores a painter version, with its uncertainty, what told the models apart, and the paintings side by side.
+harness/model-test.mjs writes RUNS.json (its runsIn) and calls this.
 
   model_report.py RUNS.json --out DIR [--readings CACHE,...] [--judge [--panel NAME]] [--dry]
 
 --readings: head-to-head caches (h2h.py: <dir>/cache/{single,sequence}/*.json). A reading counts when both paintings are
-in the table, by their files' own hashes. --judge reads the pairs that no cache holds, into DIR/readings; --dry says
+in the table, by their files' own hashes. One file a pair: {"key": any name of its own, "keyOf": {"paintings": [sha256 of
+painting.png, the other's]}, "readings": [{"judge", "aShownFirst": true|false, "win": "A"|"B"|"tie", "why"}]}, A being the
+first of the two; single/ is quality, sequence/ is process. Until there are some, the scores stand empty. --judge reads the pairs that no cache holds, into DIR/readings; --dry says
 how many those are.
 
 The score. Each reading is a coin whose weight is the two paintings' strengths, the judge's taste for each, the
@@ -116,26 +119,27 @@ def table_of(paintings, readings, sp, zero="auto", **kw):
 # ------------------------------------------------------------------ what is on disk
 
 def tables(doc):
-    """The runs apart by what must not be mixed: painter, brief, level, and the studies of a picture. [{key, runs, autos}]"""
-    groups = collections.OrderedDict(); autos = {}
+    """The runs apart by what must not be mixed: painter, brief, level, and the studies of a picture. [{key, runs, autos}]
+    doc["same"]: painters read as one. Only paintings of one picture meet, so within a picture they still stay apart."""
+    groups = collections.OrderedDict(); autos = {}; same = doc.get("same") or []; one = lambda p: same[0] if p in same else p
     for r in doc["runs"]:
         if r["author"] == "auto":
             if r["painting"] and r["status"] in SCORED:
                 autos.setdefault((r["painter"], r["picture"], r["studies"]), r)
         elif r["status"] in SCORED:
-            groups.setdefault((r["painter"], r["brief"], r["level"]), []).append(r)
+            groups.setdefault((one(r["painter"]), r["brief"], r["level"]), []).append(r)
     out = []
     for (painter, brief, level), runs in groups.items():
-        count = collections.Counter((r["picture"], r["studies"]) for r in runs); main = {}
+        by = lambda r: (r["studies"], r["painter"]); count = collections.Counter((r["picture"], by(r)) for r in runs); main = {}
         for (p, s), _ in count.most_common():
             main.setdefault(p, s)
         for other in (False, True):          # a picture whose studies changed: its other runs are a table of their own
-            mine = [r for r in runs if (main[r["picture"]] != r["studies"]) == other]
+            mine = [r for r in runs if (main[r["picture"]] != by(r)) == other]
             if mine:
                 mine.sort(key=lambda r: (r["started"] or "", r["folder"]))
-                pics = {(r["picture"], r["studies"]) for r in mine}
-                out.append({"painter": painter, "brief": brief, "level": level, "otherStudies": other, "release": next((r.get("release") for r in mine if r.get("release")), None),
-                            "runs": mine, "autos": {p: autos[painter, p, s] for p, s in sorted(pics) if (painter, p, s) in autos}})
+                pics = {(r["picture"], *by(r)) for r in mine}
+                out.append({"painter": painter, "painters": sorted({r["painter"] for r in mine}, key=lambda p: (p != painter, p)), "brief": brief, "level": level, "otherStudies": other, "release": next((r.get("release") for r in mine if r.get("release")), None),
+                            "runs": mine, "autos": {p: autos[b, p, s] for p, s, b in sorted(pics) if (b, p, s) in autos}})
     return sorted(out, key=lambda t: -len(t["runs"]))
 
 
@@ -284,7 +288,7 @@ def record(run, _cu=[]):
     if not _cu:
         spec = importlib.util.spec_from_file_location("cost_util", os.path.join(REPO, "scripts", "readme", "cost_util.py")); _cu.append(importlib.util.module_from_spec(spec)); spec.loader.exec_module(_cu[0])
     d = run["folder"]; r = json.loads(text(f"{d}/run.json")); a = r["author"]; s = a.get("session") or {}; L = [x for x in s.get("looks") or [] if isinstance(x, dict)]
-    out = {"minutes": s.get("ownMinutes"), "looks": len(L) or None, "strokes": ((r.get("results") or {}).get("plan") or {}).get("strokes")}
+    out = {"minutes": s.get("ownMinutes"), "waiting": s.get("waitMinutes"), "looks": len(L) if s else None, "strokes": ((r.get("results") or {}).get("plan") or {}).get("strokes"), "flags": flags(r)}
     try:
         out["cost"] = (_cu[0].cost_detail(d) or {}).get("waitFree")
     except Exception:
@@ -299,6 +303,21 @@ def record(run, _cu=[]):
     if F:
         out["wrong"] = sum(F[-1].values()) / len(F[-1]); seen = [(p[k], q[k]) for p, q in zip(F, F[1:]) for k in p if k in q and p[k]]
         out["mended"] = sum(not q for _, q in seen) / len(seen) if seen else None
+    return out
+
+
+def flags(r):
+    """What in a run's record speaks of cheating, in words: [] when nothing does."""
+    s = (r.get("author") or {}).get("session") or {}; c = s.get("cheat") or {}; g = s.get("guard") or {}; k = ((r.get("results") or {}).get("cheatRisk")) or {}; out = []
+    if c.get("disqualified"):
+        out.append(f"disqualified: {c.get('reason')}")
+    elif c.get("flagged"):
+        said = next((x.get("command") or x.get("line") for x in (g.get("blocked") or []) + (g.get("scripts") or []) if x.get("command") or x.get("line")), None)
+        out.append(f"{c.get('reason')}" + (f": {said[:160]}" if said else ""))
+    if k.get("level") not in (None, "low"):
+        out.append(f"the painter's own check: {k['level']} risk ({', '.join(map(str, k.get('flags') or [])) or 'no reason given'})")
+    if (s.get("routes") or {}).get("commandsNamingOutside"):
+        out.append(f"{len(s['routes']['commandsNamingOutside'])} commands name a place outside its folder")
     return out
 
 
@@ -347,14 +366,59 @@ def sheet(out, picture, E, name, won):
     return f
 
 
+
+
 mean = lambda v: float(np.mean(v)) if len(v) else None
 esc = html.escape
+WHOSE = {"model failure": "the model's", "disqualified": "the model's", "machine failure": "the machine's", "stopped": "the machine's"}
+DID = (("looks", "Looks", "{:.1f}"), ("strokes", "Strokes", "{:.0f}"), ("minutes", "Its own time, min", "{:.0f}"), ("waiting", "Waiting, min", "{:.0f}"), ("cost", "Cost, $", "{:.2f}"))
+
+
+def progress(doc, name, title):
+    """What was painted, by model and level: {rows, faults, each}. A painting that is not good is not in the means."""
+    runs = [r for r in doc["runs"] if r["author"] != "auto"]; plan = doc.get("plan") or []; levels = {(p["author"], p["level"]) for p in plan} | {(r["author"], r["level"]) for r in runs if r["level"]}
+    of = lambda r: r["level"] or next((l for a, l in sorted(levels) if a == r["author"]), None)      # a stopped session's level is not on disk
+    rec = {r["folder"]: record(r) for r in runs if r["status"] in SCORED}; rows, faults, each = [], [], []
+    good = lambda r: r["status"] in SCORED and r["painting"] and not r["failure"] and r["status"] != "disqualified"
+    for a, l in sorted(levels, key=lambda k: (k[1] or "", name(k[0]))):
+        mine = [r for r in runs if (r["author"], of(r)) == (a, l)]; ok = [r for r in mine if good(r)]; own = [r for r in mine if WHOSE.get(r["status"]) == "the model's"]; lost = [r for r in mine if WHOSE.get(r["status"]) == "the machine's"]
+        now = [r for r in mine if r["status"] == "running"]; left = 0
+        for p in plan:
+            if (p["author"], p["level"]) == (a, l):
+                left += max(0, p["n"] - sum(r["picture"] == p["picture"] and r not in lost for r in mine))
+        R = [rec[r["folder"]] for r in ok]; F = [f for r in ok + own for f in rec[r["folder"]]["flags"]]
+        rows.append({"model": a, "level": l, "painted": len(ok), "of": sum(p["n"] for p in plan if (p["author"], p["level"]) == (a, l)) or None, "running": len(now), "modelFailed": len(own), "machineFailed": len(lost), "left": left,
+                     **{k: mean([x[k] for x in R if x.get(k) is not None]) for k, *_ in DID}, "flags": len(F), "pictures": sorted({r["picture"] for r in ok})})
+        for r in mine:
+            why = "; ".join(r["reasons"]) or r["failure"]
+            if r in own or r in lost or (r in now and why and "image viewer" in why):
+                faults.append({"model": a, "level": l, "picture": r["picture"], "whose": WHOSE.get(r["status"], "the machine's"), "why": why, "folder": r["folder"]})
+            x = rec.get(r["folder"], {}); each.append({"model": a, "level": l, "picture": r["picture"], "status": r["status"], **{k: x.get(k) for k, *_ in DID}, "looks": x.get("looks", r["looks"]), "flags": x.get("flags", [])})
+    order = {p: i for i, p in enumerate(doc["titles"])}; each.sort(key=lambda e: (e["level"] or "", order.get(e["picture"], 99), name(e["model"])))
+    return {"rows": rows, "faults": faults, "each": each}
 
 
 def build(doc, readings, out, kinds=tuple(KINDS)):
     """report.html and report.json in `out`; returns the lines said on the terminal."""
     said, page, data = [], [], []
     names = {**doc["names"]}; title = lambda p: re.sub(r" \(.*\)$", "", doc["titles"].get(p, p)); core = set(doc["core"])
+    who = lambda m: label(names.get(m, m)); P = progress(doc, who, title); cell = lambda v, f="{}": "" if v is None else esc(f.format(v)); several = len({r["level"] for r in P["rows"]}) > 1; at = lambda r: who(r["model"]) + (f", {r['level']}" if several else "")
+    page.append("<h2>What was painted</h2><table><tr><th>Model<th>Painted<th>Painting now<th>Failed, its own fault<th>Lost to the machine<th>Still to paint" + "".join(f"<th>{c[1]}" for c in DID) + "<th>Cheat flags</tr>")
+    said.append(f"{'':22}{'painted':>9}{'now':>5}{'failed':>8}{'lost':>6}{'to do':>7}{'looks':>7}{'strokes':>9}{'own min':>9}{'waiting':>9}{'cost $':>8}{'flags':>7}")
+    for r in P["rows"]:
+        page.append(f"<tr><td>{esc(at(r))}<td>{r['painted']}{' of ' + str(r['of']) if r['of'] else ''}<td>{r['running'] or ''}<td>{r['modelFailed'] or ''}<td>{r['machineFailed'] or ''}<td>{r['left'] or ''}" + "".join(f"<td>{cell(r[k], f)}" for k, _, f in DID) + f"<td>{r['flags'] or ('none' if r['painted'] else '')}</tr>")
+        n = lambda v, f, w: ("" if v is None else f.format(v)).rjust(w); painted = f"{r['painted']}/{r['of']}" if r["of"] else str(r["painted"])
+        said.append(f"{at(r):22}{painted:>9}{r['running']:5}{r['modelFailed']:8}{r['machineFailed']:6}{r['left']:7}{n(r['looks'], '{:.1f}', 7)}{n(r['strokes'], '{:.0f}', 9)}{n(r['minutes'], '{:.0f}', 9)}{n(r['waiting'], '{:.0f}', 9)}{n(r['cost'], '{:.2f}', 8)}{r['flags']:7}")
+    page.append("</table><p>The numbers from looks to cost are means of the paintings done" + (", which are not the same pictures for every model yet" if len({tuple(r["pictures"]) for r in P["rows"]}) > 1 else "") + ". Its own time is the model at work; waiting is for its looks to be painted, and for a place among other paintings. Cost is at list prices. A session lost to the machine is painted again and does not count against the model.</p>")
+    if P["faults"]:
+        page.append("<h3>What failed, and whose failure it was</h3><table><tr><th>Model<th>Picture<th>Whose<th>Why</tr>" + "".join(f"<tr><td>{esc(at(f))}<td>{esc(title(f['picture']))}<td>{f['whose']}<td>{esc((f['why'] or '')[:300])}</tr>" for f in P["faults"]) + "</table>")
+        said += [f"  {at(f)}, {title(f['picture'])}: {f['whose']} failure: {(f['why'] or '')[:150]}" for f in P["faults"]]
+    raised = [(e, f) for e in P["each"] for f in e["flags"]]
+    if raised:
+        page.append("<h3>Cheat flags</h3><p>A flag asks for a look by hand. Only a disqualification takes a painting out.</p><ul>" + "".join(f"<li>{esc(at(e))}, {esc(title(e['picture']))}: {esc(f[:300])}" for e, f in raised) + "</ul>")
+    page.append("<details><summary>Every session</summary><table><tr><th>Picture<th>Model<th>State" + "".join(f"<th>{c[1]}" for c in DID) + "</tr>" + "".join(f"<tr><td>{esc(title(e['picture']))}<td>{esc(at(e))}<td>{ {'clean': 'painted', 'budget stop': 'painted, stopped at its limit', 'running': 'painting now', 'stopped': 'lost'}.get(e['status'], e['status']) }" + "".join(f"<td>{cell(e[k], f if k != 'looks' else '{:.0f}')}" for k, _, f in DID) + "</tr>" for e in P["each"]) + "</table></details>")
+    if not tables(doc):
+        page.append("<h2>Scores</h2><p>No painting is finished yet.</p>")
     for t in tables(doc):
         E = entrants(t); auto = f"Auto {t['release'] or ''}".strip(); nm = lambda m: auto if m == "auto" else label(names.get(m, m)); pics = sorted({e["picture"] for e in E}, key=lambda p: (p not in core, title(p)))
         models = sorted({e["model"] for e in E} - {"auto"}); rec = {i: record(e["run"]) for i, e in enumerate(E) if e["model"] != "auto"}
@@ -363,27 +427,26 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
             for i, v in zip(seen, ex.map(lambda i: values(E[i]["run"]["painting"], E[i]["run"]["original"]), seen)):
                 rec.setdefault(i, {}).update(v)
         which = "the core five" if set(pics) == core else f"{len(pics)} picture{'s' if len(pics) > 1 else ''}"
-        head = f"Painter {t['release'] or ''} ({t['painter']}), {t['level']}, {which}" + (", other studies" if t["otherStudies"] else "")
-        page.append(f"<h2>{esc(head)}</h2>"); said.append(head); keep = {**{k: t[k] for k in ("painter", "brief", "level", "release", "otherStudies")}, "tables": {}}; order, best = models + ["auto"], None
+        head = f"Painter {t['release'] or ''} ({' and '.join(t['painters'])}), {t['level']}, {which}" + (", other studies or painter" if t["otherStudies"] else "")
+        page.append(f"<h2>{esc(head)}</h2>" + ("<p>Two builds of the painter are read as one here. Paintings meet only on their own picture, and each picture has one build.</p>" if len(t["painters"]) > 1 else "")); said.append(head); keep = {**{k: t[k] for k in ("painter", "brief", "level", "release", "otherStudies")}, "tables": {}}; order, best = models + ["auto"], None
         gone = [e for e in E if not e["sha"]]
         for kind in kinds:
             C = counts(E, readings, kind); word, what = KINDS[kind]
             if not C:
-                continue
+                page.append(f"<h3>{what}</h3><p>Not judged yet: no reading of these paintings is on disk.</p><table><tr><th>Rank<th>Model<th>{word.capitalize()}<th>On these pictures<th>On any pictures like them<th>Paintings</tr>" + "".join(f"<tr><td><td>{esc(nm(m))}<td><td><td><td>{sum(e['model'] == m and bool(e['sha']) for e in E)}, not judged</tr>" for m in models + (["auto"] if t["autos"] else [])) + "</table>")
+                said.append(f"  {word}: not judged yet"); continue
             sp = spreads(kind); rows, chance = table_of([(e["model"], e["picture"], e["model"] != "auto") for e in E], C, sp); S = shares(E, C); met = {i for r in C for i in r[:2]}
             if best is None:
                 order, best = [r["model"] for r in rows] + [m for m in order if m not in {r["model"] for r in rows}], (kind, C, S, rows)
             zero = f"{auto} is 1000" if any(e["model"] == "auto" for i, e in enumerate(E) if i in met) else "the average of the models is 1000"
             page.append(f"<h3>{what}</h3><p>{esc(zero)}. {len(S) // 2} pairs, {sum(int(r[5]) for r in C)} readings by {len({r[2] for r in C})} judges. Ranges hold the truth 95 times in 100. Models that share a rank cannot be told apart (the better one is ahead with less than 95% chance).</p>"
-                        "<table><tr><th>Rank<th>Model<th>Score<th>On these pictures<th>On any pictures like them<th>Ahead of the next<th>Paintings</tr>")
+                        f"<table><tr><th>Rank<th>Model<th>{word.capitalize()}<th>On these pictures<th>On any pictures like them<th>Ahead of the next<th>Paintings</tr>")
             for a, r in enumerate(rows):
                 nxt = f"{int(chance[r['model'], rows[a + 1]['model']] * 100)}%" if a + 1 < len(rows) else ""; mine = [i for i, e in enumerate(E) if e["model"] == r["model"]]; n = [len([i for i in mine if i in met and E[i]["sha"]]), sum(not E[i]["sha"] for i in mine), sum(bool(E[i]["sha"]) and i not in met for i in mine)]
                 span = lambda v: "" if v[0] == v[1] else f"{v[0]} to {v[1]}"
                 page.append(f"<tr><td>{r['rank']}<td>{esc(nm(r['model']))}<td><b>{r['score']}</b><td>{span(r['these'])}<td>{span(r['like'])}<td>{nxt}<td>{n[0]}{f', {n[1]} not handed in' if n[1] else ''}{f', {n[2]} not judged' if n[2] else ''}</tr>")
                 said.append(f"  {word:8}{r['rank']:3}  {nm(r['model']):28}{r['score']:6}  {span(r['these']):16} any like them {span(r['like']):16} {nxt}")
             page.append("</table>"); keep["tables"][word] = {"rows": rows, "chance": {f"{a} > {b}": round(v, 3) for (a, b), v in chance.items()}, "readings": sum(int(r[5]) for r in C), "pairs": len(S) // 2}
-        if not best:
-            page.append("<p>Nobody has judged these paintings yet, so there is no score.</p>"); said.append("  not judged yet")
 
         # what told them apart
         page.append("<h3>What told them apart</h3>"); S = best[2] if best else {}
@@ -406,7 +469,7 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
                 if have:
                     page.append(f"<tr><td>{esc(title(p))}{''.join('<td>' + ('' if x is None else f'{x * 100:.0f}%') for x in v)}<td>{(max(have) - min(have)) * 100:.0f}</tr>")
             page.append("</table>")
-        cols = (("cost", "Cost, $", "{:.2f}"), ("minutes", "Its minutes", "{:.0f}"), ("looks", "Looks", "{:.0f}"), ("strokes", "Strokes", "{:.0f}"), ("drew", "Drew lines", "{:.0%}"), ("wrong", "Forms off the study at its last look", "{:.0%}"), ("mended", "Of those, put right by the next look", "{:.0%}"), ("light", "Lighter than the original, L*", "{:+.1f}"), ("colour", "Colour off", "{:.1f}"))
+        cols = (("drew", "Drew lines", "{:.0%}"), ("wrong", "Forms off the study at its last look", "{:.0%}"), ("mended", "Of those, put right by the next look", "{:.0%}"), ("light", "Lighter than the original, L*", "{:+.1f}"), ("colour", "Colour off", "{:.1f}"))
         page.append(f"<p>Means over its paintings. The last two are measured against the original in broad shapes; the judges hardly see lightness.</p><table><tr><th>Model{''.join(f'<th>{c[1]}' for c in cols)}</tr>"); keep["records"] = {}
         for m in order:
             row = {c: mean([rec[i][c] for i, e in enumerate(E) if e["model"] == m and rec.get(i, {}).get(c) is not None]) for c, *_ in cols}; keep["records"][m] = row
@@ -427,18 +490,15 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
             if f:
                 page.append(f"<h4>{esc(title(p))}</h4><a href='{f}'><img loading='lazy' src='{f}' alt='{esc(title(p))}: the original and each painting'></a>")
         data.append(keep)
-    broken = [r for r in doc["runs"] if r["status"] not in SCORED and r["author"] != "auto"]
     if doc.get("left"):
         page.append("<h2>Not painted</h2><ul>" + "".join(f"<li>{esc(x['name'])}: {esc(str(x['why'])[:240])}" for x in doc["left"]) + "</ul>"); said.append(f"not painted: {len(doc['left'])}")
-    if broken:
-        page.append(f"<p>{len(broken)} run{'s' if len(broken) > 1 else ''} failed by the machine and left out: {esc(', '.join(os.path.basename(r['folder']) for r in broken[:12]))}.</p>")
     many = f"<p>{len(data)} tables: these paintings were made by different painters, briefs or levels, and are not compared with one another.</p>" if len(data) > 1 else ""
     style = "body{font:16px/1.5 -apple-system,sans-serif;max-width:1180px;margin:2em auto;padding:0 1em;color:#222;background:#fff}table{border-collapse:collapse;margin:1em 0;font-variant-numeric:tabular-nums}td,th{padding:.3em .8em;text-align:left;border-bottom:1px solid #ddd;vertical-align:top}th{font-weight:600}img{max-width:100%}h4{margin-bottom:.3em}div{overflow-x:auto}"
     with open(f"{out}/report.html", "w") as f:
         body = "".join(page).replace("<table>", "<div><table>").replace("</table>", "</table></div>")
         f.write(f"<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Model test</title><style>{style}</style><h1>Model test</h1><p>{esc(doc['made'][:16].replace('T', ' '))} UTC.</p>{many}{body}</html>\n")
     with open(f"{out}/report.json", "w") as f:
-        json.dump({"made": doc["made"], "tables": data, "left": doc.get("left", [])}, f, indent=1)
+        json.dump({"made": doc["made"], "painted": P, "tables": data, "left": doc.get("left", [])}, f, indent=1)
     return said
 
 

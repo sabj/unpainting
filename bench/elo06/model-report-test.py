@@ -67,6 +67,31 @@ class Disk(unittest.TestCase):
         got = [("".join(r["author"] for r in t["runs"]), {p: a["painting"] for p, a in t["autos"].items()}) for t in M.tables({"runs": rows})]
         self.assertEqual(sorted(got, key=str), sorted([("ab", {"cat": "/x"}), ("c", {"cat": "/y"}), ("d", {"cat": "/x"}), ("e", {"cat": "/x"}), ("f", {})], key=str))
 
+    def test_two_painters_read_as_one_stay_apart_within_a_picture(self):
+        rows = [self.run_row(author="a"), self.run_row(author="b"), self.run_row(author="a", picture="dog", painter="p2"), self.run_row(author="b", picture="cat", painter="p2"), self.run_row(author="c", picture="dog", painter="p3"),
+                self.run_row(author="auto", level="Auto", painting="/x"), self.run_row(author="auto", level="Auto", painting="/y", painter="p2", picture="dog")]
+        self.assertEqual(len(M.tables({"runs": rows})), 3); t = M.tables({"runs": rows, "same": ["p1", "p2"]})
+        self.assertEqual([sorted(r["author"] + r["picture"] for r in x["runs"]) for x in t], [["acat", "adog", "bcat"], ["bcat"], ["cdog"]])
+        self.assertEqual((t[0]["painters"], {p: a["painting"] for p, a in t[0]["autos"].items()}), (["p1", "p2"], {"cat": "/x", "dog": "/y"}))
+
+    def test_what_was_painted(self):
+        plan = [{"author": a, "picture": p, "level": "L4", "n": 1} for a in ("a", "b") for p in ("cat", "dog", "cow")]
+        with tempfile.TemporaryDirectory() as d:
+            def row(name, session, results=None, **k):
+                os.makedirs(f"{d}/{name}")
+                with open(f"{d}/{name}/run.json", "w") as f:
+                    json.dump({"author": {"cli": "claude", "costUSD": 1.0, "session": session}, "results": results}, f)
+                return {**self.run_row(**k), "folder": f"{d}/{name}", "reasons": k.get("reasons", []), "looks": 0}
+            s = lambda own, wait, looks, **k: {"ownMinutes": own, "waitMinutes": wait, "looks": [{"look": i} for i in range(looks)], **k}; res = lambda n, risk="low": {"plan": {"strokes": n}, "cheatRisk": {"level": risk, "flags": ["copy"]}}
+            blind = {"reasons": ["its own image viewer was refused 1 of its pictures"], "status": "machine failure"}
+            rows = [row("1", s(10, 20, 2), res(100), author="a", picture="cat", painting="/x"), row("2", s(20, 40, 4, cheat={"flagged": True, "reason": "a script names a picture"}), res(300, "high"), author="a", picture="dog", painting="/x"),
+                    row("3", s(5, 5, 0), None, author="b", picture="cat", status="model failure", failure="nothing handed in"), row("4", s(99, 99, 9), res(999), author="b", picture="dog", painting="/x", **blind),
+                    {**self.run_row(author="b", picture="dog", level=None, status="running"), "reasons": [], "looks": 3}, {**self.run_row(author="b", picture="cow", level=None, status="stopped"), "reasons": ["stopped before"], "looks": 1}]
+            P = M.progress({"runs": rows, "plan": plan, "titles": {}}, str, str); a, b = P["rows"]
+        self.assertEqual([a[k] for k in ("painted", "of", "running", "modelFailed", "machineFailed", "left", "looks", "strokes", "minutes", "waiting", "flags")], [2, 3, 0, 0, 0, 1, 3, 200, 15, 30, 2])
+        self.assertEqual([b[k] for k in ("painted", "of", "running", "modelFailed", "machineFailed", "left", "looks")], [0, 3, 1, 1, 2, 1, None], "a session lost to the machine is still to paint, and in no mean")
+        self.assertEqual([(f["picture"], f["whose"]) for f in P["faults"]], [("cat", "the model's"), ("dog", "the machine's"), ("cow", "the machine's")])
+
     def test_readings_count_by_the_paintings_files_and_a_missing_painting_loses(self):
         with tempfile.TemporaryDirectory() as d:
             files = {}

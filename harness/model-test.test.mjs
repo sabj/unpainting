@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { cellsOf, cellNow, envOn, pinFault, readMachines, runsIn, versionAt } from './model-test.mjs';
+import { cellsOf, cellNow, envOn, keptElsewhere, pinFault, readMachines, runsIn, versionAt } from './model-test.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), SELF = path.join(HERE, 'model-test.mjs');
 const COMMIT = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: HERE, encoding: 'utf8' }).trim();
@@ -114,5 +114,30 @@ test('the runs of a folder carry the painter, brief and studies they were made w
     put('a'); put('sub/b', { studies: [{ sha256: 'b' }] }); put('_failed/c'); put('d', { code: { commit: COMMIT, dirty: true } }); fs.writeFileSync(path.join(dir, 'sub', 'run.json'), JSON.stringify({ schema: 'unpaint-paint/grid@1', mode: 'paint' }));
     const r = runsIn([dir]); assert.deepEqual(r.map(x => path.basename(x.folder)), ['a', 'd', 'b']); const by = n => r.find(x => path.basename(x.folder) === n);
     assert.equal(by('a').painter, versionAt('HEAD').painter); assert.equal(by('a').status, 'clean'); assert.notEqual(by('a').studies, by('b').studies); assert.match(by('d').painter, /^unknown .*with changes/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a run another script paints is taken in while it goes on: running, stopped and blind sessions are told apart', () => {
+  // laid out as <model>/<picture>, as the lead's scripts do; a session without a record is known by its path
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'taken-in-'))), cat = 'mittens-closeup-qs', put = (d, files) => { for (const [f, x] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, d, f)), { recursive: true }); fs.writeFileSync(path.join(dir, d, f), typeof x === 'string' ? x : JSON.stringify(x)); } };
+  const refused = [{ event: 'init', init: { cwd: '/t/unpaint-session-a' } }, { event: 'step_update', step_update: { step_index: 4, state: 'ERROR', step_type: 'tool', tool_name: 'read_file', tool_info: { parameters: { Path: '/t/unpaint-session-a/looks/2/beside.png' }, error: { message: 'open /t/unpaint-session-a/looks/2/beside.png: operation not permitted' } } } }].map(x => JSON.stringify(x)).join('\n');
+  const record = (key, more = {}) => ({ mode: 'paint', subject: { id: cat }, code: { commit: COMMIT }, studies: [{ sha256: 's' }], author: { key, name: key, level: 'L4', cli: key === 'neon-m' ? 'agy' : 'claude', session: { ended: 'done', exit: 0, toolCallsTotal: 3, looks: [{}], submitted: {} } }, results: { painting: 'x', backend: { backend: 'gpu', fallback: false } }, runStatus: { status: 'clean', reasons: [] }, ...more });
+  try {
+    put(`opus56-m/${cat}`, { 'author/looks.jsonl': '{"look":1}\n{"request":"look"}\n{"look":2}\n' });
+    put(`neon-m/${cat}-blind-1223`, { 'author/S.out.txt': refused });
+    put(`neon-m/${cat}`, { 'run.json': record('neon-m'), 'author/S.out.txt': refused, 'plate/painting.png': 'p' });     // the harness that ran it called it clean
+    put(`haiku55-m/${cat}`, { 'run.json': record('haiku55-m'), 'plate/painting.png': 'p' });
+    put(`sonnet56-m/${cat}`, { 'run.json': record('sonnet56-m', { results: null, finalNotPainted: true, failure: 'the final was not painted: the run stopped while it was being painted' }) });
+    put('notes/author', { x: 'y' });
+    const ps = ['opus56-m', 'sonnet56-m'].map(a => `node harness/cli.mjs ${cat} paint --author ${a} --level L4 --work session --jobs 6 --out ${dir}/${a}/${cat}`).join('\n');
+    const rows = runsIn([dir], undefined, ps), by = f => rows.find(r => r.folder === path.join(dir, f)); assert.equal(rows.length, 5);
+    assert.deepEqual([by(`opus56-m/${cat}`).status, by(`opus56-m/${cat}`).level, by(`opus56-m/${cat}`).looks], ['running', 'L4', 2]);
+    assert.deepEqual([by(`neon-m/${cat}-blind-1223`).status, by(`neon-m/${cat}-blind-1223`).picture], ['stopped', cat]); assert.match(by(`neon-m/${cat}-blind-1223`).reasons.join(), /refused its pictures \(looks\/2\/beside\.png\)/);
+    assert.equal(by(`neon-m/${cat}`).status, 'machine failure', 'blind whatever its record says'); assert.equal(by(`haiku55-m/${cat}`).status, 'clean');
+    assert.deepEqual([by(`sonnet56-m/${cat}`).status, by(`sonnet56-m/${cat}`).failure], ['running', null], 'its final is being painted');
+    assert.equal(runsIn([dir], undefined, '').find(r => r.author === 'sonnet56-m').status, 'machine failure', 'the same record with nobody painting it');
+    // and a test takes its finished sessions as done, the blind one not
+    const cells = cellsOf({ kind: 'quick', models: ['neon-m', 'haiku55-m'], pictures: [cat] }), test = { have: [dir], pins: { ...versionAt('HEAD'), studies: { [cat]: rows.find(r => r.author === 'haiku55-m').studies } } };
+    assert.deepEqual([...keptElsewhere(test, cells, () => true).keys()], ['mittens--haiku55-m--L4']); assert.equal(keptElsewhere({ ...test, pins: { ...test.pins, painter: 'p2' } }, cells, () => true).size, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

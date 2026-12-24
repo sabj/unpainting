@@ -7,15 +7,18 @@
 //   node harness/model-test.mjs go DIR          carry on after a stop, with what DIR/test.json says
 //   node harness/model-test.mjs status DIR      what is done, running and left
 //   node harness/model-test.mjs stop DIR        start nothing new; what runs finishes
-//   node harness/model-test.mjs report DIR [DIR...] [--readings DIR,...] [--judge [--panel NAME]] [--to DIR]
-//                                               the report from any folders of runs, one table a painter version
+//   node harness/model-test.mjs report DIR [DIR...] [--pictures P] [--same A,B] [--readings DIR,...] [--judge [--panel NAME]] [--to DIR]
+//                                               the report from any folders of runs, whoever painted them, finished or not:
+//                                               what was painted, what failed and whose failure it was, then the scores.
+//                                               --same: painters (the numbers the report prints) that a review found to paint alike, in one table
 //   quick   the core five once at L4            full   all fifteen twice at L4, and the core five once at L2
 //   --machines here=3,mini=1   sessions at once on each machine; `here` is this Mac, another name is a render machine
 //                              (UNPAINT_VM_CLI, UNPAINT_VM_REPO: harness/README.md). While it runs, the file DIR/machines
 //                              ("here=0 mini=1") changes it: 0 rests a machine that others need
 //   --jobs 3                   paintings at once on this Mac, everyone's counted
 //   --have DIR[,DIR...]        finished sessions kept elsewhere count, when painter, brief and studies are the same
-//   --pictures ID,...          other pictures          --tries 3   how often a cell is tried when a machine fails
+//   --studies NAME             data/SUBJECTS-NAME.json and data/prepared-NAME (for UNPAINT_SUBJECTS and UNPAINT_PREPARED)
+//   --pictures P               other pictures: core, extended or ID,...        --tries 3   how often a cell is tried when a machine fails
 //   --judge                    have the finished paintings read at the end (it costs money); without it the report has no scores
 //   --dry                      list what is missing and stop       --stay   do not go on in the background
 //
@@ -29,7 +32,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cellArgs, cellName, gridCells, takeLock, dropLock, pruneLookPaints } from './rebench.mjs';
-import { runStatus, writeRunStatus, SCORED, PROVIDER } from './run-status.mjs';
+import { runStatus, writeRunStatus, refusedPictures, SCORED, PROVIDER } from './run-status.mjs';
 import { loadRunSets, picturesAt } from './run-sets.mjs';
 import { preparedRoot, preparedKey, preparedStudyPins } from './prepared.mjs';
 import { loadRegistry, registryPath, resolveSubject } from './subjects.mjs';
@@ -65,18 +68,40 @@ export function versionAt(commit, root = ROOT) {
 }
 const studiesOf = pins => sha8(pins.map(String));
 
-/** Every run under the folders: one row each, with what it was painted by. Auto's painting is the one its sessions were handed. */
-export function runsIn(dirs, root = ROOT) {
-  const rows = [], autos = new Map(), folders = d => { try { return fs.readdirSync(d).filter(e => !e.startsWith('_')).sort().map(e => path.join(d, e)).filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()); } catch { return []; } };
+/** A run's status by today's rules: what its record says was written by the harness that ran it, which may have known fewer faults. */
+function statusOf(dir, r) {
+  const st = runStatus(dir), was = r.runStatus;   // logs may have been cleared since: a failure the record knows stays one, unless it is set by hand
+  return was?.status === 'machine failure' && st.status !== 'machine failure' && !fs.existsSync(path.join(dir, 'run-status-override.json')) ? was : st;
+}
+const isAuthor = (() => { let known; return k => (known ??= new Map(readJson(path.join(HERE, 'authors.json')).authors.map(a => [a.key, a]))).get(k) ?? null; })();
+/** The live command that paints into `dir` has it as its --out, in the process list `ps`. */
+const paintsInto = (dir, ps) => new RegExp(`--out ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'm').test(ps);
+
+/**
+ * Every run under the folders: one row each, with what it was painted by. Auto's painting is the one its sessions were
+ * handed. A session without a record is a row too, `running` or `stopped`, when its path names its model and its picture.
+ */
+export function runsIn(dirs, root = ROOT, ps = processes()) {
+  const rows = [], autos = new Map(), pictures = picturesAt('extended').map(p => p.id), folders = d => { try { return fs.readdirSync(d).filter(e => !e.startsWith('_')).sort().map(e => path.join(d, e)).filter(p => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()); } catch { return []; } };
   const walk = (d, deep) => {
     const r = readJson(path.join(d, 'run.json'));
     if (r?.author && r.subject && r.mode === 'paint') rows.push(rowOf(fs.realpathSync(d), r));
+    else if (!r && fs.existsSync(path.join(d, 'author'))) { const o = openOf(fs.realpathSync(d)); if (o) rows.push(o); }
     else if (deep > 0) for (const p of folders(d)) walk(p, deep - 1);
   };
+  const live = dir => paintsInto(dir, ps);
+  const openOf = dir => {
+    const names = dir.split(path.sep).slice(-3), base = path.basename(dir), author = names.flatMap(n => [n, ...n.split('--')]).map(isAuthor).find(Boolean), picture = pictures.find(p => names.some(n => n === p || n.startsWith(`${p}-`) || n.startsWith(`${p}--`)));
+    if (!author || !picture) return null;
+    const out = path.join(dir, 'author', 'S.out.txt'), text = (() => { try { return fs.readFileSync(out, 'utf8'); } catch { return ''; } })(), unseen = refusedPictures(author.cli, text), ledger = (() => { try { return fs.readFileSync(path.join(dir, 'author', 'looks.jsonl'), 'utf8'); } catch { return ''; } })();
+    const status = live(dir) ? 'running' : 'stopped', level = /--(L\d\w?)(--|$)/.exec(base)?.[1] ?? /--level (L\d\w?)/.exec(ps.split('\n').find(l => paintsInto(dir, l)) ?? '')?.[1] ?? null;
+    return { folder: dir, author: author.key, name: author.name, picture, level, started: null, status, reasons: [...(status === 'stopped' ? ['stopped before the session handed anything in'] : []), ...(unseen.length ? [`its own image viewer is refused its pictures (${unseen.map(x => x.file).slice(0, 4).join(', ')}): run it again`] : [])],
+      failure: null, painting: null, painter: null, brief: null, release: null, studies: null, original: null, registry: null, machine: null, looks: (ledger.match(/^\{"look":/gm) ?? []).length };
+  };
   const rowOf = (dir, r) => {
-    const a = r.author, st = r.runStatus ?? runStatus(dir), painting = ['painting.png', 'painting.jpg'].map(x => path.join(dir, 'plate', x)).find(x => fs.existsSync(x)) ?? null, looks = a.session?.looks ?? [];
+    const a = r.author, st = r.failure && live(dir) ? { status: 'running', reasons: ['its final is being painted'] } : statusOf(dir, r), painting = ['painting.png', 'painting.jpg'].map(x => path.join(dir, 'plate', x)).find(x => fs.existsSync(x)) ?? null, looks = a.session?.looks ?? [];
     const v = r.code?.dirty ? null : versionAt(r.code?.commit, root);
-    const row = { folder: dir, author: a.key, name: a.name, picture: r.subject.id, level: a.key === 'auto' ? 'Auto' : a.level ?? a.session?.level ?? null, started: r.started ?? null, status: st.status, reasons: st.reasons ?? [], failure: r.failure ?? null, painting,
+    const row = { folder: dir, author: a.key, name: a.name, picture: r.subject.id, level: a.key === 'auto' ? 'Auto' : a.level ?? a.session?.level ?? null, started: r.started ?? null, status: st.status, reasons: st.reasons ?? [], failure: st.status === 'running' ? null : r.failure ?? null, painting,
       painter: v?.painter ?? `unknown (${(r.code?.commit ?? 'no commit').slice(0, 8)}${r.code?.dirty ? ', with changes' : ''})`, brief: v?.brief ?? null, release: v?.release ?? null, studies: studiesOf((r.studies ?? []).map(s => s.sha256)), original: r.subject.sourceAbs, registry: r.subject.registry,
       machine: r.render?.workerKind === 'vm' ? r.render.worker : r.render ? 'here' : null, looks: looks.length };
     const auto = a.prepared?.from && path.join(a.prepared.from, 'painting');
@@ -97,6 +122,13 @@ export function cellsOf(test, runSets = loadRunSets()) {
     for (const picture of pictures) for (const c of gridCells({ models: test.models, levels: [part.level], pictures: [picture] })) { const cell = { ...c, try: t }; if (!out.has(cellName(cell))) out.set(cellName(cell), cell); }
   }
   return [...out.values()].sort((a, b) => (b.level === 'L4') - (a.level === 'L4') || a.try - b.try);
+}
+
+/** Finished sessions kept in other folders that stand for cells not done here, one try each: Map(cell name -> its run). */
+export function keptElsewhere(test, cells, isTodo) {
+  const spare = test.have.length ? runsIn(test.have).filter(r => SCORED.includes(r.status) && r.painter === test.pins.painter && r.brief === test.pins.brief && r.studies === test.pins.studies[r.picture]) : [], out = new Map();
+  for (const c of cells) if (spare.length && isTodo(c)) { const i = spare.findIndex(r => r.author === c.author && r.picture === c.picture && r.level === c.level); if (i >= 0) out.set(cellName(c), spare.splice(i, 1)[0]); }
+  return out;
 }
 
 /** "here=3,mini=1" read: a Map of sessions at once. */
@@ -173,9 +205,7 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
     if (going.has(n)) return { state: 'running', machine: going.get(n).machine, fails: 0 };
     const s = cellNow(out, c, { since, settle: true }); if (s.state === 'done') { done.set(n, s); say(`${n}: ${s.status}`); } return s;
   };
-  // sessions kept elsewhere: each stands for one try
-  const spare = test.have.length ? runsIn(test.have).filter(r => SCORED.includes(r.status) && r.painter === test.pins.painter && r.brief === test.pins.brief && r.studies === test.pins.studies[r.picture]) : [];
-  for (const c of cells) if (spare.length && now(c).state === 'todo') { const i = spare.findIndex(r => r.author === c.author && r.picture === c.picture && r.level === c.level); if (i >= 0) done.set(cellName(c), { state: 'done', status: spare[i].status, machine: spare[i].machine }), spare.splice(i, 1); }
+  for (const [n, r] of keptElsewhere(test, cells, c => now(c).state === 'todo')) done.set(n, { state: 'done', status: r.status, machine: r.machine });
 
   const base = preparedRoot(loadRegistry().base), folderOf = id => path.join(base, preparedKey({ id, commit })), ready = id => ['prepared.json', 'painting/plate/painting.png'].every(f => fs.existsSync(path.join(folderOf(id), f)));
   let ps = ''; const othersPrepare = id => !going.has(id) && ps.includes(`${CLI()} ${id} prepare`);   // left running by a driver that was killed, or another test of this checkout
@@ -249,10 +279,25 @@ export async function drive(out, { say, tickMs = Number(process.env.UNPAINT_MODE
   }
 }
 
+/** Picture ids from "core", "extended" or ID,...: every one must be in the set of fifteen or a subject of the list. */
+const picturesOf = v => (['core', 'extended'].includes(v) ? picturesAt(v).map(p => p.id) : list(v));
+
+/** What the folders' tests were to paint, [{author, picture, level, n}]: the cells of a test.json, else every model seen on `pictures`. */
+function planOf(dirs, rows, pictures) {
+  const n = new Map(), add = (author, picture, level) => { const k = [author, picture, level].join(' '); n.set(k, { author, picture, level, n: (n.get(k)?.n ?? 0) + 1 }); };
+  const tests = dirs.map(d => readJson(path.join(d, 'test.json'))).filter(Boolean);
+  for (const t of tests) for (const c of cellsOf(t)) add(c.author, c.picture, c.level);
+  if (!tests.length) {
+    const mine = rows.filter(r => r.author !== 'auto'), level = mine.find(r => r.level)?.level ?? 'L4', core = picturesAt('core').map(p => p.id), all = pictures ?? (mine.every(r => core.includes(r.picture)) ? core : picturesAt('extended').map(p => p.id));
+    for (const a of new Set(mine.map(r => r.author))) for (const p of all) add(a, p, level);
+  }
+  return [...n.values()];
+}
+
 /** The report of the runs in some folders (model_report.py). */
-export function report(dirs, to, { readings = [], judge = false, panel = null, models = null } = {}) {
+export function report(dirs, to, { readings = [], judge = false, panel = null, pictures = null, same = [] } = {}) {
   const rows = runsIn(dirs), names = Object.fromEntries(readJson(path.join(HERE, 'authors.json')).authors.map(a => [a.key, a.name])); fs.mkdirSync(to, { recursive: true });
-  writeJson(path.join(to, 'runs.json'), { made: new Date().toISOString(), left: readJson(path.join(to, 'left.json')) ?? [], titles: Object.fromEntries(picturesAt('extended').map(p => [p.id, p.title])), core: picturesAt('core').map(p => p.id), names, runs: rows });
+  writeJson(path.join(to, 'runs.json'), { made: new Date().toISOString(), left: readJson(path.join(to, 'left.json')) ?? [], titles: Object.fromEntries(picturesAt('extended').map(p => [p.id, p.title])), core: picturesAt('core').map(p => p.id), names, plan: planOf(dirs, rows, pictures), same, runs: rows });
   const args = [path.join(ROOT, 'bench', 'elo06', 'model_report.py'), path.join(to, 'runs.json'), '--out', to, '--readings', [path.join(to, 'readings'), ...dirs.map(d => path.join(d, 'readings')), ...readings].join(',')];
   execFileSync(segPythonFor(ROOT), [...args, ...(judge ? ['--judge'] : []), ...(panel ? ['--panel', panel] : [])], { stdio: 'inherit', cwd: ROOT });
 }
@@ -263,12 +308,14 @@ function parse(argv) {
     const a = argv[i], v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`${a} needs a value`); return x; };
     if (['--judge', '--dry', '--stay'].includes(a)) o[a.slice(2)] = true;
     else if (a === '--out' || a === '--to') o[a.slice(2)] = path.resolve(v());
-    else if (a === '--have' || a === '--readings') o[a.slice(2)] = list(v()).map(d => path.resolve(d));
-    else if (a === '--pictures') o.pictures = list(v()); else if (a === '--machines' || a === '--panel') o[a.slice(2)] = v();
+    else if (a === '--same') o.same = list(v()); else if (a === '--have' || a === '--readings') o[a.slice(2)] = list(v()).map(d => path.resolve(d));
+    else if (a === '--pictures') o.pictures = picturesOf(v()); else if (a === '--studies') o.studies = v(); else if (a === '--machines' || a === '--panel') o[a.slice(2)] = v();
     else if (a === '--jobs' || a === '--tries') { const n = Number(v()); if (!(Number.isInteger(n) && n >= 1 && n <= 16)) throw new Error(`${a}: a whole number, 1 to 16`); o[a.slice(2)] = n; }
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`); else o.words.push(a);
   }
   readMachines(o.machines);
+  if (o.studies) for (const [k, f] of [['UNPAINT_SUBJECTS', `SUBJECTS-${o.studies}.json`], ['UNPAINT_PREPARED', `prepared-${o.studies}`]]) process.env[k] = path.join(ROOT, 'data', f);
+  if (o.studies && !fs.existsSync(process.env.UNPAINT_SUBJECTS)) throw new Error(`--studies ${o.studies}: there is no ${process.env.UNPAINT_SUBJECTS}`);
   return o;
 }
 
@@ -279,9 +326,9 @@ export function pinFault(was, pins) {
   return p ? `it was started with other studies of ${p}` : null;
 }
 
-/** test.json written, or read and added to. */
-export function openTest(out, o, models) {
-  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' }).trim()) throw new Error('this checkout has uncommitted changes: a test is painted by a commit');
+/** test.json written, or read and added to; with `dry` it is only worked out. */
+export function openTest(out, o, models, dry = false) {
+  if (!dry && execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' }).trim()) throw new Error('this checkout has uncommitted changes: a test is painted by a commit');
   const f = path.join(out, 'test.json'), was = readJson(f);
   if (was) Object.assign(process.env, was.env);
   for (const k of ['UNPAINT_SUBJECTS', 'UNPAINT_PREPARED']) if (process.env[k]) process.env[k] = path.resolve(process.env[k]);
@@ -290,7 +337,7 @@ export function openTest(out, o, models) {
     env: Object.fromEntries(KEPT_ENV.filter(k => process.env[k]).map(k => [k, process.env[k]])), pins: { commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(), ...v, registry: registryPath(), studies: {} } };
   for (const p of new Set(cellsOf(test).map(c => c.picture))) test.pins.studies[p] = studiesOf(preparedStudyPins(resolveSubject(registry, p)));
   const fault = was && pinFault(was.pins, test.pins); if (fault) throw new Error(`${out}: ${fault}. Carry on from that one, or start another folder`);
-  writeJson(f, test);
+  if (!dry) writeJson(f, test);
   return test;
 }
 
@@ -306,12 +353,19 @@ async function main() {
   if (!starts && !fs.existsSync(path.join(out, 'test.json'))) throw new Error(`${out} holds no test (test.json)`);
   if (word === 'status' || (o.dry && !starts)) {
     const test = readJson(path.join(out, 'test.json')), n = {}; Object.assign(process.env, test.env);
-    for (const c of cellsOf(test)) { const s = cellNow(out, c); n[s.state] = (n[s.state] ?? 0) + 1; console.log(`${s.state.padEnd(8)} ${cellName(c).padEnd(36)} ${[s.status, s.machine, s.last].filter(Boolean).join('; ').slice(0, 150)}`); }
+    const cells = cellsOf(test), at = new Map(cells.map(c => [cellName(c), cellNow(out, c)]));
+    for (const [k, r] of keptElsewhere(test, cells, c => at.get(cellName(c)).state === 'todo')) at.set(k, { state: 'done', status: r.status, last: r.folder });
+    for (const [k, s] of at) { n[s.state] = (n[s.state] ?? 0) + 1; console.log(`${s.state.padEnd(8)} ${k.padEnd(36)} ${[s.status, s.machine, s.last].filter(Boolean).join('; ').slice(0, 150)}`); }
     console.log(`${Object.entries(n).map(([k, v]) => `${v} ${k}`).join(', ')}; ${on ? `running since ${driver.at}` : 'not running'}`); return;
   }
   if (on) throw new Error(`this test is already running (process ${driver.pid} since ${driver.at}); its log: ${path.join(out, 'test.log')}`);
   o.kind = starts ? word : null;
-  if (o.dry) { const cells = cellsOf({ kind: word, models: list(arg), pictures: o.pictures }), n = cells.filter(c => cellNow(out, c).state !== 'done').length; for (const c of cells) console.log(`${cellNow(out, c).state.padEnd(8)} ${cellName(c)}`); console.log(`${cells.length} sessions, ${n} not done; nothing started`); return; }
+  if (o.dry) {
+    const test = openTest(out, o, list(arg), true), cells = cellsOf(test), at = new Map(cells.map(c => [cellName(c), cellNow(out, c).state])), base = preparedRoot(loadRegistry().base), bare = [...new Set(cells.map(c => c.picture))].filter(id => !fs.existsSync(path.join(base, preparedKey({ id, commit: test.pins.commit }), 'prepared.json')));
+    for (const k of keptElsewhere(test, cells, c => at.get(cellName(c)) === 'todo').keys()) at.set(k, 'done');
+    for (const [k, s] of at) console.log(`${s.padEnd(8)} ${k}`);
+    console.log(`${cells.length} sessions, ${[...at.values()].filter(s => s !== 'done').length} not done${bare.length ? `; not prepared for this commit (linked from an earlier one of the same painter, or made): ${bare.join(', ')}` : ''}; nothing started`); return;
+  }
   if (!process.env.UNPAINT_MODEL_TEST_DRIVER) {
     openTest(out, o, starts ? list(arg) : []);
     // links the pictures already prepared by an earlier commit with the same painter
