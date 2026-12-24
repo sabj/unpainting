@@ -902,6 +902,9 @@ export function planWashGesture(loops, {
     // Cut the wash in, as a hand does: along its edge, wherever the lanes ended short of it. Filled gap by gap, the notches
     // between the ends of wide lanes at a slanting edge became rows of small wedges beside Manet's face, each with its own
     // rim, and half the strokes of a wash.
+    // They are laid first, and the lanes into them while they are wet: laid after the lanes, whose ends had begun to set, the
+    // notches drained into them and dried pale and blue inside a brown rim.
+    const edge = [];
     const cutIn = brush => {
       const half = CUT_PRESS * gauge.maxHalf(brush), mask = new Uint8Array(ln);
       for (let i = 0; i < ln; i++) if (paintable[i] && dOut[i] >= half) mask[i] = 1;
@@ -931,12 +934,13 @@ export function planWashGesture(loops, {
           for (const { st, cells } of refineStrokeLocal({ kind: 'sweep', radiusMm: brush / 2, points: line, cutIn: true }, collision, sheet, lw, mm, water, spacing, workspace)) {
             let hit = 0; for (const q of cells) if (paintable[q] && !covered[q]) hit++;
             if (hit * mm * mm < CUT_GAIN_MM2) continue;
-            strokes.push(st); for (const q of cells) covered[q] = 1;
+            edge.push(st); for (const q of cells) covered[q] = 1;
           }
         }
       }
     };
-    if (process.env.NOCUT !== '1') for (let b = bellyMm, k = 0; k < 2; k++) { b = smallerKit.findLast(wd => wd <= 0.5 * b); if (!(b >= CUT_LEAST_MM)) break; cutIn(b); }
+    for (let b = bellyMm, k = 0; k < 2; k++) { b = smallerKit.findLast(wd => wd <= 0.5 * b); if (!(b >= CUT_LEAST_MM)) break; cutIn(b); }
+    strokes.unshift(...edge);
     const minBareMm2 = Math.max(0.55, 0.38 * small * small);
     // how wide a bare part is across: twice the deepest cell's distance to its edge
     const gapWidth = comp => {
