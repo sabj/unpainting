@@ -33,7 +33,7 @@ Inputs
 
 Harness
 - Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself. That script now starts painting after about two minutes.
-- A preview of Sonnet 5.6's cat script takes 30 seconds on an M4 mini where it took 114. Previews are painted in the painter's fast mode, and about 1% of their pixels differ visibly from full mode. Finals stay in full mode.
+- A follow-up preview of Sonnet 5.6's cat takes 27 seconds on an M4 mini where it took 80, and a session's first 61 where it took 114. Previews are painted in the painter's fast mode, and about 1% of their pixels differ visibly from full mode. Finals stay in full mode; one that follows its previews takes 67 seconds at half size where it took 129.
 - Previews of one session share their paper, palette and trial marks. These were filed under each script's file name or the sheet's size, so most were made again every time.
 - Every brush is tried in full mode, for previews too. A preview is charged as its final will be, and the final finds its previews' marks kept.
 - Previews skip the logs no preview reads, and dry less often: washes that lie clear of each other may swap places. A final keeps the artist's order.
