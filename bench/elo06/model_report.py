@@ -161,14 +161,16 @@ def load_readings(dirs):
                 try:
                     with open(f) as fh:
                         m = json.load(fh)
-                    a, b = m["keyOf"]["paintings"]
+                    a, b = m["keyOf"]["paintings"]; name = m.get("key") or os.path.basename(f); rs = m["readings"]
                 except Exception:
                     continue
-                if (kind, m["key"]) in seen:
+                if (kind, name) in seen:
                     continue
-                seen.add((kind, m["key"])); turn = a > b
-                for r in m["readings"]:
-                    w = {"A": 1.0, "B": 0.0, "tie": 0.5}[r["win"]]
+                seen.add((kind, name)); turn = a > b
+                for r in rs:
+                    w = {"A": 1.0, "B": 0.0, "tie": 0.5}.get(r.get("win"))
+                    if w is None or "judge" not in r or "aShownFirst" not in r:      # a reading that failed is no reading
+                        continue
                     out[(kind, *sorted((a, b)))].append({"judge": r["judge"], "first": bool(r["aShownFirst"]) != turn, "win": 1 - w if turn else w, "why": r.get("why") or ""})
     return out
 
@@ -177,6 +179,8 @@ def entrants(table):
     """The table's paintings: [{model, picture, sha or None (it handed in nothing), run, try}], Auto among them."""
     out, tries = [], collections.Counter()
     for r in table["runs"]:
+        if not r["painting"] and not r["failure"] and r["status"] != "disqualified":      # its file is lost: the machine's, never a defeat
+            continue
         k = (r["author"], r["picture"]); tries[k] += 1
         good = r["painting"] and not r["failure"] and r["status"] != "disqualified"
         out.append({"model": r["author"], "picture": r["picture"], "try": tries[k], "sha": sha_file(r["painting"]) if good else None, "run": r})
@@ -330,6 +334,16 @@ def small(file, width=560, height=None):
     return i.resize((width, height or round(width * i.height / i.width)), Image.LANCZOS)
 
 
+def readable(r):
+    """The run, or a machine failure when its painting's file cannot be read: one broken file must not cost the report."""
+    if not r["painting"]:
+        return r
+    try:
+        small(r["painting"]); return r
+    except Exception as e:
+        return {**r, "painting": None, "status": "machine failure", "reasons": [f"its painting cannot be read ({type(e).__name__}: {os.path.basename(r['painting'])})"]}
+
+
 def values(painting, original):
     """The painting against the original in broad shapes: mean lightness off (+ is lighter), and colour distance."""
     from PIL import ImageFilter
@@ -352,7 +366,7 @@ def sheet(out, picture, E, name, won):
     if not mine:
         return None
     mine.sort(key=lambda e: (-(won(e) if won(e) is not None else -1), e["model"])); W, H = small(mine[0]["run"]["painting"]).size
-    P = [("the original", mine[0]["run"]["original"])] + [(name(e) + (f", try {e['try']}" if e["try"] > 1 else "") + (f": won {won(e) * 100:.0f}%" if won(e) is not None else ""), e["run"]["painting"]) for e in mine]
+    P = [("the original", mine[0]["run"].get("original"))] + [(name(e) + (f", try {e['try']}" if e["try"] > 1 else "") + (f": won {won(e) * 100:.0f}%" if won(e) is not None else ""), e["run"]["painting"]) for e in mine]
     per = 4 if W >= H else 5; S = Image.new("RGB", (min(len(P), per) * (W + 10), math.ceil(len(P) / per) * (H + 44)), "white"); D = ImageDraw.Draw(S)
     try:
         font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 24)
@@ -376,7 +390,7 @@ DID = (("looks", "Looks", "{:.1f}"), ("strokes", "Strokes", "{:.0f}"), ("minutes
 
 def progress(doc, name, title):
     """What was painted, by model and level: {rows, faults, each}. A painting that is not good is not in the means."""
-    runs = [r for r in doc["runs"] if r["author"] != "auto"]; plan = doc.get("plan") or []; levels = {(p["author"], p["level"]) for p in plan} | {(r["author"], r["level"]) for r in runs if r["level"]}
+    runs = [r for r in doc["runs"] if r["author"] != "auto"]; aside = [r for r in runs if r.get("setAside") and WHOSE.get(r["status"]) == "the machine's"]; runs = [r for r in runs if r not in aside]; plan = doc.get("plan") or []; levels = {(p["author"], p["level"]) for p in plan} | {(r["author"], r["level"]) for r in runs if r["level"]}
     of = lambda r: r["level"] or next((l for a, l in sorted(levels) if a == r["author"]), None)      # a stopped session's level is not on disk
     rec = {r["folder"]: record(r) for r in runs if r["status"] in SCORED}; rows, faults, each = [], [], []
     good = lambda r: r["status"] in SCORED and r["painting"] and not r["failure"] and r["status"] != "disqualified"
@@ -395,12 +409,13 @@ def progress(doc, name, title):
                 faults.append({"model": a, "level": l, "picture": r["picture"], "whose": WHOSE.get(r["status"], "the machine's"), "why": why, "folder": r["folder"]})
             x = rec.get(r["folder"], {}); each.append({"model": a, "level": l, "picture": r["picture"], "status": r["status"], **{k: x.get(k) for k, *_ in DID}, "looks": x.get("looks", r["looks"]), "flags": x.get("flags", [])})
     order = {p: i for i, p in enumerate(doc["titles"])}; each.sort(key=lambda e: (e["level"] or "", order.get(e["picture"], 99), name(e["model"])))
-    return {"rows": rows, "faults": faults, "each": each}
+    brief = lambda r: {"model": r["author"], "level": of(r), "picture": r["picture"], "folder": r["folder"], "why": "; ".join(r["reasons"])}
+    return {"rows": rows, "faults": faults, "each": each, "aside": [brief(r) for r in aside], "gpu": [{**brief(r), "gpu": r["gpu"]} for r in runs + aside if r.get("gpu")]}
 
 
 def build(doc, readings, out, kinds=tuple(KINDS)):
     """report.html and report.json in `out`; returns the lines said on the terminal."""
-    said, page, data = [], [], []
+    said, page, data = [], [], []; doc = {**doc, "runs": [readable(r) for r in doc["runs"]]}
     names = {**doc["names"]}; title = lambda p: re.sub(r" \(.*\)$", "", doc["titles"].get(p, p)); core = set(doc["core"])
     who = lambda m: label(names.get(m, m)); P = progress(doc, who, title); cell = lambda v, f="{}": "" if v is None else esc(f.format(v)); several = len({r["level"] for r in P["rows"]}) > 1; at = lambda r: who(r["model"]) + (f", {r['level']}" if several else "")
     page.append("<h2>What was painted</h2><table><tr><th>Model<th>Painted<th>Painting now<th>Failed, its own fault<th>Lost to the machine<th>Still to paint" + "".join(f"<th>{c[1]}" for c in DID) + "<th>Cheat flags</tr>")
@@ -414,6 +429,12 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
     if P["faults"]:
         page.append("<h3>What failed, and whose failure it was</h3><table><tr><th>Model<th>Picture<th>Whose<th>Why</tr>" + "".join(f"<tr><td>{esc(at(f))}<td>{esc(title(f['picture']))}<td>{f['whose']}<td>{esc((f['why'] or '')[:300])}</tr>" for f in P["faults"]) + "</table>")
         said += [f"  {at(f)}, {title(f['picture'])}: {f['whose']} failure: {(f['why'] or '')[:150]}" for f in P["faults"]]
+    if P["aside"]:
+        page.append("<h3>Set aside, in no count</h3><p>The machine spoiled these sessions, and their folders were moved out of the way of new ones.</p><ul>" + "".join(f"<li>{esc(at(f))}, {esc(title(f['picture']))}: {esc(f['why'][:300])}" for f in P["aside"]) + "</ul>")
+        said.append(f"  set aside, in no count: {len(P['aside'])} sessions the machine spoiled ({', '.join(f'{at(f)} {title(f["picture"]).split(",")[0]}' for f in P['aside'])})")
+    if P["gpu"]:
+        page.append("<h3>Sessions that met a GPU fault</h3><p>A look or a final that was painted again cost its session only the wait. A session that lost a look does not count.</p><ul>" + "".join(f"<li>{esc(at(f))}, {esc(title(f['picture']))}{' (set aside)' if f['folder'] in {a['folder'] for a in P['aside']} else ''}: {esc(', '.join(f['gpu']))}" for f in P["gpu"]) + "</ul>")
+        said += [f"  GPU fault: {at(f)}, {title(f['picture'])}: {', '.join(f['gpu'])}" for f in P["gpu"]]
     raised = [(e, f) for e in P["each"] for f in e["flags"]]
     if raised:
         page.append("<h3>Cheat flags</h3><p>A flag asks for a look by hand. Only a disqualification takes a painting out.</p><ul>" + "".join(f"<li>{esc(at(e))}, {esc(title(e['picture']))}: {esc(f[:300])}" for e, f in raised) + "</ul>")
@@ -423,7 +444,7 @@ def build(doc, readings, out, kinds=tuple(KINDS)):
     for t in tables(doc):
         E = entrants(t); auto = f"Auto {t['release'] or ''}".strip(); nm = lambda m: auto if m == "auto" else label(names.get(m, m)); pics = sorted({e["picture"] for e in E}, key=lambda p: (p not in core, title(p)))
         models = sorted({e["model"] for e in E} - {"auto"}); rec = {i: record(e["run"]) for i, e in enumerate(E) if e["model"] != "auto"}
-        seen = [i for i, e in enumerate(E) if e["sha"] and e["run"]["original"] and os.path.exists(e["run"]["original"])]
+        seen = [i for i, e in enumerate(E) if e["sha"] and e["run"].get("original") and os.path.exists(e["run"]["original"])]
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
             for i, v in zip(seen, ex.map(lambda i: values(E[i]["run"]["painting"], E[i]["run"]["original"]), seen)):
                 rec.setdefault(i, {}).update(v)

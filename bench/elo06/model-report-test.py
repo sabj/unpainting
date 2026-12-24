@@ -109,6 +109,36 @@ class Disk(unittest.TestCase):
             self.assertEqual([(o, w, n) if x == i["a"] else (-o, n - w, n) for x, y, _, o, w, n in C if {x, y} == {i["a"], i["b"]}], [(1, 4, 4)])
             self.assertEqual(S[i["a"], i["b"]], 1.0); self.assertEqual(S[i["c"], i["a"]], 0.0); self.assertEqual(S[i["auto"], i["c"]], 1.0)
 
+    def test_what_the_machine_lost_is_no_defeat_and_no_crash(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            rows = []
+            def row(name, picture="whole", **k):
+                os.makedirs(f"{d}/{name}"); p = f"{d}/{name}/painting.png"
+                if picture == "whole":
+                    Image.effect_noise((60, 40), 50).convert("RGB").save(p)
+                elif picture == "cut":
+                    Image.effect_noise((60, 40), 50).convert("RGB").save(p); os.truncate(p, 900)
+                with open(f"{d}/{name}/run.json", "w") as f:
+                    json.dump({"author": {"cli": "claude", "session": {"looks": []}}, "results": {}}, f)
+                rows.append({**self.run_row(author=name, painting=p if picture else None, **k), "folder": f"{d}/{name}", "reasons": k.get("reasons", []), "looks": 0}); rows[-1].pop("original")
+            row("a"); row("b"); row("cut", "cut"); row("lost", None); row("own", None, status="model failure", failure="nothing handed in"); row("auto", level="Auto")
+            row("aside", None, status="stopped", setAside=True, reasons=["1 look lost on the machine"], gpu=["look 4 lost"]); rows[0]["gpu"] = ["look 6 painted again"]
+            names = {n: n for n in ("a", "b", "cut", "lost", "own", "aside")}; doc = {"made": "2026-12-23T00:00", "names": names, "titles": {"cat": "Cat"}, "core": ["cat"], "plan": [], "runs": rows}
+            sha = {n: M.sha_file(f"{d}/{n}/painting.png") for n in ("a", "b", "auto")}; os.makedirs(f"{d}/r/cache/single")
+            for i, (x, y) in enumerate((("a", "b"), ("a", "auto"), ("b", "auto"))):
+                with open(f"{d}/r/cache/single/{i}.json", "w") as f:
+                    json.dump({"keyOf": {"paintings": [sha[x], sha[y]]}, "readings": [{"judge": j, "aShownFirst": o, "win": w} for j in "jk" for o in (True, False) for w in ("A", "error", None)]}, f)
+            with open(f"{d}/r/cache/single/half.json", "w") as f:
+                f.write('{"key": "x", "keyO')
+            said = "\n".join(M.build(doc, M.load_readings([f"{d}/r"]), d))
+            with open(f"{d}/report.json") as f:
+                got = json.load(f)
+        ranked = [r["model"] for r in got["tables"][0]["tables"]["quality"]["rows"]]
+        self.assertEqual((ranked[0], ranked[-1], sorted(ranked)), ("a", "own", ["a", "auto", "b", "own"]), "the model's failure loses; a lost or broken file is not read as one")
+        rows = {r["model"]: r for r in got["painted"]["rows"]}; self.assertEqual((rows["cut"]["machineFailed"], rows["own"]["modelFailed"]), (1, 1)); self.assertNotIn("aside", rows)
+        self.assertRegex(said, r"set aside, in no count: 1 sessions"); self.assertIn("GPU fault: a, Cat: look 6 painted again", said); self.assertIn("GPU fault: aside, Cat: look 4 lost", said)
+
     def test_the_page_with_and_without_readings(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as d:
