@@ -8,7 +8,7 @@ import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
 import {planSwatchJobs,swatchJobKey,validateDryMark} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
-import {createCalibrationPool} from '../calibration.mjs';
+import {createCalibrationPool, GPU_SCRAP, longestFirst} from '../calibration.mjs';
 import {createSwatchCalibration} from '../calibration.mjs';
 import {mmSpacingDefault} from '../../planner/config/look-scale.mjs';
 // Brush and pen strokes, the value plan, the sheet of paper, looks, marks and scrap calibration.
