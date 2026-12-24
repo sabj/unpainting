@@ -247,6 +247,20 @@ if (!ctx.WASH_BASE && L_START < ctx.layers.length) ctx.WASH_BASE = cellRGB(rende
 // How far a script's passage must lie from wet paint to be laid while that dries, mm: water creeps a little past a wash's edge
 const CLEAR_MM = 5;
 let LEFT_WET = -1; // the pass laid on a sheet still wet elsewhere
+// How much more or less than the wash's mean a load is charged for the strokes that share its ground, and the most it may differ
+const LAP_MOST = 1.7;
+const lapShare = (load, counts, mean, r) => {
+  let sum = 0, n = 0;
+  for (let i = 0; i < load.length; i++) {
+    const q = load[i], a = load[Math.max(0, i - 1)], b = load[Math.min(load.length - 1, i + 1)], m = Math.hypot(b.x - a.x, b.y - a.y) || 1, half = (q.r ?? r) * (q.p ?? 1);
+    for (const t of [-.7, -.35, 0, .35, .7]) {
+      const x = Math.round(q.x - (b.y - a.y) / m * half * t), y = Math.round(q.y + (b.x - a.x) / m * half * t);
+      if (x < 0 || y < 0 || x >= W2 || y >= H2) continue;
+      const c = counts[y * W2 + x]; if (c > 0) { sum += c; n++; }
+    }
+  }
+  return n && mean > 0 ? Math.max(1 / LAP_MOST, Math.min(LAP_MOST, mean * n / sum)) : 1;
+};
 /** Can `next` be laid now, with `layer` still wet? Only an artist's own washes and marks: a lift, a blot, an eraser and a passage
  *  meant for damp paper keep the waits the script gives them. */
 const clearOfWet = (layer, next) => {
@@ -802,6 +816,10 @@ for (let L = L_START; L < ctx.layers.length; L++) {
         return count ? sum / count : (MASK[sy * w + sx] ? readField(sy*w+sx) : sh.amount);
       };
       const f = LOADS.map(ch => { if (grade) return loadFactor(grade, PATH_HAND.get(pts), ch, CELLS_PER_MM); if (!PLANE) return 1; let a = 0; for (const q of ch) a += readLoad(q); return Math.max(lo, Math.min(hi, a / ch.length / Math.max(1e-4, sh.amount))); });
+      // A wash's charge is divided by its mean overlap. A load laid where fewer strokes lie is the more of what that ground
+      // gets, one laid where more lie the less: charged alike, the notches between wide lanes, which one small brush fills,
+      // dried as pale triangles beside Manet's face. A script's strokes overlap as the artist drew them.
+      if (UNDER && !sh._valuePlan?.script && !isMarkPassage(sh)) LOADS.forEach((ch, k) => { f[k] *= lapShare(ch, UNDER, sh._cover, r); });
       // along one load the hand presses toward the plane's darker end, so load factor times pressure follows the plane
       const GRADED = PLANE ? LOADS.map((ch, k) => gradeLoadPressure(ch, PLANE, f[k], SC)) : LOADS;
       if (PLANE) used['graded load'] = (used['graded load'] || 0) + LOADS.length;
