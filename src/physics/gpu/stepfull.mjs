@@ -281,7 +281,7 @@ export class GpuSheet {
     // The painter's fast mode takes 16 (src/painter/runtime.mjs nativeEdgeLagPolicy); 0 is at once.
     this.efStrokeLag = cfg.edgeLag ?? 0;
     this.efLagMaxDt = cfg.edgeLagMaxDt ?? 0.25;
-    this.maxLvSubs = cfg.maxLvSubs ?? 0;
+    this.maxLvSubs = cfg.maxLvSubs ?? 0; this.gates = !!cfg.gates;
     this.asyncPipelines = !!cfg.asyncPipelines;
     this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d, cfg); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
@@ -411,11 +411,11 @@ export class GpuSheet {
     const d = this.device, n = this.n, B = this.b;
     this.efReleaseCache();
     const mk = bytes => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-    for (const k of ['EFL', 'EFG', 'EFS', 'EFC', 'EFB', 'EFP', 'EF_META', 'EF_ARGS']) B[k]?.destroy();
+    for (const k of ['EFL', 'EFG', 'EFS', 'EFC', 'EFB', 'EFP', 'EF_META', 'EF_ARGS', 'EF_GO']) B[k]?.destroy();
     B.EFL = mk(on ? (1 + 2 * n) * 4 : 16); B.EFG = mk(on ? n * 16 : 16); B.EFS = mk(on ? n * 16 : 16); B.EFC = mk(on ? n * 4 * this.K : 16); B.EFP = mk(on ? Math.ceil(n / 8) * 4 : 16);
     B.EFB = mk(Math.max(16 + EF_BMAX * (EF_RMAX + 1), EF_TAIL + 3) * 4);
     B.EF_META = mk(EF_BMAX * 16);
-    B.EF_ARGS = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT });
+    for (const k of ['EF_ARGS', 'EF_GO']) B[k] = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT });
     this.efOn = on; this.ef = { count: 0, boxes: 0, rounds: 4, recent: [], key: null, scratch: {}, stale: true };
     if (this.bg) for (const name of Object.keys(this.bg)) if (name.startsWith('ef_')) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
   }
@@ -472,9 +472,12 @@ export class GpuSheet {
     // Direct dispatch avoids Dawn's per-indirect validation passes. Large lists
     // still encode all EF_RMAX rounds in parallel with GPU-side gating:
     // never fall back to single-workgroup ef_continue (which stalls 1/40 GPU cores for 20-250 ms/step).
+    // With `gates` ef_gate counts the groups of the rounds from 2, 4, 8 and 16 on: most steps need one or two.
     for (let r = 0; r < EF_RMAX; r++) {
-      pass.setPipeline(this.efPipe('ef_prep_parallel', r)); pass.setBindGroup(0, this.bg.ef_prep_parallel); pass.dispatchWorkgroups(groups);
-      pass.setPipeline(this.efPipe('ef_apply_parallel', r)); pass.setBindGroup(0, this.bg.ef_apply_parallel); pass.dispatchWorkgroups(groups);
+      const gated = this.gates && r >= 2, send = () => (gated ? pass.dispatchWorkgroupsIndirect(this.b.EF_GO, 0) : pass.dispatchWorkgroups(groups));
+      if (gated && (r & (r - 1)) === 0) { pass.setPipeline(this.efPipe('ef_gate', r)); pass.setBindGroup(0, this.bg.ef_gate); pass.dispatchWorkgroups(1); }
+      pass.setPipeline(this.efPipe('ef_prep_parallel', r)); pass.setBindGroup(0, this.bg.ef_prep_parallel); send();
+      pass.setPipeline(this.efPipe('ef_apply_parallel', r)); pass.setBindGroup(0, this.bg.ef_apply_parallel); send();
     }
   }
   /** After a batch's last step: has the footprint or the wet box moved since the geometry was made? (ef_watch) The host
@@ -496,7 +499,7 @@ export class GpuSheet {
   lvAlloc(on) {
     const d = this.device, B = this.b, size = levelBuffers(this.w, this.h, this.n, this.ntiles, on);
     const mk = (bytes, usage = 0) => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST | usage });
-    for (const k of B.LVX ? ['LVA', 'LVB', 'LVF', 'LVP'] : Object.keys(size)) { B[k]?.destroy(); B[k] = mk(size[k], k === 'LVI' ? GPUBufferUsage.INDIRECT : 0); }
+    for (const k of B.LVX ? ['LVA', 'LVB', 'LVF', 'LVP'] : Object.keys(size)) { B[k]?.destroy(); B[k] = mk(size[k], k === 'LVI' || k === 'LVG' ? GPUBufferUsage.INDIRECT : 0); }
     this.lvBig = on; this.lv ??= levelBudget(this.ntiles); this.lv.tracksWrites = true;
     if (this.maxLvSubs && this.lv.subs > this.maxLvSubs) this.lv.subs = this.maxLvSubs;
     if (this.bg) for (const name of Object.keys(this.bg)) if (name.startsWith('lv_')) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
@@ -525,11 +528,11 @@ export class GpuSheet {
     // begins both again (a count from before a wash sent the whole wash through the solver for two tiles)
     const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; this.lv.count = Infinity; }
     if (this.lv.since === 0) this.lv.epoch = this.epoch; else if (this.lv.epoch !== this.epoch) this.lv.epoch = -1;
-    encodeLevel((name, groups, constants = null, indirectOffset) => {
+    encodeLevel((name, groups, constants = null, indirectOffset, counts = 'LVI') => {
       pass.setPipeline(constants ? this.lvPipe(name, constants) : this.p[name]); pass.setBindGroup(0, this.bg[name]);
       if (indirectOffset === undefined) pass.dispatchWorkgroups(groups);
-      else pass.dispatchWorkgroupsIndirect(this.b.LVI, indirectOffset);
-    }, this.o, this.lvMm(), this.lv, tiles);
+      else pass.dispatchWorkgroupsIndirect(this.b[counts], indirectOffset);
+    }, this.o, this.lvMm(), this.lv, tiles, { gates: this.gates });
   }
   /** The levelling's budgets brought up to what the last steps needed (film-level-host.mjs adaptLevel). */
   async lvAdapt(status) {

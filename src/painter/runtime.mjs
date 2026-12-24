@@ -57,6 +57,9 @@ export const NATIVE_FAST_GPU_ENV = Object.freeze({
   GPU_ASYNC_DRY: '1',         // a drying runs on the GPU while the CPU goes on
   GPU_SIGNED_ZERO: 'ignore',
   GPU_SPARSE_ALL: '1', GPU_SKIP_ZERO_LAYER: '1',
+  // the driver takes the engine's calls as they are (rented machines always have, harness/vm-setup.sh; the tests check
+  // every call), so solver rounds can stop on the GPU the moment the water has settled
+  DAWN_FLAGS: 'enable-dawn-features=skip_validation', GPU_GATES: '1',
 });
 
 /** Set the painter's fast GPU settings in `env` where they are unset. Returns what was set and what was kept. */

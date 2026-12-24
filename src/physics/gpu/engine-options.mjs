@@ -10,6 +10,7 @@ export function engineOptions(env = {}) {
     ignoreSignedZero: env.GPU_SIGNED_ZERO === 'ignore',    // Fast: -0 pigment is zero
     edgeLag: Math.max(0, Number(env.GPU_EDGE_LAG) || 0),   // steps the edge feed's geometry may trail a stroke's front
     sparseAll: env.GPU_SPARSE_ALL !== '0',                 // one dispatch builds a step's tile list
+    gates: on('GPU_GATES'),                                // solver rounds stop on the GPU; for a driver that does not check each count
     skipZeroLayer: on('GPU_SKIP_ZERO_LAYER'),              // the fixed bed's sum passes over empty layers
     strokePlanMiB: env.GPU_STROKE_PLAN_MIB,                // stroke-plan-budget.mjs planMiB
     fastDryChunk: env.GPU_FAST_DRY_CHUNK,                  // stepfull.mjs fastDryChunk

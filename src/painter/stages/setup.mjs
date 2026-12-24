@@ -64,6 +64,9 @@ const { ENTRY_FILE } = ctx;
 // The defaults live here because generic dry() callers may depend on synchronous counts.
 process.env.GPU_RESIDENT ??= '1';
 process.env.GPU_ASYNC_DRY ??= '1';
+// (runtime.mjs NATIVE_FAST_GPU_ENV says why; a run that sets its own driver flags and leaves the checks on is not gated)
+process.env.DAWN_FLAGS ??= 'enable-dawn-features=skip_validation';
+process.env.GPU_GATES ??= process.env.DAWN_FLAGS.includes('skip_validation') ? '1' : '0';
 
 const argv0 = process.argv.slice(2);
 if(await runSpeedSequence(argv0,ENTRY_FILE))process.exit(0);

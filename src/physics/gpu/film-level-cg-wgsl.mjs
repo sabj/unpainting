@@ -129,6 +129,14 @@ fn lv_cg_c(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: v
     lvCgC(t, j, lid, li, LVPAR, boxAlpha);
   }
 }
+// The groups the next iterations run on: none once every box has converged (film-level-host.mjs GATE_AT).
+@group(0) @binding(65) var<storage, read_write> LVG: array<u32, 6>;
+@compute @workgroup_size(1)
+fn lv_gate() {
+  let on = atomicLoad(&LVS[12]) != 0u;
+  LVG[0] = select(0u, min(LVX[1], 256u), on); LVG[1] = 1u; LVG[2] = 1u;
+  LVG[3] = select(0u, min(LVX[0], u32(u.lvBoxes)), on); LVG[4] = 1u; LVG[5] = 1u;
+}
 // Close an iteration (LVPAR its parity): check convergence, solve the coarse-tile correction, and compute beta.
 @compute @workgroup_size(256)
 fn lv_cg_d(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>, @builtin(local_invocation_index) li: u32) {

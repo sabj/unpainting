@@ -33,7 +33,7 @@ export function selectLevelRegime(lv, dt, tiles = lv.tiles ?? 0) {
 /** Bytes of each buffer for a w x h sheet of n cells and `ntiles` 16x16 tiles; the per-cell fields only with `on`. */
 export function levelBuffers(w, h, n, ntiles, on) {
   const cell = on ? n * 16 : 16;
-  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 16 : 16 };
+  return { LVT: ntiles * 32, LVX: lvxWords(w, h, ntiles) * 4, LVS: (16 + 2 * LV_BMAX) * 4, LVI: (6 + 3 * 64) * 4, LVG: 24, LVR: ntiles * 64, LVA: cell, LVB: cell, LVF: cell, LVP: on ? n * 16 : 16 };
 }
 
 /** The levelling's uniforms for a step of dt on mm cells (film-level.mjs levelFilm). `o.tiltX`, `o.tiltY`: sheet.tilt. */
@@ -53,8 +53,13 @@ export function levelUniforms(o, dt, mm, lv) {
  * fourth argument to run is the byte offset), so newly mobile film still levels before any transport is applied.
  * Transport encodes its parallel budget, gated by this step's lv_subs arguments. A per-box workgroup finishes any
  * remaining rounds before backrun. A previous readback never truncates a request or changes its denominator.
+ * `gates`: the counts come from the GPU instead (LVI, and LVG from lv_gate), so rounds after the last one needed launch
+ * nothing. The arithmetic is the same to the bit. An empty round costs 0.3 us so, where 128 groups that find nothing to do
+ * take 2, and 14 in a transport round, whose every thread reads the one counter. It pays only where the driver does not
+ * check every such count (engine-options.mjs). `run`'s fifth argument is the buffer the count is in, LVI unless named.
  */
-export function encodeLevel(run, o, mm, lv, tiles) {
+const GATE_AT = it => it % (it < 16 ? 4 : 8) === 0;
+export function encodeLevel(run, o, mm, lv, tiles, { gates = false } = {}) {
   const level = levelOn(o);
   if (!level) return;
   // light: the last read had no level tile, but redistribution can expose one without a host write. Ask the GPU about
@@ -66,8 +71,9 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   run('lv_tiles', tiles); run('lv_boxes', 1, light ? LIGHT : undefined);
   if (!level) return;
   const R = Math.ceil((o.meniscusMm ?? 0.5) / mm), relax = Math.max(1, R - 1), boxes = lv.boxes;
-  const tile = (name, constants) => run(name, tiles, constants, light ? 0 : undefined);
-  const box = (name, constants) => run(name, boxes, constants, light ? 12 : undefined);
+  const counted = light || gates;
+  const tile = (name, constants) => run(name, tiles, constants, counted ? 0 : undefined);
+  const box = (name, constants) => run(name, boxes, constants, counted ? 12 : undefined);
   tile('lv_init');
   for (let r = 0; r < relax; r++) tile('lv_dist', MEN[r & 1][r === relax - 1 ? 1 : 0]);
   // the third step alike and on: nothing written to the sheet and the same dt since two solves ago (stepfull.mjs lvEncode)
@@ -82,7 +88,9 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   for (let it = 0; it < iterations; it++) {
     const par = it === 0 ? PAR[0] : PAR[1 + (it & 1)];
     const closePar = PAR[1 + (it & 1)];
-    tile('lv_cg_a', par); tile('lv_cg_c', par); box('lv_cg_d', closePar);
+    if (!gates) { tile('lv_cg_a', par); tile('lv_cg_c', par); box('lv_cg_d', closePar); continue; }
+    if (GATE_AT(it)) run('lv_gate', 1);
+    run('lv_cg_a', tiles, par, 0, 'LVG'); run('lv_cg_c', tiles, par, 0, 'LVG'); run('lv_cg_d', boxes, closePar, 12, 'LVG');
   }
   if (few) box('lv_cg_continue', PAR[2]);
   if (iterations > 0) {
@@ -97,12 +105,13 @@ export function encodeLevel(run, o, mm, lv, tiles) {
   // A quiet step encodes zero parallel transport rounds and gates continuation/backrun on LVI.
   const rounds = light || few ? 0 : lv.subs;
   for (let r = 0; r < rounds; r++) {
-    run('lv_s1', tiles, ROUNDS[r]); run('lv_s2', tiles, ROUNDS[r]);
+    const at = gates ? 24 + 12 * r : undefined;   // lv_subs' count for round r, in LVI
+    run('lv_s1', tiles, ROUNDS[r], at); run('lv_s2', tiles, ROUNDS[r], at);
   }
-  if (rounds < 64) run('lv_transport_continue', boxes, ROUNDS[rounds], light ? 12 : undefined);
+  if (rounds < 64) run('lv_transport_continue', boxes, ROUNDS[rounds], counted ? 12 : undefined);
   // the back-runs (backrun.mjs), after the levelling, as the CPU runs backRun after levelFilm
   // (lv_br_a runs whenever the film levelled: it also clears the rounds' marks, film-level-wgsl.mjs lvRound)
-  const brOffset = light ? 0 : undefined;
+  const brOffset = counted ? 0 : undefined;
   run('lv_br_a', tiles, null, brOffset); if (backRunOn(o)) { run('lv_br_b', tiles, null, brOffset); run('lv_br_c', tiles, null, brOffset); }
 }
 

@@ -343,6 +343,13 @@ fn ef_round_prep(@builtin(local_invocation_index) li: u32) {
     EF_ARGS[1] = 1u; EF_ARGS[2] = 1u;
   }
 }
+// The groups of the rounds from ROUND on: none once no box has time left. (Bindings 60 to 64 are the film mixer's too.)
+@group(0) @binding(66) var<storage, read_write> EF_GO: array<u32, 3>;
+@compute @workgroup_size(1)
+fn ef_gate() {
+  EF_GO[0] = select(0u, (EFL[0] + 255u) / 256u, !efLate(ROUND) && !efHalted());
+  EF_GO[1] = 1u; EF_GO[2] = 1u;
+}
 // Cache the immutable start-of-round box state in each workgroup. Preparing
 // these few boxes alongside the cells removes a separate dispatch per round;
 // no workgroup depends on another one's metadata writes.
