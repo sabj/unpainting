@@ -685,7 +685,7 @@ fn ef_sat_cols(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
 
 // ---- Prepare seeds, chamfer 3/4 distance, geo propagation, ex ----
 // state[0]=hasSeeds, [1]=running, [2]=activeCount, [3]=maxExBits, [4]=scaleBits,
-// [5]=maxRelResBits, [6]=numComps, [7]=hasEx, [8]=normShift, [9]=nextChanged, [10]=extractCounter.
+// [5]=maxRelResBits, [6]=numComps, [7]=hasEx, [8]=normShift, [9]=nextChanged, [10]=extractCounter, [11]=unsettled.
 // Storage: state (1 <= 10).
 @compute @workgroup_size(1)
 fn ef_state_reset() {
@@ -701,6 +701,8 @@ fn ef_step_gate() {
 // Storage: state (1 <= 10).
 @compute @workgroup_size(1)
 fn ef_restart_gate() {
+  // [11]: a relaxation the encoded passes left unfinished.
+  atomicOr(&state[11], atomicLoad(&state[1]));
   atomicStore(&state[1], select(0u, 1u, atomicLoad(&state[0]) != 0u));
   atomicStore(&state[9], 0u);
 }

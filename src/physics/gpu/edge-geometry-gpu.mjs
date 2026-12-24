@@ -5,7 +5,7 @@
 import { dispatch1D } from './dispatch-1d.mjs';
 import { EF_BMAX, EF_RMAX } from './edge-feed-wgsl.mjs';
 import { EF_FOOT_DIRTY_OFFSET } from './active-tile-dispatch.mjs';
-import { structuredPressureWgsl } from './drying-pressure-wgsl.mjs';
+import { edgePressureWgsl } from './edge-pressure-wgsl.mjs';
 import {
   efBoxDiscoveryWgsl,
   efBoxSolveWgsl,
@@ -23,6 +23,14 @@ const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
 const STOP_RESIDUAL = 5e-7;
 const MAX_RESIDUAL = 1e-6;
 const BOX_FILTER_STRIPES = 16;
+// The most puddles in one box the usual solve allows for, the most boxes in one submission, and the bytes read back for each.
+const COMPS = 256;
+// Iterations encoded for each round of the pressure solve, in a box of LARGE cells or more too, and the largest multigrid
+// level one workgroup takes.
+const LARGE = 30000, ROUNDS = [10, 10, 6], ROUNDS_LARGE = [20, 20, 12];
+const SMALL = 1024;
+const BATCH_MOST = 16;
+const STATUS_BYTES = 96;
 
 const DISCOVERY_ENTRIES = ['ef_box_clear', 'ef_tile_scan', 'ef_box_merge', 'ef_box_filter', 'ef_box_finalize'];
 const SOLVE_ENTRIES = [
@@ -35,30 +43,15 @@ const SOLVE_ENTRIES = [
   'ef_prep_b', 'ef_update_sol', 'ef_extract_box', 'ef_scatter_box',
 ];
 const PAR_SOLVE_ENTRIES = ['ef_chamfer_tile', 'ef_geo_tile'];
-const STRUCTURED_ENTRIES = [
-  'clear', 'smooth0', 'smooth1', 'restrictResidual', 'prolong', 'coarseCycle',
-  'dot', 'initial', 'direction0', 'multiply', 'alpha', 'update', 'beta', 'direction',
-  'buildFine', 'buildCoarse', 'buildInverse',
-];
-const STRUCTURED_BINDINGS = {
-  clear: [1, 7],
-  smooth0: [0, 1, 2, 3, 7, 9],
-  smooth1: [0, 1, 2, 3, 7, 9],
-  restrictResidual: [0, 1, 2, 3, 7, 9],
-  prolong: [0, 1, 7, 9],
-  coarseCycle: [0, 1, 2, 3, 7, 8, 9],
-  dot: [1, 2, 3, 7, 9],
-  initial: [3, 7, 9],
-  direction0: [1, 4, 7, 9],
-  multiply: [0, 3, 4, 5, 7, 9],
-  alpha: [3, 7, 9],
-  update: [2, 4, 5, 6, 7, 9],
-  beta: [3, 7, 9],
-  direction: [1, 4, 7, 9],
-  buildFine: [0, 9, 10],
-  buildCoarse: [0, 9],
-  buildInverse: [0, 8, 9],
+// The pressure kernels and the bindings each uses (edge-pressure-wgsl.mjs); those in HALVES are made once for each half of
+// the buffers they alternate between.
+const PRESSURE = {
+  cells: [0, 1, 14], tiles: [0, 1, 11], joins: [0, 1], leans: [0, 1], halve: [0, 1, 2], galerkin: [0, 1, 2, 3], invert: [0, 3, 13],
+  down0: [0, 1, 4, 5, 6, 8, 9, 10, 11, 12], down1: [0, 1, 2, 5, 6, 12], small: [0, 1, 3, 5, 6, 7, 12, 13],
+  up1: [0, 1, 2, 5, 6, 7, 12], up0: [0, 1, 4, 6, 7, 11, 12], along: [0, 1, 7, 8, 9, 11, 12],
+  measure: [0, 11, 12], turn: [0, 11, 12], stride: [0, 11, 12],
 };
+const HALVES = ['down0', 'up0', 'along'];
 
 const PIPE_CACHE = new WeakMap();
 
@@ -67,7 +60,7 @@ function pipeCache(device, async = false) {
   if (hit) return hit;
   const discMod = device.createShaderModule({ label: 'ef box discovery', code: efBoxDiscoveryWgsl });
   const solveMod = device.createShaderModule({ label: 'ef box solve', code: efBoxSolveWgsl });
-  const pressMod = device.createShaderModule({ label: 'ef structured pressure', code: structuredPressureWgsl });
+  const pressMod = device.createShaderModule({ label: 'ef box pressure', code: edgePressureWgsl });
   const disc = {}, solve = {}, press = {};
   hit = { disc, solve, press, ready: null };
   const make = (map, key, label, module, entryPoint, constants) => {
@@ -84,7 +77,10 @@ function pipeCache(device, async = false) {
   for (const name of PAR_SOLVE_ENTRIES) {
     for (const PAR of [0, 1]) jobs.push(make(solve, `${name}#${PAR}`, `${name}#${PAR}`, solveMod, name, { PAR }));
   }
-  for (const name of STRUCTURED_ENTRIES) jobs.push(make(press, name, `ef_${name}`, pressMod, name));
+  for (const name of Object.keys(PRESSURE)) {
+    if (!HALVES.includes(name)) jobs.push(make(press, name, `ef_${name}`, pressMod, name));
+    else for (const PAR of [0, 1]) jobs.push(make(press, `${name}#${PAR}`, `ef_${name}#${PAR}`, pressMod, name, { PAR }));
+  }
   const pending = jobs.filter(Boolean);
   if (pending.length) {
     hit.ready = Promise.all(pending).then(() => { hit.ready = null; return hit; });
@@ -107,14 +103,14 @@ export function assertDisjointBoxes(boxes) {
   }
 }
 
-/** Structured geometric multigrid level dimensions for a cols x rows box. */
-export function structuredLevels(cols, rows) {
+/** Structured geometric multigrid level dimensions for a cols x rows box, `least` of them however small it is. */
+export function structuredLevels(cols, rows, least = 1) {
   let w = cols, h = rows, total = 0;
   const levels = [];
   do {
     levels.push({ offset: total, n: w * h, w, h });
     total += w * h;
-    if (w * h <= 16) break;
+    if (w * h <= 16 && levels.length >= least) break;
     w = (w + 1) >> 1;
     h = (h + 1) >> 1;
   } while (levels.length < 15);
@@ -178,7 +174,11 @@ export class GpuEdgeGeometry {
     this._ready = hit.ready;
     this.sheetBufs = {};
     this.boxBufs = {};
-    this.levelUniforms = [];
+    this.slots = [];
+    this.statusFree = [];
+    this.retired = [];
+    this.batches = 0;
+    this.hard = Promise.resolve();
   }
 
   limitStorage() {
@@ -196,7 +196,7 @@ export class GpuEdgeGeometry {
     if (need > limit) throw new RangeError(`GpuEdgeGeometry ${key}: ${need} bytes exceeds device limit ${limit}`);
     const prev = store[key];
     if (prev && prev.size >= need) return prev;
-    prev?.destroy();
+    if (prev) { if (this.batches) this.retired.push(prev); else prev.destroy(); }
     const alloc = Math.min(limit, Math.max(need, Math.ceil(need * 1.25 / 4) * 4));
     return store[key] = this.device.createBuffer({ size: alloc, usage });
   }
@@ -278,45 +278,103 @@ export class GpuEdgeGeometry {
     return { totalBoxes, feeding };
   }
 
-  async readState() {
-    const d = this.device, state = this.boxBufs.state, rb = this.boxBufs.stateRead;
-    const enc = d.createCommandEncoder();
-    enc.copyBufferToBuffer(state, 0, rb, 0, 64);
-    d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ, 0, 64);
-    try { return new Uint32Array(rb.getMappedRange(0, 64).slice(0)); }
-    finally { rb.unmap(); }
+  /**
+   * A batch is one submission: any number of boxes solved one after another on the same scratch buffers, and one read of
+   * their answers at the end. Each round trip costs as much as solving a small box, so there is one a refresh.
+   */
+  openBatch() {
+    if (!this.batches) for (const old of this.retired.splice(0)) old.destroy();
+    this.batches++;
+    const batch = { enc: this.device.createCommandEncoder(), jobs: 0, cells: 0, read: this.statusFree.pop() ?? this.device.createBuffer({
+      size: BATCH_MOST * STATUS_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) };
+    batch.done = new Promise((resolve, reject) => { batch.resolve = resolve; batch.reject = reject; });
+    batch.done.catch(() => {});
+    return batch;
   }
 
-  async readDefectStatus() {
-    const d = this.device, state = this.boxBufs.state, scalar = this.boxBufs.scalar;
-    const rb = this.boxBufs.statusRead;
-    const enc = d.createCommandEncoder();
-    enc.copyBufferToBuffer(state, 0, rb, 0, 64);
-    enc.copyBufferToBuffer(scalar, 0, rb, 64, 32);
-    d.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ, 0, 96);
+  async submitBatch(batch) {
+    const bytes = batch.jobs * STATUS_BYTES;
     try {
-      const copy = rb.getMappedRange(0, 96).slice(0);
-      const u32 = new Uint32Array(copy, 0, 16);
-      const f32 = new Float32Array(copy, 0, 24);
-      return {
-        scale: f32[4],
-        relativeResidual: f32[5],
-        iterations: f32[16 + 5],
-        running: f32[16 + 7],
-        numComps: u32[6],
-      };
-    } finally { rb.unmap(); }
+      this.device.queue.submit([batch.enc.finish()]);
+      await batch.read.mapAsync(GPUMapMode.READ, 0, bytes);
+      const words = batch.read.getMappedRange(0, bytes).slice(0);
+      batch.read.unmap(); this.statusFree.push(batch.read);
+      batch.resolve(words);
+    } catch (error) { batch.reject(error); }
+    finally { this.batches--; }
   }
 
   /**
    * Solve one feeding box's contact distance, edge weights and drying pressure entirely on the GPU.
    * Returns null if the box has no pinned edge or no positive evaporation, or a GPU-resident cache entry.
+   * In a batch the caller submits; alone it is a batch of one. A box the usual number of passes does not settle (a long
+   * serpentine, hundreds of puddles) says so in its status and is solved again by itself with more.
    */
-  async solveBox(sheet, box, mm, { yieldControl = null } = {}) {
+  async solveBox(sheet, box, mm, { yieldControl = null, batch = null } = {}) {
     if (this._ready) { await this._ready; this._ready = null; }
     if (yieldControl) await yieldControl();
+    const own = batch ?? this.openBatch();
+    let job;
+    try { job = this.encodeBox(own, sheet, box, mm); }
+    catch (error) { if (!batch) this.batches--; throw error; }
+    if (!batch) this.submitBatch(own);
+    let status = job.status(await own.done);
+    if (status.empty) return null;
+    if (status.unsettled || status.relativeResidual > STOP_RESIDUAL && status.scale > 0) {
+      const turn = this.hard.then(() => this.solveHard(sheet, box, mm, yieldControl, job, status));
+      this.hard = turn.catch(() => {});
+      ({ job, status } = await turn);
+    }
+    if (!Number.isFinite(status.relativeResidual) || !(status.relativeResidual <= MAX_RESIDUAL)) {
+      throw new Error(`drying pressure did not converge: ${status.relativeResidual}`);
+    }
+    // The compact GPU-resident cache entry, at its exact size now that the count is known.
+    const d = this.device, count = status.active, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+    const cells = d.createBuffer({ size: Math.max(16, count * 4), usage }), geo = d.createBuffer({ size: Math.max(16, count * 16), usage });
+    const enc = d.createCommandEncoder();
+    enc.copyBufferToBuffer(job.cells, job.at * 4, cells, 0, count * 4);
+    enc.copyBufferToBuffer(job.geo, job.at * 16, geo, 0, count * 16);
+    d.queue.submit([enc.finish()]);
+    return {
+      box, count, bytes: count * 20, cells, geo,
+      solve: {
+        components: status.components, iterations: Math.round(status.iterations), relativeResidual: status.relativeResidual,
+        backend: 'gpu', fallback: false, passes: job.passes, structured: true,
+      },
+    };
+  }
+
+  /**
+   * A box the usual passes left unsettled: more of them, then longer and longer pressure rounds, reading after each. The
+   * box encoded last still has its working state, and carries on from there.
+   */
+  async solveHard(sheet, box, mm, yieldControl, job, status) {
+    if (status.unsettled || this.lastJob !== job) {
+      let comps = COMPS;
+      for (const more of [1, 8, 64, 512]) {
+        if (yieldControl) await yieldControl();
+        comps = Math.max(comps, status.components);
+        const batch = this.openBatch();
+        job = this.encodeBox(batch, sheet, box, mm, { more: status.unsettled ? more : 1, comps });
+        this.submitBatch(batch);
+        status = job.status(await batch.done);
+        if (!status.unsettled) break;
+      }
+      if (status.unsettled) throw new Error('GPU edge geometry: distance or component labelling did not converge');
+    }
+    for (const inner of [16, 32, 64, 128, 256, 256]) {
+      if (!(status.relativeResidual > STOP_RESIDUAL && status.scale > 0)) break;
+      if (yieldControl) await yieldControl();
+      const batch = this.openBatch();
+      job.encodeRounds(batch, [inner]);
+      this.submitBatch(batch);
+      status = job.status(await batch.done);
+    }
+    return { job, status };
+  }
+
+  /** Encode one box's whole solve into a batch: distance, dry share, sinks, components, pressure, and the compact result. */
+  encodeBox(batch, sheet, box, mm, { more = 1, comps = COMPS } = {}) {
     const d = this.device, o = sheet.o, B = sheet.b, { w, h } = sheet;
     const [x0, y0, x1, y1] = box;
     const cols = x1 - x0 + 1, rows = y1 - y0 + 1, fine = cols * rows;
@@ -329,12 +387,15 @@ export class GpuEdgeGeometry {
     const useSat = reach > 24;
     const maxWg = this.maxWorkgroups();
 
-    const H = structuredLevels(cols, rows);
+    const H = structuredLevels(cols, rows, 2);
     if (!H) throw new Error(`GPU drying pressure: box ${cols}x${rows} exceeds structured multigrid hierarchy depth`);
+    const groups = Math.ceil(fine / GROUP);
+    if (groups > maxWg) throw new Error(`GPU drying pressure: ${groups} workgroups exceeds device limit ${maxWg}`);
 
-    const S = this.boxBufs;
+    // Several boxes share the scratch buffers within a submission; what differs by box and is written by the CPU does not.
+    const S = this.boxBufs, slot = this.slots[batch.jobs] ??= { bufs: {}, levels: [] };
     const stg = GPUBufferUsage.STORAGE;
-    const solveU = this.grow(S, 'solveU', 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const solveU = this.grow(slot.bufs, 'solveU', 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const sides = this.grow(S, 'sides', fine * 4, stg);
     const field = this.grow(S, 'field', samples * 4, stg);
     const vertical = this.grow(S, 'vertical', samples * 4, stg);
@@ -345,354 +406,183 @@ export class GpuEdgeGeometry {
     const exBuf = this.grow(S, 'exBuf', fine * 4, stg);
     const comp = this.grow(S, 'comp', fine * 4, stg);
     const compId = this.grow(S, 'compId', fine * 4, stg);
-    const state = this.grow(S, 'state', 64, stg | GPUBufferUsage.COPY_SRC);
-    this.grow(S, 'stateRead', 64, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
-    this.grow(S, 'statusRead', 96, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
-
-    const params = {
-      w, h, x0, y0, cols, rows, fine, holeSpan, reach, dmax, radius, samplesPerSide,
-      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: 0, useSat,
-    };
-    writeSolveUniform(d, solveU, params);
-
-    const tileX = Math.ceil(cols / 16), tileY = Math.ceil(rows / 16);
-    const bgStateReset = makeBindGroup(d, this.solve.ef_state_reset, [[10, state]]);
-    const bgStepGate = makeBindGroup(d, this.solve.ef_step_gate, [[10, state]]);
-    const bgRestartGate = makeBindGroup(d, this.solve.ef_restart_gate, [[10, state]]);
-    const bgChamfer0 = makeBindGroup(d, this.solve['ef_chamfer_tile#0'], [[0, solveU], [8, lev], [10, state]]);
-    const bgChamfer1 = makeBindGroup(d, this.solve['ef_chamfer_tile#1'], [[0, solveU], [8, lev], [10, state]]);
-    const bgGeo0 = makeBindGroup(d, this.solve['ef_geo_tile#0'], [[0, solveU], [8, lev], [9, geo], [10, state]]);
-    const bgGeo1 = makeBindGroup(d, this.solve['ef_geo_tile#1'], [[0, solveU], [8, lev], [9, geo], [10, state]]);
-    const bgCcHook = makeBindGroup(d, this.solve.ef_cc_hook, [[0, solveU], [8, lev], [12, comp], [10, state]]);
-    const bgCcJump = makeBindGroup(d, this.solve.ef_cc_jump, [[0, solveU], [8, lev], [12, comp], [10, state]]);
-
-    // ---- Phase A1: Contact distance, edge flux, seeds, initial chamfer batch ----
-    {
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_state_reset); pass.setBindGroup(0, bgStateReset); pass.dispatchWorkgroups(1);
-
-      // Contact distance & cell-averaged flux (all box sizes, any radius)
-      pass.setPipeline(this.solve.ef_contact_faces);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_faces, [[0, solveU], [1, B.EFP], [3, sides]]));
-      dispatch1D(pass, fine, CONTACT_GROUP, maxWg);
-
-      pass.setPipeline(this.solve.ef_contact_seeds);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_seeds, [[0, solveU], [3, sides], [4, field]]));
-      dispatch1D(pass, samples, CONTACT_GROUP, maxWg);
-
-      if (radius <= 64) {
-        pass.setPipeline(this.solve.ef_contact_vert);
-        pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_vert, [[0, solveU], [4, field], [5, vertical]]));
-        dispatch1D(pass, samples, CONTACT_GROUP, maxWg);
-      } else {
-        pass.setPipeline(this.solve.ef_contact_vert_sweep);
-        pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_vert_sweep, [[0, solveU], [4, field], [5, vertical]]));
-        dispatch1D(pass, width, CONTACT_GROUP, maxWg);
-      }
-
-      pass.setPipeline(this.solve.ef_contact_horiz);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_horiz, [[0, solveU], [4, field], [5, vertical]]));
-      dispatch1D(pass, samples, CONTACT_GROUP, maxWg);
-
-      pass.setPipeline(this.solve.ef_contact_flux);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_contact_flux, [[0, solveU], [1, B.EFP], [4, field], [6, flux]]));
-      dispatch1D(pass, fine, CONTACT_GROUP, maxWg);
-
-      if (useSat) {
-        pass.setPipeline(this.solve.ef_sat_rows);
-        pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_sat_rows, [[0, solveU], [1, B.EFP], [7, sat]]));
-        dispatch1D(pass, rows, CONTACT_GROUP, maxWg);
-        pass.setPipeline(this.solve.ef_sat_cols);
-        pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_sat_cols, [[0, solveU], [7, sat]]));
-        dispatch1D(pass, cols, CONTACT_GROUP, maxWg);
-      }
-
-      pass.setPipeline(this.solve.ef_prep_seeds);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_prep_seeds, [
-        [0, solveU], [1, B.EFP], [2, B.RESIST], [7, sat], [8, lev], [9, geo], [10, state],
-      ]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-
-      const chamferPairs = Math.min(24, Math.max(2, Math.ceil(Math.max(cols, rows) / 24)));
-      for (let p = 0; p < chamferPairs; p++) {
-        pass.setPipeline(this.solve['ef_chamfer_tile#0']); pass.setBindGroup(0, bgChamfer0); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-        pass.setPipeline(this.solve['ef_chamfer_tile#1']); pass.setBindGroup(0, bgChamfer1); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end();
-      d.queue.submit([enc.finish()]);
-    }
-
-    let st = await this.readState();
-    if (!st[0]) return null; // no pinned seeds in this box
-    // Finish chamfer propagation if an extreme serpentine needs more passes.
-    for (let guard = 0; st[1] !== 0 && guard < 256; guard++) {
-      if (yieldControl) await yieldControl();
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      for (let p = 0; p < 16; p++) {
-        pass.setPipeline(this.solve['ef_chamfer_tile#0']); pass.setBindGroup(0, bgChamfer0); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-        pass.setPipeline(this.solve['ef_chamfer_tile#1']); pass.setBindGroup(0, bgChamfer1); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end(); d.queue.submit([enc.finish()]);
-      st = await this.readState();
-    }
-    if (st[1] !== 0) throw new Error('GPU edge geometry: chamfer distance did not converge');
-
-    // ---- Phase A2: Geo propagation along lev ----
-    {
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_restart_gate); pass.setBindGroup(0, bgRestartGate); pass.dispatchWorkgroups(1);
-      const geoPairs = Math.min(24, Math.max(2, Math.ceil(Math.max(cols, rows) / 24)));
-      for (let p = 0; p < geoPairs; p++) {
-        pass.setPipeline(this.solve['ef_geo_tile#0']); pass.setBindGroup(0, bgGeo0); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-        pass.setPipeline(this.solve['ef_geo_tile#1']); pass.setBindGroup(0, bgGeo1); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end(); d.queue.submit([enc.finish()]);
-    }
-    st = await this.readState();
-    for (let guard = 0; st[1] !== 0 && guard < 256; guard++) {
-      if (yieldControl) await yieldControl();
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      for (let p = 0; p < 16; p++) {
-        pass.setPipeline(this.solve['ef_geo_tile#0']); pass.setBindGroup(0, bgGeo0); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-        pass.setPipeline(this.solve['ef_geo_tile#1']); pass.setBindGroup(0, bgGeo1); pass.dispatchWorkgroups(tileX, tileY);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end(); d.queue.submit([enc.finish()]);
-      st = await this.readState();
-    }
-    if (st[1] !== 0) throw new Error('GPU edge geometry: dry-share propagation did not converge');
-
-    // ---- Phase A3: Build ex + 4-connected components ----
-    {
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_build_ex);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_build_ex, [
-        [0, solveU], [8, lev], [9, geo], [6, flux], [11, exBuf], [12, comp], [10, state],
-      ]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-      pass.setPipeline(this.solve.ef_restart_gate); pass.setBindGroup(0, bgRestartGate); pass.dispatchWorkgroups(1);
-      for (let r = 0; r < 10; r++) {
-        pass.setPipeline(this.solve.ef_cc_hook); pass.setBindGroup(0, bgCcHook); dispatch1D(pass, fine, GROUP, maxWg);
-        pass.setPipeline(this.solve.ef_cc_jump); pass.setBindGroup(0, bgCcJump); dispatch1D(pass, fine, GROUP, maxWg);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end(); d.queue.submit([enc.finish()]);
-    }
-    st = await this.readState();
-    const activeCount = st[2], hasEx = st[7];
-    if (!activeCount || !hasEx) return null;
-    for (let guard = 0; st[1] !== 0 && guard < 64; guard++) {
-      if (yieldControl) await yieldControl();
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      for (let r = 0; r < 8; r++) {
-        pass.setPipeline(this.solve.ef_cc_hook); pass.setBindGroup(0, bgCcHook); dispatch1D(pass, fine, GROUP, maxWg);
-        pass.setPipeline(this.solve.ef_cc_jump); pass.setBindGroup(0, bgCcJump); dispatch1D(pass, fine, GROUP, maxWg);
-        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
-      }
-      pass.end(); d.queue.submit([enc.finish()]);
-      st = await this.readState();
-    }
-    if (st[1] !== 0) throw new Error('GPU edge geometry: component labeling did not converge');
-
-    {
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_cc_number);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_cc_number, [[0, solveU], [8, lev], [12, comp], [13, compId], [10, state]]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-      pass.setPipeline(this.solve.ef_cc_assign);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_cc_assign, [[0, solveU], [8, lev], [12, comp], [13, compId]]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-      pass.end(); d.queue.submit([enc.finish()]);
-    }
-    st = await this.readState();
-    const numComps = st[6];
-    if (!numComps) return null;
-
-    // ---- Phase B: Component means/gauges, RHS, MG hierarchy, double-single defect correction ----
-    params.numComps = numComps;
-    writeSolveUniform(d, solveU, params);
-
-    const groups = Math.ceil(fine / GROUP);
-    if (groups > maxWg) throw new Error(`GPU drying pressure: ${groups} workgroups exceeds device limit ${maxWg}`);
-    const coarseN = H.levels.at(-1).n;
-    const vecBytes = Math.max(4 * H.total, 4 * 2 * groups, 16);
-    const fineBytes = Math.max(4 * fine, 16);
-    const compStats = this.grow(S, 'compStats', numComps * 64, stg | GPUBufferUsage.COPY_DST);
-    const compMean = this.grow(S, 'compMean', numComps * 16, stg);
-    const mask = this.grow(S, 'mask', fineBytes, stg);
+    const state = this.grow(S, 'state', 64, stg | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+    const compStats = this.grow(S, 'compStats', comps * 64, stg | GPUBufferUsage.COPY_DST);
+    const compMean = this.grow(S, 'compMean', comps * 16, stg);
+    const mask = this.grow(S, 'mask', fine * 4, stg);
     const rhsDs = this.grow(S, 'rhsDs', fine * 8, stg);
     const solDs = this.grow(S, 'solDs', fine * 8, stg);
     const resDs = this.grow(S, 'resDs', fine * 8, stg);
-    const faces = this.grow(S, 'faces', H.total * 16, stg);
-    const x = this.grow(S, 'x', vecBytes, stg);
-    const b = this.grow(S, 'b', vecBytes, stg);
-    const tmp = this.grow(S, 'tmp', vecBytes, stg);
-    const p = this.grow(S, 'p', fineBytes, stg);
-    const ap = this.grow(S, 'ap', fineBytes, stg);
-    const out = this.grow(S, 'out', fineBytes, stg);
+    const tileX = Math.ceil(cols / 16), tileY = Math.ceil(rows / 16), upper = H.total - fine;
+    const cell = this.grow(S, 'cell', H.total * 4, stg);
+    // Levels of SMALL cells or fewer are one workgroup's work.
+    const last = H.levels.length - 1, start = Math.max(1, H.levels.findIndex(L => L.n <= SMALL));
+    const face = this.grow(S, 'face', upper * 16, stg);
+    const full = this.grow(S, 'full', (H.total - H.levels[start].offset) * 100, stg);
+    const r = this.grow(S, 'r', fine * 8, stg);
+    const b = this.grow(S, 'b', upper * 4, stg);
+    const x = this.grow(S, 'x', H.total * 4, stg);
+    const y = this.grow(S, 'y', H.total * 4, stg);
+    const p = this.grow(S, 'p', fine * 8, stg);
+    const ap = this.grow(S, 'ap', fine * 4, stg);
+    const out = this.grow(S, 'out', fine * 4, stg);
+    const part = this.grow(S, 'part', tileX * tileY * 16, stg);
     const scalar = this.grow(S, 'scalar', 32, stg | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
-    const inverse = this.grow(S, 'inverse', Math.max(16, 8 * coarseN * coarseN), stg);
+    const inverse = this.grow(S, 'inverse', 1024, stg);
+    // The compact result, one box after another (storage offsets come in steps of 256 bytes, so 64 cells).
+    const at = Math.ceil(batch.cells / 64) * 64;
+    batch.cells = at + fine;
+    const cells = this.grow(S, 'outCells', batch.cells * 4, stg | GPUBufferUsage.COPY_SRC);
+    const geoOut = this.grow(S, 'outGeo', batch.cells * 16, stg | GPUBufferUsage.COPY_SRC);
 
-    let coarseStart = H.levels.findIndex(L => L.n <= 512);
-    if (coarseStart < 0) coarseStart = H.levels.length - 1;
-    const levelBindings = [];
-    for (let l = 0; l < H.levels.length; l++) {
-      const L = H.levels[l];
-      const uniform = this.levelUniforms[l] ??= d.createBuffer({ size: 528, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      const words = new Uint32Array(132);
-      words.set([L.offset, L.n, fine, groups]);
-      H.levels.forEach((lv, k) => words.set([lv.offset, lv.n, H.levels.length, coarseStart], 4 + 4 * k));
-      H.levels.forEach((lv, k) => words.set([lv.w, lv.h, 0, 0], 68 + 4 * k));
-      words[128] = l;
-      d.queue.writeBuffer(uniform, 0, words);
-      const all = [faces, x, b, tmp, p, ap, out, scalar, inverse, uniform, mask];
-      const map = levelBindings[l] = {};
-      for (const name of STRUCTURED_ENTRIES) {
-        if (name === 'buildInverse' ? l !== H.levels.length - 1
-          : name === 'buildCoarse' || name === 'restrictResidual' ? l === 0
-          : ['smooth0', 'smooth1', 'prolong'].includes(name) ? l >= coarseStart : l !== 0) continue;
-        map[name] = makeBindGroup(d, this.press[name], STRUCTURED_BINDINGS[name].map(idx => [idx, all[idx]]));
+    writeSolveUniform(d, solveU, {
+      w, h, x0, y0, cols, rows, fine, holeSpan, reach, dmax, radius, samplesPerSide,
+      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: comps, useSat,
+    });
+
+    const kernel = (pass, name, entries, pipe = this.solve[name]) => { pass.setPipeline(pipe); pass.setBindGroup(0, makeBindGroup(d, pipe, entries)); };
+    const all = (pass, name, entries, count, size = GROUP) => { kernel(pass, name, entries); dispatch1D(pass, count, size, maxWg); };
+    const tiles = (pass, name, entries) => { kernel(pass, name, entries); pass.dispatchWorkgroups(tileX, tileY); };
+    const one = (pass, name, entries) => { kernel(pass, name, entries); pass.dispatchWorkgroups(1); };
+    const bgStepGate = makeBindGroup(d, this.solve.ef_step_gate, [[10, state]]);
+    // Tile passes until nothing changes: a pass carries a value 16 cells or more, and once settled the rest do nothing.
+    const relax = (pass, name, entries) => {
+      const half = [0, 1].map(k => { const pipe = this.solve[`${name}#${k}`]; return [pipe, makeBindGroup(d, pipe, entries)]; });
+      const pairs = more * (2 + Math.ceil(Math.max(cols, rows) / 64));
+      for (let k = 0; k < 2 * pairs; k++) {
+        pass.setPipeline(half[k & 1][0]); pass.setBindGroup(0, half[k & 1][1]); pass.dispatchWorkgroups(tileX, tileY);
+        pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
       }
-    }
+      // Notes a run that had not settled, and arms the next.
+      one(pass, 'ef_restart_gate', [[10, state]]);
+    };
 
-    const bgDefectClear = makeBindGroup(d, this.solve.ef_defect_clear, [[0, solveU], [14, compStats], [10, state]]);
-    const bgDefect = makeBindGroup(d, this.solve.ef_defect, [
-      [0, solveU], [16, mask], [13, compId], [17, rhsDs], [18, solDs], [19, resDs], [14, compStats], [10, state],
+    const enc = batch.enc;
+    enc.clearBuffer(compStats, 0, comps * 64);
+    enc.clearBuffer(scalar, 0, 32);
+    const pass = enc.beginComputePass();
+    one(pass, 'ef_state_reset', [[10, state]]);
+
+    // ---- Contact distance and cell-averaged flux (all box sizes, any radius) ----
+    all(pass, 'ef_contact_faces', [[0, solveU], [1, B.EFP], [3, sides]], fine, CONTACT_GROUP);
+    all(pass, 'ef_contact_seeds', [[0, solveU], [3, sides], [4, field]], samples, CONTACT_GROUP);
+    if (radius <= 64) all(pass, 'ef_contact_vert', [[0, solveU], [4, field], [5, vertical]], samples, CONTACT_GROUP);
+    else all(pass, 'ef_contact_vert_sweep', [[0, solveU], [4, field], [5, vertical]], width, CONTACT_GROUP);
+    all(pass, 'ef_contact_horiz', [[0, solveU], [4, field], [5, vertical]], samples, CONTACT_GROUP);
+    all(pass, 'ef_contact_flux', [[0, solveU], [1, B.EFP], [4, field], [6, flux]], fine, CONTACT_GROUP);
+    if (useSat) {
+      all(pass, 'ef_sat_rows', [[0, solveU], [1, B.EFP], [7, sat]], rows, CONTACT_GROUP);
+      all(pass, 'ef_sat_cols', [[0, solveU], [7, sat]], cols, CONTACT_GROUP);
+    }
+    all(pass, 'ef_prep_seeds', [[0, solveU], [1, B.EFP], [2, B.RESIST], [7, sat], [8, lev], [9, geo], [10, state]], fine);
+
+    // ---- Distance from the pinned edge, and the dry share carried in along it ----
+    relax(pass, 'ef_chamfer_tile', [[0, solveU], [8, lev], [10, state]]);
+    relax(pass, 'ef_geo_tile', [[0, solveU], [8, lev], [9, geo], [10, state]]);
+
+    // ---- Sinks and 4-connected components ----
+    all(pass, 'ef_build_ex', [[0, solveU], [8, lev], [9, geo], [6, flux], [11, exBuf], [12, comp], [10, state]], fine);
+    for (let r = 0; r < 8 * more; r++) {
+      all(pass, 'ef_cc_hook', [[0, solveU], [8, lev], [12, comp], [10, state]], fine);
+      all(pass, 'ef_cc_jump', [[0, solveU], [8, lev], [12, comp], [10, state]], fine);
+      pass.setPipeline(this.solve.ef_step_gate); pass.setBindGroup(0, bgStepGate); pass.dispatchWorkgroups(1);
+    }
+    one(pass, 'ef_restart_gate', [[10, state]]);
+    all(pass, 'ef_cc_number', [[0, solveU], [8, lev], [12, comp], [13, compId], [10, state]], fine);
+    all(pass, 'ef_cc_assign', [[0, solveU], [8, lev], [12, comp], [13, compId]], fine);
+
+    // ---- Component means and gauges, right side, multigrid hierarchy ----
+    // The number of puddles is not known here: every pass over them covers `comps`, and the empty ones add nothing.
+    all(pass, 'ef_comp_accum', [[0, solveU], [8, lev], [13, compId], [11, exBuf], [14, compStats], [10, state]], fine);
+    all(pass, 'ef_comp_centroid', [[0, solveU], [14, compStats], [15, compMean], [10, state]], comps);
+    all(pass, 'ef_gauge_dist', [[0, solveU], [8, lev], [13, compId], [15, compMean], [14, compStats]], fine);
+    all(pass, 'ef_gauge_pick', [[0, solveU], [8, lev], [13, compId], [15, compMean], [14, compStats]], fine);
+    tiles(pass, 'ef_init_rhs_mask', [
+      [0, solveU], [8, lev], [13, compId], [14, compStats], [15, compMean], [11, exBuf], [16, mask], [17, rhsDs], [18, solDs], [10, state],
     ]);
-    const bgDefectFinish = makeBindGroup(d, this.solve.ef_defect_finish, [[0, solveU], [14, compStats], [10, state], [22, scalar]]);
-    const bgPrepB = makeBindGroup(d, this.solve.ef_prep_b, [[0, solveU], [16, mask], [19, resDs], [20, b], [21, out], [22, scalar]]);
-    const bgUpdateSol = makeBindGroup(d, this.solve.ef_update_sol, [[0, solveU], [16, mask], [21, out], [18, solDs], [22, scalar]]);
 
+    const levelBindings = H.levels.map((L, l) => {
+      const uniform = slot.levels[l] ??= d.createBuffer({ size: 304, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const C = H.levels[l + 1] ?? L, words = new Uint32Array(76);
+      words.set([L.offset, L.n, L.w, L.h, C.offset, C.w, C.h, tileX * tileY, fine, start, last]);
+      H.levels.forEach((lv, k) => words.set([lv.offset, lv.n, lv.w, lv.h], 12 + 4 * k));
+      d.queue.writeBuffer(uniform, 0, words);
+      return new Map([[0, uniform], [1, cell], [2, face], [3, full], [4, r], [5, b], [6, x], [7, y], [8, p], [9, ap], [10, out], [11, part], [12, scalar], [13, inverse], [14, mask]]);
+    });
+    const made = new Map();
+    const run = (pass, name, l, gx, gy = 1, half = '') => {
+      const pipe = this.press[name + half], id = `${name}${half}/${l}`;
+      if (!made.has(id)) made.set(id, makeBindGroup(d, pipe, PRESSURE[name].map(k => [k, levelBindings[l].get(k)])));
+      pass.setPipeline(pipe); pass.setBindGroup(0, made.get(id)); pass.dispatchWorkgroups(gx, gy);
+    };
+    const across = (l, side) => Math.ceil(H.levels[l][side] / 16), wide = l => Math.ceil(H.levels[l].n / GROUP);
+    run(pass, 'cells', 0, groups);
+    run(pass, 'tiles', 0, tileX, tileY);
+    for (let l = 0; l < last; l++) run(pass, 'joins', l, wide(l + 1));
+    for (let l = 0; l < last; l++) run(pass, 'leans', l, wide(l));
+    for (let l = 0; l < last; l++) run(pass, l + 1 < start ? 'halve' : 'galerkin', l, wide(l + 1));
+    run(pass, 'invert', last, 1);
+    pass.end();
+
+    // ---- Double-single defect correction around the multigrid solver, then the compact result ----
     const encodeDefect = pass => {
-      pass.setPipeline(this.solve.ef_defect_clear); pass.setBindGroup(0, bgDefectClear); dispatch1D(pass, numComps, GROUP, maxWg);
-      pass.setPipeline(this.solve.ef_defect); pass.setBindGroup(0, bgDefect); pass.dispatchWorkgroups(tileX, tileY);
-      pass.setPipeline(this.solve.ef_defect_finish); pass.setBindGroup(0, bgDefectFinish); pass.dispatchWorkgroups(1);
+      all(pass, 'ef_defect_clear', [[0, solveU], [14, compStats], [10, state]], comps);
+      tiles(pass, 'ef_defect', [[0, solveU], [16, mask], [13, compId], [17, rhsDs], [18, solDs], [19, resDs], [14, compStats], [10, state]]);
+      one(pass, 'ef_defect_finish', [[0, solveU], [14, compStats], [10, state], [22, scalar]]);
     };
+    // One round: conjugate gradients on the scaled residual. r, p and their halves: a step reads one half and writes the other.
     const encodePcgPass = (pass, innerIters) => {
-      const run = (name, l = 0, wg = Math.ceil(H.levels[l].n / GROUP)) => {
-        pass.setPipeline(this.press[name]); pass.setBindGroup(0, levelBindings[l][name]); pass.dispatchWorkgroups(wg);
-      };
-      const precondition = () => {
-        run('clear', 0, Math.ceil(H.total / GROUP));
-        for (let l = 0; l < coarseStart; l++) { run('smooth0', l); run('smooth1', l); run('restrictResidual', l + 1); }
-        run('coarseCycle', 0, 1);
-        for (let l = coarseStart - 1; l >= 0; l--) { run('prolong', l); run('smooth0', l); run('smooth1', l); }
+      const half = v => `#${v & 1}`;
+      const cycle = at => {
+        for (let l = 1; l < start; l++) run(pass, 'down1', l, across(l, 'w'), across(l, 'h'));
+        run(pass, 'small', start, 1);
+        for (let l = start - 1; l > 0; l--) run(pass, 'up1', l, across(l, 'w'), across(l, 'h'));
+        run(pass, 'up0', 0, tileX, tileY, half(at)); run(pass, 'turn', 0, 1);
       };
       encodeDefect(pass);
-      pass.setPipeline(this.solve.ef_prep_b); pass.setBindGroup(0, bgPrepB); dispatch1D(pass, fine, GROUP, maxWg);
-      precondition(); run('dot'); run('initial', 0, 1); run('direction0');
+      all(pass, 'ef_prep_b', [[0, solveU], [16, mask], [19, resDs], [20, r], [21, out], [22, scalar]], fine);
+      run(pass, 'down0', 0, tileX, tileY, '#0'); run(pass, 'measure', 0, 1); cycle(1);
       for (let it = 0; it < innerIters; it++) {
-        run('multiply'); run('alpha', 0, 1); run('update');
-        precondition(); run('dot'); run('beta', 0, 1); run('direction');
+        run(pass, 'along', 0, tileX, tileY, half(it)); run(pass, 'stride', 0, 1);
+        run(pass, 'down0', 0, tileX, tileY, half(it + 1)); run(pass, 'measure', 0, 1);
+        if (it + 1 < innerIters) cycle(it);
       }
-      pass.setPipeline(this.solve.ef_update_sol); pass.setBindGroup(0, bgUpdateSol); dispatch1D(pass, fine, GROUP, maxWg);
+      all(pass, 'ef_update_sol', [[0, solveU], [16, mask], [21, out], [18, solDs], [22, scalar]], fine);
     };
-
-    // Setup components, gauges, RHS, MG hierarchy, and run first batch (2 passes of 32 PCG iters).
-    let totalPasses = 0;
-    {
-      const enc = d.createCommandEncoder();
-      enc.clearBuffer(compStats, 0, numComps * 64);
-      enc.clearBuffer(scalar, 0, 32);
-      const pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_comp_accum);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_comp_accum, [
-        [0, solveU], [8, lev], [13, compId], [11, exBuf], [14, compStats], [10, state],
-      ]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-
-      pass.setPipeline(this.solve.ef_comp_centroid);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_comp_centroid, [[0, solveU], [14, compStats], [15, compMean], [10, state]]));
-      dispatch1D(pass, numComps, GROUP, maxWg);
-
-      const bgGaugeDist = makeBindGroup(d, this.solve.ef_gauge_dist, [[0, solveU], [8, lev], [13, compId], [15, compMean], [14, compStats]]);
-      pass.setPipeline(this.solve.ef_gauge_dist); pass.setBindGroup(0, bgGaugeDist); dispatch1D(pass, fine, GROUP, maxWg);
-      const bgGaugePick = makeBindGroup(d, this.solve.ef_gauge_pick, [[0, solveU], [8, lev], [13, compId], [15, compMean], [14, compStats]]);
-      pass.setPipeline(this.solve.ef_gauge_pick); pass.setBindGroup(0, bgGaugePick); dispatch1D(pass, fine, GROUP, maxWg);
-
-      pass.setPipeline(this.solve.ef_init_rhs_mask);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_init_rhs_mask, [
-        [0, solveU], [8, lev], [13, compId], [14, compStats], [15, compMean], [11, exBuf], [16, mask], [17, rhsDs], [18, solDs], [10, state],
-      ]));
-      pass.dispatchWorkgroups(tileX, tileY);
-
-      // Build structured MG operators directly on GPU
-      pass.setPipeline(this.press.buildFine); pass.setBindGroup(0, levelBindings[0].buildFine); pass.dispatchWorkgroups(groups);
-      for (let l = 1; l < H.levels.length; l++) {
-        pass.setPipeline(this.press.buildCoarse); pass.setBindGroup(0, levelBindings[l].buildCoarse);
-        pass.dispatchWorkgroups(Math.ceil(H.levels[l].n / GROUP));
-      }
-      const last = H.levels.length - 1;
-      pass.setPipeline(this.press.buildInverse); pass.setBindGroup(0, levelBindings[last].buildInverse); pass.dispatchWorkgroups(1);
-
-      // Two rounds bring a wash to 1e-7 or below, so the residual is read after two; a hard one goes on below. Four were
-      // always run, and half the solver's work was done on a finished answer.
-      for (let k = 0; k < 2; k++) { encodePcgPass(pass, 32); totalPasses++; }
-      encodeDefect(pass);
-      pass.end();
-      d.queue.submit([enc.finish()]);
-    }
-
-    let status = await this.readDefectStatus();
-    // Escalate Krylov subspace length for hard topologies (e.g. narrow serpentines)
-    // without restarting PCG prematurely or falling back to the CPU.
-    const schedule = [32, 32, 64, 64, 128, 128, 256, 256, 256, 256];
-    for (const inner of schedule) {
-      if (!(status.relativeResidual > STOP_RESIDUAL && status.scale > 0)) break;
-      if (yieldControl) await yieldControl();
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      encodePcgPass(pass, inner);
-      totalPasses++;
-      encodeDefect(pass);
-      pass.end();
-      d.queue.submit([enc.finish()]);
-      status = await this.readDefectStatus();
-    }
-
-    if (!Number.isFinite(status.relativeResidual) || !(status.relativeResidual <= MAX_RESIDUAL)) {
-      throw new Error(`drying pressure did not converge: ${status.relativeResidual}`);
-    }
-
-    // ---- Phase C: Extract compact GPU-resident cache entry for this box ----
-    const cells = d.createBuffer({ size: Math.max(16, activeCount * 4), usage: GPUBufferUsage.STORAGE });
-    const geoBuf = d.createBuffer({ size: Math.max(16, activeCount * 16), usage: GPUBufferUsage.STORAGE });
-    try {
-      const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.solve.ef_extract_box);
-      pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_extract_box, [
-        [0, solveU], [8, lev], [11, exBuf], [18, solDs], [23, cells], [24, geoBuf], [10, state],
-      ]));
-      dispatch1D(pass, fine, GROUP, maxWg);
-      pass.end();
-      d.queue.submit([enc.finish()]);
-    } catch (error) {
-      cells.destroy(); geoBuf.destroy();
-      throw error;
-    }
-
-    return {
-      box,
-      count: activeCount,
-      bytes: activeCount * 20,
-      cells,
-      geo: geoBuf,
-      solve: {
-        components: numComps,
-        iterations: Math.round(status.iterations),
-        relativeResidual: status.relativeResidual,
-        backend: 'gpu',
-        fallback: false,
-        passes: totalPasses,
-        structured: true,
+    const job = {
+      cells, geo: geoOut, at, passes: 0,
+      encodeRounds: (batch, rounds) => {
+        const slot = batch.jobs++, enc = batch.enc;
+        enc.clearBuffer(state, 40, 4);
+        const pass = enc.beginComputePass();
+        for (const inner of rounds) { encodePcgPass(pass, inner); job.passes++; }
+        encodeDefect(pass);
+        const compact = this.solve.ef_extract_box;
+        pass.setPipeline(compact);
+        pass.setBindGroup(0, d.createBindGroup({ layout: compact.getBindGroupLayout(0), entries: [
+          ...[[0, solveU], [8, lev], [11, exBuf], [18, solDs], [10, state]].map(([binding, buffer]) => ({ binding, resource: { buffer } })),
+          { binding: 23, resource: { buffer: cells, offset: at * 4, size: fine * 4 } },
+          { binding: 24, resource: { buffer: geoOut, offset: at * 16, size: fine * 16 } },
+        ] }));
+        dispatch1D(pass, fine, GROUP, maxWg);
+        pass.end();
+        enc.copyBufferToBuffer(state, 0, batch.read, slot * STATUS_BYTES, 64);
+        enc.copyBufferToBuffer(scalar, 0, batch.read, slot * STATUS_BYTES + 64, 32);
+        job.status = words => {
+          const u32 = new Uint32Array(words, slot * STATUS_BYTES, STATUS_BYTES / 4), f32 = new Float32Array(words, slot * STATUS_BYTES, STATUS_BYTES / 4);
+          return {
+            // no pinned seeds, no wet cell they reach, or nothing evaporating
+            empty: !u32[0] || !u32[11] && (!u32[2] || !u32[7] || !u32[6]),
+            unsettled: u32[11] !== 0 || u32[6] > comps,
+            active: u32[2], components: u32[6], scale: f32[4], relativeResidual: f32[5], iterations: f32[16 + 5],
+          };
+        };
       },
     };
+    // Two rounds of 5 to 10 iterations bring a wash to 1e-7 or below; what is encoded past that does nothing.
+    job.encodeRounds(batch, fine < LARGE ? ROUNDS : ROUNDS_LARGE);
+    this.lastJob = job;
+    return job;
   }
 
   /**
@@ -725,27 +615,51 @@ export class GpuEdgeGeometry {
     const activeBoxes = [];
     let totalCount = 0;
 
+    // Solve every box not met before in one submission, then take them all in order.
+    const started = profile ? performance.now() : 0, solves = new Map(), known = new Map();
+    const fresh = [];
+    let batch = null, running = [];
+    const collect = async () => {
+      if (batch) this.submitBatch(batch);
+      batch = null;
+      const settled = await Promise.allSettled(running.map(([, solve]) => solve)), failed = settled.find(r => r.status === 'rejected');
+      settled.forEach((r, k) => { if (r.status === 'fulfilled') solves.set(running[k][0], r.value); });
+      running = [];
+      if (failed) { for (const geo of solves.values()) destroyCachedGeometry(geo); throw failed.reason; }
+    };
     for (const item of feeding) {
       if (yieldControl) await yieldControl();
-      const bkey = `${opts}|${item.box.join(',')}|${item.boxHash}`;
-      let geo = kept.get(bkey);
-      if (geo === undefined && history.has(bkey)) {
-        geo = history.get(bkey).geo;
+      const bkey = item.key = `${opts}|${item.box.join(',')}|${item.boxHash}`;
+      if (kept.get(bkey) !== undefined) { known.set(bkey, kept.get(bkey)); continue; }
+      if (history.has(bkey)) {
+        known.set(bkey, history.get(bkey).geo);
         if (profile) profile.historyHits = (profile.historyHits ?? 0) + 1;
+        continue;
       }
-      if (geo === undefined) {
-        const started = profile ? performance.now() : 0;
-        geo = await this.solveBox(sheet, item.box, mm, { yieldControl });
-        if (profile) {
-          const ms = performance.now() - started;
-          profile.geometryMs += ms;
-          profile.solves++;
-          if (geo?.solve) {
-            profile.pressureMs += ms;
-            const counts = profile.pressure.gpu ??= { calls: 0, ms: 0, cells: 0 };
-            counts.calls++; counts.ms += ms; counts.cells += geo.count;
-          }
-        }
+      fresh.push(item);
+    }
+    // Large ones last: they are the ones that may need a second look, and the last can carry on where it stopped.
+    const area = ({ box }) => (box[2] - box[0] + 1) * (box[3] - box[1] + 1);
+    for (const item of fresh.sort((a, b) => area(a) - area(b))) {
+      batch ??= this.openBatch();
+      running.push([item.key, this.solveBox(sheet, item.box, mm, { batch })]);
+      if (batch.jobs >= BATCH_MOST) await collect(); // the next batch writes its results where this one's are
+    }
+    if (running.length) await collect();
+    if (profile && solves.size) {
+      const ms = performance.now() - started;
+      profile.geometryMs += ms;
+      profile.solves += solves.size;
+      profile.pressureMs += ms;
+      const counts = profile.pressure.gpu ??= { calls: 0, ms: 0, cells: 0 };
+      counts.calls += solves.size; counts.ms += ms;
+      for (const geo of solves.values()) counts.cells += geo?.count ?? 0;
+    }
+
+    for (const item of feeding) {
+      const bkey = item.key;
+      const geo = known.has(bkey) ? known.get(bkey) : solves.get(bkey);
+      if (!known.has(bkey)) {
         sheet.gpuDistanceBoxes = (sheet.gpuDistanceBoxes ?? 0) + 1;
         if (geo?.solve) ef.pressureSolve = geo.solve;
       }
@@ -760,7 +674,7 @@ export class GpuEdgeGeometry {
         const evicted = history.get(oldest);
         ef.geometryHistoryBytes -= evicted.bytes;
         history.delete(oldest);
-        if (!seen.has(oldest)) destroyCachedGeometry(evicted.geo);
+        if (!known.has(oldest) && !solves.has(oldest)) destroyCachedGeometry(evicted.geo);
       }
       if (geo) {
         activeBoxes.push({ geo, offset: totalCount, boxIndex: activeBoxes.length });
@@ -817,9 +731,12 @@ export class GpuEdgeGeometry {
   destroy() {
     for (const b of Object.values(this.sheetBufs)) b?.destroy?.();
     for (const b of Object.values(this.boxBufs)) b?.destroy?.();
-    for (const b of this.levelUniforms) b?.destroy?.();
+    for (const slot of this.slots) for (const b of [...Object.values(slot.bufs), ...slot.levels]) b?.destroy?.();
+    for (const b of [...this.statusFree, ...this.retired]) b.destroy();
     this.sheetBufs = {};
     this.boxBufs = {};
-    this.levelUniforms = [];
+    this.slots = [];
+    this.statusFree = [];
+    this.retired = [];
   }
 }
