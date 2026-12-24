@@ -422,13 +422,15 @@ fn ef_box_finalize() {
 
 // ---- Per-box contact distance (all sizes, any radius including > 64), edge weights,
 //      4-connected components, centroid gauges, double-single defect correction, and EFL/EFG assembly ----
+/** How many corner shapes ef_contact_flux remembers (a power of two), five words each. */
+export const CORNER_ENTRIES = 32768;
 export const efBoxSolveWgsl = `
 struct SolveU {
   w: u32, h: u32, x0: u32, y0: u32,
   cols: u32, rows: u32, fine: u32, holeSpan: u32,
   reach: u32, dmax: u32, radius: u32, samplesPerSide: u32,
   mm: f32, edgeMm: f32, edgeEvap: f32, pad: u32,
-  hasResist: u32, numComps: u32, par: u32, useSat: u32,
+  hasResist: u32, numComps: u32, stamp: u32, useSat: u32,
 }
 @group(0) @binding(0) var<uniform> u: SolveU;
 
@@ -606,7 +608,12 @@ fn ef_contact_horiz(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_
   }
   field[i] = best;
 }
-// Storage: EFP, field, fluxOut (3 <= 10).
+// A cell's flux is a function of its nine distances alone, whole numbers squared, and away from a straight edge it takes up
+// to 4,096 samples. A wash has the same few hundred corners everywhere, so what one has cost is kept for the painting:
+// entries of (stamp, key, key, key, flux), found by hash. An entry is read only by a later dispatch than wrote it.
+@group(0) @binding(27) var<storage, read_write> corners: array<atomic<u32>>;
+const CORNERS = ${CORNER_ENTRIES}u;
+// Storage: EFP, field, fluxOut, corners (4 <= 10).
 @compute @workgroup_size(128)
 fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
   let i = gid1d(gid, nwg, 128u);
@@ -643,6 +650,19 @@ fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
     }
     return;
   }
+  var slot = 0xffffffffu; var key = vec3<u32>(0u);
+  if (u.radius <= 31u) {
+    for (var yy = 0u; yy < 3u; yy++) { for (var xx = 0u; xx < 3u; xx++) { key[yy] |= field[base + yy * width + xx] << (10u * xx); } }
+    let hash = (((((key.x * 0x9e3779b1u) ^ key.y) * 0x85ebca6bu) ^ key.z)) * 0xc2b2ae35u;
+    for (var probe = 0u; probe < 4u; probe++) {
+      let e = 5u * (((hash >> 12u) + probe) & (CORNERS - 1u)); let stamp = atomicLoad(&corners[e]);
+      if (stamp == 0u) { if (atomicCompareExchangeWeak(&corners[e], 0u, u.stamp).exchanged) { slot = e; } break; }
+      if (stamp == u.stamp) { break; }
+      if (atomicLoad(&corners[e + 1u]) == key.x && atomicLoad(&corners[e + 2u]) == key.y && atomicLoad(&corners[e + 3u]) == key.z) {
+        fluxOut[i] = bitcast<f32>(atomicLoad(&corners[e + 4u])); return;
+      }
+    }
+  }
   let count = u.samplesPerSide;
   var sum = 0.0;
   for (var yy = 0u; yy < count; yy++) {
@@ -654,7 +674,11 @@ fn ef_contact_flux(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
       if (dist < E) { sum += (inverseSqrt(dist / E + 0.02) - tail) / norm; }
     }
   }
-  fluxOut[i] = sum / f32(count * count);
+  let flux = sum / f32(count * count); fluxOut[i] = flux;
+  if (slot != 0xffffffffu) {
+    atomicStore(&corners[slot + 1u], key.x); atomicStore(&corners[slot + 2u], key.y); atomicStore(&corners[slot + 3u], key.z);
+    atomicStore(&corners[slot + 4u], bitcast<u32>(flux));
+  }
 }
 
 // ---- Optional 2D summed-area table for dryShare when reach > 24 ----
@@ -685,7 +709,7 @@ fn ef_sat_cols(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
 
 // ---- Prepare seeds, chamfer 3/4 distance, geo propagation, ex ----
 // state[0]=hasSeeds, [1]=running, [2]=activeCount, [3]=maxExBits, [4]=scaleBits,
-// [5]=maxRelResBits, [6]=numComps, [7]=hasEx, [8]=normShift, [9]=nextChanged, [10]=extractCounter.
+// [5]=maxRelResBits, [6]=numComps, [7]=hasEx, [8]=normShift, [9]=nextChanged, [10]=extractCounter, [11]=unsettled.
 // Storage: state (1 <= 10).
 @compute @workgroup_size(1)
 fn ef_state_reset() {
@@ -701,6 +725,8 @@ fn ef_step_gate() {
 // Storage: state (1 <= 10).
 @compute @workgroup_size(1)
 fn ef_restart_gate() {
+  // [11]: a relaxation the encoded passes left unfinished.
+  atomicOr(&state[11], atomicLoad(&state[1]));
   atomicStore(&state[1], select(0u, 1u, atomicLoad(&state[0]) != 0u));
   atomicStore(&state[9], 0u);
 }
@@ -1086,25 +1112,47 @@ fn ef_gauge_pick(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_wor
   }
 }
 
-var<workgroup> wgNorm: array<f32, 256>;
+// Add each cell's value to its puddle's total. A 16x16 tile seldom holds more than two puddles: it sums the cells of one,
+// adds that once, and does so for three puddles; a cell of a fourth goes by itself. When every cell went by itself a large
+// wash spent tens of milliseconds waiting its turn at one number, more than on the pressure it was checking.
+var<workgroup> wgComp: atomic<u32>;
+var<workgroup> wgSum: array<f32, 256>;
+fn addByPuddle(li: u32, c: u32, v: f32, word: u32) {
+  var left = v;
+  for (var turn = 0u; turn < 3u; turn++) {
+    if (left > 0.0) { atomicMax(&wgComp, c + 1u); }
+    workgroupBarrier();
+    let puddle = atomicLoad(&wgComp);
+    let mine = left > 0.0 && c + 1u == puddle;
+    wgSum[li] = select(0.0, left, mine);
+    if (mine) { left = 0.0; }
+    workgroupBarrier();
+    if (li % 16u == 0u) { var t = 0.0; for (var a = 0u; a < 16u; a++) { t += wgSum[li + a]; } wgSum[li] = t; }
+    workgroupBarrier();
+    if (li == 0u) {
+      var t = 0.0; for (var a = 0u; a < 16u; a++) { t += wgSum[16u * a]; }
+      if (puddle > 0u) { atomicAddF32((puddle - 1u) * 16u + word, t); }
+      atomicStore(&wgComp, 0u);
+    }
+    workgroupBarrier();
+  }
+  if (left > 0.0) { atomicAddF32(c * 16u + word, left); }
+}
 // Build mask (0=absent, 1=unknown, 2=gauge), double-single rhs = mean_c - ex,
 // zero sol, and scale-normalized per-component rhs norm squared.
 // Storage: lev, compId, compStats, compMean, exBuf, maskOut, rhsDs, solDs, state (9 <= 10).
 @compute @workgroup_size(256)
-fn ef_init_rhs_mask(
-  @builtin(global_invocation_id) gid: vec3<u32>,
-  @builtin(num_workgroups) nwg: vec3<u32>,
-  @builtin(local_invocation_index) li: u32,
-) {
-  let q = gid1d(gid, nwg, 256u);
-  var norm0 = 0.0;
-  if (q < u.fine) {
+fn ef_init_rhs_mask(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+  let lx = tile.x * 16u + li % 16u; let ly = tile.y * 16u + li / 16u; let q = ly * u.cols + lx;
+  var n2 = 0.0;
+  var c = 0u;
+  if (lx < u.cols && ly < u.rows) {
     solDs[q] = ds(0.0);
     if (lev[q] == 0u) {
       maskOut[q] = 0u;
       rhsDs[q] = ds(0.0);
     } else {
-      let c = compId[q];
+      c = compId[q];
       let gCell = atomicLoad(&compStats[c * 16u + 9u]);
       maskOut[q] = select(1u, 2u, q == gCell);
       let r = dsSub(compMean[c].xy, ds(exBuf[q]));
@@ -1112,20 +1160,10 @@ fn ef_init_rhs_mask(
       let maxBits = atomicLoad(&state[3]);
       let expMax = i32((maxBits >> 23u) & 0xffu) - 127;
       let rn = pow2Scale(r.x, -expMax);
-      let n2 = rn * rn;
-      if (c == 0u) { norm0 = n2; }
-      else { atomicAddF32(c * 16u + 11u, n2); }
+      n2 = rn * rn;
     }
   }
-  wgNorm[li] = norm0;
-  workgroupBarrier();
-  for (var k = 128u; k > 0u; k >>= 1u) {
-    if (li < k) { wgNorm[li] += wgNorm[li + k]; }
-    workgroupBarrier();
-  }
-  if (li == 0u && wgNorm[0] > 0.0 && u.numComps > 0u) {
-    atomicAddF32(11u, wgNorm[0]);
-  }
+  addByPuddle(li, c, n2, 11u);
 }
 
 // ---- Double-single defect correction around GPU structured MG-PCG ----
@@ -1142,25 +1180,20 @@ fn ef_defect_clear(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
   }
 }
 
-var<workgroup> wgRes: array<f32, 256>;
 var<workgroup> wgMax: array<f32, 256>;
 // Compute double-single residual v = rhs - L * sol, scale = max |res|, and per-component ||v||^2.
 // Storage: maskOut, compId, rhsDs, solDs, resDs, compStats, state (7 <= 10).
 @compute @workgroup_size(256)
-fn ef_defect(
-  @builtin(global_invocation_id) gid: vec3<u32>,
-  @builtin(num_workgroups) nwg: vec3<u32>,
-  @builtin(local_invocation_index) li: u32,
-) {
-  let q = gid1d(gid, nwg, 256u);
-  var res0 = 0.0;
+fn ef_defect(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+  let lx = tile.x * 16u + li % 16u; let ly = tile.y * 16u + li / 16u; let q = ly * u.cols + lx;
+  var v2 = 0.0;
+  var c = 0u;
   var localMax = 0.0;
-  if (q < u.fine) {
+  if (lx < u.cols && ly < u.rows) {
     let m = maskOut[q];
     if (m == 0u) {
       resDs[q] = ds(0.0);
     } else {
-      let lx = q % u.cols; let ly = q / u.cols;
       let s = solDs[q];
       var deg = 0.0;
       var nbrSum = ds(0.0);
@@ -1176,24 +1209,16 @@ fn ef_defect(
       let maxBits = atomicLoad(&state[3]);
       let expMax = i32((maxBits >> 23u) & 0xffu) - 127;
       let vn = pow2Scale(v.x, -expMax);
-      let v2 = vn * vn;
-      let c = compId[q];
-      if (c == 0u) { res0 = v2; }
-      else { atomicAddF32(c * 16u + 10u, v2); }
+      v2 = vn * vn;
+      c = compId[q];
     }
   }
-  wgRes[li] = res0;
   wgMax[li] = localMax;
+  addByPuddle(li, c, v2, 10u);
+  if (li < 16u) { for (var a = li + 16u; a < 256u; a += 16u) { wgMax[li] = max(wgMax[li], wgMax[a]); } }
   workgroupBarrier();
-  for (var k = 128u; k > 0u; k >>= 1u) {
-    if (li < k) {
-      wgRes[li] += wgRes[li + k];
-      wgMax[li] = max(wgMax[li], wgMax[li + k]);
-    }
-    workgroupBarrier();
-  }
   if (li == 0u) {
-    if (wgRes[0] > 0.0 && u.numComps > 0u) { atomicAddF32(10u, wgRes[0]); }
+    for (var a = 1u; a < 16u; a++) { wgMax[0] = max(wgMax[0], wgMax[a]); }
     if (wgMax[0] > 0.0) { atomicMax(&state[4], bitcast<u32>(wgMax[0])); }
   }
 }

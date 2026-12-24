@@ -32,6 +32,7 @@ const WGSL = await shaderText(new URL('./stepfull.wgsl', import.meta.url));
 const TILE = 16;
 // the most steps the edge feed runs between looks at whether its geometry has moved (efSteps)
 const EF_BATCH = 25;
+const EARLY = 6; // flow steps in one submission, about 100 dispatches
 const KEEP = []; // Dawn's instance, adapter and device must stay reachable or the GC frees them under the running device
 
 /** A device with the limits the kernels need. With `hardware`, a software adapter (SwiftShader, llvmpipe) counts as none. */
@@ -677,12 +678,19 @@ export class GpuSheet {
     this.gpuAhead = false; this.epoch++; invalidateDryState(this);
   }
 
-  /** Encode `steps` steps into one compute pass. */
-  encodeSteps(enc, steps, measure = false) { const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure); pass.end(); }
-  stepsInPass(pass, steps, measure = false) {
+  /** Encode flow steps. After every EARLY of them what is encoded goes to the GPU, which works while the rest is written. Returns the encoder to go on with. */
+  encodeSteps(enc, steps, measure = false) {
+    const all = this.o.dt === 0 ? 0 : steps * this.timeChunks;
+    for (let from = 0; from < all || from === 0; from += EARLY) {
+      if (from) { this.device.queue.submit([enc.finish()]); enc = this.device.createCommandEncoder(); }
+      const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure, from, from + EARLY); pass.end();
+    }
+    return enc;
+  }
+  stepsInPass(pass, steps, measure = false, from = 0, to = Infinity) {
     const o = this.o, B = this.b;
     if (o.dt === 0) return;
-    steps *= this.timeChunks;
+    steps *= this.timeChunks; to = Math.min(to, steps);
     const flowIters = this.flowTime.iters, poreIters = this.poreTime.iters, glossyIters = this.glossyPossible ? (this.glossyTime?.iters ?? 0) : 0;
     const nD = this.cap;
     const go = (name, indirectOffset = 0, dispatch = null) => { pass.setPipeline(this.p[name] ?? this.pipe(name)); pass.setBindGroup(0, this.bg[name]); if (dispatch) pass.dispatchWorkgroups(...dispatch); else if (this.persistent && indirectOffset < 24) pass.dispatchWorkgroups(this.workers, 1); else if (this.resident) pass.dispatchWorkgroupsIndirect(B.ARGS, indirectOffset); else pass.dispatchWorkgroups(nD, 1); };
@@ -738,7 +746,7 @@ export class GpuSheet {
     const poreMode = dryPoreMode(this.resident, this.dryS);
     if (poreMode !== 'none') {
       const clearWetMask = poreMode === 'surfaceDry';
-      for (let s = 0; s < steps; s++) {
+      for (let s = from; s < to; s++) {
         if (this.cfg?.sparseAll !== false) go('sparse_all', 0, [1]); else { go('sparse_start', 0, [1]); go('sparse_build', 24); go('tiles_args', 0, [1]); }
         if (fmIters > 0) go('fmix_tick', 0, [1]);
         pores();
@@ -749,7 +757,7 @@ export class GpuSheet {
       return;
     }
     // the fused step: 18 dispatches a step
-    for (let s = 0; s < steps; s++) {
+    for (let s = from; s < to; s++) {
       // the tile list comes first: the edge feed does not read it, and the stir is taken before the feed moves paint
       if (this.resident && this.cfg?.sparseAll !== false) go('sparse_all', 0, [1]); else { if (this.resident) { go('sparse_start', 0, [1]); go('sparse_build', 24); } else { go('tiles_prep', 0, [nT]); go('tiles_build', 0, [nT]); } go('tiles_args', 0, [1]); }
       filmMixBegin();
@@ -897,9 +905,9 @@ export class GpuSheet {
       const remLag = efLag - ((this.ef.steps ?? 0) - (this.ef.madeAt ?? -Infinity));
       const k = Math.min(Math.floor(remLag / stepWeight) || 1, steps);
       this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
-      const enc = this.device.createCommandEncoder();
+      let enc = this.device.createCommandEncoder();
       this.efWatchSkip = true;
-      try { this.encodeSteps(enc, k, false); } finally { this.efWatchSkip = false; }
+      try { enc = this.encodeSteps(enc, k, false) ?? enc; } finally { this.efWatchSkip = false; }
       this.device.queue.submit([enc.finish()]);
       this.readCountLater(); this.gpuAhead = true;
       if (k === steps) return;
@@ -917,7 +925,7 @@ export class GpuSheet {
         this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
         this.ef.statusFresh = false;
         batch = this.device.createCommandEncoder();
-        this.encodeSteps(batch, k, false);
+        batch = this.encodeSteps(batch, k, false) ?? batch;
         done += k;
         continue;
       }
@@ -941,7 +949,7 @@ export class GpuSheet {
       const k = Math.min(stepBatch, steps - done); this.ef.steps = (this.ef.steps ?? 0) + k * stepWeight;
       this.ef.statusFresh = false;
       batch = this.device.createCommandEncoder();
-      this.encodeSteps(batch, k, measure && done + k === steps); done += k;
+      batch = this.encodeSteps(batch, k, measure && done + k === steps) ?? batch; done += k;
     }
     if (deferSubmit) { this.gpuAhead = true; return batch ?? null; }
     if (batch) this.device.queue.submit([batch.finish()]);
@@ -952,8 +960,8 @@ export class GpuSheet {
     this.flushStrokes();
     const limit = this.resident ? steps : chunk;
     for (let done = 0; done < steps;) {
-      const enc = this.device.createCommandEncoder(), k = Math.min(limit, steps - done);
-      this.encodeSteps(enc, k, done + k === steps && (measure || (!this.resident && !this.pending))); this.device.queue.submit([enc.finish()]); done += k;
+      const k = Math.min(limit, steps - done), start = this.device.createCommandEncoder();
+      const enc = this.encodeSteps(start, k, done + k === steps && (measure || (!this.resident && !this.pending))) ?? start; this.device.queue.submit([enc.finish()]); done += k;
     }
     this.readCountLater(); this.gpuAhead = true;
   }
@@ -1354,7 +1362,7 @@ export class GpuSheet {
         const readLevel = !poreOnly && this.lvBig && levelOn(this.o);
         let enc = null;
         if (useEf) enc = await this.efSteps(chunk, true, { deferSubmit: true });
-        else { this.flushStrokes(); enc = this.device.createCommandEncoder(); this.encodeSteps(enc, chunk, true); this.gpuAhead = true; }
+        else { this.flushStrokes(); const start = this.device.createCommandEncoder(); enc = this.encodeSteps(start, chunk, true) ?? start; this.gpuAhead = true; }
         S.t += chunk; if (S.fast) { S.fastIterations += chunk; S.fastChunks++; } else if (S.warmup) S.warmup.steps -= chunk;
         const readStarted = performance.now();
         const res = await this.readDryChunk(enc, { needLevel, readEdge: useEf, readLevel, quietCheck: S.analyticTail && until === Infinity });
