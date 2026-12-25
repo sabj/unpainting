@@ -1,0 +1,35 @@
+name: test on an M1
+
+# The physics tests on a real GPU. GitHub's Macs are M1s, and one found a rounding fault that no other GPU had shown.
+# Kept apart from `test` because GitHub sometimes has no Mac to give, which ends the run as failed: start it again.
+on:
+  push:
+    branches: [main]
+    paths: ['src/physics/**', 'package.json', 'package-lock.json', '.github/workflows/test-m1.yml']
+  pull_request:
+    paths: ['src/physics/**', 'package.json', 'package-lock.json', '.github/workflows/test-m1.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: test-m1-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  physics:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      # ffmpeg films each painting
+      - run: brew install --quiet ffmpeg
+      - run: npm ci --no-audit --no-fund
+      - name: WebGPU adapter
+        run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
+      - name: Physics tests
+        run: node scripts/test-runner.mjs physics
