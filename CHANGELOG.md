@@ -36,7 +36,7 @@ Inputs
 
 Harness
 - Brush tests run on all but two cores, 12 at most, and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself, and a script's wash waits only for its own marks.
-- Previews are painted in full mode, as their finals are, and both are faster. A half-size follow-up preview of Sonnet 5.6's cat takes 28 seconds on an M4 mini and a full-size final with its film 96. Before this release's speed work they took 80 and 201.
+- Previews are painted in full mode, as their finals are, and both are faster. A half-size follow-up preview of Sonnet 5.6's cat takes 30 seconds on an M4 mini and a full-size final with its film 102. Before this release's speed work they took 80 and 201.
 - A drying takes steps as long as what is happening on the paper allows: 0.3 s while a wash levels, 1 to 2 s while water stands, 14 s once the paper only drains. It took 0.1 s and then strides of 14 s. Six paintings by four artists now lie 8 to 22% nearer the same paintings in very fine steps, for half the work.
 - Where water runs into damp paint, the levelling goes in two or three moves a step. At 0.3 s a step a wash laid against a damp one came out worse than before; it is now nearer the fine steps than in 0.6.1: 2.0, 2.9 and 1.6% of the paint off on three papers, where 2.6, 3.5 and 2.1% was.
 - The levelling of a wash is solved to one part in ten thousand where it was one in a million, and the drying at its edges to one in a thousand. The pictures differ by 0.002 of 255 levels.
