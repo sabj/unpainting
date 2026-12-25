@@ -14,6 +14,9 @@ import { rowBrushState, rowBrushAnswer, settleRowBrush } from './row-brush-gpu.m
 import { attachGpu } from './link.mjs';
 import { gpuSlot } from '../../../scripts/gpu-test-slot.mjs';
 
+// both solvers far past what a painting asks of them, so that what is left between CPU and GPU is the brush and rounding
+const TIGHT = { ...DEFAULTS, levelResidual: 1e-12, edgeResidual: 5e-7 };
+
 const W = 250, H = 186, MM = 70 / W, R = 5 / MM;
 const PIGS = [{ K: [0.6, 0.62, 0.66], S: [0.05, 0.05, 0.05], rho: 0.05, omega: 3, gamma: 0.1 }, { K: [0.3, 0.45, 0.7], S: [0.04, 0.04, 0.04], rho: 0.05, omega: 1, gamma: 0.2 }];
 const { strokes } = JSON.parse(fs.readFileSync(new URL('./fixtures/mittens-pencil-strokes.json', import.meta.url)));
@@ -122,12 +125,12 @@ for (const start of ['damp', 'dry']) test(`row and tuft brushes on the painter\u
     for (const s of P) {
       const b = bs[s.kind], k = kinds[s.kind]; if (!b._onPaper) load(b, k);
       let n = 0;
-      stroke(b, sheet, s.path, { lift: s.lift, between: () => { if (++n % every === 0) step(sheet, DEFAULTS); } });
+      stroke(b, sheet, s.path, { lift: s.lift, between: () => { if (++n % every === 0) step(sheet, TIGHT); } });
     }
   };
   const cpu = make(), cb = brushes(); lay(cpu, cb);
   const gpu = make(), gb = brushes();
-  const info = attachGpu(gpu, DEFAULTS, { mode: 'on', log: () => {} });
+  const info = attachGpu(gpu, TIGHT, { mode: 'on', log: () => {} });
   t.after(() => gpu._gpu?.close());
   assert.equal(info.backend, 'gpu');
   lay(gpu, gb);

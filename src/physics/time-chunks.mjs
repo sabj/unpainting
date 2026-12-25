@@ -12,6 +12,46 @@ export function timeChunks(dt, chunkDt = STEP_CHUNK_DT) { return Math.max(1, Mat
 // fast dry looks every 5, so the level phase, the costliest steps of a dry, ends within 5 steps of being level, not 25.
 export const levelEvery = analyticTail => (analyticTail ? 5 : 25);
 
+// ---- How a drying spends its time ----
+// A wash levels within seconds, its rims form over the next minutes while film still stands, and then the paper only drains.
+// Each step is as long as what is happening allows. Against steps of 0.0125 s while levelling and 0.125 s after, over 24
+// kinds of wash (three cell sizes, four depths of water, two sets of options), these lie 0.15 to 1.3% of the wash's paint
+// off. Steps of 0.1 s while levelling and strides of 14 s after it in pieces of 2 s lay 0.28 to 1.4% off, further in 23 of
+// the 24, and were twice as many. Longer than 0.3 s while levelling, single washes come out with another outline; 14 s as
+// soon as the film is gone moves the paint of a very wet wash.
+export const LEVEL_DT = 0.3;
+const FILM_FINE = 60, FILM_LEG = 20, DAMP_FINE = 120, DAMP_LEG = 40, TAIL_LEGS = [10, 10, 20];
+
+/** A wait of `count` steps of `dt` with the sheet wet, as [{ steps, dt }]: the first five as they are, for what was just laid. */
+export function settleSteps(count, dt) {
+  if (!(dt > 0 && dt < LEVEL_DT) || count <= 5) return [{ steps: count, dt }];
+  const rest = (count - 5) * dt, steps = Math.ceil(rest / LEVEL_DT - 1e-9);
+  return [{ steps: 5, dt }, { steps, dt: rest / steps }];
+}
+/** The level phase of a drying asked for in steps of `dt`: the same seconds, in steps of LEVEL_DT at most (as fastLevelPlan's). */
+export function levelPlan(dt, level, levelMax) {
+  if (!(dt > 0 && dt < LEVEL_DT)) return null;
+  const least = level * dt, more = Math.max(0, levelMax - level) * dt, a = Math.ceil(least / LEVEL_DT - 1e-9), b = Math.ceil(more / LEVEL_DT - 1e-9);
+  const segments = [];
+  if (a) segments.push({ from: 0, to: a, dt: least / a });
+  if (b) segments.push({ from: a, to: a + b, dt: more / b });
+  return { segments, levelStep: a, levelMaxStep: a + b, postCheckEvery: 8 };
+}
+/**
+ * The steps of a drying past its level phase, leg by leg: next(film) says whether film still stands and returns the next
+ * { steps, dt, chunk }, the longest piece a step may be taken in. 1 s for a minute, 2 s while film stands and for two
+ * minutes after it is gone, and then `dt`, each in one piece.
+ */
+export function dryLegs(dt) {
+  let filmed = 0, damp = 0, tail = 0;
+  const leg = (seconds, longest) => { const d = Math.min(dt, longest); return { steps: Math.max(1, Math.round(seconds / d)), dt: d, chunk: d }; };
+  return film => {
+    if (film) { const L = leg(FILM_LEG, filmed < FILM_FINE ? 1 : 2); filmed += FILM_LEG; return L; }
+    if (damp < DAMP_FINE) { damp += DAMP_LEG; return leg(DAMP_LEG, 2); }
+    return { steps: TAIL_LEGS[tail++] ?? 50, dt, chunk: dt };
+  };
+}
+
 // Divide a physical wait of `count` steps at `baseDt` into a ramped implicit schedule preserving exact physical time:
 // first 5 steps at baseDt (fast initial h^3 levelling), then up to 1.5 s at <=0.5 s, then the remainder at <=1.0 s.
 export function rampedWaitSteps(count, baseDt) {

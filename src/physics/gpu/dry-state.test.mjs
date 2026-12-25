@@ -91,8 +91,8 @@ test('GpuSheet.dry skips empty-tile solver work on consecutive full-mode dry cal
 
   // First dry runs its full chunk and marks the sheet dry + woken.
   const first = await h.dry(30000, DEFAULTS, { level: 60, levelMax: 140, dt: 14, analyticTail: false });
-  assert.equal(first, 75);
-  assert.equal(stepCalls, 75);
+  assert.equal(first, 20); // 6 s, in steps of 0.3 s
+  assert.equal(stepCalls, 20);
   assert.equal(wakeSubmits, 1);
   assert.equal(h.knownDry, true);
 
@@ -100,7 +100,7 @@ test('GpuSheet.dry skips empty-tile solver work on consecutive full-mode dry cal
   const beforeReads = counterReads, beforeOpt = setOptCalls;
   const second = await h.dry(30000, DEFAULTS, { level: 60, levelMax: 140, dt: 2, analyticTail: false });
   assert.equal(second, 0);
-  assert.equal(stepCalls, 75);
+  assert.equal(stepCalls, 20);
   assert.equal(counterReads, beforeReads);
   assert.equal(wakeSubmits, 1);
   assert.equal(setOptCalls, beforeOpt);
@@ -111,14 +111,14 @@ test('GpuSheet.dry skips empty-tile solver work on consecutive full-mode dry cal
   const watched = await h.dryAdvance(1);
   assert.deepEqual(watched, { t: 0, done: true });
   assert.equal(await h.dryEnd(), 0);
-  assert.equal(stepCalls, 75);
+  assert.equal(stepCalls, 20);
 
   // After a write invalidates dry state, dry runs normally again.
   h.epoch++;
   invalidateDryState(h);
   const third = await h.dry(30000, DEFAULTS, { level: 60, levelMax: 140, dt: 14, analyticTail: false });
-  assert.equal(third, 75);
-  assert.equal(stepCalls, 150);
+  assert.equal(third, 20);
+  assert.equal(stepCalls, 40);
   assert.equal(wakeSubmits, 2);
 });
 

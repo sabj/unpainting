@@ -42,7 +42,7 @@ async function both(t, make, O, steps, tilt = 0) {
 
 for (const tilt of [0, 5]) {
   test(`the GPU film levels as the CPU's${tilt ? ' on a board tilted 5 degrees' : ''}: water and pigment cell by cell`, { timeout: 120000 }, async t => {
-    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 2 };
+    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 2, levelResidual: 1e-12 };
     const r = await both(t, () => disc(), O, 20, tilt); if (!r) return;
     const { cpu, gs, stats } = r;
     const dW = worst(cpu.W, gs.W), dG = Math.max(worst(cpu.G[0], gs.G[0]), worst(cpu.G[1], gs.G[1]));
@@ -62,6 +62,18 @@ for (const tilt of [0, 5]) {
     assert.equal(stats.short, 0, 'no solve ran out of iterations');
   });
 }
+
+// A painting asks for one part in ten thousand of the change, and a drop just laid is a great change: without a limit in
+// millimetres too its water was 9% off (film-level.mjs filmLimit).
+test('a deep drop in a wet wash levels to 0.001 mm of the exact solve with what a painting asks for, on CPU and GPU', { timeout: 120000 }, async t => {
+  for (const deep of [0.5, 2]) {
+    const make = () => { const s = disc(); for (let y = 44; y < 52; y++) for (let x = 44; x < 52; x++) deposit(s, y * N + x, deep, [.1, .1]); return s; };
+    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 0.1 }, exact = make();
+    for (let i = 0; i < 3; i++) step(exact, { ...O, levelResidual: 1e-12 });
+    const r = await both(t, make, O, 3); if (!r) return;
+    for (const [name, s] of [['CPU', r.cpu], ['GPU', r.gs]]) { const off = worst(exact.W, s.W); t.diagnostic(`${deep} mm, ${name}: ${off.toExponential(1)} mm`); assert.ok(off < 1e-3, `${deep} mm on the ${name}: ${off}`); }
+  }
+});
 
 test('the GPU levelling and settling keep water and pigment to 1e-5, on a tilted board', { timeout: 120000 }, async t => {
   // no evaporation, no pores: what was laid is all there is
@@ -100,7 +112,7 @@ test('a puddle run into damp paint (backrun.mjs) on the GPU as on the CPU: water
     for (let y = 42; y < 54; y++) for (let x = 42; x < 54; x++) s.W[y * N + x] = 0.2;
     return s;
   };
-  const O = { ...DEFAULTS, evap: 0, paperDry: 0, absorb: 0, edgeEvap: 0, mmPerCell: MM, dt: 0.5 };
+  const O = { ...DEFAULTS, evap: 0, paperDry: 0, absorb: 0, edgeEvap: 0, mmPerCell: MM, dt: 0.5, levelResidual: 1e-12 };
   const r = await both(t, make, O, 30); if (!r) return;
   const { cpu, gs } = r, ref = make();
   const dW = worst(cpu.W, gs.W), dG = Math.max(worst(cpu.G[0], gs.G[0]), worst(cpu.G[1], gs.G[1])), dD = Math.max(worst(cpu.D[0], gs.D[0]), worst(cpu.D[1], gs.D[1]));

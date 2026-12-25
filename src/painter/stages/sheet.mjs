@@ -6,7 +6,7 @@ import {washInstrument,washInstrumentsByGroup} from '../calibration.mjs';
 import {paperUnder} from '../runtime.mjs';
 import {studyReserve} from '../study-intake.mjs';
 import {matchesReserve} from '../../planner/config/study-reserve.mjs';
-import {planSwatchJobs,swatchJobKey,validateDryMark} from '../calibration.mjs';
+import {planSwatchJobs,swatchJobKey,validateDryMark,swatchesAhead} from '../calibration.mjs';
 import {createOpticalFramer} from '../../physics/gpu/optical-framer.mjs';
 import {createCalibrationPool, GPU_SCRAP, longestFirst} from '../calibration.mjs';
 import {createSwatchCalibration} from '../calibration.mjs';
@@ -164,8 +164,9 @@ const stroke=(b,target,points,options)=>{
   if(beside&&ctx.VALUE_PASSAGE&&!ctx.VALUE_PASSAGE.besideDone){ctx.VALUE_PASSAGE.besideDone=true;const nb=neighbors.filter(i=>!ctx.VALUE_OWN_CONTACT.has(i));if(nb.length)({waits:besideWaits,elapsed:besideElapsed}=waitBesideDamp({observe:()=>measurePaper(target,nb,{uniform:false}),step:o=>step(target,o),O}));JSONL.append(path.join(out,'value-commands.jsonl'),JSON.stringify({kind:'beside-damp',intent:ctx.VALUE_ACTIVE.id,neighbourCells:nb.length,waits:besideWaits,elapsed:besideElapsed})+'\n');}
   let paper=null,own=false;
   if(paint&&!wetMove&&!beside){
-    // A separate mark checks its fresh hard edge against the live sheet; a wash checks its whole reach once, at its start:
-    // what is wet there afterwards is the wash's own water, crept past its last lane, and no reason to stop and dry it.
+    // A passage's whole reach is checked once, at its start: what is wet there afterwards is its own water, crept past its
+    // last stroke, and no reason to stop and dry it. Checked at every stroke, a set of six broad ones on a cat's chest was
+    // dried after the third and the rest lay over it as a second coat. (A texture's marks are still checked one by one.)
     const VP=ctx.VALUE_PASSAGE,once=Boolean(VP?.once);
     // Its reach is where its own strokes go. The sheet's clip is no measure of it: Auto's washes run unclipped, so the clip
     // is the whole sheet, and wet paint anywhere on it had the sheet dried, 276 times for Manet where 40 washes met any.
@@ -495,7 +496,7 @@ if (opt('nobox', '') === 'check') process.env.CHECKBOX = '1';
 if (opt('needcells', '') === '0') process.env.NEEDCELLS_OFF = '1'; // A/B: the dry-brush marks and drags read the CPU copy as it stands
 // a run that paints nothing (--gpu off) stopped at its value preview above; no painting reaches here without the GPU
 if (ctx.GPU_MODE !== 'on') throw new Error(`the sheet is about to be painted with --gpu ${ctx.GPU_MODE}: there is no CPU painter`);
-const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads }), nativePaintMode: NATIVE_PAINT_MODE };
+const GPU_INFO = { ...attachGpu(ctx.sheet, O, { mode: 'on', edgeThreads: ctx.gpuEdgeThreads, worker: ctx.GPU_THREAD }), nativePaintMode: NATIVE_PAINT_MODE };
 if (GPU_INFO.backend !== 'gpu' || !ctx.sheet._gpu) throw new Error('the GPU sheet did not attach; nothing is painted on the CPU');
 ctx.BRUSH_RECEIPTS = createBrushReceiptJournal({ out, JSONL, sheet: ctx.sheet });
 console.log(backendLine(GPU_INFO));
@@ -699,7 +700,7 @@ const mark = pass => {
     const id = F.capture('mark'), m = { pass };
     for (const v of MARK_PENDING.values()) v.last = false;
     marks.push(m); MARK_PENDING.set(id, { mark: m, last: true }); ctx.lastPainted = null;
-    F.mark(id, pass, planDensity());
+    F.mark(id, pass, { expected: expected.slice(), pigments: PIGS.map(({ K, S }) => ({ K, S })), under: ctx.WASH_BASE ?? null });
     return;
   }
   for (const v of MARK_PENDING.values()) v.last = false;
@@ -783,9 +784,10 @@ const DAMP_CHARGE_MOST = num('dampchargemost', 8);
 // of its cells already hold paint of its own wet sitting (damp-swatch.mjs isDampPassage). Default 0.5.
 const DAMP_SHARE = num('dampshare', 0.5);
 const swatchDry = (scrap, max, o, options) => physicalDry(scrap, max, o, nativeDryOptions(SWATCH_MODE, options));
-const preparedSwatches=new Map();
+let ahead=null;
+const readAhead=job=>ahead?.read(swatchJobKey(job))??null;
 ctx.SWATCH_PROFILE={planned:0,cached:0,preparedReads:0,unpreparedReads:0};
-const prepared=(job,fallback)=>{const result=preparedSwatches.get(swatchJobKey(job));if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
+const prepared=(job,fallback)=>{const result=readAhead(job);if(!result){ctx.SWATCH_PROFILE.unpreparedReads++;const t=performance.now();try{return fallback();}finally{SPEED_PROFILE?.add('painting:unprepared-swatch',performance.now()-t);}}if(result.error)throw new Error(result.error.message);ctx.SWATCH_PROFILE.preparedReads++;return result.value;};
 const INSTRUMENT_CAL = createInstrumentCal({
   stock: Object.fromEntries(STOCK_TECHNIQUES.map(T => [T.name, { technique: T, cal: CAL[T.name], graded: GRADED_CAL[`${T.name} graded`] ?? null }])),
   // the scrap dries as the stock swatches do, without touching the painting's own wet-contact records
@@ -802,7 +804,7 @@ const INSTRUMENT_CAL = createInstrumentCal({
   // paint (mark.damp) is tried over a damp wash; its reading carries what its brush took up of the wash, and
   // instrumentOf reckons the passage's own factor from both.
   measureMark: (T, mark) => {
-    const job={kind:'mark',T,mark},r=prepared(job,()=>scrapMark(T,mark)),ready=preparedSwatches.get(swatchJobKey(job))?.validated;
+    const job={kind:'mark',T,mark},r=prepared(job,()=>scrapMark(T,mark)),ready=readAhead(job)?.validated;
     if(ready?.error)throw new Error(ready.error);
     const validated=ready??validateDryMark(SWATCH_CONFIG,T,mark,r);
     return { cal: validated?.cal??chargeFactor(r.mass), validatedAtLoad: Boolean(validated), applied:validated?.applied,
@@ -903,11 +905,11 @@ const instrumentOf = (T, sh = null) => {
 if (ctx.VALUE_PLAN) {
  const {jobs,planned}=planSwatchJobs(ctx.layers,{SC,W2,H2,w,sheetMm:num('sheetmm',DEFAULT_SHEET_MM),cover:opt('cover','1')!=='0',coverPower:1,markCount:MARK_SWATCHES,dampShare:DAMP_SHARE,splay:WASH_FLAT_SPLAY});
  ctx.SWATCH_PROFILE.planned=jobs.size;
- const started=performance.now(),pool=createCalibrationPool(SWATCH_CONFIG,SWATCH_CACHE);
- try{await Promise.all(longestFirst(jobs).map(async([key,job])=>{const result=await pool.run(job);if(result.cached)ctx.SWATCH_PROFILE.cached++;preparedSwatches.set(key,result);}));}finally{await pool.close();}
- SPEED_PROFILE?.add('setup:passage-swatches',performance.now()-started);
- for(const T of planned.values())INSTRUMENT_CAL.of(T);
- if (ctx.layers.some(l => l._sitting)) {
+ // A sitting's washes are loaded from all their marks together, before the first; a script's washes each wait for their own
+ const together=ctx.layers.some(l=>l._sitting),started=performance.now();
+ ahead=swatchesAhead(SWATCH_CONFIG,SWATCH_CACHE,together?longestFirst(jobs):[...jobs]);ctx.SWATCH_PROFILE.cached=ahead.kept;ctx.SWATCHES_AHEAD=ahead;
+ if (together) {
+   for(const T of planned.values())INSTRUMENT_CAL.of(T);
    const loads = prepareStudyLoads(ctx.layers, instrumentOf);
    ctx.layers = loads.layers;
    fs.writeFileSync(path.join(out, 'study-load-sittings.json'), JSON.stringify(loads.record, null, 2));

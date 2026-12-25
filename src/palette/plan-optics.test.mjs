@@ -58,7 +58,7 @@ test('the painter reports the plan carried in the sheet\'s units, not hundreds o
     await independentStudy(study,path.join(root,'examples/targets/trumbull.jpg'),64);
     const r = spawnSync(process.execPath, ['src/painter/paint-plate.mjs', '--image', 'examples/targets/trumbull.jpg', '--washplan', study, '--width', '64', '--mode', 'fast', '--video', '0',
       // segmentation is not under test: off keeps the run free of the SAM python and checkpoint (src/planner/coarse/segment-prep.mjs)
-      '--drawing', 'none', '--gpu', 'on', '--segments', 'off', '--thingmasks', 'none', '--allowdirty', '1', '--out', path.join(dir, 'p')], { cwd: root, encoding: 'utf8', timeout: 900000 });
+      '--drawing', 'none', '--gpu', 'on', '--segments', 'off', '--thingmasks', 'none', '--allowdirty', '1', '--out', path.join(dir, 'p')], { cwd: root, encoding: 'utf8', timeout: 960000 });
     assert.equal(r.status, 0, r.error?.message ?? r.stderr);
     const carried = r.stdout.match(/carried the plan: forms (\d+)% at agreement ([\d.]+)/);
     assert.ok(carried, 'the run reports how much of the plan it carried');

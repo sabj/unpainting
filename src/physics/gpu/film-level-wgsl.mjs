@@ -1,6 +1,6 @@
+import { LEFT_SQUARED } from '../film-level.mjs';
 import { filmLevelCgWgsl } from './film-level-cg-wgsl.mjs';
 import { filmLevelTransportWgsl } from './film-level-transport-wgsl.mjs';
-import { FILM_RESIDUAL_SQUARED } from '../film-level.mjs';
 
 // The CPU step's boxes, each box's hollow fill and the film's levelling, on the GPU (sheet.mjs wetBoxes,
 // film-level.mjs levelFilm).
@@ -89,18 +89,41 @@ var<workgroup> lvSum3: array<f32, 256>;
 var<workgroup> lvAt: array<atomic<u32>, 8>;
 var<workgroup> lvCount: u32;
 var<workgroup> lvBox: u32;
-// two sums over the workgroup's 256 threads, left in lvSum[0] and lvSum2[0]
+// The sums over the workgroup's 256 threads, left in lvSum[0], lvSum2[0] and lvSum3[0]: a tree of halvings (128, 64, ... 1),
+// its upper four levels added up by 16 threads and its lower four by one. A wait a level took longer than the sums.
+// A shader compiler may add in another order what it sees added in one go: kept() hides each partial sum from it (z is 0).
+fn kept(v: f32, z: u32) -> f32 { return bitcast<f32>(bitcast<u32>(v) ^ z); }
+fn lvSumLeaves(i: u32, z: u32) -> f32 {
+  let a = kept(kept(lvSum[i] + lvSum[i + 128u], z) + kept(lvSum[i + 64u] + lvSum[i + 192u], z), z);
+  return kept(a + kept(kept(lvSum[i + 32u] + lvSum[i + 160u], z) + kept(lvSum[i + 96u] + lvSum[i + 224u], z), z), z);
+}
+fn lvSumFour(i: u32, z: u32) -> f32 { return kept(kept(lvSum[i] + lvSum[i + 8u], z) + kept(lvSum[i + 4u] + lvSum[i + 12u], z), z); }
+fn lvSumTop(z: u32) -> f32 { return kept(lvSumFour(0u, z) + lvSumFour(2u, z), z) + kept(lvSumFour(1u, z) + lvSumFour(3u, z), z); }
+fn lvSum2Leaves(i: u32, z: u32) -> f32 {
+  let a = kept(kept(lvSum2[i] + lvSum2[i + 128u], z) + kept(lvSum2[i + 64u] + lvSum2[i + 192u], z), z);
+  return kept(a + kept(kept(lvSum2[i + 32u] + lvSum2[i + 160u], z) + kept(lvSum2[i + 96u] + lvSum2[i + 224u], z), z), z);
+}
+fn lvSum2Four(i: u32, z: u32) -> f32 { return kept(kept(lvSum2[i] + lvSum2[i + 8u], z) + kept(lvSum2[i + 4u] + lvSum2[i + 12u], z), z); }
+fn lvSum2Top(z: u32) -> f32 { return kept(lvSum2Four(0u, z) + lvSum2Four(2u, z), z) + kept(lvSum2Four(1u, z) + lvSum2Four(3u, z), z); }
+fn lvSum3Leaves(i: u32, z: u32) -> f32 {
+  let a = kept(kept(lvSum3[i] + lvSum3[i + 128u], z) + kept(lvSum3[i + 64u] + lvSum3[i + 192u], z), z);
+  return kept(a + kept(kept(lvSum3[i + 32u] + lvSum3[i + 160u], z) + kept(lvSum3[i + 96u] + lvSum3[i + 224u], z), z), z);
+}
+fn lvSum3Four(i: u32, z: u32) -> f32 { return kept(kept(lvSum3[i] + lvSum3[i + 8u], z) + kept(lvSum3[i + 4u] + lvSum3[i + 12u], z), z); }
+fn lvSum3Top(z: u32) -> f32 { return kept(lvSum3Four(0u, z) + lvSum3Four(2u, z), z) + kept(lvSum3Four(1u, z) + lvSum3Four(3u, z), z); }
 fn lvReduce2(li: u32) {
-  for (var k = 128u; k > 0u; k = k >> 1u) {
-    if (li < k) { lvSum[li] += lvSum[li + k]; lvSum2[li] += lvSum2[li + k]; }
-    workgroupBarrier();
-  }
+  let z = select(0u, 1u, u.w == 0u);
+  if (li < 16u) { let a = lvSumLeaves(li, z) + lvSumLeaves(li + 16u, z); let b = lvSum2Leaves(li, z) + lvSum2Leaves(li + 16u, z); lvSum[li] = a; lvSum2[li] = b; }
+  workgroupBarrier();
+  if (li == 0u) { let a = lvSumTop(z); let b = lvSum2Top(z); lvSum[0] = a; lvSum2[0] = b; }
+  workgroupBarrier();
 }
 fn lvReduce3(li: u32) {
-  for (var k = 128u; k > 0u; k = k >> 1u) {
-    if (li < k) { lvSum[li] += lvSum[li + k]; lvSum2[li] += lvSum2[li + k]; lvSum3[li] += lvSum3[li + k]; }
-    workgroupBarrier();
-  }
+  let z = select(0u, 1u, u.w == 0u);
+  if (li < 16u) { let a = lvSumLeaves(li, z) + lvSumLeaves(li + 16u, z); let b = lvSum2Leaves(li, z) + lvSum2Leaves(li + 16u, z); let c = lvSum3Leaves(li, z) + lvSum3Leaves(li + 16u, z); lvSum[li] = a; lvSum2[li] = b; lvSum3[li] = c; }
+  workgroupBarrier();
+  if (li == 0u) { let a = lvSumTop(z); let b = lvSum2Top(z); let c = lvSum3Top(z); lvSum[0] = a; lvSum2[0] = b; lvSum3[0] = c; }
+  workgroupBarrier();
 }
 
 // ---- boxes ----
@@ -465,9 +488,40 @@ fn lvCoarseSolve(b: u32, li: u32) -> f32 {
     workgroupBarrier();
     return 0.0;
   }
+  let halfSweeps = select(13u, 9u, n <= 64u);
+  // up to 256 tiles: a thread a tile, which reads its row once; the answer is in shared memory until the last sweep
+  if (n <= 256u) {
+    var r = 0.0; var d = 0.0; var red = 0u; var cp = vec4<f32>(0.0); var at = vec4<u32>(LV_NONE);
+    if (li < n) {
+      let t = LVX[lvLT() + off + li]; let tx = t % u.tw; let ty = t / u.tw; let base = 16u * (off + li);
+      red = (tx + ty) & 1u; r = LVR[base + 5u]; d = LVR[base + 8u];
+      cp = vec4<f32>(LVR[base + 9u], LVR[base + 10u], LVR[base + 11u], LVR[base + 12u]);
+      if (tx > 0u && cp.x != 0.0) { at.x = LVX[lvTM() + t - 1u] - off; }
+      if (ty > 0u && cp.y != 0.0) { at.y = LVX[lvTM() + t - u.tw] - off; }
+      if (tx + 1u < u.tw && cp.z != 0.0) { at.z = LVX[lvTM() + t + 1u] - off; }
+      if (ty + 1u < u.th && cp.w != 0.0) { at.w = LVX[lvTM() + t + u.tw] - off; }
+    }
+    lvZ[li] = 0.0;
+    workgroupBarrier();
+    for (var s = 0u; s < halfSweeps; s++) {
+      if (li < n && red == (s & 1u) && d > 0.0) {
+        var v = r;
+        if (at.x < n) { v += cp.x * lvZ[at.x]; }
+        if (at.y < n) { v += cp.y * lvZ[at.y]; }
+        if (at.z < n) { v += cp.z * lvZ[at.z]; }
+        if (at.w < n) { v += cp.w * lvZ[at.w]; }
+        lvZ[li] = v / d;
+      }
+      workgroupBarrier();
+    }
+    lvSum[li] = 0.0; lvSum2[li] = 0.0;
+    if (li < n) { let z = lvZ[li]; LVR[16u * (off + li) + 6u] = z; lvSum[li] = r * z; }
+    storageBarrier(); workgroupBarrier();
+    lvReduce2(li);
+    return lvSum[0];
+  }
   for (var q = li; q < n; q += 256u) { LVR[16u * (off + q) + 6u] = 0.0; }
   storageBarrier(); workgroupBarrier();
-  let halfSweeps = select(13u, 9u, n <= 64u);
   for (var s = 0u; s < halfSweeps; s++) {
     let par = s & 1u;
     for (var q = li; q < n; q += 256u) {
@@ -503,7 +557,7 @@ fn lv_cg0(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
     if (workgroupUniformLoad(&lvBox) == 0u) { if (li == 0u) { LVX[B + 14u] = 0u; } continue; }
     lvBoxSums(b, li, 3u, 4u);
     let bb = lvSum[0]; let rzLoc = lvSum2[0];
-    let tol = max(1e-24, ${FILM_RESIDUAL_SQUARED} * bb);
+    let tol = max(1e-24, max(1e-12 * bb, min(u.lvTol * bb, ${LEFT_SQUARED} * f32(LVX[B + 5u])))); // (film-level.mjs filmLimit)
     // (a warm start is done when what it left is small, not when b is: its d is not zero)
     var near = bb <= tol;
     if (LVWARM) { workgroupBarrier(); lvBoxSums(b, li, 1u, 1u); near = lvSum[0] <= tol; }

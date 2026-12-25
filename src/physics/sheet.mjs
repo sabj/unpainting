@@ -11,7 +11,7 @@ export { setTilt } from './film-level.mjs';
 import { flowTime, poreTime, glossyMixTime } from './flow-time.mjs';
 import { glossyHead } from './glossy-head.mjs';
 import { filmMixBox, filmMixBegin, filmMixEnd, filmMixStill, filmMixWake } from './film-mix.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, planStepAt } from './time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, settleSteps, dryLegs, planStepAt } from './time-chunks.mjs';
 import { settleSpeed, settleDiffusion, settleShare } from './settling.mjs';
 // Pipeline: painting, stage 4 (the sheet physics).
 // A sheet of paper with water and pigment on it and in it. The model's structure is based on Computer-Generated Watercolor,
@@ -584,6 +584,18 @@ export function step(sheet, o = DEFAULTS, reduction = null, chunkDt = undefined)
     return wet;
   }
   return stepCpu(sheet, o, reduction);
+}
+/** Leave a wet sheet to itself for `count` steps of o.dt, taken in fewer (settleSteps). The tape keeps them as `count` flows. */
+export function leaveWet(sheet, count, o = DEFAULTS) {
+  const tape = TAPE && sheet._tape && !STROKEFLOWS ? TAPE : null; let wet = true;
+  if (tape) { for (let q = 0; q < count; q++) tape.push({ k: 'f' }); TAPE = null; }
+  try {
+    for (const { steps, dt } of settleSteps(count, o.dt ?? DEFAULTS.dt)) {
+      const opts = dt === o.dt ? o : { ...o, dt };
+      for (let q = 0; q < steps && wet; q++) wet = step(sheet, opts) !== false;
+    }
+  } finally { if (tape) TAPE = tape; }
+  return wet;
 }
 function stepCpu(sheet, o, reduction) {
   const pores = poreTime(sheet, o);
@@ -1235,10 +1247,10 @@ export function quietDryTail(sheet, o = DEFAULTS) {
 function dryCpu(sheet, max, o, { level, levelMax, levelTol, dt, onStep, analyticTail }) {
   // water levels in moments and dries in minutes: keep real time while the surface is still moving, then run faster
   let t = 0, fast = false, warmup = null; const every = levelEvery(analyticTail && !onStep);
-  const plan = analyticTail && !onStep ? fastLevelPlan(o.dt, level, levelMax) : null;
+  const plan = !analyticTail ? levelPlan(o.dt, level, levelMax) : !onStep ? fastLevelPlan(o.dt, level, levelMax) : null;
   const levelAt = plan ? plan.levelStep : level, levelMaxAt = plan ? plan.levelMaxStep : levelMax;
   // the two settings a step runs with, made once rather than once a step (step reads them and never changes them)
-  const oLevel = { ...o, dt: o.dt }, oFast = { ...o, dt };
+  const oLevel = { ...o, dt: o.dt }, oFast = { ...o, dt }, legs = dryLegs(dt); let leg = null;
   for (; t < max; t++) {
     if (!fast && analyticTail && !onStep && t === every) {
       let maxWater = 0; for (let i = 0; i < sheet.n; i++) maxWater = Math.max(maxWater, sheet.W[i]);
@@ -1255,8 +1267,12 @@ function dryCpu(sheet, max, o, { level, levelMax, levelTol, dt, onStep, analytic
       }
     }
     const seg = !fast && !warmup && plan ? planStepAt(plan, t) : null;
-    const stepOpts = fast ? oFast : warmup ? { ...o, dt: warmup.dt } : seg && seg.dt !== o.dt ? { ...o, dt: seg.dt } : oLevel;
-    if (!step(sheet, stepOpts, null, fast && analyticTail ? warmup?.tailChunkDt ?? DRY_TAIL_CHUNK_DT : undefined)) break;
+    if (fast && !analyticTail && !(t < leg?.to)) {
+      let film = false; for (let i = 0; i < sheet.n && !film; i++) film = sheet.W[i] > 0;
+      const L = legs(film); leg = { ...L, to: t + L.steps, opts: { ...o, dt: L.dt } };
+    }
+    const stepOpts = leg ? leg.opts : fast ? oFast : warmup ? { ...o, dt: warmup.dt } : seg && seg.dt !== o.dt ? { ...o, dt: seg.dt } : oLevel;
+    if (!step(sheet, stepOpts, null, leg ? leg.chunk : fast && analyticTail ? warmup?.tailChunkDt ?? DRY_TAIL_CHUNK_DT : undefined)) break;
     if (warmup && !fast) warmup.steps--;
     // a caller watching the sheet dry (frames of a wash spreading and settling)
     if (onStep) onStep(t);

@@ -130,7 +130,9 @@ function boxDist(u, v, a, b, rc) {
  * when set, is told the box before any cell is visited. `pad` widens
  * the box the cells are taken from (edge noise). With `cut`, a cell further than cut from the shape is not visited: each
  * row is walked only where some part of the shape can come within cut, and only the parts that can are measured; a cell
- * that is visited gets the same distance and place across as without it. Returns [x0, y0, x1, y1], the box visited.
+ * that is visited gets the same distance and place across as without it. Cells set in `observedMask` are not visited; with
+ * `solid` ({lo, end} per row, kept by the caller between steps) the stretch they cover is passed over in one go.
+ * Returns [x0, y0, x1, y1], the box visited.
  */
 export function footprint(g, w, h, pad, visit, cut = Infinity) {
   const { pts, S, rad, flat } = g;
@@ -156,7 +158,7 @@ export function footprint(g, w, h, pad, visit, cut = Infinity) {
   // axis, length, end radii, cone slope, the row's own terms, and the x-span within which it can come within `cut` of a cell.
   const RS = 16, rs = g._rs && g._rs.length >= RS * ns ? g._rs : (g._rs = new Float64Array(RS * ns));
   const spLo = g._spLo && g._spLo.length >= ns ? g._spLo : (g._spLo = new Float64Array(ns)), spHi = g._spHi && g._spHi.length >= ns ? g._spHi : (g._spHi = new Float64Array(ns));
-  const start = cut < Infinity ? cut + 1e-9 : Infinity, obs = g.observedMask ?? null;
+  const start = cut < Infinity ? cut + 1e-9 : Infinity, obs = g.observedMask ?? null, solid = obs ? g.solid ?? null : null;
   for (let y = Y0; y <= Y1; y++) {
     const py = y + 0.5, row = y * w;
     // the segments whose capsule (wider radius, widened by cut) reaches this row, and the span of the row they can reach
@@ -185,9 +187,11 @@ export function footprint(g, w, h, pad, visit, cut = Infinity) {
       rs[r+9] = dy*seg[o+3]; rs[r+10] = dy*seg[o+2]; rs[r+11] = dy*dy; rs[r+12] = dy2*dy2;
       rs[r+13] = seg[o+5] > seg[o+6] ? seg[o+5] : seg[o+6]; rs[r+14] = spLo[q]; rs[r+15] = spHi[q];
     }
+    const run0 = solid ? solid.lo[y] : 0, run1 = solid ? solid.end[y] : 0;
     for (let x = xa; x <= xb; x++) {
       // A read-only union prediction has already accounted for this cell. The
       // physical brush always evaluates every contact and has no observed mask.
+      if (x >= run0 && x < run1) { x = run1 - 1; continue; }
       if (obs && obs[row + x]) continue;
       const px = x + 0.5;
       let best = start, across = 0;
@@ -209,8 +213,18 @@ export function footprint(g, w, h, pad, visit, cut = Infinity) {
       if (best === start && start < Infinity) continue;
       visit(row + x, best, across, x, y);
     }
+    if (solid) growRun(obs, solid, y, row, w, xa, xb);
   }
   return [X0, Y0, X1, Y1];
+}
+// The stretch of a row a stroke's prediction has already covered without a gap, `lo` up to but not including `end`: the next
+// step passes over it in one go, so a step costs as its edge does and not as its area. It starts at the middle of the row's span.
+function growRun(obs, solid, y, row, w, xa, xb) {
+  let lo = solid.lo[y], end = solid.end[y];
+  if (lo === end) { lo = end = (xa + xb) >> 1; if (!obs[row + lo]) return; }
+  while (lo > 0 && obs[row + lo - 1]) lo--;
+  while (end < w && obs[row + end]) end++;
+  solid.lo[y] = lo; solid.end[y] = end;
 }
 function flatFootprint(g, w, X0, Y0, X1, Y1, visit, cut) {
   const { pts, S, rad, bx, by, thick } = g, nx = -by, ny = bx;
@@ -229,7 +243,7 @@ function flatFootprint(g, w, X0, Y0, X1, Y1, visit, cut) {
     for (let q = 0; q < m; q++) { const t = q / m; put(ax + ex * t, ay + ey * t, rad[j] + (rad[j + 1] - rad[j]) * t); }
   }
   put(pts[2 * S - 2], pts[2 * S - 1], rad[S - 1]);
-  const start = cut < Infinity ? cut + 1e-9 : Infinity;
+  const start = cut < Infinity ? cut + 1e-9 : Infinity, obs = g.observedMask ?? null, solid = obs ? g.solid ?? null : null;
   for (let y = Y0; y <= Y1; y++) {
     const py = y + 0.5;
     // the sub-points whose box can come within cut of this row, and the span of the row their circles reach
@@ -257,8 +271,10 @@ function flatFootprint(g, w, X0, Y0, X1, Y1, visit, cut) {
       vsS[s2] = v; ord[s2] = r;
     }
     let p = 0;
+    const run0 = solid ? solid.lo[y] : 0, run1 = solid ? solid.end[y] : 0;
     for (let x = xa; x <= xb; x++) {
-      if (g.observedMask?.[y * w + x]) continue;
+      if (x >= run0 && x < run1) { x = run1 - 1; continue; }
+      if (obs && obs[y * w + x]) continue;
       const px = x + 0.5, U = px * bx + py * by, V = px * nx + py * ny;
       while (p > 0 && vsS[p - 1] >= V) p--;
       while (p < k && vsS[p] < V) p++;
@@ -280,6 +296,7 @@ function flatFootprint(g, w, X0, Y0, X1, Y1, visit, cut) {
       if (best === start && start < Infinity) continue;
       visit(y * w + x, best, across, x, y);
     }
+    if (solid) growRun(obs, solid, y, y * w, w, xa, xb);
   }
   return [X0, Y0, X1, Y1];
 }

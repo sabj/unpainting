@@ -192,15 +192,18 @@ fn land(X: i32, Y: i32, c: u32, C: vec2<i32>, v: f32) {
 }
 fn put(X: i32, Y: i32, v: f32) { if (X >= 0 && Y >= 0 && X < 5 && Y < 5) { acc[u32(Y * 5 + X)] += v; } }
 fn fullAt(i: u32) -> u32 { return (i - L.dims[L.start].x) * 25u; }
-// The next coarser level's matrix, P'AP, gathered by coarse cell: 25 weights, row by row, the diagonal in the middle.
-@compute @workgroup_size(256)
-fn galerkin(@builtin(global_invocation_id) id: vec3<u32>) {
-  let X = id.x % L.cw; let Y = id.x / L.cw; if (Y >= L.ch) { return; }
-  let o = L.coarse + id.x; for (var a = 0u; a < 25u; a++) { acc[a] = 0.0; }
-  let C = vec2<i32>(i32(X), i32(Y)); let five = L.offset < L.dims[L.start].x;
-  for (var a = 0u; a < 16u; a++) {
-    let fx = 2 * C.x - 1 + i32(a % 4u); let fy = 2 * C.y - 1 + i32(a / 4u);
-    let c = fineBits(fx, fy); let w = share(c, a % 4u, a / 4u); if (w == 0.0) { continue; }
+// The next coarser level's matrix, P'AP, gathered by coarse cell: 25 weights, row by row, the diagonal in the middle. Eight
+// coarse cells a group and a thread to each of a cell's sixteen children, their parts added up at the end: a cell a thread
+// left the smallest levels to a few threads, 0.2 ms each.
+var<workgroup> gP: array<f32, 3200>;
+@compute @workgroup_size(128)
+fn galerkin(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+  let n = L.cw * L.ch; let mine = wid.x * 8u + li / 16u; let a = li % 16u; let five = L.offset < L.dims[L.start].x;
+  for (var e = 0u; e < 25u; e++) { acc[e] = 0.0; }
+  let C = vec2<i32>(i32(mine % L.cw), i32(mine / L.cw));
+  let fx = 2 * C.x - 1 + i32(a % 4u); let fy = 2 * C.y - 1 + i32(a / 4u);
+  let c = fineBits(fx, fy); let w = select(0.0, share(c, a % 4u, a / 4u), mine < n);
+  if (w != 0.0) {
     let q = L.offset + u32(fy) * L.w + u32(fx);
     if (five) {
       let f = fineRow(q); land(fx, fy, c, C, w * f.z);
@@ -216,7 +219,13 @@ fn galerkin(@builtin(global_invocation_id) id: vec3<u32>) {
       }
     }
   }
-  let k = fullAt(o); for (var a = 0u; a < 25u; a++) { full[k + a] = acc[a]; }
+  for (var e = 0u; e < 25u; e++) { gP[li * 25u + e] = acc[e]; }
+  workgroupBarrier();
+  for (var k = li; k < 200u; k += 128u) {
+    let to = wid.x * 8u + k / 25u; if (to >= n) { continue; }
+    var t = 0.0; for (var b = 0u; b < 16u; b++) { t += gP[((k / 25u) * 16u + b) * 25u + k % 25u]; }
+    full[fullAt(L.coarse + to) + k % 25u] = t;
+  }
 }
 // The inverse of the last level's matrix, 16 cells at most: a thread to a row.
 var<workgroup> gA: array<f32, 256>;

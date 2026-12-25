@@ -9,7 +9,7 @@ Painting
 - Washes have no white wedges in them. A recharged brush landed on its tip exactly where it had lifted, which left a triangle of paper on each side of the join; it now lands back in the wet wash. Auto also touches in any gap big enough to see. Its Manet plan had 94 of them and has 9.
 - A scripted wash has a clean end. Its lanes left a row of points up to a brush's width deep; the same brush is now pulled once along the end.
 - Strokes and scripted washes dry at the darkness they were mixed for. Dry strokes were held to 0.8 of their paint and tried on scraps too coarse to read a brush over 3 mm: a 3 mm stroke mixed for L* 20 dried at 30, and now dries at 23. A big dry wash took a quarter to a third too much paint, and a wet wash the artist drew as strokes took 0.62 to 0.83 of its own.
-- A wash is laid in one go. Water that crept past the last lane used to count as wet paper from somewhere else, so the sheet was dried in the middle of the wash and the rest went on as a second layer, a dark band with saw-teeth.
+- A wash is laid in one go, and so is a set of strokes. Water that crept past the last lane used to count as wet paper from somewhere else, so the sheet was dried in the middle of the wash and the rest went on as a second layer, a dark band with saw-teeth.
 - Auto's dry washes of several lanes are tried as patches of themselves before they are painted, as an artist's are. Its large washes keep 93% of their planned paint where they kept 67%.
 - A wide brush runs over specks narrower than a twentieth of its width. One white dot in a study lifted a 38 mm brush for four of its radii, and small brushes filled the gap: Manet's wall looked like broken slate.
 - Small brushes finish a wide wet wash with the wash's own paint. They were charged 3.5 times as much and left dark patches at its edges.
@@ -33,16 +33,17 @@ Inputs
 
 Harness
 - Brush tests run on every core and are kept. Each fine dry mark was tried again and again on one core, for nine minutes before one Homer script's first stroke. A very long mark is tried on a stretch of itself. That script now starts painting after about two minutes.
-- A follow-up preview of Sonnet 5.6's cat takes 27 seconds on an M4 mini where it took 80, and a session's first 61 where it took 114. Previews are painted in the painter's fast mode, and about 1% of their pixels differ visibly from full mode. Finals stay in full mode; one that follows its previews takes 67 seconds at half size where it took 129.
+- Previews are painted in full mode, as their finals are. A follow-up preview of Sonnet 5.6's cat takes 28 seconds on an M4 mini where it took 80, and a full-size final with its film 96 where it took 201.
+- A drying takes steps as long as what is happening on the paper allows: 0.3 s while a wash levels, 1 to 2 s while water stands, 14 s once the paper only drains. It took 0.1 s and then strides of 14 s. Six paintings by four artists now lie 8 to 22% nearer the same paintings in very fine steps, for half the work.
+- The levelling of a wash is solved to one part in ten thousand where it was one in a million, and the drying at its edges to one in a thousand. The pictures are the same.
 - Previews of one session share their paper, palette and trial marks. These were filed under each script's file name or the sheet's size, so most were made again every time.
 - Every brush is tried in full mode, for previews too. A preview is charged as its final will be, and the final finds its previews' marks kept.
-- Previews skip the logs no preview reads, and dry less often: washes that lie clear of each other may swap places. A final keeps the artist's order.
+- Previews skip the logs no preview reads.
 - Saved trial marks are cleared when under 12 GB of disk is free. The limit was 24, so a machine with 22 GB free tried every brush again for every painting.
 - A preview of part of the sheet lays only what can reach its box. It also measures named forms inside the box alone: forms outside it used to be read on bare paper and called too pale.
 - Trial marks share GPU engines that stay warm, stop once their reading is settled, and run longest first. Turner's take 30 seconds where they took 116.
-- Passages of a script that lie clear of each other are laid while the first one dries.
-- Drying does less work on a sheet that is already dry, and a wash checks its paper once. One cat script paints in 174 to 190 seconds where it took 215 to 230.
-- The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, the edge watch and the paint film run on wet tiles, and the sheet is dried only for a wash whose own strokes meet wet paint. Auto's Manet at half size dried 311 times and now dries 56, and paints in half the time on an M4.
+- Drying does less work on a sheet that is already dry, and a wash checks its paper once.
+- The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, the edge watch and the paint film run on wet tiles, and the sheet is dried only for a wash whose own strokes meet wet paint. Auto's Manet at half size dried 311 times and now dries 40.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
 - `harness/model-test.mjs` tests models with one command: `quick` paints the core five once at L4, `full` all fifteen twice and the core five at L2. It carries on after a stop, uses this Mac and render machines side by side, and writes a report with ranges for these pictures and for any pictures like them.
 - A look or a final whose painter lost the GPU, or was killed on a render machine, is painted again. It used to cost the session.

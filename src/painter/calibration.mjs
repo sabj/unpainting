@@ -14,13 +14,13 @@ import {painterBrushOptions, isSection} from './stages/painter-brush.mjs';
 import {dabSpacingFactor} from '../planner/config/look-scale.mjs';
 import {nativeDryOptions} from './runtime.mjs';
 import {prepareWetBed, layIntoWetBed, waitBesideDamp} from './wet-steps.mjs';
-import {Worker} from 'node:worker_threads';
+import {Worker,MessageChannel,receiveMessageOnPort} from 'node:worker_threads';
 import {availableParallelism} from 'node:os';
 import {valueTechnique} from '../planner/config/value-shared.mjs';
 import {instrumentKey, swatchTechnique, chargedFromOwnSwatch} from '../planner/config/instrument-cal.mjs';
 import {scriptStrokePaths} from '../planner/script/script-stroke-paths.mjs';
 import {contactSweeps, countedPressed} from '../planner/washes/cover-width.mjs';
-import {inputHash} from '../planner/config/run-cache.mjs';
+import {inputHash,cachedStepSync} from '../planner/config/run-cache.mjs';
 import {TUFT} from '../physics/tuft-section.mjs';
 import {attachGpu} from '../physics/gpu/link.mjs';
 
@@ -217,9 +217,63 @@ export function validateDryMark(config, T, mark, first) {
   return calibrateDryMark(factor => createSwatchCalibration({ ...config, options: { ...config.options, strength: config.options.strength * factor } }).scrapMark(T, mark), first);
 }
 
+const noReads={start(){},stop(){return [];},current(){return null;},replay(){}},NOT_KEPT=Symbol('not kept');
+/** One job's reading, from the cache or tried now. `keptOnly`: from the cache or null. */
+export function trySwatch(swatches, config, cache, job, { keptOnly = false, log = console.log } = {}) {
+ const lay=()=>{
+  if(keptOnly)throw NOT_KEPT;
+  if(job.kind!=='mark')return {reading:swatches.scrapSwatches([job.T],undefined,{damp:job.kind==='damp'})[0]};
+  // a mark whose trials fail is the painter's to deal with (it tries its passage's longer strokes): the reason goes back with the reading
+  const reading=swatches.scrapMark(job.T,job.mark);let validated=null;
+  try{validated=validateDryMark(config,job.T,job.mark,reading);}catch(error){validated={error:error.message};}
+  return {reading,...(validated?{validated}:{})};
+ };
+ const step=inputs=>cachedStepSync({...cache,track:noReads,log,name:'passage-swatch',inputs},lay);
+ try{
+  let result=step(swatchInputs(config,job));
+  // a touch too small for a scrap was tried on this sheet's own paper: another sheet's is another reading
+  const {reading:read}=result.value;
+  if((read?.executionPaperSample??read?.plain?.executionPaperSample)&&result.cached)result=step({config,job});
+  return {value:result.value.reading,...(result.value.validated?{validated:result.value.validated}:{}),cached:result.cached};
+ }catch(error){if(error===NOT_KEPT)return null;return {error:{message:error.message,stack:error.stack}};}
+}
+
 // Marks for the GPU go to this many workers: more only wait on it, and the processor's marks behind them
-const GPU_WORKERS = 3;
-export function createCalibrationPool(config, cache, size = Math.max(1, Math.min(12, availableParallelism() - 2))) {
+const GPU_WORKERS = 3, POOL_SIZE = () => Math.max(1, Math.min(12, availableParallelism() - 2)), WORKER = new URL('./calibration-worker.mjs', import.meta.url);
+/**
+ * Trial marks tried while the painting is under way. Workers take `jobs` ([key, job], in the order the washes come), and
+ * `read(key)` waits for the one it is asked for. A mark reads the same whenever it is tried, so nothing else changes.
+ * The painter blocks its own thread between brushstrokes, so jobs are handed out by a shared count and results are taken
+ * off their ports by hand; neither needs its event loop. A mark no worker brings within `patience` ms is left to the caller.
+ */
+export function swatchesAhead(config, cache, jobs, { size = POOL_SIZE(), patience = 120000 } = {}) {
+ const results=new Map(),own=createSwatchCalibration(config),left=[];let kept=0;
+ for(const [key,job] of jobs){const r=trySwatch(own,config,cache,job,{keptOnly:true,log:()=>{}});if(r){results.set(key,r);if(r.cached)kept++;}else left.push([key,job]);}
+ const list=[[],[]];for(const j of left)list[wantsGpu(config,j[1])?0:1].push(j);
+ const turn=new Int32Array(new SharedArrayBuffer(12)),names=new Set(left.map(([key])=>key)),slots=[];
+ const gpuWorkers=Math.min(GPU_WORKERS,size,list[0].length),most=[gpuWorkers,Math.min(size-gpuWorkers,list[1].length)];
+ for(const gpu of [true,false])for(let i=0;i<most[gpu?0:1];i++){
+  const {port1,port2}=new MessageChannel(),worker=new Worker(WORKER,{workerData:{config,cache,list,turn,gpu,port:port2},transferList:[port2],execArgv:[],stdout:true});
+  worker.stdout.resume();worker.on('error',()=>{});worker.unref();port1.unref();slots.push({worker,port:port1});
+ }
+ const close=()=>{for(const {worker,port} of slots.splice(0)){port.close();worker.terminate();}};
+ const drain=()=>{for(const {port} of slots)for(let m;(m=receiveMessageOnPort(port));)results.set(m.message.key,m.message.result);if(slots.length&&results.size>=jobs.length)close();};
+ let waited=0;
+ return {
+  size:jobs.length,kept,get waited(){return waited;},
+  read(key){
+   if(!results.has(key)&&names.has(key)&&slots.length){
+    const t=performance.now();
+    for(let last=t,seen=Atomics.load(turn,2);;){drain();if(results.has(key))break;
+     Atomics.wait(turn,2,seen,Math.min(1000,patience));const now=Atomics.load(turn,2);if(now!==seen){seen=now;last=performance.now();}else if(performance.now()-last>patience)break;}
+    waited+=performance.now()-t;
+   }
+   return results.get(key)??null;
+  },
+  close,
+ };
+}
+export function createCalibrationPool(config, cache, size = POOL_SIZE()) {
  const workers=[],queue=[],gpuQueue=[];let failed=null,closed=false;
  const gpuWorkers=Math.min(GPU_WORKERS,size);
  const fail=error=>{failed=error;for(const slot of workers){slot.job?.reject(error);slot.job=null;}for(const job of [...queue.splice(0),...gpuQueue.splice(0)])job.reject(error);};
@@ -227,7 +281,7 @@ export function createCalibrationPool(config, cache, size = Math.max(1, Math.min
  const next=slot=>slot.gpu&&gpuQueue.length?gpuQueue.shift():queue.shift();
  const dispatch=slot=>{if(slot.job||failed||closed)return;const job=next(slot);if(!job)return;slot.job=job;slot.worker.postMessage(job.input);};
  const start=gpu=>{
-  const slot={gpu,worker:new Worker(new URL('./calibration-worker.mjs',import.meta.url),{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
+  const slot={gpu,worker:new Worker(WORKER,{workerData:{config,cache},execArgv:[],stdout:true}),job:null};
   slot.worker.stdout.resume();
   slot.worker.on('message',result=>{const job=slot.job;slot.job=null;if(result.error)job.resolve({error:result.error});else job.resolve({value:result.value,...(result.validated?{validated:result.validated}:{}),cached:result.cached});dispatch(slot);});
   slot.worker.on('error',fail);slot.worker.on('exit',code=>{if(!closed)fail(new Error(`calibration worker exited (${code})`));});workers.push(slot);return slot;

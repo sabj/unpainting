@@ -126,7 +126,7 @@ export function levelFilm(sheet, o, box, mm) {
   }
   precondition();
   let rz = 0; for (let k = 0; k < n; k++) { p[k] = z[k]; rz += r[k] * z[k]; }
-  const tol = Math.max(1e-24, FILM_RESIDUAL_SQUARED * bb);
+  const tol = filmLimit(filmResidual(o, sheet.tilt), bb, n);
   let rr = bb, iterations = 0;
   for (; rr > tol && iterations < 2000; iterations++) {
     let pq = 0;
@@ -212,5 +212,14 @@ export function levelFilm(sheet, o, box, mm) {
 // --- folded from film-accuracy.mjs ---
 // Both film solvers stop at the same relative L2 residual. The matrix includes the identity, so its smallest
 // eigenvalue is at least one: the absolute L2 error in the surface change is bounded by the remaining residual.
-// 1e-12 keeps CPU/GPU cellwise parity across both film-level and 120-step edge-feed fixtures.
-export const FILM_RESIDUAL_SQUARED = 1e-12;
+// One part in ten thousand is far finer than the time steps (time-chunks.mjs): on a final of 95 washes it and one in a
+// million are 0.0017 of 255 levels apart, near what two runs of the same code are, and both 0.225 from a reference in fine
+// steps. But a deep drop just laid is a great change, and one part in ten thousand of that left its water 9% off, so no
+// more than 0.0001 mm a cell may be left either. The tests that hold the GPU to the CPU cell by cell ask for one in a
+// million (o.levelResidual: 1e-12), and no solve goes past that.
+const FILM_RESIDUAL_SQUARED = 1e-8, LEAST_SQUARED = 1e-12;
+export const LEFT_SQUARED = 1e-8;
+/** The squared residual to stop at, for a change whose squares sum to `bb` over `cells` cells (film-level-wgsl.mjs lv_cg0). */
+export const filmLimit = (residual, bb, cells) => Math.max(1e-24, LEAST_SQUARED * bb, Math.min(residual * bb, LEFT_SQUARED * cells));
+/** The share of the change, squared, that may be left. On a tilted board the film runs into one deep bead, and what is left of its solve is water there. */
+export const filmResidual = (o, tilt) => o.levelResidual ?? (tilt?.x || tilt?.y ? LEAST_SQUARED : FILM_RESIDUAL_SQUARED);

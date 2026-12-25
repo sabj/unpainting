@@ -198,6 +198,25 @@ test('the footprint of a round is a cone of circles with no gaps along the chain
   assert.ok(contactShare(tuftShape(false), 0) === 0 && contactShare(tuftShape(false), 1) > 0.5);
 });
 
+test('a prediction that passes over the stretch a row has covered finds the same cells at every step', () => {
+  const w = 220, h = 160, S = 6; let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 60; k++) {
+    const flat = k % 3 === 2, r = 1.5 + 28 * rnd() ** 2, pts = new Float64Array(2 * S), rad = new Float64Array(S), a = 6.3 * rnd();
+    const runs = [true, false].map(jump => ({ hit: new Uint8Array(w * h), solid: jump ? { lo: new Int32Array(h), end: new Int32Array(h) } : null, visits: 0 }));
+    let x = w * rnd(), y = h * rnd(), at = 6.3 * rnd();
+    for (let q = 0; q < 40; q++) {
+      at += 0.5 * (rnd() - 0.5); x += Math.cos(at) * 0.7 * r; y += Math.sin(at) * 0.7 * r;
+      for (let j = 0; j < S; j++) { pts[2 * j] = x - j * 0.3 * r * Math.cos(at + 0.1 * j); pts[2 * j + 1] = y - j * 0.3 * r * Math.sin(at + 0.1 * j); rad[j] = r * (flat ? 1 : roundProfile(0.3 + 0.13 * j)) * (0.4 + 0.6 * rnd()); }
+      for (const run of runs) footprint({ pts, S, rad, flat, bx: Math.cos(a), by: Math.sin(a), thick: 1.2, observedMask: run.hit, solid: run.solid }, w, h, 2, i => { run.visits++; run.hit[i] = 1; }, 1);
+      assert.deepEqual(runs[0].hit, runs[1].hit, `stroke ${k} step ${q}`);
+    }
+    assert.equal(runs[0].visits, runs[1].visits);
+    const { lo, end } = runs[0].solid;
+    for (let v = 0; v < h; v++) for (let u = lo[v]; u < end[v]; u++) assert.equal(runs[0].hit[v * w + u], 1, 'a stretch passed over is covered');
+    assert.ok(end.some((e, v) => e - lo[v] > r / 2), 'and there is one');
+  }
+});
+
 test('candidate contact covers every cell the section brush wets', () => {
   const mm = 0.25, sheet = createSheet(paperAt(40, 20, mm), pigments), b = round(mm, 2);
   dip(b, { water: 1, conc: [0.5, 0] });

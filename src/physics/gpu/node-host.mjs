@@ -3,7 +3,7 @@
 // layers and sums travel in the SharedArrayBuffers named in workerData.
 import { parentPort, workerData } from 'node:worker_threads';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { openGpu } from './stepfull.mjs';
+import { openGpu, precompilePipelines } from './stepfull.mjs';
 import { Engine } from './engine-core.mjs';
 import { writeAdapterEvidence } from './link.mjs';
 import { markBroken, brokenReason } from './device-health.mjs';
@@ -55,6 +55,10 @@ async function openHome() {
   };
   return { device, adapter, flags };
 }
+/** The device and a painting's kernels, made before there is a sheet (link.mjs warmGpu). What fails here is tried again, and told of, when the sheet comes. */
+async function warm({ fixedBed }) {
+  try { home ??= await openHome(); if (home) await precompilePipelines(home.device, { fixedBed, lazy: false, waitForExtras: true }); } catch { /* the sheet's own start says what is wrong */ }
+}
 async function start(m) {
   if (m.shared) take(m.shared);
   if (engine) { await engine.leave(); engine = null; }
@@ -95,6 +99,7 @@ put.adoptLayer = put.kitWet = v => { ctrl[1] = v; };
 
 async function handle(m) {
   if (m.op === 'init') return start(m);
+  if (m.op === 'warm') return warm(m);
   if (m.op === 'close') {
     clearInterval(keepAlive);
     try { await engine?.close(); } catch { /* it was broken already */ }
@@ -119,6 +124,6 @@ async function handle(m) {
 let started = null;
 parentPort.on('message', m => {
   // the engine keeps the order of what it is given; only the start has to be over first
-  const turn = m.op === 'init' ? (started = started ? started.then(() => handle(m)) : handle(m)) : started.then(() => handle(m));
+  const turn = m.op === 'init' || m.op === 'warm' ? (started = started ? started.then(() => handle(m)) : handle(m)) : started.then(() => handle(m));
   turn.catch(e => { if (!brokenReason(health)) console.error('gpu thread error', e); fail(e.stack ?? e.message); });
 });

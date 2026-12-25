@@ -198,7 +198,7 @@ function mockEdgeDevice({ w, h, scenario }) {
   new Uint32Array(b.EFB.data).set([0, 32, 0, 0, 1]);
   const sheet = Object.assign(new GpuSheet(), {
     device, w, h, n, b, efOn: true, lvBig: false,
-    o: { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: 0.25 },
+    o: { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: 0.25, edgeResidual: 5e-7 },
     mmPerCell: 0.25, poreTime: { iters: 2 },
     ef: { count: 0, boxes: 0, rounds: 4, recent: [], key: null, scratch: {}, stale: true, batch: 1 },
     p: { ef_pack: { label: 'ef_pack', entryPoint: 'ef_pack' } },
@@ -625,7 +625,7 @@ test('Metal hardware parity: a square wash with a bay matches the CPU reference 
   const PIGMENTS = [{ K: [0.4625, 0.2934, 0.0496], S: [0.02, 0.02, 0.02], rho: 0.047, omega: 0.5, gamma: 0.85, floc: 0.3 }];
   const worst = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
   try {
-    const N = 128, MM = 0.25, O = { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: MM, dt: 2, slide: 0 };
+    const N = 128, MM = 0.25, O = { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: MM, dt: 2, slide: 0, levelResidual: 1e-12, edgeResidual: 5e-7 };
     const make = () => {
       const s = createSheet(makePaper(N, N, { seed: 9, mmPerCell: MM, cockle: { rmsMm: 0 } }), PIGMENTS);
       for (let y = 16; y < 112; y++) for (let x = 16; x < 112; x++) {

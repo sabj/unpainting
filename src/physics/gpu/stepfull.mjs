@@ -18,7 +18,7 @@ import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, planStepAt } from '../time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt } from '../time-chunks.mjs';
 import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
@@ -61,8 +61,8 @@ const UF = [['w', 'u'], ['h', 'u'], ['n', 'u'], ['tw', 'u'], ['th', 'u'], ['ntil
   'toothLo', 'toothSpan', 'hollowUnit', 'groundPhys', 'poreHalo', 'poreReach', 'padTime2', 'lvFloor',
   // the film branch's sheet (sheet.mjs DEFAULTS): stranding only in a film thinner than holdDepth, a mix settling at its
   // mean speed (coSettle), and the film's levelling (film-level-wgsl.mjs: lvK0 the face conductance per h^3, lvTx and
-  // lvTy the board's fall a cell, lvTan and lvDm the meniscus, lvR its reach in cells, lvIt the CG budget and lvSubs the parallel transport budget, padFill a reserved uniform)
-  'holdDepth', 'coSettle', 'padFill', 'lvK0', 'lvTx', 'lvTy', 'lvTan', 'lvDm', 'lvR', 'lvIt', 'lvSubs', 'lvBoxes', 'brC', 'brPush', 'brHead', 'brPad2', 'glossyRate', 'glossyFloor', 'glossyDepth', 'glossyIters',
+  // lvTy the board's fall a cell, lvTan and lvDm the meniscus, lvR its reach in cells, lvIt the CG budget and lvSubs the parallel transport budget, lvTol the levelling's squared residual)
+  'holdDepth', 'coSettle', 'lvTol', 'lvK0', 'lvTx', 'lvTy', 'lvTan', 'lvDm', 'lvR', 'lvIt', 'lvSubs', 'lvBoxes', 'brC', 'brPush', 'brHead', 'brPad2', 'glossyRate', 'glossyFloor', 'glossyDepth', 'glossyIters',
   // the film's wet-in-wet spreading (film-mix.mjs): rate per sub-step (filmMix x the step's stirred time / sub-steps /
   // cell^2), filmMixHalf, sub-steps, the stir kept over the step
   'fmRate', 'fmHalf', 'fmIters', 'fmKeep'].map(k => [k, 'f'])];
@@ -188,6 +188,7 @@ function warmExtraPipelines(device, base, afterDone) {
     for (const kind of ['ef_prep_parallel', 'ef_apply_parallel']) {
       for (let r = 0; r < EF_RMAX; r++) warmExtra(kind, { ROUND: r }, `${kind}#${r}`);
     }
+    for (const r of [2, 4, 8, 16]) warmExtra('ef_gate', { ROUND: r }, `ef_gate#${r}`);
     const warmLv = (name, constants) => warmExtra(name, constants, `${name}#${JSON.stringify(constants)}`);
     warmLv('lv_boxes', { LVLIGHT: 1 });
     for (const LVPAR of [0, 1]) for (const LVMEN of [0, 1]) warmLv('lv_dist', { LVPAR, LVMEN });
@@ -281,7 +282,7 @@ export class GpuSheet {
     // The painter's fast mode takes 16 (src/painter/runtime.mjs nativeEdgeLagPolicy); 0 is at once.
     this.efStrokeLag = cfg.edgeLag ?? 0;
     this.efLagMaxDt = cfg.edgeLagMaxDt ?? 0.25;
-    this.maxLvSubs = cfg.maxLvSubs ?? 0;
+    this.maxLvSubs = cfg.maxLvSubs ?? 0; this.gates = !!cfg.gates;
     this.asyncPipelines = !!cfg.asyncPipelines;
     this.o = { ...o }; this.device = d; this.timestamps = new GpuTimestamps(d, cfg); this.w = w; this.h = h; this.n = n; this.K = K; this.act = Array.from({ length: K }, (_, k) => k);
     this.paper = paper; this.mmPerCell = paper?.mmPerCell > 0 ? paper.mmPerCell : 0.3;
@@ -411,11 +412,11 @@ export class GpuSheet {
     const d = this.device, n = this.n, B = this.b;
     this.efReleaseCache();
     const mk = bytes => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-    for (const k of ['EFL', 'EFG', 'EFS', 'EFC', 'EFB', 'EFP', 'EF_META', 'EF_ARGS']) B[k]?.destroy();
+    for (const k of ['EFL', 'EFG', 'EFS', 'EFC', 'EFB', 'EFP', 'EF_META', 'EF_ARGS', 'EF_GO']) B[k]?.destroy();
     B.EFL = mk(on ? (1 + 2 * n) * 4 : 16); B.EFG = mk(on ? n * 16 : 16); B.EFS = mk(on ? n * 16 : 16); B.EFC = mk(on ? n * 4 * this.K : 16); B.EFP = mk(on ? Math.ceil(n / 8) * 4 : 16);
     B.EFB = mk(Math.max(16 + EF_BMAX * (EF_RMAX + 1), EF_TAIL + 3) * 4);
     B.EF_META = mk(EF_BMAX * 16);
-    B.EF_ARGS = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT });
+    for (const k of ['EF_ARGS', 'EF_GO']) B[k] = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT });
     this.efOn = on; this.ef = { count: 0, boxes: 0, rounds: 4, recent: [], key: null, scratch: {}, stale: true };
     if (this.bg) for (const name of Object.keys(this.bg)) if (name.startsWith('ef_')) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
   }
@@ -472,9 +473,12 @@ export class GpuSheet {
     // Direct dispatch avoids Dawn's per-indirect validation passes. Large lists
     // still encode all EF_RMAX rounds in parallel with GPU-side gating:
     // never fall back to single-workgroup ef_continue (which stalls 1/40 GPU cores for 20-250 ms/step).
+    // With `gates` ef_gate counts the groups of the rounds from 2, 4, 8 and 16 on: most steps need one or two.
     for (let r = 0; r < EF_RMAX; r++) {
-      pass.setPipeline(this.efPipe('ef_prep_parallel', r)); pass.setBindGroup(0, this.bg.ef_prep_parallel); pass.dispatchWorkgroups(groups);
-      pass.setPipeline(this.efPipe('ef_apply_parallel', r)); pass.setBindGroup(0, this.bg.ef_apply_parallel); pass.dispatchWorkgroups(groups);
+      const gated = this.gates && r >= 2, send = () => (gated ? pass.dispatchWorkgroupsIndirect(this.b.EF_GO, 0) : pass.dispatchWorkgroups(groups));
+      if (gated && (r & (r - 1)) === 0) { pass.setPipeline(this.efPipe('ef_gate', r)); pass.setBindGroup(0, this.bg.ef_gate); pass.dispatchWorkgroups(1); }
+      pass.setPipeline(this.efPipe('ef_prep_parallel', r)); pass.setBindGroup(0, this.bg.ef_prep_parallel); send();
+      pass.setPipeline(this.efPipe('ef_apply_parallel', r)); pass.setBindGroup(0, this.bg.ef_apply_parallel); send();
     }
   }
   /** After a batch's last step: has the footprint or the wet box moved since the geometry was made? (ef_watch) The host
@@ -496,7 +500,7 @@ export class GpuSheet {
   lvAlloc(on) {
     const d = this.device, B = this.b, size = levelBuffers(this.w, this.h, this.n, this.ntiles, on);
     const mk = (bytes, usage = 0) => d.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST | usage });
-    for (const k of B.LVX ? ['LVA', 'LVB', 'LVF', 'LVP'] : Object.keys(size)) { B[k]?.destroy(); B[k] = mk(size[k], k === 'LVI' ? GPUBufferUsage.INDIRECT : 0); }
+    for (const k of B.LVX ? ['LVA', 'LVB', 'LVF', 'LVP'] : Object.keys(size)) { B[k]?.destroy(); B[k] = mk(size[k], k === 'LVI' || k === 'LVG' ? GPUBufferUsage.INDIRECT : 0); }
     this.lvBig = on; this.lv ??= levelBudget(this.ntiles); this.lv.tracksWrites = true;
     if (this.maxLvSubs && this.lv.subs > this.maxLvSubs) this.lv.subs = this.maxLvSubs;
     if (this.bg) for (const name of Object.keys(this.bg)) if (name.startsWith('lv_')) this.bg[name] = d.createBindGroup({ layout: this.bgl[name], entries: this.uses[name].map(binding => ({ binding, resource: { buffer: this.bufFor(this.names[binding]) } })) });
@@ -525,11 +529,11 @@ export class GpuSheet {
     // begins both again (a count from before a wash sent the whole wash through the solver for two tiles)
     const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; this.lv.count = Infinity; }
     if (this.lv.since === 0) this.lv.epoch = this.epoch; else if (this.lv.epoch !== this.epoch) this.lv.epoch = -1;
-    encodeLevel((name, groups, constants = null, indirectOffset) => {
+    encodeLevel((name, groups, constants = null, indirectOffset, counts = 'LVI') => {
       pass.setPipeline(constants ? this.lvPipe(name, constants) : this.p[name]); pass.setBindGroup(0, this.bg[name]);
       if (indirectOffset === undefined) pass.dispatchWorkgroups(groups);
-      else pass.dispatchWorkgroupsIndirect(this.b.LVI, indirectOffset);
-    }, this.o, this.lvMm(), this.lv, tiles);
+      else pass.dispatchWorkgroupsIndirect(this.b[counts], indirectOffset);
+    }, this.o, this.lvMm(), this.lv, tiles, { gates: this.gates });
   }
   /** The levelling's budgets brought up to what the last steps needed (film-level-host.mjs adaptLevel). */
   async lvAdapt(status) {
@@ -681,12 +685,13 @@ export class GpuSheet {
     this.gpuAhead = false; this.epoch++; invalidateDryState(this);
   }
 
-  /** Encode flow steps. After every EARLY of them what is encoded goes to the GPU, which works while the rest is written. Returns the encoder to go on with. */
+  /** Encode flow steps. What is encoded goes to the GPU after the first step, after two more, then after every EARLY of them, and
+   *  it works while the rest is written: it usually stands idle when a batch starts. Returns the encoder to go on with. */
   encodeSteps(enc, steps, measure = false) {
     const all = this.o.dt === 0 ? 0 : steps * this.timeChunks;
-    for (let from = 0; from < all || from === 0; from += EARLY) {
+    for (let from = 0, size = 1; from < all || from === 0; from += size, size = Math.min(EARLY, 2 * size)) {
       if (from) { this.device.queue.submit([enc.finish()]); enc = this.device.createCommandEncoder(); }
-      const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure, from, from + EARLY); pass.end();
+      const pass = this.timestamps.begin(enc, 'encodeSteps'); this.stepsInPass(pass, steps, measure, from, from + size); pass.end();
     }
     return enc;
   }
@@ -1188,6 +1193,11 @@ export class GpuSheet {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.read(this,indices,ranks);
   }
+  /** Observation only: the wettest cell of the whole sheet, and how much of it is moist. */
+  async readSheetGate() {
+    this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
+    return this.paperGate.readSheet(this);
+  }
   async readPaperGateBatch(queries) {
     this.flushStrokes();this.paperGate ??= new PaperGate(this.device);
     return this.paperGate.readMany(this,queries);
@@ -1305,14 +1315,14 @@ export class GpuSheet {
     if (!skipped || this.o?.dt !== oLevel) this.setOptions({ dt: oLevel });
     // left to dry, the film is still till dryEnd (sheet.mjs dry(), film-mix.mjs filmMixStill)
     this.fmStill = true;
-    const levelPlan = analyticTail ? fastLevelPlan(oLevel, level, levelMax) : null;
-    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
+    const plan = (analyticTail ? fastLevelPlan : levelPlan)(oLevel, level, levelMax);
+    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan: plan, legs: dryLegs(dt), leg: null, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
   }
   /** Returns { t, done }: steps taken so far, and whether the sheet was found dry (no step after that changes it). */
   async dryAdvance(until = Infinity) {
     const S = this.dryS; let nextSurface = null;
     while (S.t < S.max && S.t < until && !S.done) {
-      const plan = until === Infinity ? S.levelPlan : null;
+      const plan = until === Infinity || !S.analyticTail ? S.levelPlan : null;
       const levelAt = plan ? plan.levelStep : S.level, levelMaxAt = plan ? plan.levelMaxStep : S.levelMax;
       if (!S.fast && !S.warmup && S.analyticTail && until === Infinity && S.t === S.every && S.lastCounters && S.lastEpoch === this.epoch) {
         S.warmup = thinDryWarmup(new Float32Array(S.lastCounters.buffer)[7], this.o.levelFloor, S.oLevel, S.level - S.t, this.o.wetEps);
@@ -1345,7 +1355,14 @@ export class GpuSheet {
           stop = Math.min(stop, Math.max(Math.floor(S.t / S.every) * S.every + S.every, Math.ceil(S.level / S.every) * S.every));
         }
       } else {
-        S.fastChunk = S.chunkOverride ?? adaptiveFastDryChunk(S, this.ntiles, S.lastEpoch === this.epoch ? this.o : undefined);
+        if (!S.analyticTail) {
+          // (a leg begins with a look at whether film still stands: the same steps however the drying is split)
+          if (!(S.t < S.leg?.to)) {
+            const leg = S.legs(!S.lastCounters || S.lastCounters[7] !== 0);
+            S.leg = { ...leg, to: S.t + leg.steps }; this.chunkDt = leg.chunk; this.setOptions({ dt: leg.dt });
+          }
+          S.fastChunk = S.leg.to - S.t;
+        } else S.fastChunk = S.chunkOverride ?? adaptiveFastDryChunk(S, this.ntiles, S.lastEpoch === this.epoch ? this.o : undefined);
         // Absorption and pinned-edge loss can clear the surface well before
         // its uniform-evaporation horizon. Probe the first fast batch promptly;
         // a still-mobile film retains the ordinary adaptive budget afterwards.
@@ -1668,17 +1685,14 @@ export class BrushReadbacks {
 // --- folded from fast-dry-chunk.mjs ---
 export function fastDryChunk(value=50){const n=Number(value);if(n!==50&&n!==200)throw new RangeError('Fast dry chunk must be50 (original) or200 (opt-in)');return n;}
 
-// Keep full-mode scheduling and near-dry observations conservative. Fast mode
-// amortizes readbacks while a substantial wet frontier remains. All stops are
+// Fast mode's (full mode's legs are time-chunks.mjs dryLegs). It amortizes readbacks while a substantial wet frontier remains. All stops are
 // still bounded by the caller's limit/checkpoint and verified by actual counters.
 export function adaptiveFastDryChunk(state, tiles = Infinity, options) {
   // Most ordinary drys finish in far fewer than 50 fast steps because absorption and pinned-edge evaporation
   // remove surface water much faster than uniform evap alone. Bound every surface-wet probe by the measured
   // evaporation horizon (capped at 16 steps) so dampOnly, light levelling and the quiet pore tail engage promptly
   // instead of overshooting into 150-200 wasted steps after surface dryness.
-  // The first looks come soon: a small wash is dry within ten or twenty of these steps, and the rest of a block of 50 did
-  // nothing, at the full price of a step each (steps on a dry sheet change nothing, so the paint is the same to the bit).
-  if (!state.analyticTail || state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
+  if (state.adaptiveUsed) return [10, 10, 20][state.fastChunks] ?? 50;
   const maxWater = state.lastCounters && new Float32Array(state.lastCounters.buffer, state.lastCounters.byteOffset, state.lastCounters.length)[7];
   if (Number.isFinite(maxWater) && maxWater >= 0 && options?.evap > 0 && state.dt > 0) {
     if (maxWater > 0) return Math.min(16, Math.max(1, Math.ceil(maxWater / (options.evap * state.dt))));

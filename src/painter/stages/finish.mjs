@@ -10,7 +10,7 @@ import {sourceScaleRecord} from './source-scale.mjs';
 import {check} from '../../physics/checks.mjs';
 import {DEFAULT_SHEET_MM} from '../../physics/sheet-size.mjs';
 import {measurePaperDry} from '../../planner/washes/wetdry.mjs';
-import {tapeStats, panelSVG} from '../stroke-stats.mjs';
+import {tapeStats, tapeCounts, panelSVG} from '../stroke-stats.mjs';
 import {evaluateGate, printGate} from '../stroke-gate.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +32,7 @@ import {intermediates} from '../../palette/composite.mjs';
 import {densityOf} from '../../palette/plan-optics.mjs';
 import {gaussian} from '../../planner/config/density.mjs';
 import {writeGuardReport} from '../../../bench/guard/no-target.mjs';
-import {cheatRisk} from '../../../bench/guard/cheat-risk.mjs';
+import {cheatRisk, stageStrip} from '../../../bench/guard/cheat-risk.mjs';
 import {createImageWriteQueue} from './image-write-queue.mjs';
 import {renderSubgridLayers} from './subcell-finish.mjs';
 
@@ -251,7 +251,9 @@ let inkJpgP = null;
   }
 }
 // Final contribution stats need both the finished painting and the exported ink layer.
-if (MARKTAPE) {
+// (a look keeps the counts alone: what its strokes carry is read off a finished painting)
+if (MARKTAPE && !ctx.RECORDING.reports) { JSONL.flush(); fs.writeFileSync(path.join(out, 'stroke-stats.json'), JSON.stringify(tapeCounts(exportedMarkTape), null, 2)); }
+else if (MARKTAPE) {
   JSONL.flush();
   await Promise.all([paintingPngP, inkJpgP]);
   const strokeStats = await tapeStats(exportedMarkTape, out);
@@ -293,7 +295,7 @@ const placed = FRAMES.map((f, i) => {
 if (opt('thkdump', '0') !== '0') { coherent(ctx.sheet); const th = thickness(ctx.sheet); fs.writeFileSync(path.join(out, 'thickness.f32'), Buffer.concat(th.map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)))); }
 if(PEN_STATE_GATE) fs.writeFileSync(path.join(out,'pen-state-audit.json'),JSON.stringify(PEN_STATE_AUDIT,null,2));
 if(ctx.sheet._layerStoragePolicy)compactLowerLayers(ctx.sheet,ctx.sheet._layerStoragePolicy());
-fs.writeFileSync(path.join(out, 'backend.json'), JSON.stringify({ ...PAINTER, ...GPU_INFO, layerStorage:{main:layerStorageStats(ctx.sheet,{includeNonzero:ctx.RECORDING.reports}),...(INKRES?{fine:layerStorageStats(INKRES.fine,{includeNonzero:ctx.RECORDING.reports})}:{})}, gpuStats: gpuStats(ctx.sheet), performanceOptions: { opticalThreads: ctx.opticalThreads, pressureSolver: PRESSURE_SOLVER } }, null, 1));
+fs.writeFileSync(path.join(out, 'backend.json'), JSON.stringify({ ...PAINTER, ...GPU_INFO, layerStorage:{main:layerStorageStats(ctx.sheet,{includeNonzero:false}),...(INKRES?{fine:layerStorageStats(INKRES.fine,{includeNonzero:false})}:{})}, gpuStats: gpuStats(ctx.sheet), performanceOptions: { opticalThreads: ctx.opticalThreads, pressureSolver: PRESSURE_SOLVER } }, null, 1));
 console.log(backendLine(GPU_INFO)); // the backend this painting was made on, again at the end (details in backend.json)
 fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ ...PAINTER, width: OUT_W, height: OUT_H, presentation: { framePolicy: FRAME_POLICY.all ? 'all' : 'checkpoints', checkpoints: [10,25,50,75,100], video: Boolean(OUTPUT_VIDEO), frameFormat: ctx.FRAME_FORMAT === 'jpg' ? 'jpeg (quality 88)' : `${ctx.FRAME_FORMAT} (lossless)`, requestedTimeline: TIMELINE, retimed: Boolean(RETIMED) }, ...(RETIMED ? { timeline: { target: RETIMED.target.code, fallback: RETIMED.target.fallback, milestones: RETIMED.target.milestones } } : {}), frames: num('phaselabels', 0) > 0 ? labelFrames(placed, RETIMED?.target.milestones ?? null) : placed }, null, 1));
 await Promise.all([drainFrames(), imageQueue.flush()]); if (ctx.FRAMER) ctx.FRAMER.close();
@@ -313,9 +315,12 @@ if (OUTPUT_VIDEO) {
 }
 phaseMark('film');
 // Every finished painting gets a cheat-risk score (bench/guard/cheat-risk.mjs); a high score asks for review, not exclusion.
-// The guard's report is written first so the score can read it.
+// The guard's report is written first so the score can read it. A look is no finished painting: it gets its row of stages, and
+// no cheat-risk.json, without which nothing is promoted (bench/guard/promote-check.mjs).
 if (TARGET_GUARD.mode !== 'off') writeGuardReport(TARGET_GUARD, out, { image: opt('image', '') });
-try {
+if (!ctx.RECORDING.reports) {
+  try { await stageStrip({ run: out, marks: exportedMarkTape }); } catch (e) { console.error(`stage strip: ${e.message}`); process.exitCode = 4; }
+} else try {
   const risk = await cheatRisk({ run: out, sheetMm: num('sheetmm', DEFAULT_SHEET_MM), marks: exportedMarkTape });
   fs.writeFileSync(path.join(out, 'cheat-risk.json'), JSON.stringify(risk, null, 1));
   console.log(`cheat risk: ${risk.level} (${risk.risk})${risk.flags.length ? `, flags ${risk.flags.join(', ')}` : ''}${risk.review ? '; review the stage strip before showing this painting' : ''}`);
@@ -346,7 +351,7 @@ console.log(`${out}/painting.jpg${OUTPUT_VIDEO ? `\n${out}/painting.mp4` : '\nvi
 }
 
 writeRunCard({ provenanceHistory:ctx.PROVENANCE_HISTORY, provenance:awareProvenance(TARGET_GUARD.exportState().looks.count), root, out, args: argv0, expandedArgs: argv, subject: VALUE_CONFIG?.subject ?? null, imageFile: opt('image', ''), planFile: opt('valueplan', '') || opt('plan', ''), drawingFile: opt('drawingfile', ''), drawingOrder: opt('drawing', 'first'), drawingMedium: opt('outlinemedium', 'graphite'), drawingContrastCapped: ctx.DRAWING_CONTRAST_CAPPED ?? null, mediumDecision: ctx.MEDIUM_DECISION ?? null, subjectMedium: opt('subjectmedium', 'pen') !== 'pen' ? { medium: opt('subjectmedium', 'pen'), override: ctx.SUBJECT_MEDIUM ? { asked: ctx.SUBJECT_MEDIUM.asked, drawn: 'graphite', dropped: ctx.SUBJECT_MEDIUM.dropped } : null } : null, code: CODE_STATE, segments: SEGMENTS_RECORD, linework: { source: ctx.LINE_SOURCE?.source ?? null, file: ctx.LINE_SOURCE?.file ?? null }, methods: ctx.RUN_METHODS, gpu: GPU_INFO, dimensions: { sourceWidth: srcMeta?.width ?? null, sourceHeight: srcMeta?.height ?? null, paintWidth: OUT_W, paintHeight: OUT_H, enlargement: srcMeta?.width ? +(OUT_W / srcMeta.width).toFixed(2) : null, ...(ctx.SOURCE_SCALE ? sourceScaleRecord(ctx.SOURCE_SCALE) : {}) }, palette: PALETTE.box ? { keys: PALETTE.box.keys, guard: PALETTE.box.guard ?? null } : null, phases: WALL_PHASES, caption: { subject: path.basename(opt('image', ''), path.extname(opt('image', ''))), role: null, codeSHA: (CODE_STATE?.commit ?? '').slice(0, 8) || null, looking: opt('notargetlooks', '0') === '1' ? 'strict' : 'looking', speed: opt('mode', 'full'), sourcePx: srcMeta?.width ? `${srcMeta.width}x${srcMeta.height}` : null, renderWidth: OUT_W, sheetMm: num('sheetmm', DEFAULT_SHEET_MM), date: new Date().toISOString() }, seconds: process.uptime(), exitCode: process.exitCode ?? 0 });
-if (SPEED_PROFILE) SPEED_PROFILE.write(out, { phases: WALL_PHASES, painting: spent, cpu: PROF, swatches: ctx.SWATCH_PROFILE });
+if (SPEED_PROFILE) SPEED_PROFILE.write(out, { phases: WALL_PHASES, painting: spent, cpu: PROF, swatches: { ...ctx.SWATCH_PROFILE, waitedSeconds: +((ctx.SWATCHES_AHEAD?.waited ?? 0) / 1000).toFixed(2) } });
 if (CPU_PROFILE) await CPU_PROFILE.stop(path.join(out, 'main.cpuprofile'));
 
 JSONL.flush();

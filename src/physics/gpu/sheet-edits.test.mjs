@@ -77,7 +77,7 @@ test('a lone fix dries the deposit into a layer and leaves the water, as the CPU
 });
 
 test('masking fluid off the dried layers under the top: edited on the GPU, none comes down, and the fixed bed under the next steps is the CPU sheet\'s', t => {
-  const O = { ...DEFAULTS, fixedBed: 1, edgeEvap: 0 }, { cpu, gpu } = pair(t, O), link = gpu._gpu;
+  const O = { ...DEFAULTS, fixedBed: 1, edgeEvap: 0, levelResidual: 1e-12 }, { cpu, gpu } = pair(t, O), link = gpu._gpu;
   for (const sheet of [cpu, gpu]) { applyResist(sheet, film(sheet), Float32Array.from({ length: sheet.n }, (_, i) => (i % 3) / 2)); sheet.resistFrom = 1; }
   const down = link.stats.lowerBytes ?? 0;
   for (const sheet of [cpu, gpu]) liftResist(sheet);

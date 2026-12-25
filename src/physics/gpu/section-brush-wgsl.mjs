@@ -1591,25 +1591,32 @@ fn f_mask(li: u32, lane: u32, lanes: u32) {
   workgroupBarrier();
 }
 
-// Keep the parallel path's 64/128-cell chunk summation order, with one owner per lane.
+// The sums of a value over each lane's cells, left with the thread of the lane's number. The parallel path's order: chunks of 64 cells up to
+// 64 lanes and of 128 past them, each added up in cell order, then the chunks in order. A thread takes one chunk of one
+// lane: with one owner a lane, some 30 threads walked every chunk while the rest waited, three quarters of a stroke's time.
 fn f_reduce(li: u32, value: vec4<f32>, lanes: u32) -> vec4<f32> {
   fValue[li] = value;
   workgroupBarrier();
+  let few = lanes <= 64u; let span = select(128u, 64u, few); let words = span >> 5u;
+  let lane = li & (span - 1u); let first = (li / span) * words;
+  var part = vec4<f32>(0.0);
+  if (lane < lanes) {
+    for (var w = first; w < first + words; w++) {
+      var bits = atomicLoad(&fMask[lane * 8u + w]);
+      while (bits != 0u) {
+        let bit = countTrailingZeros(bits);
+        bits &= bits - 1u;
+        part += fValue[(w << 5u) + bit];
+      }
+    }
+  }
+  workgroupBarrier();
+  fValue[li] = part;
+  workgroupBarrier();
   var sum = vec4<f32>(0.0);
   if (li < lanes) {
-    let words = select(4u, 2u, lanes <= 64u);
-    for (var c = 0u; c < 8u; c += words) {
-      var part = vec4<f32>(0.0);
-      for (var w = c; w < c + words; w++) {
-        var bits = atomicLoad(&fMask[li * 8u + w]);
-        while (bits != 0u) {
-          let bit = countTrailingZeros(bits);
-          bits &= bits - 1u;
-          part += fValue[(w << 5u) + bit];
-        }
-      }
-      sum += part;
-    }
+    sum += fValue[li]; sum += fValue[li + span];
+    if (few) { sum += fValue[li + 128u]; sum += fValue[li + 192u]; }
   }
   workgroupBarrier();
   return sum;
@@ -1661,9 +1668,15 @@ fn section_run_small(@builtin(local_invocation_index) li: u32) {
       if (li == 0u) { fTradeU = atomicLoad(&fTrade); }
       let hasTrade = workgroupUniformLoad(&fTradeU);
       if (hasTrade != 0u) {
+        // four pigments share a sum: each lane adds the same numbers in the same order
+        var dP4 = vec4<f32>(0.0);
         ${trade}
-          let reduced = f_reduce(li, vec4<f32>(0.0, 0.0, dP, 0.0), lanesU);
-          deltaP[ka] += reduced.z;
+          dP4[ka & 3u] = dP;
+          if ((ka & 3u) == 3u || ka + 1u == nP) {
+            let reduced = f_reduce(li, dP4, lanesU);
+            for (var q = ka & 0xfffffffcu; q <= ka; q++) { deltaP[q] += reduced[q & 3u]; }
+            dP4 = vec4<f32>(0.0);
+          }
         }
       }
       ${give}

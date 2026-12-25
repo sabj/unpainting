@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import {encodeFrame} from '../frame-file.mjs';
 import {execution} from '../../palette/composite.mjs';
 import {gaussian} from '../../planner/config/density.mjs';
+import {planDensityOver} from '../../palette/plan-optics.mjs';
 const {port,out,outW,outH,n,w,h,W2,SC,paperRGB}=workerData;
 const rendered=new Map(),named=new Map();
 const pl2=.2126*paperRGB[0]+.7152*paperRGB[1]+.0722*paperRGB[2];
@@ -13,7 +14,7 @@ function settle(){
  while(rendered.has(nextId)&&named.has(nextId)){const id=nextId++;
  const raw=rendered.get(id),what=named.get(id);rendered.delete(id);named.delete(id);
  chain=chain.then(()=>{
-  if(!what.name){const paintedD=density(raw);parentPort.postMessage({id,mark:{id,pass:what.pass,numbers:execution(what.planD,paintedD,w,h,gaussian),paintedD}},[paintedD.buffer]);return;}
+  if(!what.name){const {expected,pigments,under}=what.plan,planD=planDensityOver(expected,pigments,paperRGB,w*h,under),paintedD=density(raw);parentPort.postMessage({id,mark:{id,pass:what.pass,numbers:execution(planD,paintedD,w,h,gaussian),paintedD}},[paintedD.buffer]);return;}
   const rgb=Buffer.from(raw.buffer,raw.byteOffset,raw.byteLength);
   if(what.event)parentPort.postMessage({type:'native',rgb,event:what.event});
   encodeFrame(sharp(rgb,{raw:{width:outW,height:outH,channels:3}}),what.name).toFile(path.join(out,what.name)).then(()=>parentPort.postMessage({id}),error=>parentPort.postMessage({type:'error',error:error.stack??error.message}));

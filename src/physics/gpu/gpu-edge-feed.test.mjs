@@ -7,6 +7,9 @@ import { createSheet, deposit, step, DEFAULTS } from '../sheet.mjs';
 import { makePaper } from '../paper.mjs';
 import { GpuSheet, openGpu } from './stepfull.mjs';
 
+// both solvers far past what a painting asks of them, so that what is left between CPU and GPU is rounding
+const TIGHT = { levelResidual: 1e-12, edgeResidual: 5e-7 };
+
 const PIGMENTS = [{ K: [0.4625, 0.2934, 0.0496], S: [0.02, 0.02, 0.02], rho: 0.047, omega: 0.5, gamma: 0.85, floc: 0.3 }];
 const N = 96, MM = 0.25;
 function wash(shape) {
@@ -37,7 +40,7 @@ for (const shape of ['disc', 'square']) {
     // A strong feed, so the rim is well formed in 120 steps. Slide off: its repose threshold turns a float32 rounding of
     // the deposit into a whole cell's slide or none (with it on, the rim cells' deposits part by up to 0.07 from step 30,
     // with or without the feed); the wash cases (scripts/lab/gpu-wash-cases.test.mjs) compare the dried colour with it on.
-    const O = { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: MM, dt: 2, slide: 0 };
+    const O = { ...DEFAULTS, edgeEvap: 0.004, mmPerCell: MM, dt: 2, slide: 0, ...TIGHT };
     const cpu = wash(shape), gs = wash(shape), g = await GpuSheet.create(d, gs, O);
     try {
       for (let i = 0; i < 120; i++) step(cpu, O);
@@ -57,7 +60,7 @@ for (const shape of ['disc', 'square']) {
 test('the GPU edge feed balances water and pigment to 1e-5', { timeout: 120000 }, async t => {
   const d = await gpu(t); if (!d) return;
   // no evaporation but the feed's: what leaves the sheet is what the feed reports
-  const O = { ...DEFAULTS, evap: 0, paperDry: 0, edgeEvap: 0.004, mmPerCell: MM, dt: 2 };
+  const O = { ...DEFAULTS, evap: 0, paperDry: 0, edgeEvap: 0.004, mmPerCell: MM, dt: 2, ...TIGHT };
   const gs = wash('square'), w0 = water(gs), p0 = pigment(gs), g = await GpuSheet.create(d, gs, O);
   let gone;
   try { await g.advance(150); gone = await g.edgeEvaporated(); await g.download(gs); } finally { g.destroy(); }
@@ -151,7 +154,7 @@ test('large-list edge smoke keeps CPU parity through stroke, level and fast dt c
     for (let y = 6; y < 90; y++) for (let x = 5; x < 91; x++) deposit(s, y * N + x, .12, [.054]);
     return s;
   };
-  const cpu = make(), gs = make(), o = { ...DEFAULTS, edgeEvap: .004, mmPerCell: MM, slide: 0 };
+  const cpu = make(), gs = make(), o = { ...DEFAULTS, edgeEvap: .004, mmPerCell: MM, slide: 0, ...TIGHT };
   const g = await GpuSheet.create(d, gs, o);
   try {
     for (const dt of [.1, 1, 2, .1]) { g.setOptions({ dt }); await g.advance(1); step(cpu, { ...o, dt }); }

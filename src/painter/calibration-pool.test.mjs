@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createCalibrationPool} from './calibration.mjs';
+import {createCalibrationPool, swatchesAhead} from './calibration.mjs';
 import {createSwatchCalibration, validateDryMark} from './calibration.mjs';
 import {DEFAULTS} from '../physics/sheet.mjs';
 const dry={name:'wet on dry',water:.62,wetMix:.55,bridge:.78,bridgeSoft:2.2,intoWet:false,passes:1};
@@ -65,4 +65,26 @@ test('a dry mark comes back from the pool already tried at the load it is laid w
   const again = await pool.run({ kind: 'mark', T: dry, mark });
   assert.equal(again.cached, true); assert.deepEqual(again.validated, serial);
  } finally { await pool.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('marks tried ahead read as the pool reads them, to a thread that never yields, and are kept for the next painting', async () => {
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calibration-')), cache = { dir, code: 'v1', enabled: true }, withStrength = { ...config, options: { ...config.options, strength: 2.2 } };
+ const jobs = [{ kind: 'wash', T: dry }, { kind: 'mark', T: dry, mark }, { kind: 'damp', T: dry }, { kind: 'mark', T: dry, mark: { ...mark, damp: true } }, { kind: 'mark', T: { ...dry, passes: 0 }, mark }].map((job, i) => [`job ${i}`, job]);
+ const pool = createCalibrationPool(withStrength, { ...cache, enabled: false }, 2), expected = [];
+ try { for (const [, job] of jobs) expected.push(await pool.run(job)); } finally { await pool.close(); }
+ const same = (read, i) => { assert.deepEqual(read.value, expected[i].value); assert.deepEqual(read.validated, expected[i].validated); assert.equal(read.error?.message, expected[i].error?.message); };
+ const ahead = swatchesAhead(withStrength, cache, jobs, { size: 2 });
+ try {
+  // no await from here to the last read: the painter holds its thread between brushstrokes
+  assert.equal(ahead.kept, 0); assert.equal(ahead.read('no such job'), null);
+  for (const i of [3, 0, 4, 1, 2]) same(ahead.read(`job ${i}`), i);
+  assert.ok(expected[4].error, 'a mark that cannot be tried comes back with its reason'); assert.ok(ahead.waited > 0);
+ } finally { ahead.close(); }
+ const again = swatchesAhead(withStrength, cache, jobs.slice(0, 4), { size: 2 });
+ try { assert.equal(again.kept, 4); for (const i of [0, 1, 2, 3]) same(again.read(`job ${i}`), i); } finally { again.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a mark no worker brings back is left to the painter', () => {
+ const ahead = swatchesAhead(config, { enabled: false, code: 'v1' }, [['one', { kind: 'mark', T: dry, mark }]], { size: 1, patience: 1 });
+ try { assert.equal(ahead.read('one'), null); } finally { ahead.close(); }
 });

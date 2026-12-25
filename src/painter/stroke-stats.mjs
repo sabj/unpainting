@@ -138,6 +138,12 @@ export async function tapeStats(tape, dir, options = {}) {
   return { ...summarize(normalize(tape), context), source: 'painter tape', sizeSource: 'input metadata' };
 }
 
+/** How many marks of each kind a tape holds: all a look keeps of its stroke statistics. */
+export function tapeCounts(tape) {
+  const counts = { paint: 0, pen: 0, water: 0 }; for (const m of normalize(tape).marks) counts[m.kind]++;
+  return { version: 2, source: 'painter tape', counts };
+}
+
 export function panelSVG(stats, { title = 'Stroke sizes' } = {}) {
   const colors = { paint: '#246eaa', pen: '#444', water: '#59a5a0' };
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 650" role="img"><title>${esc(title)}</title><rect width="760" height="650" fill="#faf8f1"/><g font-family="system-ui,sans-serif" fill="#292929"><text x="20" y="26" font-size="18">${esc(title)}</text><text x="20" y="46" font-size="11">${esc(stats.basis)}; sheet ${stats.sheet.widthMm.toFixed(1)} mm; composition uses clipped deposits and the final image</text>`;

@@ -431,6 +431,7 @@ struct SolveU {
   reach: u32, dmax: u32, radius: u32, samplesPerSide: u32,
   mm: f32, edgeMm: f32, edgeEvap: f32, pad: u32,
   hasResist: u32, numComps: u32, stamp: u32, useSat: u32,
+  stop: f32, padA: u32, padB: u32, padC: u32,
 }
 @group(0) @binding(0) var<uniform> u: SolveU;
 
@@ -1249,7 +1250,7 @@ fn ef_defect_finish(@builtin(local_invocation_index) li: u32) {
     let rel = wgRel[0];
     let scale = bitcast<f32>(atomicLoad(&state[4]));
     atomicStore(&state[5], bitcast<u32>(rel));
-    let run = rel > 5e-7 && scale > 0.0;
+    let run = rel > u.stop && scale > 0.0;
     pcgScalar[0] = 0.0;
     pcgScalar[1] = 0.0;
     pcgScalar[2] = 0.0;
@@ -1261,12 +1262,13 @@ fn ef_defect_finish(@builtin(local_invocation_index) li: u32) {
 }
 
 // Load scaled residual into pcgB and clear pcgOut before a GPU MG-PCG pass.
-// Storage: maskOut, resDs, pcgB, pcgOut, pcgScalar (5 <= 10).
+// Storage: maskOut, resDs, pcgB, pcgOut, pcgScalar, state (6 <= 10).
 @compute @workgroup_size(256)
 fn ef_prep_b(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
   if (pcgScalar[7] == 0.0) { return; }
   let q = gid1d(gid, nwg, 256u);
   if (q >= u.fine) { return; }
+  if (q == 0u) { atomicAdd(&state[12], 1u); } // rounds that ran
   pcgOut[q] = 0.0;
   let scale = pcgScalar[6];
   pcgB[q] = select(0.0, resDs[q].x / scale, maskOut[q] == 1u && scale > 0.0);

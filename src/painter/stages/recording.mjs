@@ -22,7 +22,8 @@ export function recordingPolicy(word = 'medium') {
     /**
      * What the finished run reports of its own making and no look reads: how much of each wash's paint arrived
      * (wash-delivery.jsonl, wash-dry-delivery.jsonl), a script's planned colour against the laid one (script-colour.json),
-     * and how wet the sheet is after a wash that is known to be wet. Each stops the painter for the GPU: a sixth of a look.
+     * and how wet the sheet is after a wash that is known to be wet, each of which stops the painter for the GPU; and, when it
+     * is done, what its strokes carry (stroke-stats.json past its counts, stroke-gate.json) and its cheat risk (cheat-risk.json).
      */
     reports: level !== 'light',
   });

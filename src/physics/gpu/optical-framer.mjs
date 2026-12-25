@@ -32,9 +32,10 @@ export function createOpticalFramer({sheet,prepare,ink,wet=null,out,outW,outH,n,
    link.stats.opticalReadBytes=(link.stats.opticalReadBytes??0)+Math.ceil(link.frameBytes(post)/4)*4;
    return id;
   },
-  hand(id,what){const promise=new Promise((resolve,reject)=>waiting.set(id,{resolve,reject}));waiting.get(id).promise=promise;promise.catch(()=>{});worker.postMessage({type:'name',id,...what});},
+  hand(id,what,transfer=[]){const promise=new Promise((resolve,reject)=>waiting.set(id,{resolve,reject}));waiting.get(id).promise=promise;promise.catch(()=>{});worker.postMessage({type:'name',id,...what},transfer);},
   name(id,name,event){F.hand(id,{name,event});},
-  mark(id,pass,planD){F.hand(id,{pass,planD});},
+  /** `plan`: { expected, pigments, under } of plan-optics.mjs planDensityOver, worked out in the worker (`expected` is handed over). */
+  mark(id,pass,plan){F.hand(id,{pass,plan},[plan.expected.buffer]);},
   async drain(){if(failed)throw failed;await Promise.all([...waiting.values()].map(p=>p.promise));if(failed)throw failed;const completed=[...results.values()].sort((a,b)=>a.id-b.id);results.clear();return completed;},
   close(){closed=true;fail(new Error('optical framer closed'));return worker.terminate();},
  };
