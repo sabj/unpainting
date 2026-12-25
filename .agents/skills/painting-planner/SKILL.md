@@ -7,9 +7,9 @@ description: Plans a whole watercolor or ink-and-wash painting for the unpaintin
 
 Write the plan before rendering. Take material, moisture and density decisions from the [watercolor-technique skill](../watercolor-technique/SKILL.md). Stroke plans for `src/painter/run-plan.mjs` follow `docs/plan-format.md`.
 
-For the image painter, the plan is its inputs ([running.md](../../../docs/running.md#your-own-image), [the V6 draft plan](../../../docs/plan-format.md#the-v6-draft-plan)):
+For the image painter, the plan is its inputs ([running.md](../../../docs/running.md#paint-your-own-picture), [value plans](../../../docs/plan-format.md#value-plans)):
 
-- A drawing file. Ask an image model for a clean line drawing at the ink level you want, trace it with `prepare/vision/trace-drawing.py` and order it with `prepare/vision/order-strokes.mjs` (or `prepare/vision/pencil-hand.mjs` for pencil). Pass it as `--drawingfile`. The painter draws its lines as they are.
+- A drawing file. Ask an image model for a clean line drawing at the ink level you want, trace it with `prepare/vision/trace-drawing.py` and order it with `prepare/vision/order-strokes.mjs`. Pass it as `--drawingfile`. The painter draws its lines as they are.
 - Block-in studies. Ask an image model for the subject simplified to flat shapes, lights left as paper: a coarse one for the first layer, richer ones later. Pass them as `--washplan STUDY.png[:MIN[:glaze]],...`.
 - The medium, the paints (`--paints`), the sheet (`--sheetmm`) and when to stop.
 
@@ -51,7 +51,7 @@ A closing pen is an exception. It needs its own line file (`--drawinglast`) or a
 
 ## Marks
 
-In a stroke plan, choose contact, direction, pressure change, reload and lift for each mark's job. Use broad contact for broad passages. Do not rebuild a wash from many small dabs. Run the [stroke-size gate](../../../docs/judging.md#stroke-sizes) on explicit stroke plans before painting and on recorded runs afterward. Its default warning concerns only tiny paint carrying broad low-detail wash interiors: at most 30% of each interior's carried area or visible paint contribution. Declare broadAreas and exempt detail features on explicit stroke plans. Counts are secondary; keep pen detail separate. The limits are provisional; a pass still needs visual review.
+In a stroke plan, choose contact, direction, pressure change, reload and lift for each mark's job. Use broad contact for broad passages. Do not rebuild a wash from many small dabs. Run the [stroke-size gate](../../../docs/plan-format.md#commands) on explicit stroke plans before painting and on recorded runs afterward. Its default warning concerns only tiny paint carrying broad low-detail wash interiors: at most 30% of each interior's carried area or visible paint contribution. Declare broadAreas and exempt detail features on explicit stroke plans. Counts are secondary; keep pen detail separate. The limits are provisional; a pass still needs visual review.
 
 For a narrow unbranched shape, try one pull along its length. Press into the wide part and ease off at the ends. Check where the tuft actually lands. A paper light across the path calls for a lift. A distant light can share the same planning box without interrupting the stroke.
 

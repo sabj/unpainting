@@ -1,6 +1,6 @@
 # How it paints
 
-Auto painting Mittens, start to finish. All pictures are from the 0.6 run (commit `e73ecdc4`). A model's [painting script](painting-script.md) picks its own paints, washes, strokes and drawing; the rest is the same.
+Auto painting Mittens, start to finish. All pictures and counts are from the 0.6 run (commit `e73ecdc4`). A model's [painting script](painting-script.md) picks its own paints, washes, strokes and drawing; the rest is the same.
 
 ### 1. Studies
 

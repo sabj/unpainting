@@ -63,7 +63,7 @@ A passage:
 | `edges` | `lost`: every edge is soft, because the paint is laid into a damp patch of its own area. `found`: every edge is hard. `mixed` (or `soften`: `top`, `bottom`, `left`, `right`): softens the chosen side (bottom by default for `mixed`) with a damp brush while wet |
 | `handling` | `mark` (below), `hold` (upright, side), `start` (point, belly), `pressure` (a list from start to end, and the width follows it; or a word: `light`, `medium`, `firm`, `swell`, `taper`, `fade`, `press`), `path` (straight, curved, s-curve, zigzag, flick, wobble), `direction` (degrees: 0 right, 90 down; or `"form"` to follow the shape), `speed` (slow, medium, fast), `load` (flooded, loaded, damp, dry), `lengthMm`, `look` (a note for people) |
 | `charges` | colour dropped in while the passage is wet. It has `pigments`, `dilution`, `brush`, and one drop at each point in `at` |
-| `glaze` | `[i, n]`: glaze number `i` of `n` over the same area |
+| `glaze` | `[i, n]`: a note that this is glaze `i` of `n` over one area. It changes nothing on the sheet: a stage 3 passage on dry paper is laid as a glaze |
 
 `handling.mark` names one of 26 brush marks (`src/planner/washes/marks-kinds.mjs`), such as `sweep`, `taper`, `comma`, `drag` or `flying-white`. The mark sets each stroke's pressure, speed, brush angle and water. A passage that writes its own `pressure` is laid as written.
 
@@ -112,4 +112,4 @@ For a freehand pencil mark, put this in `lines.own` inside the drawing choice:
 - Traced shape numbers are resolved before painting. Sheet tilt is refused.
 - A graded wash changes dilution between brush loads. Found edges stay crisp, mixed edges soften the bottom (or `soften`) side with a damp brush, lost edges use wet paper.
 - If `swatch` and `dilution` disagree by more than 15 L*, the swatch wins and the passage is reported.
-- Scrap calibration: dry marks charge up to 48×, washes and damp passages up to 16×. A zero dry-mark reading stops the run (`src/planner/config/scrap-swatch.mjs`).
+- Scrap calibration: dry marks charge up to 48×, washes and damp passages up to 16×. A brush pressed too lightly to touch its scrap takes its technique's usual charge (`src/planner/config/scrap-swatch.mjs`).

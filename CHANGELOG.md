@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.6.2 (unreleased)
+## 0.6.2 (2026-12-25)
 
-Brushes stay where the artist puts them, Auto paints from its studies alone, and L4B can start from L4B Auto's finished painting.
+Brushes stay where the artist puts them, previews and finals paint faster, Auto no longer copies small lights from the original, and L4B can start from L4B Auto's finished painting.
 
 Painting
 - Washes stop at the edge an artist asks for. The brush used to be sent past the edge and turned round out there, so paint ran several millimetres over and the hairs left spikes. A plain rectangle spilt about 38% of its area over the edge; it now spills about 7%.

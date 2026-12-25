@@ -10,7 +10,7 @@ The [benchmark](../bench/README.md) has two kinds of painter. Auto plans from th
 | L2 | L1 plus the three colour studies. |
 | L3 | L2 plus named forms, numbered shapes traced from the studies, Auto's plan and Auto's finished painting, and a prepared drawing it can opt into. |
 | L4 | L3's inputs in its own sandboxed session, with the painter's `./unpaint` commands, Python and its own files. |
-| L4b | L4 with full access to the target's pixels. Kept off the leaderboard. |
+| L4b | L4 with full access to the target's pixels, at most twice Auto's strokes, and L4B Auto's painting to start from when there is one. Kept off the leaderboard. |
 
 L1 to L3 are fixed rounds of conversation. At every level the model can draw its own lines (`lines.own`). From L3 the prepared drawing starts off; the model can turn it on, pick lines and say when they go down. It may place passages by traced shape number. It always hands in its own script.
 

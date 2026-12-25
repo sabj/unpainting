@@ -98,7 +98,8 @@ Effort, for Gemini only. These are the first L4 runs, made without the starting 
 
 ### Known limits
 
-- The studies are the old block-ins. Better ones are in 0.6.1.
+- The studies are the old block-ins, too pale in places. Better ones came in 0.6.1 and 0.6.2.
+- Four L4 paintings come from sessions that could not open some of their pictures: Gemini 4 Carbon's Manet, Prout and Turner and Gemini 4 Neon's Prout. 0.6.2 fixes the cause.
 - Core 5 only, and not every model ran every level.
 - One engine bug (pale ink under masking fluid) touched one painting, Auto's Prout.
 
@@ -131,7 +132,7 @@ Needs a Mac, a GPU (here or a cloud VM), Node 25+, a Python with `bench/scorer/r
 
 ```sh
 npm run fetch-inputs   # the 15 pictures' studies, drawings and forms (298 MB)
-# 1. Prepare Auto 0.6 (once per commit)
+# 1. Prepare Auto (once per commit)
 npm run paint -- mittens-closeup-qs prepare --level L4
 
 # 2. Paint Auto and one model run
@@ -146,7 +147,7 @@ JUDGE_ROUTE=openrouter python3 bench/scorer/score.py \
 
 #    or on your own GPU: docs/scoring.md#running-it
 
-# 4. Elo against Auto
+# 4. Elo against Auto. Its 1000 is the Auto you painted here; the table above has Auto 0.6.0
 ELO06_READINGS=work/my-06/scores/readings python3 bench/elo06/elo3.py work/my-06/scores/results.json --out work/my-06/scores
 ```
 

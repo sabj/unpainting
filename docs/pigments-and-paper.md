@@ -24,7 +24,7 @@ On the sheet each paint follows its published granulation, staining and floccula
 
 ## Paper
 
-`src/physics/paper.mjs` builds cold-press paper: a height map of fibres and tooth from one measured relief (`src/physics/paper-relief.mjs`). It's the same paper at any cell size. Pigment settles through the water at its Stokes speed, faster into the hollows (`src/physics/settling.mjs`). That's why ultramarine and the earths granulate and the staining paints dry smooth.
+`src/physics/paper.mjs` builds cold-press paper: a height map of fibres and tooth from one measured relief (`src/physics/paper-relief.mjs`). It's the same paper at any cell size. Its grain is set so that a flat wash mottles as flat washes do in seven scanned watercolours (`src/physics/grain-field.mjs`). Pigment settles through the water at its Stokes speed, faster into the hollows (`src/physics/settling.mjs`). That's why ultramarine and the earths granulate and the staining paints dry smooth.
 
 ## Water and drying
 

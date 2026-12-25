@@ -16,6 +16,7 @@ L1–L3 need `--work rounds`. L4 is the default open session. Sessions run on a 
 - `model-test.mjs`: a model in, a report out. `quick` is the core five once at L4, `full` all fifteen twice and the core five at L2. It carries on after a stop (`go DIR`), and `report DIR...` reads any folders of runs, finished or not.
 - `rebench.mjs`: the full grid on cloud render VMs, resumable. `rebench-preflight.mjs` checks every picture first.
 - `authors.json`: the models and the CLI that runs each.
+- `open-book/l4b-auto.mjs`: L4B Auto, which paints with code alone and may read the original. `l4b-seed.mjs` writes its painting out as a script, and sessions at `--level L4b` start from it when `UNPAINT_L4B_SEEDS` names the folder. Their options are in the first lines of each file.
 - `*BRIEF.md`, `SESSION-README.md`: what the model reads, painting tips included. Don't edit them between benchmark runs.
 
 What each level gets: [what the model gets](../docs/what-the-model-gets.md).
@@ -39,7 +40,7 @@ node harness/rebench.mjs --vms root@203.0.113.7,root@203.0.113.8 --out work/rebe
 
 Start the VM as root from an image with PyTorch and CUDA, with `NVIDIA_DRIVER_CAPABILITIES=all` in its environment. `vm-sync.mjs` installs what else it needs (`vm-setup.sh`) and fails unless the VM has this checkout's `src/` tree and WebGPU reports the NVIDIA GPU. Sync again after any commit that changes `src/`. The checkout goes to `/root/unpainting`; `UNPAINT_VM_REPO` moves it.
 
-Checked on a RunPod pod (RTX 4090, `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404`): the first sync took 82 s and Auto's Mittens 17 minutes.
+Checked on a RunPod pod (RTX 4090, `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404`): the first sync took 82 s and Auto's Mittens 17 minutes, before the speed work in 0.6.2.
 
 A VM that cannot be reached is waited out for up to `UNPAINT_VM_WAIT_MINUTES` (default 30) while its painting goes on. A job's folder on the VM is named for what it paints: a run that asks again for a painting it lost sight of copies the finished one, or watches the one still going. `UNPAINT_VM_JOBS` names the folder of the jobs (default `/tmp`, which a restart of the VM empties). `UNPAINT_VM_TAKE_TURNS=1` paints one at a time there and waits for other work's paintings.
 

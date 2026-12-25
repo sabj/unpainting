@@ -61,7 +61,7 @@ npm run fetch-inputs
 npm run doctor -- --strict
 node harness/run-sets.mjs check core
 
-npm run unpaint -- prepare mittens-closeup-qs --pool local        # Auto 0.6
+npm run unpaint -- prepare mittens-closeup-qs --pool local        # Auto
 npm run paint -- mittens-closeup-qs preflight --level L4 --author astra-m   # two-minute model check
 npm run paint -- mittens-closeup-qs paint --author astra-m --level L4 --dry-run   # what would run
 npm run unpaint -- paint mittens-closeup-qs paint --author astra-m --level L2 --work rounds --out work/astra-L2
