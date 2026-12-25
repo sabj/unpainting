@@ -62,7 +62,7 @@ export const DEFAULT_WALL_MINUTES = 360, DEFAULT_GRACE_MINUTES = 10;
 export const DEFAULT_STEPS = 1000, STEP_GRACE = 50;
 /**
  * Seconds ./unpaint blocks for its answer before it gives up waiting (override via UNPAINT_WAIT_SECONDS). A look is a
- * painting of 3 to 8 minutes, longer on a busy machine: the command blocks until it is painted, so a model never polls
+ * painting of half a minute to a few, longer on a busy machine: the command blocks until it is painted, so a model never polls
  * (0.6 had it return "still working" after 300s and the models spent 25-110 polling turns a L4 painting). Past this the
  * command says so and `./unpaint wait` takes up the wait. The wait is never the model's time (sessionServer measures it).
  */

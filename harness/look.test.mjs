@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { lookSets, lookCells, lookFromPlan, lookSizeNote } from './look.mjs';
 
 test('native region settings keep final cells and remove stale width and finalwidth overrides', () => {
@@ -21,8 +22,9 @@ test('a look encodes no film and records lightly, whatever the run records of it
   assert.deepEqual(sets.filter(([k]) => ['frames', 'marks'].includes(k)), [['frames', '48'], ['marks', '1']]);
 });
 
-test('a look is painted in the mode of its final', () => {
+test('a look is painted in the mode of its final, and the artist is told so', () => {
   for (const mode of ['full', 'fast']) assert.deepEqual(lookSets([['mode', mode]], 1086).filter(([k]) => k === 'mode'), [['mode', mode]]);
+  assert.match(fs.readFileSync(new URL('./SESSION-README.md', import.meta.url), 'utf8'), /the same\s+washes, strokes, water and drying, with a coarser grain than the final sheet/);
 });
 
 test('the code planner\'s plan (as it stands, tuned or edited) is painted from its kept plan; a script from the script', () => {

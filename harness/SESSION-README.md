@@ -53,12 +53,12 @@ TOOLS_NOTE
 
 ## Commands
 
-Run them from this folder. A plan takes from under a minute to several minutes. A look is a painting: it
-takes about 3 to 8 minutes, as measured in earlier sessions (longer when the machine is busy). Every command
-waits for its answer and returns only when it has one (at most WAIT_MINUTES minutes): run it in the foreground and
-read what it prints. Do not run it in the background, poll for it or sleep in between. If your shell tool takes a
-timeout, give every `./unpaint` command a timeout of TOOL_MINUTES minutes. The time a command waits for its answer is
-not counted in your time. Only if a command was cut off before it answered (or says "still working"), run
+Run them from this folder. A plan takes from under a minute to several minutes. A look is a painting: the first whole
+one takes 45 to 140 seconds, and later ones about 30 when most of the script is as it was (longer when the machine is
+busy). Every command waits for its answer and returns only when it has one (at most WAIT_MINUTES minutes): run it in
+the foreground and read what it prints. Do not run it in the background, poll for it or sleep in between. If your shell
+tool takes a timeout, give every `./unpaint` command a timeout of TOOL_MINUTES minutes. The time a command waits for its
+answer is not counted in your time. Only if a command was cut off before it answered (or says "still working"), run
 `./unpaint wait`: it waits for that answer the same way. `./unpaint status` shows the time budget for this try.
 
 Scratch files: keep everything you write (scripts, drafts, notes) in this folder, or in your own temporary folder
@@ -87,11 +87,10 @@ the automatic painting of this subject is stopped and said so; it costs no look.
 What a look's painting is, exactly:
 
 - Your own script is written in millimetres, so a whole look paints the same script on half the cells across: the same
-  washes, strokes and water, with a coarser grain than the final sheet and the drying worked out in longer steps. A
-  region look (`--region`) paints the touching passages, as far as they can reach the box, at **native size** (full
-  final cells) and pairs zoomed crops of your dried sheet, the
-  full-resolution source, and the middle study side by side in `looks/N/beside.png` so you can check fine brushwork and
-  mark scale at 1:1.
+  washes, strokes, water and drying, with a coarser grain than the final sheet. A region look (`--region`) paints the
+  touching passages, as far as they can reach the box, at **native size** (full final cells) and pairs zoomed crops of
+  your dried sheet, the full-resolution source, and the middle study side by side in `looks/N/beside.png` so you can
+  check fine brushwork and mark scale at 1:1.
 - The dried sheet shows what the plan's diagram cannot: brush marks, direction, soft and hard edges, how much
   pigment really lay down, blooms and back-runs, and what a later wash did to the one under it.
 
