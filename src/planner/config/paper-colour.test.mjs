@@ -13,6 +13,16 @@ test('a narrow exposed margin is measured by perimeter length rather than strip 
   assert.ok(s.candidate.borderShare>.9);
 });
 
+test('a mount round the sheet is not the sheet: the paper is read inside it', () => {
+  // a drawing on cream paper photographed on its white mount, four cells of it showing all round
+  const w = 120, h = 120, edge = (x, y, m) => x < m || y < m || x >= w - m || y >= h - m, drawn = (x, y) => x >= 40 && x < 80 && y >= 36 && y < 84;
+  const s = intakeSheetColour(image(w, h, (x, y) => edge(x, y, 4) ? [250, 249, 247] : drawn(x, y) ? [90, 70, 50] : [234, 214, 184]), w, h);
+  assert.deepEqual(s.rgb, [234, 214, 184], s.reason); assert.match(s.reason, /inside a mount of 250\/249\/247/);
+  // the white margin of a picture painted up to it is its paper: no sheet shows inside
+  const margin = intakeSheetColour(image(w, h, (x, y) => edge(x, y, 4) ? [250, 249, 247] : (x + y) % 9 < 5 ? [90, 110, 150] : [120, 90, 60]), w, h);
+  assert.deepEqual(margin.rgb, [250, 249, 247], margin.reason);
+});
+
 test('a cream sheet is the paper even when a frame line cuts the lightest region off the border', () => {
   const w = 120, h = 120;
   const rgb = image(w, h, (x, y) => (x === 0 || y === 0 || x === w - 1 || y === h - 1 ? [40, 35, 30] : x >= 40 && x < 80 && y >= 36 && y < 84 ? [90, 70, 50] : [248, 245, 216]));

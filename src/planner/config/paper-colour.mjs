@@ -52,7 +52,9 @@ function lightestRegion(rgb, w, h, { lightCut = PAPER_RULE.lightCut } = {}) {
     for (let q = 0; q < 3; q++) sum[q] += rgb[3 * i + q];
     const x = i % w, y = (i / w) | 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesBorder = true;
   }
-  return { rgb: sum.map(v => v / size[best]), cells: size[best], share: size[best] / n, touchesBorder };
+  // the share of its cells within mx, my of the picture's edge
+  const outer = (mx, my) => { let o = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (c.labels[y * w + x] === best && (x < mx || y < my || x >= w - mx || y >= h - my)) o++; return o / size[best]; };
+  return { rgb: sum.map(v => v / size[best]), cells: size[best], share: size[best] / n, touchesBorder, outer };
 }
 
 /** Share of the border zone (outer borderMargin of each side) within borderTol of `colour`, per channel. */
@@ -93,7 +95,7 @@ function detectPaper(rgb, w, h, opts, measureBorder) {
   const region = lightestRegion(rgb, w, h, o);
   if (!region) return { rgb: [...WHITE_SHEET], detected: false, candidate: null, reason: 'no cells' };
   const [L, a, b] = labOfColour(region.rgb), chroma = Math.hypot(a, b), border = measureBorder(rgb, w, h, region.rgb, o);
-  const candidate = { rgb: region.rgb.map(v => Math.round(v)), share: region.share, borderShare: border, L, chroma, touchesBorder: region.touchesBorder };
+  const candidate = { rgb: region.rgb.map(v => Math.round(v)), share: region.share, borderShare: border, L, chroma, touchesBorder: region.touchesBorder, outer: region.outer };
   const pct = v => `${(100 * v).toFixed(1)}%`, reasons = [];
   if (region.share < o.minShare) reasons.push(`covers ${pct(region.share)} of the sheet, under ${pct(o.minShare)}`);
   if (border < o.minBorderShare) reasons.push(`shows along ${pct(border)} of the border, under ${pct(o.minBorderShare)}`);
@@ -105,8 +107,24 @@ function detectPaper(rgb, w, h, opts, measureBorder) {
 
 // Study reserve interpretation stays with its existing area rule. Intake is
 // a material inference: a thin exposed margin counts by perimeter length.
-export const sheetColour=(rgb,w,h,opts={})=>detectPaper(rgb,w,h,opts,borderShare);
-export const intakeSheetColour=(rgb,w,h,opts={})=>detectPaper(rgb,w,h,opts,perimeterShare);
+export const sheetColour=(rgb,w,h,opts={})=>plain(detectPaper(rgb,w,h,opts,borderShare));
+
+/** A picture often comes with its mount or the scanner's bed round it, lighter than its paper: a lightest region with this share
+ * of its cells in the outer `width` of the picture. */
+const MOUNT = Object.freeze({ width: 0.05, share: 0.8 });
+/**
+ * The sheet a target was painted on, at intake. Where the lightest region is a mount, the sheet is read inside it; where no
+ * sheet shows inside (a picture painted up to its own margin), the region was the margin and stands.
+ */
+export function intakeSheetColour(rgb, w, h, opts = {}) {
+  const seen = detectPaper(rgb, w, h, opts, perimeterShare), mx = Math.round(MOUNT.width * w), my = Math.round(MOUNT.width * h), iw = w - 2 * mx, ih = h - 2 * my;
+  if (!seen.detected || !(seen.candidate.outer(mx, my) >= MOUNT.share)) return plain(seen);
+  const inner = new Uint8ClampedArray(iw * ih * 3);
+  for (let y = 0; y < ih; y++) inner.set(rgb.subarray(3 * ((y + my) * w + mx), 3 * ((y + my) * w + mx + iw)), 3 * y * iw);
+  const sheet = detectPaper(inner, iw, ih, opts, perimeterShare);
+  return plain(sheet.detected ? { ...sheet, reason: `${sheet.reason}, inside a mount of ${seen.rgb.join('/')}` } : seen);
+}
+const plain = seen => { if (seen.candidate) { const { outer, ...candidate } = seen.candidate; return { ...seen, candidate }; } return seen; };
 
 /**
  * The reference colours for paper and lights. Returns { sheet, lightRef, detected, reason }.
