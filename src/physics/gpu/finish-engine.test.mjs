@@ -99,6 +99,30 @@ test('a passage\'s delivery summed on the GPU matches washDelivery on the CPU co
   }
 });
 
+test('the running sum of the dried layers is the sum made afresh, and follows an edit of one of them', async t => {
+  const { thickness } = await import('../sheet.mjs');
+  const saved = { GPU_RESIDENT: process.env.GPU_RESIDENT, GPU_BATCH: process.env.GPU_BATCH };
+  process.env.GPU_RESIDENT = '1'; process.env.GPU_BATCH = '1';
+  const sheet = createSheet(makePaper(56, 40, { seed: 8, mmPerCell: .25 }), pigments);
+  try {
+    const info = attachGpu(sheet, O, { mode: process.env.GPU_REQUIRED === '1' ? 'on' : 'auto', log() {} });
+    if (info.backend !== 'gpu') { t.skip(info.reason); return; }
+    const link = sheet._gpu, channels = [0, 1, 2], total = a => a.reduce((x, y) => x + y, 0);
+    const read = () => { link.thicknessKeep(sheet, 'now', channels); return link.keptRead('now', 3); };
+    paint(sheet, 0, 6, 1); paint(sheet, 1, 14, 2); const two = read();
+    paint(sheet, 2, 18, 3); paint(sheet, 0, 10, 4); paint(sheet, 1, 24, 5, false); const running = read();
+    assert.ok(total(running[2]) > 0 && total(running[0]) > total(two[0]), 'the washes since are in it');
+    link.syncAll(sheet); // no operation of KEEPS_LAYERS: the next sum starts from nothing
+    const afresh = read(); assert.deepEqual(running, afresh);
+    link.keepLayers(sheet, [0], new Float32Array(sheet.n).fill(.5)); const edited = read(), copy = thickness(sheet, { channels });
+    assert.ok(total(edited[0]) < .8 * total(afresh[0]), 'half of the first wash is gone');
+    for (const k of channels) for (let i = 0; i < sheet.n; i++) assert.ok(Math.abs(edited[k][i] - copy[k][i]) < 1e-6, `pigment ${k} cell ${i}: ${edited[k][i]} against ${copy[k][i]}`);
+  } finally {
+    sheet._gpu?.close();
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
 test('the cells a passage changed, found on the GPU, match deliveryRecord on the CPU copy', async t => {
   const { deliveryRecord } = await import('../../planner/config/execution-delivery.mjs');
   const { thickness } = await import('../sheet.mjs');

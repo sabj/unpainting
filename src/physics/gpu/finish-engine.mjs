@@ -25,6 +25,12 @@ fn cell(g: vec3<u32>) -> u32 { return g.x + g.y * 65535u * 256u; }
   let i = cell(g); if (i >= u.n) { return; }
   DST[u.slot * u.n + i] = bitcast<u32>(bitcast<f32>(DST[u.slot * u.n + i]) + A[u.off + i]);
 }
+// DST[slot] += G + D + P of pigment k, the three summed first (u.off is 0: it hides their sum, or the compiler reorders it)
+@compute @workgroup_size(256) fn add_wet(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = cell(g); if (i >= u.n) { return; }
+  let a = u.k * u.n + i; let wet = bitcast<f32>(bitcast<u32>(A[a] + B[a] + C[a]) ^ u.off);
+  DST[u.slot * u.n + i] = bitcast<u32>(bitcast<f32>(DST[u.slot * u.n + i]) + wet);
+}
 // A passage's delivery (execution-delivery.mjs washDelivery) from the thickness planes now (A, u.slot of them) and, when
 // u.off is 1, at its start (C); B the region over the plan grid (u.k sheet cells a side, u.p0 plan cells a row). Each of
 // GROUPS workgroups strides over the sheet and writes 3 C + 3 sums: added per channel (whole sheet), inside the region,
@@ -310,11 +316,12 @@ export function encodeDeliveryMask(mask, scratch) {
 
 export class FinishEngine {
   #maskScratch = null;
+  spare = []; sums = new Map(); // (take, below)
   constructor(device) {
     const d = this.device = device, module = d.createShaderModule({ code: WGSL });
     this.layout = d.createBindGroupLayout({ entries: [0, 1, 2, 3, 4, 5].map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: binding === 0 ? 'uniform' : binding < 4 ? 'read-only-storage' : 'storage' } })) });
     const layout = d.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'delivery', 'delivery_fold', 'changed', 'changed_tile', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
+    this.p = Object.fromEntries(['wet_plane', 'bbox', 'add_plane', 'add_wet', 'delivery', 'delivery_fold', 'changed', 'changed_tile', 'held', 'keep_plane', 'gain'].map(e => [e, d.createComputePipeline({ label: 'finish-engine ' + e, layout, compute: { module, entryPoint: e } })]));
     this.blank = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }); this.blankW = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE });
   }
   pass(enc, name, U, n, { a = this.blank, b = this.blank, c = this.blank, dst = this.blankW, box = this.blankW, workgroupSize = 256 } = {}) {
@@ -364,13 +371,44 @@ export class FinishEngine {
     }
     return stack;
   }
-  /** The thickness (every layer and the wet paint, summed in order) of `channels`, as C planes in a new buffer. */
+  /** A buffer for thickness planes, one given back if there is one that size. A fresh one costs 5 ms at a final's size. */
+  take(bytes) {
+    const size = Math.max(16, bytes), at = this.spare.findIndex(x => x.size === size);
+    return at < 0 ? this.device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }) : this.spare.splice(at, 1)[0];
+  }
+  /** Done with a buffer of `take`, once the work that reads it has been submitted. */
+  give(buffer) { if (this.spare.length < 3) this.spare.push(buffer); else this.device.queue.onSubmittedWorkDone().then(() => buffer.destroy()); }
+  /**
+   * `channels` of the dried layers under the top, summed oldest first, and how many of `lower` are in the sum. It is kept
+   * from call to call and given only the layers new since: a final asks 460 times, and has 70 of them at the end. An
+   * operation that may edit a dried layer drops it (engine-core.mjs KEEPS_LAYERS).
+   */
+  below(e, lower, channels) {
+    const g = e.gpu, d = this.device, { w, h, n } = g, key = channels.join(), here = lower.findIndex(l => !l.id), ids = (here < 0 ? lower : lower.slice(0, here)).map(l => l.id);
+    let B = this.sums.get(key);
+    if (B && (B.ids.length > ids.length || B.ids.some((id, i) => id !== ids[i]))) { this.sums.delete(key); this.give(B.buffer); B = null; }
+    if (!B && this.sums.size >= 2) { const [old, { buffer }] = this.sums.entries().next().value; this.sums.delete(old); this.give(buffer); }
+    const enc = d.createCommandEncoder();
+    if (!B) { B = { ids: [], buffer: this.take(channels.length * n * 4) }; enc.clearBuffer(B.buffer); this.sums.set(key, B); }
+    for (const id of ids.slice(B.ids.length)) {
+      const item = g.archives.get(id); if (!item) throw new Error(`no GPU layer ${id}`);
+      item.ks.forEach((k, q) => { const c = channels.indexOf(k); if (c >= 0) this.pass(enc, 'add_plane', [w, h, n, 0, c, q * n], n, { a: item.buffer, dst: B.buffer }); });
+      B.ids.push(id);
+    }
+    d.queue.submit([enc.finish()]);
+    return { buffer: B.buffer, count: ids.length };
+  }
+  forgetLayers() { for (const { buffer } of this.sums.values()) this.give(buffer); this.sums.clear(); }
+  /** The thickness (every layer and the wet paint, summed in order) of `channels`, as C planes in a buffer of `take`. */
   thickness(e, { lower, topMask, wetMask, channels }) {
-    const g = e.gpu, d = this.device, { w, h, n } = g, owned = [], C = channels.length;
-    const T = d.createBuffer({ size: Math.max(16, C * n * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
-    const enc = d.createCommandEncoder(); enc.clearBuffer(T);
-    for (const planes of this.stack(e, { lower, topMask, wetMask }, owned)) for (const p of planes) { const c = channels.indexOf(p.k); if (c >= 0) this.pass(enc, 'add_plane', [w, h, n, 0, c, p.offset], n, { a: p.buffer, dst: T }); }
-    d.queue.submit([enc.finish()]); d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy()));
+    const g = e.gpu, d = this.device, { w, h, n, K, b } = g, owned = [], C = channels.length, bytes = C * n * 4;
+    const { buffer, count } = this.below(e, lower, channels), T = this.take(bytes), rest = lower.slice(count);
+    const planes = rest.length ? this.stack(e, { lower: rest, topMask: 0, wetMask: 0 }, owned).flat() : [];
+    g.flushStrokes(); const enc = d.createCommandEncoder(); if (bytes) enc.copyBufferToBuffer(buffer, 0, T, 0, bytes);
+    if (g.hasTop) for (let k = 0; k < K; k++) if ((topMask >>> k) & 1) planes.push({ k, buffer: b.TOP, offset: k * n });
+    for (const p of planes) { const c = channels.indexOf(p.k); if (c >= 0) this.pass(enc, 'add_plane', [w, h, n, 0, c, p.offset], n, { a: p.buffer, dst: T }); }
+    channels.forEach((k, c) => { if ((wetMask >>> k) & 1) this.pass(enc, 'add_wet', [w, h, n, k, c, 0], n, { a: b.G, b: b.D, c: b.P, dst: T }); });
+    d.queue.submit([enc.finish()]); if (owned.length) d.queue.onSubmittedWorkDone().then(() => owned.forEach(x => x.destroy()));
     return T;
   }
   /**
@@ -540,5 +578,5 @@ export class FinishEngine {
       d.queue.onSubmittedWorkDone().then(release, release);
     }
   }
-  destroy() { this.#maskScratch = null; this.blank.destroy(); this.blankW.destroy(); }
+  destroy() { this.#maskScratch = null; this.forgetLayers(); for (const x of this.spare.splice(0)) x.destroy(); this.blank.destroy(); this.blankW.destroy(); }
 }

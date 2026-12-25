@@ -19,6 +19,11 @@ import { FramePost, FrameDelta } from './frame-post-gpu.mjs';
 const negativeZero = a => new Uint32Array(a.buffer, a.byteOffset, a.length).includes(0x80000000);
 const holds = a => a.some(v => v !== 0);
 const without = new Set(['step', 'init', 'prof']); // ops a serial profile does not time
+// The operations that leave every dried layer under the top as it is; after any other the finish engine's running sum of
+// them is made afresh (finish-engine.mjs below).
+const KEEPS_LAYERS = new Set(['opts', 'act', 'idle', 'step', 'sectionStroke', 'rowStroke', 'brushState', 'brushReceipts', 'fix', 'dry', 'dryBegin', 'dryAdvance', 'dryEnd', 'dryQueued', 'dryStats', 'resist',
+  'paperGate', 'sheetGate', 'recordPaper', 'paperReceipts', 'paperCells', 'opticalInit', 'opticalFrame', 'opticalSnap', 'recordSnap', 'finish', 'layerPicture', 'graphite', 'graphiteContacts', 'depositAdd', 'adoptLayer',
+  'thicknessKeep', 'thicknessRead', 'thicknessSums', 'deliveries', 'deliveryCells', 'held', 'keptRead', 'keptWrite', 'keptGain', 'keptDrop', 'kitWet', 'memory', 'prof']);
 
 export class Engine {
   /**
@@ -69,6 +74,7 @@ export class Engine {
       else await gpu.advance(n);
       if (timings) { if (this.options.profileSerial) await gpu.idle(); this.time('advance', start, n); }
     }
+    if (!KEEPS_LAYERS.has(m.op)) this.finisher?.forgetLayers();
     const start = performance.now();
     try {
       const result = record ? await record.run(m.op, () => this[m.op](m)) : await this[m.op](m);
@@ -306,7 +312,7 @@ export class Engine {
   }
 
   /** Keep the sheet's thickness of `channels` now (every layer and the wet paint) as `key`, for a later delivery. */
-  thicknessKeep(m) { this.finisher ??= new FinishEngine(this.gpu.device); this.kept ??= new Map(); this.kept.get(m.key)?.destroy(); this.kept.set(m.key, this.finisher.thickness(this, m)); }
+  thicknessKeep(m) { this.finisher ??= new FinishEngine(this.gpu.device); this.kept ??= new Map(); const old = this.kept.get(m.key); if (old) this.finisher.give(old); this.kept.set(m.key, this.finisher.thickness(this, m)); }
   /**
    * The cells whose thickness changed since the one kept as `before`, and by how much (execution-delivery.mjs
    * deliveryRecord); the thickness now is kept as `before` in its place. Packed into `out`: count, cells, then C planes of
@@ -335,7 +341,7 @@ export class Engine {
     if (m.before != null && !before) throw new Error(`no kept thickness ${m.before}`);
     const read = this.finisher.deliveries(this, { now, before, masks: m.masks, SC: m.SC, w: m.w, C });
     const gone = [now]; if (m.drop && before) { gone.push(before); this.kept.delete(m.before); }
-    this.gpu.device.queue.onSubmittedWorkDone().then(() => gone.forEach(x => x.destroy()));
+    gone.forEach(x => this.finisher.give(x)); // (the sums are submitted: a later write waits for them)
     return this.answerLater(m, read);
   }
   // --- the pencil and its erasers (kit-gpu.mjs): one pigment through every plane that holds it
