@@ -63,6 +63,7 @@ Harness
 - A plan prepared after the sync is sent to the render VM with its job.
 - `passage-delivery.jsonl`, which nothing reads, is written only with `UNPAINT_DELIVERY_LOGS=1`.
 - `bench/guard/command-humanity.mjs` reports how mechanical a painting's strokes are.
+- GitHub runs the tests again: on a software GPU, and the physics tests on an M1 as well. They had failed there since 0.6.1.
 
 Judging
 - `bench/scorer/finish.py` compares two finished paintings of one picture by likeness, handling, tone and faults (`docs/judging.md`).

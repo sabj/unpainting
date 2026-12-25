@@ -80,6 +80,7 @@ async function paintInChrome(t, sent) {
 }
 
 test('the engine lays, steps and dries the same paint in Chrome as in the painter', { timeout: 120000 }, async t => {
+  if (process.env.UNPAINT_SOFTWARE_GPU === '1') return t.skip('with no GPU, Chrome and Node paint on two different software ones, which round differently');
   const node = paintInNode(t); if (node.skip) return t.skip(node.skip);
   assert.ok(node.sent.some(m => m.includes('"op":"sectionStroke"')) && node.sent.some(m => m.includes('"op":"dryQueued"')), 'strokes and a queued dry were recorded');
   const chrome = await paintInChrome(t, node.sent), n = W * H;
