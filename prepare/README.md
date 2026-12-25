@@ -71,3 +71,15 @@ Then, on a machine with a GPU, once per commit: `npm run unpaint -- prepare ID-q
 node prepare/manifest.mjs verify bench/inputs-manifest.json --root <folder>   # one line per missing or changed file
 node prepare/manifest.mjs write extended --out bench/inputs-manifest.json     # rewrite the manifest
 ```
+
+## Building a release's inputs
+
+```sh
+# one file for each new study: the picture, the study to tone, the toned study
+$UNPAINT_PREP_PYTHON prepare/study_tone.py studio/img/ID.jpg studies/ID-study_2.png new/ID-study_2.png
+# the folder, the manifest and the download, from the last release's inputs and the new studies
+$UNPAINT_PREP_PYTHON prepare/pack_inputs.py --old <last inputs> --studies new --toned-from <inputs they were toned from> \
+  --out <new inputs> --manifest bench/inputs-manifest.json --archive unpainting-X.Y.Z-inputs.tar.zst
+```
+
+It refuses a study that is not what `study_tone.py` makes, or that fails `study_check.py`. `--accept ID=WHY` takes a picture all the same and keeps the reason in its record. Only the files the last release shipped go in, with the new studies in place of the old. Put the size and sha256 it prints into `scripts/fetch-inputs.mjs` and attach the download to the release.
