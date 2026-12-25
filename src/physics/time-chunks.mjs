@@ -23,8 +23,8 @@ export const LEVEL_DT = 0.3;
 const FILM_FINE = 60, FILM_LEG = 20, DAMP_FINE = 120, DAMP_LEG = 40, TAIL_LEGS = [10, 10, 20];
 
 // Water that runs into damp paint gains one cell a step at most, and the levelling behind it feeds it (backrun.mjs). While it
-// does, a levelling step is taken in pieces of 0.1 s, all of it. A wash laid against one a minute old lay 3.4 to 6.8% of its
-// paint off fine steps without this and 2.0 to 3.3% off in steps of 0.1 s throughout; with it 1.7 to 2.9% (three papers).
+// does, a levelling step is taken in pieces of 0.1 s, all of it. On three papers a wash laid against one a minute old had
+// 4.6, 6.8 and 3.4% of its paint off fine steps without this, and has 2.1, 3.1 and 1.8% with it. 0.6.1's steps left 2.6, 3.5, 2.1%.
 // Washes on dry paper, floods and charges into a wet wash never do it. A cell counts when a step gives it 0.0001 mm.
 export const CREEPS = 1e-4;
 const CREEP_DT = 0.1;

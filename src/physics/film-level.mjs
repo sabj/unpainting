@@ -220,6 +220,6 @@ export function levelFilm(sheet, o, box, mm) {
 const FILM_RESIDUAL_SQUARED = 1e-8, LEAST_SQUARED = 1e-12;
 export const LEFT_SQUARED = 1e-8, LEFT_CELLS = 1024;
 /** The squared residual to stop at, for a change whose squares sum to `bb` over `cells` cells (film-level-wgsl.mjs lv_cg0). */
-export const filmLimit = (residual, bb, cells) => Math.max(1e-24, LEAST_SQUARED * bb, Math.min(residual * bb, LEFT_SQUARED * Math.min(cells, LEFT_CELLS)));
+const filmLimit = (residual, bb, cells) => Math.max(1e-24, LEAST_SQUARED * bb, Math.min(residual * bb, LEFT_SQUARED * Math.min(cells, LEFT_CELLS)));
 /** The share of the change, squared, that may be left. On a tilted board the film runs into one deep bead, and what is left of its solve is water there. */
 export const filmResidual = (o, tilt) => o.levelResidual ?? (tilt?.x || tilt?.y ? LEAST_SQUARED : FILM_RESIDUAL_SQUARED);
