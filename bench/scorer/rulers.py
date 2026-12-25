@@ -9,6 +9,7 @@ edge over honest brushwork.
   lost_forms  named forms whose interior contrast or rim edge has vanished
   blur        a sheet out of focus all over
   worst_form  named forms whose broad CIELAB tone strays far from the original
+  out_of_place  named forms drawn beside the place the original has them
 """
 import math, os, re, warnings
 
@@ -36,6 +37,10 @@ FORM_KEEP = 0.45
 LOST_GOOD = 0.22
 SOFT_FLOOR = 0.62
 FORM_TONE_GOOD = 10.5
+# Out of place: how far to look for a form (share of the sheet's long side), how far off is still in place, how well its
+# edges must agree there, and how much better than where it belongs. Small minor forms are left out: a chimney matches a
+# roof line. Of 149 benchmark paintings 7 have such a form, all of them believable by eye, and no clean exam sheet has.
+PLACE_REACH, PLACE_GOOD, PLACE_SEEN, PLACE_GAIN = 0.06, 0.012, 0.55, 0.30
 
 SEEN = 0.4             # leads smaller than this are ties
 SCALE = 1.8            # log-odds step size for ruler share
@@ -314,10 +319,64 @@ def worst_form(original, painting, forms=None):
     return round(_worst_form_from(_lab_at(o, sz), _lab_at(p, sz), _forms_at(forms, sz), sz), 3)
 
 
+# ---------------------------------------------------------------- forms out of place
+
+def _edges(l):
+    gy, gx = np.gradient(N.gaussian_filter(l[..., 0], 1.6))
+    return gx, gy
+
+
+def _shift_of(eo, ep, m, reach):
+    """Where, within `reach` cells, the painting's edges best follow the original's under mask m: (dx, dy, agreement there,
+    agreement in place)."""
+    from scipy.signal import fftconvolve
+    ys, xs = np.nonzero(m)
+    y0, y1, x0, x1, r = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1, int(reach)
+    mm = m[y0:y1, x0:x1].astype(float)
+    a = [g[y0:y1, x0:x1] * mm for g in eo]
+    na = math.sqrt(sum(float((v * v).sum()) for v in a))
+    if na < 1e-6:
+        return None
+    near = [np.pad(g, r)[y0:y1 + 2 * r, x0:x1 + 2 * r] for g in ep]
+    num = sum(fftconvolve(p, v[::-1, ::-1], "valid") for p, v in zip(near, a))
+    there = fftconvolve(sum(p * p for p in near), mm[::-1, ::-1], "valid")
+    c = np.clip(num / (na * np.sqrt(np.maximum(there, 0.12 * na * na))), -1, 1)   # a place with hardly an edge is no match
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    k = np.unravel_index(np.argmax(c - 0.0006 * np.hypot(yy, xx)), c.shape)
+    return int(xx[k]), int(yy[k]), float(c[k]), float(c[r, r])
+
+
+def _out_of_place_from(lo5, lp5, forms5, sz5):
+    if not forms5:
+        return 0.0
+    eo, ep, tot, side, off = _edges(lo5), _edges(lp5), sz5[0] * sz5[1], max(sz5), []
+    for _, m, wt in forms5:
+        area = m.sum() / tot
+        if wt <= 0 or not 0.0015 <= area <= 0.3 or (wt < 2 and area < 0.006):
+            continue
+        hit = _shift_of(eo, ep, N.binary_dilation(m, iterations=4), PLACE_REACH * side)
+        if hit is None:
+            continue
+        dx, dy, there, here = hit
+        far = math.hypot(dx, dy) / side
+        if far > PLACE_GOOD and there >= PLACE_SEEN and there - here >= PLACE_GAIN:
+            off.append((0.7 + 0.1 * min(wt, 6)) * min(4.0, (far - PLACE_GOOD) / 0.007))
+    return float(np.sqrt(sum(v * v for v in off)))
+
+
+def out_of_place(original, painting, forms=None):
+    """Named forms that are there but beside the place the original has them."""
+    if not forms:
+        return 0.0
+    o, p = _as_image(original), _as_image(painting)
+    sz = _grid_size(o, COARSE_PX)
+    return round(_out_of_place_from(_lab_at(o, sz), _lab_at(p, sz), _forms_at(forms, sz), sz), 3)
+
+
 # ---------------------------------------------------------------- combined rulers
 
 def measure(original, painting, forms=None):
-    """All four fault rulers computed from one CIELAB pass, plus their sum `off`."""
+    """All five fault rulers computed from one CIELAB pass, plus their sum `off`."""
     o, p = _as_image(original), _as_image(painting)
     sz7, sz5 = _grid_size(o, MID_PX), _grid_size(o, COARSE_PX)
     # shrunk in two steps, as the dead zones were tuned
@@ -329,6 +388,7 @@ def measure(original, painting, forms=None):
         "lost_forms": _lost_forms_from(lo5, lp5, forms5, sz5),
         "blur": _blur_from(lo7, lp7),
         "worst_form": _worst_form_from(lo5, lp5, forms5, sz5),
+        "out_of_place": _out_of_place_from(lo5, lp5, forms5, sz5),
     }
     out["off"] = sum(out.values())
     return {k: round(v, 3) for k, v in out.items()}

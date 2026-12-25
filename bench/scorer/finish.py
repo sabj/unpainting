@@ -9,7 +9,7 @@
   tone       how far lightness and colour are from the original's, over broad areas and form by form. Measured: no judge
              model we tried sees a sheet 12 L* too light or dark.
   rulers     faults code can see (rulers.py): saw-tooth edges, a sheet out of focus, named forms that are lost, and the
-             worst named form's tone. Only faults cost; nothing is earned.
+             worst named form's tone, and forms drawn out of their place. Only faults cost; nothing is earned.
 
 Each judge reads each question twice, once with either painting shown first. A reading is 1, 0 or a tie (0.5). Each
 part gives a share, and the shares are added as strengths (log odds), as Elo adds them: a part that sees no
@@ -619,7 +619,7 @@ def describe(r, say=print):
         rl = r["measured"][n].get("rulers")
         r_txt = ""
         if rl:
-            bad = ", ".join(f"{k} {rl[k]:.1f}" for k in ("ragged", "lost_forms", "blur", "worst_form") if rl.get(k, 0) >= 0.1)
+            bad = ", ".join(f"{k} {rl[k]:.1f}" for k in ("ragged", "lost_forms", "blur", "worst_form", "out_of_place") if rl.get(k, 0) >= 0.1)
             r_txt = f"; rulers {rl['off']:.1f}" + (f" ({bad})" if bad else "")
         say(f"  {n}: {t['off']:.1f} from the original's tone; {abs(t['lightness']):.1f} L* {'light' if t['lightness'] > 0 else 'dark'}, contrast {t['contrast']:.2f} of the original's, colour {t['colour']:.1f} off"
             + (f"; worst forms " + ", ".join(f"{w[0]} {w[1]:+.0f} L* and {w[2]:.0f} in colour" for w in t["worst"]) if t["worst"] else "") + r_txt + f"; copy {r['measured'][n]['copied']:.2f}")

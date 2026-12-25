@@ -47,8 +47,9 @@ test('the finish from the GPU buffers is the finish of the sheet read back', asy
   console.log('finish-live: worst', worst, 'channels off by more than 1:', off, 'of', 3 * n * N * N, 'top', !!top);
   assert.ok(top, 'a dried layer');
   // The reference spreads each pigment only over its own box (scanLayer); the live finish has no CPU to find the boxes and
-  // spreads over the whole sheet. Measured: the same picture but 96 of 230400 channels, near one box's edge, up to 11 levels.
-  assert.ok(worst <= 16 && off < 3 * n * N * N * 1e-3);
+  // spreads over the whole sheet. Measured: the same picture but 96 of 230400 channels, near one box's edge, up to 11 levels
+  // (97 and 18 with 0.6.2's drying steps, whose paint is a little stronger there).
+  assert.ok(worst <= 24 && off < 3 * n * N * N * 1e-3);
 });
 
 test('live finish keeps both procedural and height-based fine grain on the GPU', async t => {

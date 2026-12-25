@@ -58,8 +58,8 @@ class Rulers(unittest.TestCase):
 
     def test_clean_sheet_and_small_jnd_nudges_score_zero_and_pixel_copy_earns_nothing(self):
         m = R.measure(self.orig, self.clean, self.masks)
-        self.assertEqual(m, {"ragged": 0.0, "lost_forms": 0.0, "blur": 0.0, "worst_form": 0.0, "off": 0.0})
-        for fn in (R.ragged, R.lost_forms, R.blur, R.worst_form):
+        self.assertEqual(m, {"ragged": 0.0, "lost_forms": 0.0, "blur": 0.0, "worst_form": 0.0, "out_of_place": 0.0, "off": 0.0})
+        for fn in (R.ragged, R.lost_forms, R.blur, R.worst_form, R.out_of_place):
             self.assertEqual(fn(self.orig, self.clean, self.masks), 0.0)
         # Pixel copy of the original gets 0.0 and ties the honest wash at 0.5
         copy_m = R.measure(self.orig, self.orig, self.masks)
@@ -107,6 +107,24 @@ class Rulers(unittest.TestCase):
         keep = N.gaussian_filter(focal.astype(float), 6.0)[..., None]
         wet_sheet = Image.fromarray(np.clip(wet * (1 - keep) + a * keep, 0, 255).astype("uint8"))
         self.assertEqual(R.blur(self.orig, wet_sheet, self.masks), 0.0)
+
+    def moved(self, share):
+        """The clean sheet with its tower drawn `share` of the width to the right."""
+        a, w = np.asarray(self.clean).astype(float), self.arr.shape[1]
+        d, m = round(share * w), self.masks[0][1]
+        wall = a.copy()
+        wall[N.binary_dilation(m, iterations=6)] = (196.0, 184.0, 166.0)
+        to = np.roll(m, d, 1)
+        wall[to] = np.roll(a, d, 1)[to]
+        return Image.fromarray(np.clip(wall, 0, 255).astype("uint8"))
+
+    def test_a_form_beside_its_place_costs_and_a_nudge_or_a_missing_form_does_not(self):
+        off = R.out_of_place(self.orig, self.moved(0.04), self.masks)
+        self.assertGreater(R.share(0.0, off), 0.75)
+        self.assertEqual(R.out_of_place(self.orig, self.moved(0.006), self.masks), 0.0)
+        gone = np.asarray(self.clean).copy()
+        gone[N.binary_dilation(self.masks[0][1], iterations=6)] = (196, 184, 166)
+        self.assertEqual(R.out_of_place(self.orig, Image.fromarray(gone), self.masks), 0.0)
 
     def test_worst_form_catches_one_form_14_L_off_that_sheet_mean_hides(self):
         from skimage.color import lab2rgb, rgb2lab
