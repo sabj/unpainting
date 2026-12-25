@@ -110,19 +110,28 @@ function detectPaper(rgb, w, h, opts, measureBorder) {
 export const sheetColour=(rgb,w,h,opts={})=>plain(detectPaper(rgb,w,h,opts,borderShare));
 
 /** A picture often comes with its mount or the scanner's bed round it, lighter than its paper: a lightest region with this share
- * of its cells in the outer `width` of the picture. */
-const MOUNT = Object.freeze({ width: 0.05, share: 0.8 });
+ * of its cells in the outer `width` of the picture. What shows inside is its paper only when no more than `lighter` of the
+ * picture is lighter than that by the paper's own tolerance: transparent paint cannot be, so it would be a painted sky or wall. */
+const MOUNT = Object.freeze({ width: 0.05, share: 0.8, lighter: 0.001 });
+const LINEAR = Float64Array.from({ length: 256 }, (_, v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+/** The share of a picture's cells lighter than L*. */
+function lighterThan(rgb, L) {
+  const most = ((L + 16) / 116) ** 3; let n = 0;
+  for (let i = 0; i < rgb.length; i += 3) if (0.2126 * LINEAR[rgb[i]] + 0.7152 * LINEAR[rgb[i + 1]] + 0.0722 * LINEAR[rgb[i + 2]] > most) n++;
+  return 3 * n / rgb.length;
+}
 /**
- * The sheet a target was painted on, at intake. Where the lightest region is a mount, the sheet is read inside it; where no
- * sheet shows inside (a picture painted up to its own margin), the region was the margin and stands.
+ * The sheet a target was painted on, at intake. Where the lightest region is a mount, the sheet is read inside it; where none
+ * shows inside (a picture painted up to its edge), the lightest region stands. A sheet taken from inside is never darker than
+ * anything the picture needs, so every colour of it can still be painted.
  */
 export function intakeSheetColour(rgb, w, h, opts = {}) {
   const seen = detectPaper(rgb, w, h, opts, perimeterShare), mx = Math.round(MOUNT.width * w), my = Math.round(MOUNT.width * h), iw = w - 2 * mx, ih = h - 2 * my;
   if (!seen.detected || !(seen.candidate.outer(mx, my) >= MOUNT.share)) return plain(seen);
   const inner = new Uint8ClampedArray(iw * ih * 3);
   for (let y = 0; y < ih; y++) inner.set(rgb.subarray(3 * ((y + my) * w + mx), 3 * ((y + my) * w + mx + iw)), 3 * y * iw);
-  const sheet = detectPaper(inner, iw, ih, opts, perimeterShare);
-  return plain(sheet.detected ? { ...sheet, reason: `${sheet.reason}, inside a mount of ${seen.rgb.join('/')}` } : seen);
+  const sheet = detectPaper(inner, iw, ih, opts, perimeterShare), bare = sheet.detected && lighterThan(inner, sheet.candidate.L + PAPER_RULE.toleranceL) <= MOUNT.lighter;
+  return plain(bare ? { ...sheet, reason: `${sheet.reason}, inside a mount of ${seen.rgb.join('/')}` } : seen);
 }
 const plain = seen => { if (seen.candidate) { const { outer, ...candidate } = seen.candidate; return { ...seen, candidate }; } return seen; };
 

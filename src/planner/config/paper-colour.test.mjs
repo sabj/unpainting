@@ -21,6 +21,10 @@ test('a mount round the sheet is not the sheet: the paper is read inside it', ()
   // the white margin of a picture painted up to it is its paper: no sheet shows inside
   const margin = intakeSheetColour(image(w, h, (x, y) => edge(x, y, 4) ? [250, 249, 247] : (x + y) % 9 < 5 ? [90, 110, 150] : [120, 90, 60]), w, h);
   assert.deepEqual(margin.rgb, [250, 249, 247], margin.reason);
+  // a picture painted to its edge under a grey sky, with white dresses in it: the sky is lightest over a broad area, and it is
+  // paint, since on a sheet of that grey the dresses could not be painted
+  const dress = (x, y) => x >= 50 && x < 60 && y >= 70 && y < 82, sky = intakeSheetColour(image(w, h, (x, y) => edge(x, y, 4) ? [236, 233, 227] : dress(x, y) ? [240, 238, 230] : y < 50 ? [190, 189, 183] : [90, 80, 50]), w, h);
+  assert.deepEqual(sky.rgb, [236, 233, 227], sky.reason);
 });
 
 test('a cream sheet is the paper even when a frame line cuts the lightest region off the border', () => {

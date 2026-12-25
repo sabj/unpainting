@@ -17,7 +17,7 @@ Painting
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
 - Auto counts the tint of toned paper once. Studies in the picture's own colours already show it, and the plan added it again: Prout, Cezanne, Morisot, White Ships, Bonington and Ender came out orange and 3 to 10 L* dark. On those six its paintings now lie 4.0 from the original on average where they lay 8.0 (CIEDE2000, softened).
-- Auto reads the paper inside a mount. The mount or scanner's bed round Guardi, Morisot and Cezanne was taken for the sheet, so they were painted on paper that was too white or too yellow.
+- Auto reads the paper inside a mount. The mount or scanner's bed round Guardi, Morisot and Cezanne was taken for the sheet, so they were painted on paper that was too white or too yellow. On 17 pictures the rule was not made on, the planned colours land half as far off (0.65 a*b* where it was 1.24). A pale sky inside a mount is not taken for paper when anything in the picture is lighter.
 - Studies that show a light cream sheet have their paints picked against that sheet. The cream counted as a colour to mix, and Tiepolo's brown shadows came out olive.
 - A drawing in one colour gets two paints only when they hold its hue, and three when no pair does. Guardi's brown came out green.
 - A named form's outline no longer cuts into the paper when a picture has one study.
