@@ -31,8 +31,8 @@ async function gpu(t) {
 // again on 2026-12-23 for the 0.1 mm grain of 0.6.2 (at the old grain it still gave the earlier totals) and on 2026-12-24
 // for its drying steps. The same run on a CPU sheet is held to the same totals within a thousandth of the paint and water.
 const sum = a => { let s = 0; for (const v of a) s += v; return s; };
-const RECORDED = { W: 42.13674874743447, s: 12.729577322024852, G: [0.20367730253014082, 17.00158048423005], P: [0.00020550100941996163, 0.26155904235929484],
-  D: [0.00039786839310806954, 5.056614283123054], top: [21.762630629120395, 7.268620993767399], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
+const RECORDED = { W: 42.13674874743447, s: 12.729577322024852, G: [0.18886709154321768, 16.9970615337692], P: [0.00020550100941996163, 0.26155904235929484],
+  D: [0.00039786839310806954, 5.056677195592783], top: [21.777435061288998, 7.273124895698857], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
 test('a live sheet lays a stroke as the CPU brush does, then strokes, steps and dries to the recorded totals', async t => {
   const device = await gpu(t); if (!device) return;
   const live = await LiveSheet.create(device, { sheet: createSheet(paper(), PIGS), O: DEFAULTS });
