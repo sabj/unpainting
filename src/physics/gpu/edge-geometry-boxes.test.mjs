@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wetBoxes } from './edge-geometry.mjs';
 import { GpuSheet, openGpu } from './stepfull.mjs';
+import { GpuEdgeGeometry } from './edge-geometry-gpu.mjs';
 import { makePaper } from '../paper.mjs';
 import { createSheet, deposit, step, DEFAULTS } from '../sheet.mjs';
 
@@ -122,4 +123,15 @@ test('CPU sheet.mjs wetBoxes merges transitive overlaps so cells are never stepp
   assertPairwiseDisjoint(sheet.tiles.boxes);
   assert.ok(Math.abs((wIn0 - sheet.W[iIn]) - 0.01) < 1e-6, `overlap cell evaporated ${wIn0 - sheet.W[iIn]}, expected 0.01`);
   assert.ok(Math.abs((wOut0 - sheet.W[iOut]) - 0.01) < 1e-6, `outer cell evaporated ${wOut0 - sheet.W[iOut]}, expected 0.01`);
+});
+
+test('a box is given the iterations the last one like it took and a third over, and one like none before it the usual', () => {
+  const rounds = (took, box, cells) => GpuEdgeGeometry.prototype.rounds.call({ took }, box, cells);
+  const wash = { box: [100, 100, 399, 299], cells: 60000, iterations: 100 };
+  assert.deepEqual(rounds([], [0, 0, 9, 9], 100), [7, 7]); assert.deepEqual(rounds([], wash.box, wash.cells), [20, 20, 12]);
+  assert.deepEqual(rounds([wash], [102, 101, 396, 297], 58000), [66, 66], 'the same wash a moment later');
+  assert.deepEqual(rounds([wash], [500, 100, 799, 299], 60000), [20, 20, 12], 'a wash elsewhere');
+  assert.deepEqual(rounds([wash], [100, 100, 149, 299], 10000), [11, 11], 'a much smaller one');
+  assert.deepEqual(rounds([{ ...wash, iterations: 9 }, wash], wash.box, wash.cells), [7, 7], 'the newest counts');
+  assert.deepEqual(rounds([{ ...wash, iterations: 3 }], wash.box, wash.cells), [6, 6]); assert.deepEqual(rounds([{ ...wash, iterations: 4000 }], wash.box, wash.cells), [160, 160]);
 });

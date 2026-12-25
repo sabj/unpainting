@@ -26,8 +26,8 @@ const MAX_RESIDUAL = 1e-6;
 const BOX_FILTER_STRIPES = 16;
 // The most puddles in one box the usual solve allows for, the most boxes in one submission, and the bytes read back for each.
 const COMPS = 256;
-// Iterations encoded for each round of the pressure solve, by the box's cells, and the largest multigrid level one
-// workgroup takes.
+// Iterations encoded for each round of the pressure solve of a box like none before it, by its cells, and the largest
+// multigrid level one workgroup takes.
 const ROUNDS = [[3000, [7, 7]], [30000, [11, 11]], [Infinity, [20, 20, 12]]];
 const SMALL = 1024;
 // What follows for a box those leave unsettled. One long passage, or paint in thousands of islands, takes a few thousand.
@@ -183,6 +183,7 @@ export class GpuEdgeGeometry {
     this.batches = 0;
     this.stamp = 0;
     this.hard = Promise.resolve();
+    this.took = []; // the last solves, newest first: { box, cells, iterations }
   }
 
   limitStorage() {
@@ -338,6 +339,7 @@ export class GpuEdgeGeometry {
     if (!Number.isFinite(status.relativeResidual) || !(status.relativeResidual <= MAX_RESIDUAL)) {
       throw new Error(`drying pressure did not converge: ${status.relativeResidual}`);
     }
+    this.took.unshift({ box, cells: (box[2] - box[0] + 1) * (box[3] - box[1] + 1), iterations: Math.round(status.iterations) }); this.took.length = Math.min(8, this.took.length);
     // The compact GPU-resident cache entry, at its exact size now that the count is known.
     const d = this.device, count = status.active, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
     const cells = d.createBuffer({ size: Math.max(16, count * 4), usage }), geo = d.createBuffer({ size: Math.max(16, count * 16), usage });
@@ -532,7 +534,7 @@ export class GpuEdgeGeometry {
     run(pass, 'tiles', 0, tileX, tileY);
     for (let l = 0; l < last; l++) run(pass, 'joins', l, wide(l + 1));
     for (let l = 0; l < last; l++) run(pass, 'leans', l, wide(l));
-    for (let l = 0; l < last; l++) run(pass, l + 1 < start ? 'halve' : 'galerkin', l, wide(l + 1));
+    for (let l = 0; l < last; l++) { if (l + 1 < start) run(pass, 'halve', l, wide(l + 1)); else run(pass, 'galerkin', l, Math.ceil(H.levels[l + 1].n / 8)); }
     run(pass, 'invert', last, 1);
     pass.end();
     this.sendAhead(batch);
@@ -596,10 +598,22 @@ export class GpuEdgeGeometry {
         };
       },
     };
-    // Two rounds of 5 to 10 iterations bring a wash to 1e-7 or below; what is encoded past that does nothing.
-    job.encodeRounds(batch, ROUNDS.find(([cells]) => fine < cells)[1]);
+    job.encodeRounds(batch, this.rounds(box, fine));
     this.lastJob = job;
     return job;
+  }
+
+  /**
+   * Iterations to encode for each round. Two rounds, of 5 to 10 iterations on a plain wash and 50 on one in twenty pieces,
+   * bring it to 1e-7 or below. A wash is solved again and again as it dries and takes much the same each time, so a box
+   * gets what the last one like it took and a third over. What is encoded past need still costs its launches, and a box that
+   * runs short costs a round trip for every round more.
+   */
+  rounds([x0, y0, x1, y1], fine) {
+    const like = this.took.find(({ box: q, cells }) => cells < 2 * fine && fine < 2 * cells && q[0] <= x1 && x0 <= q[2] && q[1] <= y1 && y0 <= q[3]);
+    if (!like) return ROUNDS.find(([cells]) => fine < cells)[1];
+    const each = Math.min(160, Math.max(6, Math.ceil(0.65 * like.iterations) + 1));
+    return [each, each];
   }
 
   /**
