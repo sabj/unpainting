@@ -1431,8 +1431,14 @@ export class GpuSheet {
       if (c[1] === 0 || c[6] === 0 || c[7] === 0) this.setGlossyState?.(false, false);
       else if (glossySeen === true) this.glossyArmed = true;
       else if (glossySeen === false && this.glossyArmed) this.glossyArmed = false;
-      if (this.resident && c[6] === 0) S.dampOnly = true;
-      if (this.resident && this.b?.CTR && canSkipSurfacePasses(c, this.o, until)) S.surfaceDry = true;
+      // Asked anew after every chunk: a wet mark can come back after none was seen. The edge feed may wet a cell whose tile has
+      // left the list and take the water again; damp paper beside it brings the tile in later, its mark still up, and only
+      // the passes that damp-only leaves out clear it. (Kept as a latch, such a sheet never dried.)
+      if (this.resident) {
+        const poreOnly = S.dampOnly || S.surfaceDry;
+        S.dampOnly = c[6] === 0; S.surfaceDry = !!this.b?.CTR && canSkipSurfacePasses(c, this.o, until);
+        if (poreOnly && !S.dampOnly && !S.surfaceDry && this.ef) { this.ef.stale = true; this.ef.batch = 1; }
+      }
       if (S.analyticTail && until === Infinity && c[6] === 0 && c[7] === 0 && (S.quietBlocked === undefined ? await finishQuietDryTail(this) : S.quietBlocked === 0)) {
         if (S.quietBlocked === 0) this.evaporateInPlace(true);
         c[1] = 0; c[6] = 0; c[7] = 0; S.lastEpoch = this.epoch; S.done = true;

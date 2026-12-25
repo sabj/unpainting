@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canSkipSurfacePasses, dryPoreMode } from './dry-surface-gate.mjs';
-import { GpuSheet } from './stepfull.mjs';
+import { GpuSheet, openGpu } from './stepfull.mjs';
 import { createSheet, deposit, step, dry, fix, quietDryTail, DEFAULTS, thickness } from '../sheet.mjs';
 import { makePaper } from '../paper.mjs';
 import { createBrush, dip, stroke } from '../brush.mjs';
@@ -184,7 +184,7 @@ test('watched dryAdvance does not activate surfaceDry even when CTR[7] === 0', a
   h.dryBegin(20, DEFAULTS, { level: 0, levelMax: 0, dt: 14, analyticTail: true });
   await h.dryAdvance(2);
   await h.dryAdvance(4);
-  assert.equal(h.dryS.surfaceDry, undefined);
+  assert.ok(!h.dryS.surfaceDry);
   assert.equal(efStepsCalls, 2);
   assert.equal(encodeStepsCalls, 0);
 });
@@ -348,4 +348,21 @@ test('CPU reference proves surfaceDry matches full dry step count and dried pigm
     for (let k = 0; k < ref.K; k++) for (let i = 0; i < ref.n; i++) maxDiff = Math.max(maxDiff, Math.abs(a[k][i] - b[k][i]));
     assert.ok(maxDiff < 5e-7, `${label}: max cellwise pigment diff ${maxDiff}`);
   }
+});
+
+test('a wet mark that comes back into view while only damp paper dries is cleared, and the sheet dries', { timeout: 60000 }, async t => {
+  let device; try { const webgpu = await import('webgpu'); Object.assign(globalThis, webgpu.globals); device = (await openGpu(webgpu.create([]))).device; } catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; return t.skip(`no GPU: ${e.message}`); }
+  // damp paper in one tile, no film anywhere
+  const w = 64, h = 48, O = { ...DEFAULTS, dt: 0.3, fixedBed: 1, mmPerCell: 0.25 }, paper = makePaper(w, h, { seed: 9, mmPerCell: 0.25 }), left = 24 * w + 36;
+  const sheet = createSheet(paper, [{ K: [0.4625, 0.2934, 0.0496], S: [0.02, 0.02, 0.02], rho: 0.047, omega: 0.5, gamma: 0.85 }]);
+  for (let y = 21; y < 27; y++) for (let x = 18; x < 26; x++) { const i = y * w + x; sheet.s[i] = 0.55 * paper.capacity[i]; sheet.ever[i] = 1; }
+  sheet.wetDirty = 1;
+  const g = await GpuSheet.create(device, sheet, O, { resident: true }), marks = async () => new Uint32Array(await g.readWords('M', w * h * 4)).reduce((a, v) => a + v, 0);
+  g.dryBegin(400, O, { level: 0, levelMax: 20, dt: 14 }); await g.dryAdvance(30);
+  assert.equal(g.dryS.dampOnly, true); assert.equal(g.dryS.done, false);
+  // as the edge feed leaves a cell it wetted and dried again: marked, without water, in the tile beside it, which is off the
+  // list until the longer steps of the end reach further through the pores
+  device.queue.writeBuffer(g.b.M, 4 * left, new Uint32Array([1])); assert.equal(await marks(), 1);
+  await g.dryAdvance(); await g.dryEnd();   // "Sheet is still wet after dry() limit" when damp-only was for good
+  assert.equal(await marks(), 0, 'no wet mark is left');
 });
