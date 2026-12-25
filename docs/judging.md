@@ -33,7 +33,7 @@ The published 0.6 scores use the prompt above. `finish.py` replaces it for new c
 | Likeness | Muse Glimmer 1.5, Inkling 2 Small, Qwen4 35B A3B | the original and both paintings, whole and at full size in two places | 1 |
 | Handling | the same three | both paintings, whole and at full size on two wash edges; the original is hidden | 1/2 |
 | Tone | a ruler | lightness and colour of broad areas, half by the sheet, half by the named forms | 1 |
-| Faults | four rulers (`rulers.py`) | saw-tooth edges, a sheet out of focus, named forms that are lost, the tone of the worst ones | 3/4 |
+| Faults | five rulers (`rulers.py`) | saw-tooth edges, a sheet out of focus, named forms that are lost, the tone of the worst ones, forms drawn beside their place | 3/4 |
 
 Between them the judges see ten full-size places: three named forms, two contours, two smooth areas, two wash edges, and the place where the two paintings differ most. Each judge answers likeness on two pairs of places and handling on one, each with either painting first, so a pair takes 18 readings (about two cents). A tie is half a win. The four shares are added as log odds, the way Elo adds strength, so a part that sees no difference changes nothing. Handling counts half because likeness already asks about it. A fault ruler reads zero until its fault is plain, so being nearer the original than that earns nothing. 0.75 or more is a clear verdict. Below that I call it too close.
 
@@ -60,7 +60,18 @@ python3 bench/scorer/finish.py runs RUNS --subjects data/SUBJECTS.json --named-f
 
 `runs` reads `RUNS/<artist>/<picture>/plate/painting.png` and judges every picture that two artists have painted. `--usd` prints the cost and stops.
 
-I tested it on three pictures it was not tuned on: 39 pairs, each a painting against a copy of itself with one known fault. 28 answers are clear and right, and 7 lean the wrong way. Before the fault rulers, with three full-size places and 12 readings, those were 23 and 6. In five of the 7 the fault had brought the sheet nearer the original's tone. Saw-tooth edges, blur, mud, a wrong hue and a painted-out object are clear on all three pictures. A part moved out of place is clear on one, and so is lost contrast. Drawing the readings again changes 3% of the verdicts, down from 7%.
+I tested it on five pictures nothing here was tuned on: 65 pairs, each a painting against a copy of itself with one fault, set before any answer was seen. In 11 of them the fault was one of tone and left the sheet as near the original as before or nearer, so it was none. Of the other 54:
+
+| | Pairs | Clear and right | Right, too close | Wrong or level |
+|---|---|---|---|---|
+| Drawing and handling, before the rulers | 30 | 22 | 3 | 5 |
+| Drawing and handling, now | 30 | 29 | 0 | 1 |
+| Tone, before | 24 | 11 | 9 | 4 |
+| Tone, now | 24 | 16 | 4 | 4 |
+
+Before means three full-size places, 12 readings and no fault rulers. The tone rows say less than they seem to: whether a change of tone is a fault is measured much as the tone ruler measures it. A slight loss of contrast is still missed most of the time.
+
+On three other pictures (39 pairs) 28 answers were clear and right where 23 were. That was before the ruler for forms out of place, and a part moved by 4% of the sheet was clear on one picture of the three; on these five it is clear on all.
 
 On an earlier exam of twelve pictures, a sheet pushed 12 L* further from the original on the side it already leans to loses clearly on all twelve. Judges alone call it a tie.
 

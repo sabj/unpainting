@@ -62,8 +62,8 @@ Harness
 Judging
 - `bench/scorer/finish.py` compares two finished paintings of one picture by likeness, handling, tone and faults (`docs/judging.md`).
 - Its three judges see ten full-size places between them, two at a time. One is wherever the two paintings differ most.
-- `bench/scorer/rulers.py` measures faults that vision models miss: saw-tooth edges, blur, lost forms, and the worst form's tone. Only faults cost.
-- On three pictures it was not tuned on (39 pairs with one known fault each), `finish.py` gives 28 clear right answers and 7 wrong leans. Without the rulers, and with three places, it gave 23 and 6. Drawing its readings again changes 3% of the verdicts, down from 7%. A shifted part still often passes: it was clear on one picture of the three.
+- `bench/scorer/rulers.py` measures faults that vision models miss: saw-tooth edges, blur, lost forms, the worst form's tone, and forms drawn beside their place. Only faults cost.
+- On five pictures nothing was tuned on, `finish.py` sees 29 of 30 faults of drawing and handling clearly, where it saw 22 without the rulers and with three places. Over all 54 faults, tone too, it misses 9 where it missed 21. A slight loss of contrast still passes.
 - `bench/scorer/elo_ladder.py` has a strict humanness headline. It applies only when the results carry humanness scores (`bench/scorer/humanness.py`), and no published score uses it. The headline is Quality Elo less the mean penalty of an artist's paintings. A score of 100 is an average real painter and 0 an average fake. A painting loses nothing at 30 or more and up to 400 points as its score falls to 0; below 0 it loses every quality reading as well. Strokes laid in a machine's order cost 200 unless the score costs more. The judged half of the score needs six example strips that are not in this repo.
 - L4B paintings are listed apart from the ladder, by quality alone.
 
