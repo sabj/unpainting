@@ -161,6 +161,12 @@ export function paperLightTest(paper, tol = lightTolerance(paper)) {
   };
 }
 
+/** The cells of a picture that are bare paper of this colour, 1 or 0 each. */
+export function bareCells(rgb, paper) {
+  const bare = paperLightTest(paper);
+  return Uint8Array.from({ length: rgb.length / 3 }, (_, i) => (bare(rgb, i) ? 1 : 0));
+}
+
 /** --paperdelta d: cell i is bare paper when no channel is more than d below the paper (a plan's own tolerance). */
 export const isPaperLight = (rgb, i, paper, d) => rgb[3 * i] >= paper[0] - d && rgb[3 * i + 1] >= paper[1] - d && rgb[3 * i + 2] >= paper[2] - d;
 
