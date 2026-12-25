@@ -678,6 +678,12 @@ export class GpuEdgeGeometry {
     // Large ones last: they are the ones that may need a second look, and the last can carry on where it stopped.
     const area = ({ box }) => (box[2] - box[0] + 1) * (box[3] - box[1] + 1);
     for (const item of fresh.sort((a, b) => area(a) - area(b))) {
+      // (a browser may stop here for the pointer: what is encoded by then is finished and let go)
+      if (yieldControl) try { await yieldControl(); } catch (stop) {
+        if (running.length) await collect().catch(() => {});
+        for (const geo of solves.values()) destroyCachedGeometry(geo);
+        throw stop;
+      }
       batch ??= this.openBatch();
       running.push([item.key, this.solveBox(sheet, item.box, mm, { batch })]);
       if (batch.jobs >= BATCH_MOST) await collect(); // the next batch writes its results where this one's are
