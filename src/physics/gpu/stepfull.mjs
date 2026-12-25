@@ -18,7 +18,7 @@ import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt, creepChunk, creepLook } from '../time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt, creepMoves, creepLook } from '../time-chunks.mjs';
 import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
@@ -527,13 +527,13 @@ export class GpuSheet {
     const tiles = this.persistent ? this.workers : Math.max(1, Math.min(this.cap, this.ntiles));
     // the solves alike so far, for their warm start, and the wet tiles last counted: a write to the sheet or another step
     // begins both again (a count from before a wash sent the whole wash through the solver for two tiles)
-    const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; this.lv.count = Infinity; }
+    const alike = `${this.epoch}|${this.o.dt}|${this.timeChunks}|${this.creepMoves}`; if (this.lv.alike !== alike) { this.lv.alike = alike; this.lv.same = 0; this.lv.count = Infinity; }
     if (this.lv.since === 0) this.lv.epoch = this.epoch; else if (this.lv.epoch !== this.epoch) this.lv.epoch = -1;
     encodeLevel((name, groups, constants = null, indirectOffset, counts = 'LVI') => {
       pass.setPipeline(constants ? this.lvPipe(name, constants) : this.p[name]); pass.setBindGroup(0, this.bg[name]);
       if (indirectOffset === undefined) pass.dispatchWorkgroups(groups);
       else pass.dispatchWorkgroupsIndirect(this.b[counts], indirectOffset);
-    }, this.o, this.lvMm(), this.lv, tiles, { gates: this.gates });
+    }, this.o, this.lvMm(), this.lv, tiles, { gates: this.gates, moves: this.creepMoves });
   }
   /** The levelling's budgets brought up to what the last steps needed (film-level-host.mjs adaptLevel). */
   async lvAdapt(status) {
@@ -573,6 +573,7 @@ export class GpuSheet {
     if (!Number.isFinite(requestedDt) || requestedDt < 0) throw new RangeError('dt must be finite and nonnegative');
     this.timeChunks = timeChunks(requestedDt, this.chunkDt);
     const dt = requestedDt / this.timeChunks, sub = { ...o, dt };
+    this.creepMoves = this.lv ? creepMoves(dt, this.lvMm?.(o) ?? 0.3, this.creeping) : 1;
     if (this.ef) {
       // Keep the existing geometry-poll cadence after large dt jumps, independently of the solver budgets.
       if (this.ef.lastDt !== undefined && dt >= 4 && dt > 2 * this.ef.lastDt) this.ef.batch = 1;
@@ -602,7 +603,7 @@ export class GpuSheet {
       padC: this.cfg?.sparseTight === false || this.poreTime.iters > TILE ? 0 : 1, holeSpan: o.holeSpan ?? 0, mar: (o.marangoni ?? 0) * fraction, slope: o.slope ?? 0,
       mmPerCell: o.mmPerCell > 0 ? o.mmPerCell : (this.mmPerCell > 0 ? this.mmPerCell : (this.paper?.mmPerCell > 0 ? this.paper.mmPerCell : 0.3)),
       edgeFlowDepth: o.edgeFlowDepth ?? 0.06,
-      ...levelUniforms(o, dt, this.lvMm?.(o) ?? 0.3, this.lv ?? levelBudget()),
+      ...levelUniforms(o, dt / this.creepMoves, this.lvMm?.(o) ?? 0.3, this.lv ?? levelBudget()),
       glossyRate: this.glossyPossible && this.glossyTime.iters > 0 ? this.glossyTime.rate : 0, glossyFloor: o.glossyFloor ?? 0.185, glossyDepth: o.glossyDepth ?? 0.06, glossyIters: this.glossyPossible ? this.glossyTime.iters : 0,
       fmRate: this.fmTime.rate, fmHalf: this.fmTime.half || 1, fmIters: this.fmTime.iters, fmKeep: this.fmTime.keep,
       poreHalo: Math.max(1, Math.ceil(this.poreTime.iters / TILE)), poreReach: Math.max(2, this.poreTime.iters),
@@ -998,18 +999,18 @@ export class GpuSheet {
     }
   }
   /**
-   * Take the levelling steps to come in pieces while water runs into damp paint (time-chunks.mjs creepChunk). The processor
+   * Do the levelling to come in several moves a step while water runs into damp paint (time-chunks.mjs creepMoves). The processor
    * looks before every step. Here the looks are creepLook steps apart, and close together when paint has just been laid.
    * Returns the steps to take before the next look; undefined when they are of a length that needs none.
    */
   async fitCreep() {
-    const dt = this.o.dt; let chunk, most;
-    if (creepChunk(dt, true) !== undefined && this.lvBig && levelOn(this.o)) {
+    const { dt } = this.o, mm = this.lvMm?.() ?? 0.3; let most;
+    if (creepMoves(dt, mm, true) > 1 && this.lvBig && levelOn(this.o)) {
       if (!this.efOn) await this.lvAdapt?.(); else if (!this.ef.statusFresh) await this.applyEdgeStatus(await this.readEdgeStatus());
       const seen = this.lv.creepEpoch === this.epoch; this.creepLooks = seen ? (this.creepLooks ?? 0) + 1 : 0; most = creepLook(this.creepLooks);
-      chunk = creepChunk(dt, seen && this.lv.creep > 0);
+      this.creeping = seen && this.lv.creep > 0;
+      if (creepMoves(dt, mm, this.creeping) !== this.creepMoves) this.setOptions({ dt });
     }
-    if (chunk !== this.chunkDt) { this.chunkDt = chunk; this.setOptions({ dt }); }
     return most;
   }
   async idle() { this.flushStrokes(); await this.device.queue.onSubmittedWorkDone(); await this.lvAdapt?.(); }

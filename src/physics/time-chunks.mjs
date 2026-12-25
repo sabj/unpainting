@@ -23,16 +23,17 @@ export const LEVEL_DT = 0.3;
 const FILM_FINE = 60, FILM_LEG = 20, DAMP_FINE = 120, DAMP_LEG = 40, TAIL_LEGS = [10, 10, 20];
 
 // Water that runs into damp paint gains one cell a step at most, and the levelling behind it feeds it (backrun.mjs). While it
-// does, a levelling step is taken in pieces of 0.1 s, all of it. On three papers a wash laid against one a minute old had
-// 4.6, 6.8 and 3.4% of its paint off fine steps without this, and has 2.1, 3.1 and 1.8% with it. 0.6.1's steps left 2.6, 3.5, 2.1%.
-// Washes on dry paper, floods and charges into a wet wash never do it. A cell counts when a step gives it 0.0001 mm.
+// does, the two are done in several moves inside a levelling step, each no longer than the front needs for 0.4 of a cell (it
+// creeps about 1 mm a second) or 0.1 s. A wash laid against one a minute old, in cells of 0.26 mm, has 2.3, 2.9 and 1.3% of
+// its paint off fine steps on three papers; without this 4.6, 6.8 and 3.4%, in 0.6.1's steps 2.9, 3.6 and 1.9%.
+// Washes on dry paper, floods and charges into a wet wash never do it. A cell counts when a move gives it 0.0001 mm.
 export const CREEPS = 1e-4;
-const CREEP_DT = 0.1;
+const CREEP_DT = 0.1, CREEP_CELL = 0.4;
 /** Steps from one look at whether it does to the next, on the GPU: close together just after paint is laid, when a front sets out. */
 const CREEP_LOOKS = [1, 2, 2, 2, 2, 4, 4];
 export const creepLook = k => CREEP_LOOKS[k] ?? 8;
-/** The longest piece to take a step of `dt` in while water runs into damp paint; undefined leaves the step whole. */
-export const creepChunk = (dt, creeping) => (creeping && dt > 1.2 * CREEP_DT && dt <= LEVEL_DT + 1e-9 ? CREEP_DT : undefined);
+/** Moves of the levelling and the creep in a step of `dt` on cells of `mm`: 1 unless water is running into damp paint. */
+export const creepMoves = (dt, mm, creeping) => (creeping && dt > 1.2 * CREEP_DT && dt <= LEVEL_DT + 1e-9 ? Math.ceil(dt / Math.max(CREEP_DT, CREEP_CELL * mm) - 1e-9) : 1);
 
 /** A wait of `count` steps of `dt` with the sheet wet, as [{ steps, dt }]: the first five as they are, for what was just laid. */
 export function settleSteps(count, dt) {

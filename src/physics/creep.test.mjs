@@ -1,10 +1,10 @@
-// Water running into damp paint: the levelling takes shorter pieces of a step while it does (time-chunks.mjs creepChunk).
+// Water running into damp paint: the levelling and the creep go in several moves a step while it does (time-chunks.mjs creepMoves).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSheet, deposit, step, leaveWet, dry, fix, thickness, DEFAULTS } from './sheet.mjs';
 import { filmMixStill, filmMixWake } from './film-mix.mjs';
 import { makePaper } from './paper.mjs';
-import { creepChunk, LEVEL_DT } from './time-chunks.mjs';
+import { creepMoves, LEVEL_DT } from './time-chunks.mjs';
 
 const P = [{ K: [0.4625, 0.2934, 0.0496], S: [0.02, 0.02, 0.02], rho: 0.047, omega: 0.5, gamma: 0.85, floc: 0.3 }, { K: [0.4861, 0.2344, 0.1063], S: [0.02, 0.02, 0.02], rho: 0.032, omega: 20, gamma: 0 }];
 const w = 64, h = 48, O = { ...DEFAULTS, dt: 0.1, fixedBed: 1, edgeEvap: 0.0012, mmPerCell: 0.25 }, paper = makePaper(w, h, { seed: 9, mmPerCell: 0.25 });
@@ -14,9 +14,9 @@ const laid = age => { const s = createSheet(paper, P); if (age) { rect(s, 8, 34,
 const paint = s => { const t = thickness(s), out = new Float64Array(s.n); for (const p of t) if (p) p.forEach((v, i) => { out[i] += v; }); return out; };
 const apart = (a, b) => { let d = 0, t = 0; a.forEach((v, i) => { d += Math.abs(v - b[i]); t += b[i]; }); return d / t; };
 
-test('only a levelling step is taken in pieces, and only while water runs into damp paint', () => {
-  assert.equal(creepChunk(LEVEL_DT, true), 0.1); assert.equal(creepChunk(LEVEL_DT, false), undefined);
-  assert.equal(creepChunk(0.1, true), undefined); assert.equal(creepChunk(1, true), undefined);
+test('only a levelling step has several moves, more on finer cells, and only while water runs into damp paint', () => {
+  assert.deepEqual([0.15, 0.26, 0.52, 1].map(mm => creepMoves(LEVEL_DT, mm, true)), [3, 3, 2, 1]); assert.equal(creepMoves(LEVEL_DT, 0.26, false), 1);
+  assert.equal(creepMoves(0.1, 0.26, true), 1); assert.equal(creepMoves(1, 0.26, true), 1);
 });
 
 test('a wash against damp paint creeps from its first step; a plain wash never does', () => {

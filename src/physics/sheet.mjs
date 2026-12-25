@@ -11,7 +11,7 @@ export { setTilt } from './film-level.mjs';
 import { flowTime, poreTime, glossyMixTime } from './flow-time.mjs';
 import { glossyHead } from './glossy-head.mjs';
 import { filmMixBox, filmMixBegin, filmMixEnd, filmMixStill, filmMixWake } from './film-mix.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, settleSteps, dryLegs, planStepAt, creepChunk } from './time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, settleSteps, dryLegs, planStepAt, creepMoves } from './time-chunks.mjs';
 import { settleSpeed, settleDiffusion, settleShare } from './settling.mjs';
 // Pipeline: painting, stage 4 (the sheet physics).
 // A sheet of paper with water and pigment on it and in it. The model's structure is based on Computer-Generated Watercolor,
@@ -577,7 +577,7 @@ export function step(sheet, o = DEFAULTS, reduction = null, chunkDt = undefined)
   }
   // Split kinetic events as well as transport: a long dry request must not
   // change absorption, deposition or the donor budget of the exact path.
-  const chunks = timeChunks(o.dt, chunkDt ?? creepChunk(o.dt, sheet.creeping > 0));
+  const chunks = timeChunks(o.dt, chunkDt);
   if (chunks > 1) {
     const sub = { ...o, dt: o.dt / chunks }; let wet = false;
     for (let t = 0; t < chunks; t++) { wet = stepCpu(sheet, sub, reduction); if (!wet) break; }
@@ -598,7 +598,7 @@ export function leaveWet(sheet, count, o = DEFAULTS) {
   return wet;
 }
 function stepCpu(sheet, o, reduction) {
-  sheet.creeping = 0;
+  const crept = sheet.creeping > 0; sheet.creeping = 0;
   const pores = poreTime(sheet, o);
   const boxes = wetBoxes(sheet, Math.max(2, pores.iters)); if (!boxes.length) return false;
   if (o.dt === 0) return true;
@@ -612,10 +612,13 @@ function stepCpu(sheet, o, reduction) {
     sheet.edgeEvaporated = (sheet.edgeEvaporated ?? 0) + e;
     sheet.evaporated = (sheet.evaporated ?? 0) + e;
   }
-  // the glossy film levels as one film, carrying its pigment (film-level.mjs)
-  for (const box of boxes) levelFilm(sheet, o, box, mm);
-  // water standing above the floor runs into the damp paint beside it, pushing the loose paint on (backrun.mjs)
-  for (const box of boxes) backRun(sheet, o, box, mm);
+  // the glossy film levels as one film, carrying its pigment (film-level.mjs), and water standing above the floor runs into the
+  // damp paint beside it, pushing the loose paint on (backrun.mjs): in several moves while it does (time-chunks.mjs creepMoves)
+  const moves = creepMoves(o.dt, mm, crept), oMove = moves > 1 ? { ...o, dt: o.dt / moves } : o;
+  for (let q = 0; q < moves; q++) {
+    for (const box of boxes) levelFilm(sheet, oMove, box, mm);
+    for (const box of boxes) backRun(sheet, oMove, box, mm);
+  }
   const oBox0 = o.edgeEvap ? { ...o, edgeEvap: 0 } : o;
   const merge = value => { if (reduction) { reduction.maxW = Math.max(reduction.maxW, value.maxW); reduction.surfaceLevel = Math.max(reduction.surfaceLevel, value.surfaceLevel); } };
   if (PAR) {

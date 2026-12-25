@@ -60,7 +60,11 @@ export function levelUniforms(o, dt, mm, lv) {
  * check every such count (engine-options.mjs). `run`'s fifth argument is the buffer the count is in, LVI unless named.
  */
 const GATE_AT = it => it % (it < 16 ? 4 : 8) === 0;
-export function encodeLevel(run, o, mm, lv, tiles, { gates = false } = {}) {
+export function encodeLevel(run, o, mm, lv, tiles, { gates = false, moves = 1 } = {}) {
+  // (several moves while water runs into damp paint, time-chunks.mjs creepMoves; the uniforms are for one)
+  for (let q = 0; q < moves; q++) encodeMove(run, o, mm, lv, tiles, gates);
+}
+function encodeMove(run, o, mm, lv, tiles, gates) {
   const level = levelOn(o);
   if (!level) return;
   // light: the last read had no level tile, but redistribution can expose one without a host write. Ask the GPU about
@@ -137,7 +141,7 @@ export function adaptLevel(lv, v, written = false) {
     lv.failure = `GPU film levelling failed to converge (${st.short} boxes, ${st.iterations} iterations; safety limit ${LV_ITMAX})`;
     throw new Error(lv.failure);
   }
-  // whether water ran into damp paint in the steps since the last read (time-chunks.mjs creepChunk)
+  // whether water ran into damp paint in the steps since the last read (time-chunks.mjs creepMoves)
   if (lv.since > 0) lv.creep = st.creep;
   // light while every step since the last read had no level tile and the sheet was not written since they were encoded
   // (only for a caller that says when it writes the sheet: lv.tracksWrites, as stepfull.mjs does)
