@@ -1,6 +1,6 @@
 {
  "schema": "unpaint-inputs@1",
- "written": "2026-12-20",
+ "written": "2026-12-25",
  "what": "The inputs of the benchmark's pictures: every file with its sha256. Paths are relative to the inputs' root (the folder of the subject list). node prepare/manifest.mjs verify checks a copy against it.",
  "pictures": [
   {
@@ -162,19 +162,15 @@
     2035
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "42",
-     "study_2": "7",
-     "study_3": "7"
-    },
+    "chosen": 42,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "0.6.0's studies toned by prepare/study_tone.py. The ones 0.6.1 shipped had more than one named form in ten over 8 L* off the picture.",
+    "rule": "The levels of the studies they were toned from, their detail measured again."
    },
    "prepared": false,
    "absent": [
@@ -229,41 +225,35 @@
     {
      "role": "study_1",
      "path": "studies/tiepolo-bacchus-study_1.png",
-     "sha256": "3738ebd61b33688c055dbb8ace1769930b4a6f7c9606ddb2a026439a621297f0",
+     "sha256": "e07a4b399a6fc9872bf08a5e2d2d8d73e71d45a5a9e541772f63a63a6ec4200b",
      "made": {
-      "prompt": "study_2_b4",
-      "promptSHA256": "0c1a75a9e488d0d89a0a69ffec65a81aed3f10e8829e0c98a311fa701b79d837",
+      "inputSHA256": "f1bdb69924c0a994efea01c022ec3ff742b27dd9fb56b75e9092648ff32dede5",
       "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand3/42/tiepolo-bacchus-study_2_b4.png"
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1935868
+     "bytes": 1502792
     },
     {
      "role": "study_2",
      "path": "studies/tiepolo-bacchus-study_2.png",
-     "sha256": "ac5d02e06796043eabe3943372215ec39c35ec7beea6439b51f29ffd54bb4f8f",
+     "sha256": "a31d5a622c8bd9adb616b7f1e3d4ca5cabc254c4b8b9e0bea3e2bcff2ddd4c89",
      "made": {
-      "prompt": "study_middle_ms90",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/7/tiepolo-bacchus-study_middle_ms90.png"
+      "inputSHA256": "b4fc6f8e0317468292f13da6c5b3eb8d52082d3a7c086720554fe1603051b69b",
+      "seed": "42",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1751873
+     "bytes": 3631114
     },
     {
      "role": "study_3",
      "path": "studies/tiepolo-bacchus-study_3.png",
-     "sha256": "2edb2307a14d07c41d4d7e0f2c0437c27e3d1ee3a5de89d88280d2b24b82894b",
+     "sha256": "01dda1c0fee9b52c9ddd8fc257574f057d2968ecfafb7299a9e21516868dbfa4",
      "made": {
-      "seed": "7",
-      "host": "H100 cloud VM, diffusers",
-      "chosenFrom": "c5/sdxl30ms20/7/tiepolo-bacchus.png"
+      "inputSHA256": "f794e8c5ffbc0f314bf7726566742c3773ff7805c72bb36400c8a447720f3646",
+      "seed": "42",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1729582
+     "bytes": 3620673
     },
     {
      "role": "labels",
@@ -741,19 +731,15 @@
     2104
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "2",
-     "study_2": "42",
-     "study_3": "42"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "0.6.0's studies toned by prepare/study_tone.py. The ones 0.6.1 shipped had more than one named form in ten over 8 L* off the picture.",
+    "rule": "The levels of the studies they were toned from, their detail measured again."
    },
    "prepared": false,
    "absent": [
@@ -812,44 +798,35 @@
     {
      "role": "study_1",
      "path": "studies/bonington-french-town-study_1.png",
-     "sha256": "9b2e3c34480ca40860a5b4cd2f42c0eb7edd16b7cfd5c1e1b2d3845ac1467f0f",
+     "sha256": "a3c5471ffe354826697674fc48f13de634c8d0bdf57e63d9e2e06a4f60eff79e",
      "made": {
-      "prompt": "study_1",
-      "promptSHA256": "30309c358c8cce927ea886d91fdcebbd97e3095397c2da76bfe658e482c36d8f",
-      "seed": "2",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand2/2/bonington-french-town-study_1.png"
+      "inputSHA256": "8e0adb970879d9dde06ac63a3aca7c65d14ebb4b21b47ebc76da681b8eac26cb",
+      "seed": "11",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 1321102
+     "bytes": 2213010
     },
     {
      "role": "study_2",
      "path": "studies/bonington-french-town-study_2.png",
-     "sha256": "095e0b90d243fea6f996072b9d9e2478bc4c28663cfc682cea80ed7cf49d56ff",
+     "sha256": "65aca332a79f9867e43841fd53222a029ac3c09baf56794e3c10ae848a0a92fd",
      "made": {
-      "prompt": "study_middle_ms70",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/bonington-french-town-study_middle_ms70.png"
+      "inputSHA256": "78371267415ce02f7f1112fd55b26665b39d5acf91cbdda40ed63479a0d28056",
+      "seed": "11",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 2591997
+     "bytes": 3686024
     },
     {
      "role": "study_3",
      "path": "studies/bonington-french-town-study_3.png",
-     "sha256": "353fceb83177aa5c4f834dea85e10244173cc31558aa6d193bacc9ea6ee58c2d",
+     "sha256": "11eb1882b8811c9da09d186daf8725d2b98c21d6b7490056478c9bd03f766b1d",
      "made": {
-      "prompt": "study_middle_ms12",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "42",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/42/bonington-french-town-study_middle_ms12.png"
+      "inputSHA256": "c1cde9a5d93fe52a0be1ebe139e04f27571d2b8cfe482f46486b9dfc7109b73e",
+      "seed": "11",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 3581123
+     "bytes": 4015446
     },
     {
      "role": "labels",
@@ -1472,19 +1449,15 @@
     2943
    ],
    "studySeed": {
-    "chosen": {
-     "study_1": "3",
-     "study_2": "11",
-     "study_3": "7"
-    },
+    "chosen": 11,
     "final": true,
     "seedsMade": [
      7,
      11,
      42
     ],
-    "why": "0.6.1: per level, the passing candidate (study_check.py, with the ladder detail bands) with the most margin whose levels step apart (study_select.py)",
-    "rule": "Each level from its own prompt; candidates must pass the acceptance check; levels must rise in measured detail."
+    "why": "0.6.0's studies toned by prepare/study_tone.py. The ones 0.6.1 shipped had more than one named form in ten over 8 L* off the picture.",
+    "rule": "The levels of the studies they were toned from, their detail measured again."
    },
    "prepared": false,
    "absent": [
@@ -1543,44 +1516,35 @@
     {
      "role": "study_1",
      "path": "studies/morisot-avenue-du-bois-study_1.png",
-     "sha256": "39498c246681099819a47ff2ef82b9375c8ab3522007295cbbaeadb9c5bf4b1d",
+     "sha256": "f5c060d9fab5b31693545bd78a41101053111d98d2e1385fc96f949dc1e5ee57",
      "made": {
-      "prompt": "study_2",
-      "promptSHA256": "0c1a75a9e488d0d89a0a69ffec65a81aed3f10e8829e0c98a311fa701b79d837",
-      "seed": "3",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "gen/3/morisot-avenue-du-bois-study_1c.png"
+      "inputSHA256": "6763ff66d1a657047e8658ced1436349faa4e70fc48659cb7f330200e3dd466b",
+      "seed": "11",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 5070589
+     "bytes": 5254566
     },
     {
      "role": "study_2",
      "path": "studies/morisot-avenue-du-bois-study_2.png",
-     "sha256": "1e6aa4a4827afe9c5d67081d71b47c0909a7ee662f152bbb3640481b588b877d",
+     "sha256": "cdb3b13425440443fb9c9305c8ef1218ba9de4406a9eb6980bb96eeae2067b52",
      "made": {
-      "prompt": "study_middle_ms50",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
+      "inputSHA256": "6b0ca0e18a0e2cd1721942bba8c7412a912dcfdad38c4a2423c2d882aa9d1dd8",
       "seed": "11",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/11/morisot-avenue-du-bois-study_middle_ms50.png"
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 4057356
+     "bytes": 8540577
     },
     {
      "role": "study_3",
      "path": "studies/morisot-avenue-du-bois-study_3.png",
-     "sha256": "4bf08b8ac5c580fec623a87b85fd46d318aba16d72d82fecd9054192c0d1757b",
+     "sha256": "6d836778fef61e1a937013f8a2dd936c6ce097cbe417bd2bb5a95d28ca9312f7",
      "made": {
-      "prompt": "study_middle_ms20b",
-      "promptSHA256": "a33a8c30b38939ea48379ac33f5c78246fc33c9016efbafbe52f59f9745d638c",
-      "seed": "7",
-      "steps": "8",
-      "host": "H100 cloud VM, diffusers QwenImageEditPlusPipeline bf16 + Lightning 8-step LoRA (fused), true_cfg 1",
-      "chosenFrom": "cand4/7/morisot-avenue-du-bois-study_middle_ms20b.png"
+      "inputSHA256": "bd38483891ee39f74a117d187dab112950335b8a3cebc36c7e41d8227d4d99cd",
+      "seed": "11",
+      "record": "toned by prepare/study_tone.py (CIELAB, sigma = 1/32 of the long side)"
      },
-     "bytes": 5911068
+     "bytes": 8873225
     },
     {
      "role": "labels",
@@ -2188,5 +2152,5 @@
  ],
  "prepared": 0,
  "of": 15,
- "totalBytes": 699761832
+ "totalBytes": 713148701
 }

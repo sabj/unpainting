@@ -53,7 +53,7 @@ Start with a picture already in watercolor or ink-and-wash style. A photo gives 
 | Bundled examples (`quick-start`, `example:*`) | [Node.js 25+](https://nodejs.org/en/download) + `npm ci`, WebGPU, and Python + SAM below |
 | MP4 replay videos | `ffmpeg` (optional; pass `--video 0` to skip) |
 | Own pictures, tracing, SAM & scoring | Python 3 + `pip install -r` [`requirements.txt`](requirements.txt) (+ `sam_vit_b_01ec64.pth` for SAM) |
-| Model benchmark runs | `npm run fetch-inputs` (the benchmark's pictures, 341 MB) + a model CLI: `claude` or `codex` (signed in or with an API key), `agy` or `muse` (signed in). For judging, `OPENROUTER_API_KEY` or local models |
+| Model benchmark runs | `npm run fetch-inputs` (the benchmark's pictures, 298 MB) + a model CLI: `claude` or `codex` (signed in or with an API key), `agy` or `muse` (signed in). For judging, `OPENROUTER_API_KEY` or local models |
 
 ```sh
 git clone https://github.com/sabj/unpainting.git

@@ -1,5 +1,5 @@
 // The benchmark's prepared inputs (subject list, studies, drawings, named forms) for the 15 pictures, from the
-// v0.6.1 release: downloads the bundle, checks its sha256, unpacks it into data/ and checks every file against
+// v0.6.2 release: downloads the bundle, checks its sha256, unpacks it into data/ and checks every file against
 // bench/inputs-manifest.json.   npm run fetch-inputs   (UNPAINT_INPUTS_URL picks another copy)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,10 +13,10 @@ import { verifyShipped } from '../prepare/manifest.mjs';
 import { loadRegistry } from '../harness/subjects.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.1/unpainting-0.6.1-inputs.tar.zst';
-const SHA = '2b1fe0dec1f3be3adf08461ee4c9e50fdb7e52870b4c9a8a8444cecc393aed25';
+const URL_ = process.env.UNPAINT_INPUTS_URL || 'https://github.com/sabj/unpainting/releases/download/v0.6.2/unpainting-0.6.2-inputs.tar.zst';
+const SHA = '981cc3ece6b1b6c4a2b7fbae059ea72390c062d7f9545851c5703e19c8da0d05';
 const DATA = path.join(ROOT, 'data');
-const tmp = path.join(ROOT, 'work', 'unpainting-0.6.1-inputs.tar.zst');
+const tmp = path.join(ROOT, 'work', 'unpainting-0.6.2-inputs.tar.zst');
 
 fs.mkdirSync(path.dirname(tmp), { recursive: true });
 if (!fs.existsSync(tmp) || crypto.createHash('sha256').update(fs.readFileSync(tmp)).digest('hex') !== SHA) {
