@@ -6,6 +6,7 @@ import { softwareAdapter } from './device-health.mjs';
 import { openGpu } from './stepfull.mjs';
 import { openAuxGpu } from './aux-device.mjs';
 
+delete process.env.UNPAINT_SOFTWARE_GPU; // set on GitHub, whose machines have no GPU
 const LIMITS = { maxStorageBuffersPerShaderStage: 16, maxStorageBufferBindingSize: 1 << 30, maxBufferSize: 1 << 30, maxComputeWorkgroupStorageSize: 32768 };
 const fakeGpu = (info, extra = {}) => {
   const asked = { devices: 0 };
@@ -61,4 +62,10 @@ test('Dawn\'s null backend is refused by the GPU thread and by the auxiliary dev
   process.env.DAWN_FLAGS = 'backend=null';
   try { await assert.rejects(getAuxGpuDevice('on'), /software WebGPU adapter/); }
   finally { if (prior === undefined) delete process.env.DAWN_FLAGS; else process.env.DAWN_FLAGS = prior; }
+});
+
+test('UNPAINT_SOFTWARE_GPU=1 lets a software adapter through, for test machines without a GPU', async () => {
+  process.env.UNPAINT_SOFTWARE_GPU = '1';
+  try { for (const open of [gpu => openGpu(gpu, { hardware: true }), openAuxGpu]) { const gpu = fakeGpu(SOFTWARE[1][1]); assert.ok((await open(gpu)).device); assert.equal(gpu.asked.devices, 1); } }
+  finally { delete process.env.UNPAINT_SOFTWARE_GPU; }
 });

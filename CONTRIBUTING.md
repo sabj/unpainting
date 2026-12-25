@@ -14,7 +14,7 @@ On a shared machine, add `-- --test-concurrency=2` to either test command and ru
 - The painter won't paint from uncommitted changes. Commit first, or pass `--allowdirty 1` for a scratch run (it's recorded as dirty).
 - No new default-off flags. A painting change is proven and turned on, or it stays on a branch. `npm test` checks painter options against `src/planner/config/option-ledger.json`. Never add names to that file. Remove a name when you delete its option.
 - A pipeline change updates [how it paints](docs/how-it-paints.md) in the same pull request.
-- GPU tests need a WebGPU adapter. For a GPU change, check Metal and NVIDIA/Vulkan and note the adapter and driver. `GPU_REQUIRED=1 node --test src/physics/gpu/device-health.test.mjs` fails when there's no GPU.
+- GPU tests need a WebGPU adapter. For a GPU change, check Metal and NVIDIA/Vulkan and note the adapter and driver. `GPU_REQUIRED=1 node --test src/physics/gpu/device-health.test.mjs` fails when there's no GPU. GitHub's Linux machines have none, so the tests there paint on a software one (`UNPAINT_SOFTWARE_GPU=1`), many times slower.
 - The Python line-tool tests show as skipped without numpy and OpenCV (`prepare/setup-lines.sh` installs them).
 - After editing `src/physics/`, run `node scripts/lab/sync-site-media.mjs`, paint and dry something in Paint Lab, and run `node --test demos/fungi/mushrooms.test.mjs`.
 - Release and benchmark comparisons follow [AGENTS.md](AGENTS.md#release-and-benchmark-comparisons).

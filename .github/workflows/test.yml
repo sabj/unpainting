@@ -17,6 +17,10 @@ concurrency:
 permissions:
   contents: read
 
+# GitHub's Linux machines have no GPU: the tests paint on Mesa's software one, which the painter refuses everywhere else
+env:
+  UNPAINT_SOFTWARE_GPU: '1'
+
 jobs:
   # The physics tests are slow on the runner's software GPU (about 25 minutes), so they and the Paint Lab
   # tests run only when the physics, Paint Lab, the packages or this workflow changed. The demo tests (Spore Studies takes about 15 minutes) run only
@@ -71,8 +75,13 @@ jobs:
   physics:
     needs: changes
     if: needs.changes.outputs.physics == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Linux paints on the software GPU. The Mac has a real one, an M1's, which has found what no other GPU did.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,13 +89,19 @@ jobs:
           node-version: 25
       # ffmpeg films each painting; zsh runs the preparation scripts; the Mesa Vulkan driver gives WebGPU a software adapter
       - name: ffmpeg, zsh and a software Vulkan driver
+        if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg zsh mesa-vulkan-drivers libvulkan1
+      - name: ffmpeg
+        if: runner.os == 'macOS'
+        run: brew install --quiet ffmpeg
       - run: npm ci --no-audit --no-fund
       - name: WebGPU adapter
         run: node -e "import('webgpu').then(async w=>{Object.assign(globalThis,w.globals);const a=await w.create([]).requestAdapter();console.log(a?JSON.stringify(a.info??{}):'no WebGPU adapter')})"
       - name: Physics tests
         run: node scripts/test-runner.mjs physics
+      # on a Mac these want a screen and a quiet machine
       - name: Paint Lab tests
+        if: runner.os == 'Linux'
         run: node scripts/test-runner.mjs lab
 
   # Spore Studies' own suite: one serial file of about 8 min here, an

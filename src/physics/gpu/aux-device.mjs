@@ -2,7 +2,7 @@
 // Returns null only for mode 'off' (a run that paints nothing); 'on' and 'auto' throw loudly when no GPU is there.
 // Keeps Dawn handles reachable so GC never frees them under a running device.
 export { dispatch1D } from './dispatch-1d.mjs';
-import { softwareAdapter } from './device-health.mjs';
+import { refusedAdapter } from './device-health.mjs';
 
 const KEEP = [];
 let cached = null;
@@ -15,7 +15,7 @@ export async function openAuxGpu(gpu) {
   const adapter = await gpu.requestAdapter();
   if (!adapter) throw new Error('no WebGPU adapter');
   // a software adapter (SwiftShader, llvmpipe) is not a GPU: the painter never paints on one
-  if (softwareAdapter(adapter)) throw new Error('software WebGPU adapter');
+  if (refusedAdapter(adapter)) throw new Error('software WebGPU adapter');
   KEEP.push(adapter);
   const L = adapter.limits;
   const device = await adapter.requestDevice({

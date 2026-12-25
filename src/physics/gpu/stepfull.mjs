@@ -24,7 +24,7 @@ import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
 import { SectionBrushGpu } from './section-brush-gpu.mjs';
 import { canSkipDry, canSkipWake, markDryDone, invalidateDryState, invalidateFixedState } from './dry-state.mjs';
-import { softwareAdapter } from './device-health.mjs';
+import { refusedAdapter } from './device-health.mjs';
 import { encodeFibreThroatGpu } from './fibre-throat-gpu.mjs';
 import { canSkipSurfacePasses, dryPoreMode } from './dry-surface-gate.mjs';
 import { encodeEfWatch, encodeFilmMixWake } from './active-tile-dispatch.mjs';
@@ -41,7 +41,7 @@ export async function openGpu(gpu, { timestamps = false, hardware = false } = {}
   KEEP.push(gpu);
   const adapter = await gpu.requestAdapter(); if (!adapter) throw new Error('no WebGPU adapter'); KEEP.push(adapter);
   const info = adapter.info ?? {}, name = [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'webgpu';
-  if (hardware && softwareAdapter(adapter)) throw new Error(`software WebGPU adapter (${name})`);
+  if (hardware && refusedAdapter(adapter)) throw new Error(`software WebGPU adapter (${name})`);
   const L = adapter.limits;
   const device = await adapter.requestDevice({ requiredFeatures: timestamps && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [], requiredLimits: {
     maxStorageBuffersPerShaderStage: Math.min(14, L.maxStorageBuffersPerShaderStage),

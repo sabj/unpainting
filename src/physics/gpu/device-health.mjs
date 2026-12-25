@@ -54,6 +54,9 @@ export function softwareAdapter(adapter) {
   return !!(adapter?.isFallbackAdapter || info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software|microsoft basic render|null[- ]backend/i.test(name));
 }
 
+/** Whether `adapter` is turned down: a software one is, unless UNPAINT_SOFTWARE_GPU=1 says the machine has no other (GitHub's Linux machines). */
+export const refusedAdapter = adapter => softwareAdapter(adapter) && globalThis.process?.env?.UNPAINT_SOFTWARE_GPU !== '1';
+
 const KINDS = { GPUOutOfMemoryError: 'out of memory', GPUValidationError: 'validation', GPUInternalError: 'internal' };
 const errorText = e => {
   const err = e?.error ?? e, type = err?.constructor?.name ?? 'GPUError';

@@ -30,7 +30,7 @@ test('the pressure kernels use at most ten storage buffers each', () => {
   for (const name of entries) assert.ok(uses(name).size <= 10, `${name}: ${[...uses(name)]}`);
 });
 
-test('drying drift on the GPU matches the CPU, in one read for an ordinary wash', { timeout: 120000 }, async t => {
+test('drying drift on the GPU matches the CPU, in one read for an ordinary wash', { timeout: 600000 }, async t => {
   let device;
   try { const w = await import('webgpu'); Object.assign(globalThis, w.globals); ({ device } = await openGpu(w.create([]), { hardware: true })); }
   catch (e) { if (process.env.GPU_REQUIRED === '1') throw e; t.skip(`GPU unavailable: ${e.message}`); return; }
