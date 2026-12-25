@@ -47,7 +47,7 @@ test('GPU tail probes the whole sheet only without surface water, honors transpo
    async readWords(name,bytes,offset,encoder){assert.deepEqual([name,bytes,offset],['CTR',4,48]);assert.ok(encoder);events.push('gate-read');return Uint32Array.of(blocked).buffer;},
    evaporateInPlace:GpuSheet.prototype.evaporateInPlace,
    setOptions(){},step(){},async counters(){events.push('read');reads++;return counters();},noteCount(){},
-   dryS:{t:0,max:25,level:60,levelMax:140,levelTol:.02,dt:14,oLevel:1,fast:false,done:false,analyticTail:true,counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0}};
+   dryS:{t:0,shorter:0,max:25,level:60,levelMax:140,levelTol:.02,dt:14,oLevel:1,fast:false,done:false,analyticTail:true,counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0}};
   await GpuSheet.prototype.dryAdvance.call(h);
   assert.equal(dispatches,water===0&&!masked?(blocked?1:3):0);
   if(settled){await GpuSheet.prototype.dryEnd.call(h);assert.equal(reads,2);assert.equal(h.dryTelemetry.analyticTailCalls,1);assert.deepEqual(events,['read','check','check-bindings','gate-read','settle','settle-bindings','clear','clear-bindings','read']);}

@@ -980,7 +980,7 @@ export class GpuSheet {
    * dispatch for the whole sheet (about 1.1 ms a step on an empty one). Short batches take the plain path.
    */
   async advance(steps, chunk = 25) {
-    await this.fitCreep();
+    await this.fitCreep?.();
     if (this.efOn) { await this.efSteps(steps); return; }
     await this.lvAdapt?.();
     if (this.resident) { this.step(steps, chunk); return; }
@@ -1381,7 +1381,7 @@ export class GpuSheet {
         stop = Math.min(stop, S.t + S.fastChunk);
       }
       const chunk = Math.max(1, Math.min(stop, until) - S.t);
-      if (!S.fast && !S.analyticTail) await this.fitCreep();
+      if (!S.fast && !S.analyticTail) await this.fitCreep?.();
       const nextT = S.t + chunk;
       const nextCheck = plan && !S.warmup
         ? (nextT >= levelAt && nextT < levelMaxAt && (nextT - levelAt) % plan.postCheckEvery === 0)
