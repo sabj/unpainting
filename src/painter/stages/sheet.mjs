@@ -700,7 +700,7 @@ const mark = pass => {
     const id = F.capture('mark'), m = { pass };
     for (const v of MARK_PENDING.values()) v.last = false;
     marks.push(m); MARK_PENDING.set(id, { mark: m, last: true }); ctx.lastPainted = null;
-    F.mark(id, pass, planDensity());
+    F.mark(id, pass, { expected: expected.slice(), pigments: PIGS.map(({ K, S }) => ({ K, S })), under: ctx.WASH_BASE ?? null });
     return;
   }
   for (const v of MARK_PENDING.values()) v.last = false;

@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import {createOpticalFramer} from './optical-framer.mjs';
+import {planDensityOver} from '../../palette/plan-optics.mjs';
+import {execution} from '../../palette/composite.mjs';
+import {gaussian} from '../../planner/config/density.mjs';
 
 // The picture is composed on the GPU (frame-post-gpu.mjs); the framer asks for the fine ink's version as it stood at capture.
 test('optical film asks for capture-time ink, keeps native metadata, applies backpressure and drains completed marks',async()=>{
@@ -17,8 +20,10 @@ test('optical film asks for capture-time ink, keeps native metadata, applies bac
   version++;
   for(let i=1;i<6;i++)F.name(F.capture(),`f000${i}.webp`,{stage:{pass:i+1}});
   await F.ready();
-  const mark=F.capture('mark');F.mark(mark,'test',new Float32Array(16));
+  const pigments=[{K:[.4,.3,.1],S:[.03,.03,.03]},{K:[.1,.2,.9],S:[.02,.02,.02]}],expected=Float32Array.from({length:32},(_,i)=>(i*7%11)/9),planD=planDensityOver(expected,pigments,[255,255,255],16);
+  const mark=F.capture('mark');F.mark(mark,'test',{expected,pigments,under:null});
   const marks=await F.drain();assert.equal(marks.length,1);assert.equal(marks[0].id,mark);
+  assert.deepEqual(marks[0].numbers,execution(planD,marks[0].paintedD,4,4,gaussian),'marked against the plan its worker worked out');
   assert.deepEqual(posts.map(p=>p?.ink??null),[0,1,1,1,1,1,null],'each frame the ink as it was at capture; a mark none');
   assert.deepEqual(kinds,['frame','frame','frame','frame','frame','frame','mark'],'a mark asks for its own paper (the ordinary one, not the look)');
   assert.deepEqual(await sharp(path.join(out,'f0000.webp')).raw().toBuffer(),Buffer.from(raw));

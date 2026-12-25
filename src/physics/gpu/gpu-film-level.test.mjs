@@ -63,6 +63,18 @@ for (const tilt of [0, 5]) {
   });
 }
 
+// A painting asks for one part in ten thousand of the change, and a drop just laid is a great change: without a limit in
+// millimetres too its water was 9% off (film-level.mjs filmLimit).
+test('a deep drop in a wet wash levels to 0.001 mm of the exact solve with what a painting asks for, on CPU and GPU', { timeout: 120000 }, async t => {
+  for (const deep of [0.5, 2]) {
+    const make = () => { const s = disc(); for (let y = 44; y < 52; y++) for (let x = 44; x < 52; x++) deposit(s, y * N + x, deep, [.1, .1]); return s; };
+    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 0.1 }, exact = make();
+    for (let i = 0; i < 3; i++) step(exact, { ...O, levelResidual: 1e-12 });
+    const r = await both(t, make, O, 3); if (!r) return;
+    for (const [name, s] of [['CPU', r.cpu], ['GPU', r.gs]]) { const off = worst(exact.W, s.W); t.diagnostic(`${deep} mm, ${name}: ${off.toExponential(1)} mm`); assert.ok(off < 1e-3, `${deep} mm on the ${name}: ${off}`); }
+  }
+});
+
 test('the GPU levelling and settling keep water and pigment to 1e-5, on a tilted board', { timeout: 120000 }, async t => {
   // no evaporation, no pores: what was laid is all there is
   const O = { ...DEFAULTS, evap: 0, paperDry: 0, absorb: 0, edgeEvap: 0, mmPerCell: MM, dt: 2 };
