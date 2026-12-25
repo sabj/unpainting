@@ -2,10 +2,9 @@
 // L4B Auto: an open-book planner with no author model. It reads the original through the catalogue (regions with
 // their border softness, paper reserves, marks) and paints in fixed rounds, each proof compared with the original.
 //
-// The first layer follows the sheet. Where most of the broad borders are soft in the original, every wash is
-// written from the catalogue's regions (level 1 first washes, level 2 glazes, level 3 small darker shapes; soft
-// regions into water, hard ones on dry) and none of the code planner's washes is kept. On a sheet of hard shapes the
-// code planner's washes on Auto's prepared studies are the first layer. Each round then moves the aims toward the
+// The first layer is the code planner's washes on Auto's prepared studies. With --base none every wash is written from the
+// catalogue's regions instead (level 1 first washes, level 2 glazes, level 3 small darker shapes; soft regions into water,
+// hard ones on dry) and none of the planner's is kept. Each round then moves the aims toward the
 // original and glazes regions still too light (never far under the original on its light places, one glaze to a
 // place over the planner's washes). Marks are written on the original's ridges, edges and spots. The final is the
 // round whose proof stands closest to the original at a coarse and a middle scale.
@@ -16,7 +15,7 @@
 // --control DIR  the control Auto's run folder: its receipt.json gives the planned strokes (the budget is twice
 //                that) and its studies. --auto N gives the count directly.
 // --rounds N     proofs painted and compared (3). --proofs half paints them at half size (quick trials).
-// --base         force the first layer (auto: the planner's washes; none: catalogue regions). Default: by the sheet.
+// --base         the first layer (auto, the default: the planner's washes; none: catalogue regions).
 // --cells half   everything at half size. --catalogue DIR: a catalogue already built. --resume 1: keep what exists.
 // --washes auto  the v1 procedure (planner's washes, marks, one correction of the planner's own aims).
 // --marks 0, --studies source: v1 ablations.

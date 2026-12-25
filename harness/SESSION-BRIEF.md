@@ -106,8 +106,8 @@ choice through the painter itself (real water, pigment and brush, on a small she
 the dried sheet beside the subject and the middle study, the stages of the painting (the sheet at 10, 25, 50, 75 and
 100% of the strokes, so you see the order of the work), and each named form measured on the dried sheet against the
 study and against your plan, marked when it dried TOO DARK or TOO PALE. What you see is paint, not a diagram: edges,
-brush marks, direction, how strong the pigment really lay, and your drawing as it was drawn. A look takes some
-minutes to paint (`README.md`), and those minutes are on the clock of this try. A look need not be the whole
+brush marks, direction, how strong the pigment really lay, and your drawing as it was drawn. A look takes a
+minute or two to paint (`README.md`), and that time is on the clock of this try. A look need not be the whole
 painting: stopped after the first washes it shows whether the big shapes sit right before you spend on the rest.
 
 ## What a good sheet usually has (advice)
