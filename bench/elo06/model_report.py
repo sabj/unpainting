@@ -259,7 +259,7 @@ def judge(table, readings, state, panel, dry, kinds, refs, close=None):
         return 0
     route = os.environ.get("JUDGE_ROUTE", "openrouter"); h2h.PANEL_ENV = {"JUDGE_ROUTE": route, "JUDGE_PANEL": panel, "JUDGE_LOCAL_TAGS": os.environ.get("JUDGE_LOCAL_TAGS", "")}
     if route == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
-        os.environ["OPENROUTER_API_KEY"] = subprocess.run(["security", "find-generic-password", "-s", "OPENROUTER_API_KEY", "-w"], capture_output=True, text=True).stdout.strip()
+        sys.exit("--judge reads the paintings through OpenRouter and needs a key: export OPENROUTER_API_KEY=... (openrouter.ai/keys)")
     short = lambda p: h2h.SUBJ_SHORT.setdefault(p, p.split("-")[0])
     ident = lambda e: f"{short(e['picture'])}--auto--Auto" if e["model"] == "auto" else f"{short(e['picture'])}--{e['model']}--{table['level']}" + (f"--t{e['try']}" if e["try"] > 1 else "")
     for p, r in table["autos"].items():

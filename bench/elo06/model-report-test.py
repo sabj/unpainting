@@ -1,4 +1,5 @@
-import importlib.util, json, os, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, sys, tempfile, unittest
+from unittest import mock
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -178,6 +179,18 @@ class Disk(unittest.TestCase):
             said = "\n".join(M.build(doc, R, d)); self.assertRegex(said, r"quality +1 +Model A +\d+ +\d+ to \d+ +any like them \d+ to \d+"); self.assertIn("process: not judged yet", said)
             with open(f"{d}/report.html") as f:
                 self.assertIn("ahead on 1 of 1. Clearest on Cat (100% of the readings). A judge, A being", f.read())
+
+    def test_judging_without_a_key_stops_and_says_which(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("a", "auto"):
+                with open(f"{d}/{n}.png", "w") as f:
+                    f.write(n)
+            table = M.tables({"runs": [self.run_row(author="a", painting=f"{d}/a.png"), self.run_row(author="auto", painting=f"{d}/auto.png", level="Auto")]})[0]
+            env = {k: v for k, v in os.environ.items() if k not in ("OPENROUTER_API_KEY", "JUDGE_ROUTE")}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(M.subprocess, "run", side_effect=AssertionError("another program was asked for the key")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(M.judge(table, {}, d, "finish3", True, ("single",), {"auto"}), 0, "a dry run needs no key")
+                with self.assertRaisesRegex(SystemExit, "export OPENROUTER_API_KEY"):
+                    M.judge(table, {}, d, "finish3", False, ("single",), {"auto"})
 
     def test_pairs(self):
         E = [{"model": m, "picture": p, "try": t, "sha": f"{m}{p}{t}"} for m in "abcdefg" for p in (1, 2) for t in (1, 2)] + [{"model": "auto", "picture": p, "try": 1, "sha": f"auto{p}"} for p in (1, 2)]

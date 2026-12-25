@@ -38,6 +38,17 @@
    "cacheRead": 0.1,
    "output": 10
   },
+  "claude-haiku-5-5": {
+   "label": "Claude Haiku 5.5",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "input": 0.1,
+   "cacheWrite1h": 0.2,
+   "cacheWrite5m": 0.125,
+   "cacheRead": 0.01,
+   "output": 0.5,
+   "note": "For prompts up to 100,000 tokens. A request with a longer prompt costs five times as much.",
+   "verified": "2026-12-24"
+  },
   "claude-haiku-4-5-20251001": {
    "label": "Claude Haiku 4.5",
    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
