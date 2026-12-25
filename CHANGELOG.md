@@ -17,6 +17,9 @@ Painting
 - A graded wash follows the ramp the artist asked for. It used to turn back partway, and a strength of zero was painted at full strength.
 - Auto keeps paper white only where its studies do. 0.6.1 also read small lights straight from the original, which added up to 5.7% of the sheet and left white flecks.
 - Auto counts the tint of toned paper once. Studies in the picture's own colours already show it, and the plan added it again: Prout, Cezanne, Morisot, White Ships, Bonington and Ender came out orange and 3 to 10 L* dark. On those six its paintings now lie 4.0 from the original on average where they lay 8.0 (CIEDE2000, softened).
+- Auto reads the paper inside a mount. The mount or scanner's bed round Guardi, Morisot and Cezanne was taken for the sheet, so they were painted on paper that was too white or too yellow.
+- Studies that show a light cream sheet have their paints picked against that sheet. The cream counted as a colour to mix, and Tiepolo's brown shadows came out olive.
+- A drawing in one colour gets two paints only when they hold its hue, and three when no pair does. Guardi's brown came out green.
 - A named form's outline no longer cuts into the paper when a picture has one study.
 - Auto's wide washes have no pale wedges between their lanes. Small patches used to be laid after the wide lanes had begun to set, one coat against the lanes' two. The edge is now cut in first, small strokes go before the wide ones, and each load is charged for the strokes that share its ground.
 - A brush pressed so lightly that it touches no paper on its trial scrap takes its technique's usual charge. It used to stop the painting.
@@ -39,6 +42,7 @@ Harness
 - Previews are painted in full mode, as their finals are, and both are faster. A half-size follow-up preview of Sonnet 5.6's cat takes 30 seconds on an M4 mini and a full-size final with its film 102. Before this release's speed work they took 80 and 201.
 - A drying takes steps as long as what is happening on the paper allows: 0.3 s while a wash levels, 1 to 2 s while water stands, 14 s once the paper only drains. It took 0.1 s and then strides of 14 s. Six paintings by four artists now lie 8 to 22% nearer the same paintings in very fine steps, for half the work.
 - Where water runs into damp paint, the levelling goes in two or three moves a step. At 0.3 s a step a wash laid against a damp one came out worse than before; it is now nearer the fine steps than in 0.6.1: 2.0, 2.9 and 1.6% of the paint off on three papers, where 2.6, 3.5 and 2.1% was.
+- A sheet that goes from damp back to wet while it dries gets its full steps again. It could never dry after that, and the painting stopped with "still wet after dry() limit". Two of L4B's first four paintings did.
 - The levelling of a wash is solved to one part in ten thousand where it was one in a million, and the drying at its edges to one in a thousand. The pictures differ by 0.002 of 255 levels.
 - Previews of one session share their paper, palette and trial marks. These were filed under each script's file name or the sheet's size, so most were made again every time.
 - Every brush is tried in full mode, for previews too. A preview is charged as its final will be, and the final finds its previews' marks kept.
@@ -65,6 +69,7 @@ Judging
 - `bench/scorer/rulers.py` measures faults that vision models miss: saw-tooth edges, blur, lost forms, the worst form's tone, and forms drawn beside their place. Only faults cost.
 - On five pictures nothing was tuned on, `finish.py` sees 29 of 30 faults of drawing and handling clearly, where it saw 22 without the rulers and with three places. Over all 54 faults, tone too, it misses 9 where it missed 21. A slight loss of contrast still passes.
 - `bench/scorer/elo_ladder.py` has a strict humanness headline. It applies only when the results carry humanness scores (`bench/scorer/humanness.py`), and no published score uses it. The headline is Quality Elo less the mean penalty of an artist's paintings. A score of 100 is an average real painter and 0 an average fake. A painting loses nothing at 30 or more and up to 400 points as its score falls to 0; below 0 it loses every quality reading as well. Strokes laid in a machine's order cost 200 unless the score costs more. The judged half of the score needs six example strips that are not in this repo.
+- `finish.py` calls a pair split when its total is clear and the judges clearly see the opposite. Measured tone could outvote every one of them.
 - L4B paintings are listed apart from the ladder, by quality alone.
 
 ## 0.6.1 (2026-12-21)
