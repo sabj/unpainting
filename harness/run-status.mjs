@@ -39,6 +39,17 @@ const GPU_LOST = /GPU device error: |device (?:was )?lost/, GPU_START = /GPU she
  * (src/physics/gpu/device-health.mjs); on 23 Dec one fault did either to six painters at once.
  */
 export const gpuFault = text => (GPU_LOST.test(text) ? 'was lost while it painted' : GPU_START.test(text) ? 'did not start, or the painter crashed' : null);
+/**
+ * Paint until it works or fails for a reason of its own. `once()` returns {exit, log}: a failure that is the GPU's is painted
+ * again, `tries` times in all, after `again(what befell it, the try)`. Returns the last {exit, log}.
+ */
+export function paintedUnlessGpuFails(once, { tries = 3, again = () => {} } = {}) {
+  for (let t = 1; ; t++) {
+    const done = once(), fault = done.exit === 0 ? null : gpuFault(done.log);
+    if (!fault || t >= tries) return done;
+    again(fault, t);
+  }
+}
 /** A painter killed on a render VM, in records from before vm-dispatch.mjs named the signal: 128 and its number (137, out of memory). */
 const KILLED = /painter ended with exit 1(?:29|[34]\d|5[0-9])\b/;
 /** The picture's plan or painting that the level hands over was missing: no model was asked anything. */

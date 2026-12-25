@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { gpuFault, runStatus, writeRunStatus, STOPPED_AT_FINAL } from './run-status.mjs';
+import { gpuFault, paintedUnlessGpuFails, runStatus, writeRunStatus, STOPPED_AT_FINAL } from './run-status.mjs';
 
 function run(record, files = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-'));
@@ -71,4 +71,11 @@ test('a GPU lost partway is the machine\'s fault in the painter\'s own words, wh
 test('a status that cannot be written leaves the record whole', () => {
   const d = run(sess()), f = path.join(d, 'run.json'), was = fs.readFileSync(f, 'utf8');
   try { fs.mkdirSync(`${f}.new`); assert.throws(() => writeRunStatus(d)); assert.equal(fs.readFileSync(f, 'utf8'), was); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a painting the GPU failed is painted again, up to three times; one that failed by itself is not', () => {
+  const crash = { exit: 70, log: 'FATAL ERROR: Error::ThrowAsJavaScriptException napi_throw' }, wet = { exit: 1, log: 'Error: Sheet is still wet after dry() limit of 20000 steps' }, fine = { exit: 0, log: '' };
+  const run = (...ends) => { const said = []; let n = 0; const done = paintedUnlessGpuFails(() => ends[n++], { again: (fault, t) => said.push([t, fault]) }); return { done, n, said }; };
+  assert.deepEqual(run(crash, fine), { done: fine, n: 2, said: [[1, 'did not start, or the painter crashed']] });
+  assert.deepEqual([run(crash, crash, crash, fine).n, run(wet, fine).n, run(fine).n], [3, 1, 1]);
 });

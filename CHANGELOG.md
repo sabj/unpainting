@@ -54,7 +54,7 @@ Harness
 - The painter waits for the GPU far less. A wet bed is read half the remaining steps apart, no paper is read only for the log, and the edge watch and the paint film run on wet tiles.
 - Previews no longer wait on a limit of two per command. Finals go first, then short previews, and nothing waits more than ten minutes behind newer work.
 - `harness/model-test.mjs` tests models with one command: `quick` paints the core five once at L4, `full` all fifteen twice and the core five at L2. It carries on after a stop, uses this Mac and render machines side by side, and writes a report with ranges for these pictures and for any pictures like them.
-- A look or a final whose painter lost the GPU, or was killed on a render machine, is painted again. It used to cost the session.
+- A look, a final or an L4B Auto proof whose painter lost the GPU, or was killed on a render machine, is painted again. It used to cost the session.
 - A Gemini session keeps its sight when its program updates itself. It could no longer open the pictures beside its proofs, and was scored as clean. Four 0.6.0 runs at L4 have such refusals.
 - New artists: Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5 (medium), and Gemini 4 Carbon (low) and Hydrogen (low, xhigh).
 - A session whose own viewer cannot open its pictures is not started, painted or scored.

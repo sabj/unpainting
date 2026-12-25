@@ -28,6 +28,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadRegistry, resolveSubject, checkInputs } from '../subjects.mjs';
 import { prepareDrawing } from '../prepare-drawing.mjs';
+import { paintedUnlessGpuFails } from '../run-status.mjs';
 import { buildCommand, shellLine } from '../command.mjs';
 import { lockedCommand, segEnvFor, segPythonFor } from '../run.mjs';
 import { scanOptions } from '../../src/planner/config/option-ledger.mjs';
@@ -130,8 +131,15 @@ let editFile = null, washStrokes = null;
 const plate = path.join(out, 'plate');
 const paint = (dir, edit, log, step, of = spec) => {
   const c = buildCommand(of, { mode: 'paint', out: dir, known, dirty: code.dirty, segEnv: env, edit: edit ? { file: edit } : null });
-  const r = run(c, path.join(out, log));
-  record.steps.push({ step, ...r }); keep();
+  const file = path.join(out, log), r = paintedUnlessGpuFails(() => {
+    const done = run(c, file);
+    record.steps.push({ step, ...done }); keep();
+    return { exit: done.exit, log: done.exit === 0 ? '' : fs.readFileSync(file, 'utf8') };
+  }, { again: (fault, t) => {
+    say(`${step}: the machine's GPU ${fault} (try ${t} of 3); painted again in a minute`);
+    fs.rmSync(dir, { recursive: true, force: true }); // the painter paints only into an empty folder
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);
+  } });
   if (r.exit !== 0) throw Error(`${step} failed (exit ${r.exit}); see ${out}/${log}`);
 };
 const washMode = args.washes ?? 'catalogue';
