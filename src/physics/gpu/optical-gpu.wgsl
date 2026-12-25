@@ -13,9 +13,11 @@ fn sub(a:vec2<f32>,b:vec2<f32>)->vec2<f32>{return add(a,-b);}
 fn mul(a:vec2<f32>,b:vec2<f32>)->vec2<f32>{let p=times(a.x,b.x);let e=plus(plus(plus(rounded(fma(a.x,b.x,-p)),times(a.x,b.y)),times(a.y,b.x)),times(a.y,b.y));let h=plus(p,e);return vec2<f32>(h,minus(e,minus(h,p)));}
 fn divd(a:vec2<f32>,b:vec2<f32>)->vec2<f32>{let q=rounded(a.x/b.x);let r=sub(a,mul(b,ds(q)));return add(ds(q),ds(rounded(plus(r.x,r.y)/b.x)));}
 fn sqrtd(a:vec2<f32>)->vec2<f32>{let q=sqrt(max(0.,a.x));if(q==0.){return ds(0.);}return add(ds(q),divd(sub(a,mul(ds(q),ds(q))),ds(2.*q)));}
+// 2 to a whole power, from its bits: a GPU may round exp2 (edge-geometry-wgsl.mjs)
+fn pow2(k:i32)->f32{return select(bitcast<f32>(u32(clamp(k,-126,127)+127)<<23u),0.,k < -126);}
 fn expd(a:vec2<f32>)->vec2<f32>{
  let ln2=vec2<f32>(0.6931471824645996,-1.904654323148236e-9);let k=round(a.x/ln2.x);let x=sub(a,mul(ds(k),ln2));
- var term=ds(1.);var total=term;for(var j=1u;j<=16u;j++){term=divd(mul(term,x),ds(f32(j)));total=add(total,term);}return mul(total,ds(exp2(k)));
+ var term=ds(1.);var total=term;for(var j=1u;j<=16u;j++){term=divd(mul(term,x),ds(f32(j)));total=add(total,term);}return mul(total,ds(pow2(i32(k))));
 }
 struct Options{n:u32,k:u32,micro:u32,pad:u32,w:u32,ntiles:u32,sparse:u32,reserved:u32,}
 @group(0) @binding(0) var<uniform> o:Options;

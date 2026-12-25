@@ -35,6 +35,8 @@ fn dsSqrt(a: vec2<f32>) -> vec2<f32> {
   if (q == 0.0) { return ds(0.0); }
   return dsAdd(ds(q), dsDiv(dsSub(a, dsMul(ds(q), ds(q))), ds(2.0 * q)));
 }
+// 2 to a whole power, from its bits: a GPU may round exp2 (edge-geometry-wgsl.mjs)
+fn pow2(k: i32) -> f32 { return select(bitcast<f32>(u32(clamp(k, -126, 127) + 127) << 23u), 0.0, k < -126); }
 fn dsExp(a: vec2<f32>) -> vec2<f32> {
   let ln2 = vec2<f32>(0.6931471824645996, -1.904654323148236e-9);
   let k = round(a.x / ln2.x);
@@ -59,7 +61,7 @@ fn dsExp(a: vec2<f32>) -> vec2<f32> {
     term = dsMul(dsMul(term, x), inv[j]);
     total = dsAdd(total, term);
   }
-  return dsMul(total, ds(exp2(k)));
+  return dsMul(total, ds(pow2(i32(k))));
 }
 fn kmRT(k: vec2<f32>, s: vec2<f32>, x: vec2<f32>) -> vec4<f32> {
   if (x.x <= 1e-9) { return vec4<f32>(0.0, 0.0, 1.0, 0.0); }

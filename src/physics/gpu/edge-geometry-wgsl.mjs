@@ -1007,15 +1007,18 @@ fn atomicAddF32(idx: u32, val: f32) {
     old = res.old_value;
   }
 }
+// 2 to a whole power, from its bits. A GPU may round exp2, and an M1's is off in the last place at half the whole numbers:
+// a puddle's mean was then a little wrong, its pressure had no answer, and the painting stopped.
+fn pow2(k: i32) -> f32 { return bitcast<f32>(u32(clamp(k, -126, 127) + 127) << 23u); }
 fn pow2Scale(v: f32, shift: i32) -> f32 {
   let s1 = shift / 2;
   let s2 = shift - s1;
-  return (v * exp2(f32(s1))) * exp2(f32(s2));
+  return (v * pow2(s1)) * pow2(s2);
 }
 fn dsPow2Scale(v: vec2<f32>, shift: i32) -> vec2<f32> {
   let s1 = shift / 2;
   let s2 = shift - s1;
-  return dsMul(dsMul(v, ds(exp2(f32(s1)))), ds(exp2(f32(s2))));
+  return dsMul(dsMul(v, ds(pow2(s1))), ds(pow2(s2)));
 }
 fn u32ToDs(v: u32) -> vec2<f32> {
   return dsAdd(ds(f32(v >> 16u) * 65536.0), ds(f32(v & 0xffffu)));

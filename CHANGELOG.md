@@ -23,6 +23,7 @@ Painting
 - A named form's outline no longer cuts into the paper when a picture has one study.
 - Auto's wide washes have no pale wedges between their lanes. Small patches used to be laid after the wide lanes had begun to set, one coat against the lanes' two. The edge is now cut in first, small strokes go before the wide ones, and each load is charged for the strokes that share its ground.
 - A brush pressed so lightly that it touches no paper on its trial scrap takes its technique's usual charge. It used to stop the painting.
+- Paintings no longer stop on an M1's GPU with "drying pressure did not converge". That GPU rounds `exp2`, which left small puddles without an answer; powers of two are now exact on every GPU. 0.6.1 has the fault.
 
 L4B (experimental)
 - `harness/open-book/l4b-auto.mjs` paints L4B Auto: the code planner's washes, corrected against the original over a few proofs, with marks read from it.
