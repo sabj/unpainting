@@ -166,39 +166,34 @@ test('a running painter crash frees its machine-gate slot for the next waiting j
 });
 
 test('one command with five sessions uses all four machine-gate places without exceeding the cap or blocking finals', { timeout: 30000 }, async t => {
-  const dir = folder(t);
-  const lookSlot = pool(16);
-  let active = 0, peak = 0;
-  const startedOrder = [];
-  const runJob = (id, { kind, est, holdMs }) => lookSlot(async () => {
-    let release;
-    ({ release } = await machinePlace({ dir, most: 4, running: () => active, kind, est, everyMs: 15 }));
-    try {
-      active++;
-      peak = Math.max(peak, active);
-      startedOrder.push(id);
-    } finally { release(); }
-    await nap(holdMs);
-    active--;
-  });
+  const dir = folder(t), lookSlot = pool(16), leave = new Map(), foundFull = new Set(), started = [];
+  let active = 0, peak = 0, over = false;
+  t.after(() => { over = true; });
+  const sleep = async ms => { await nap(ms); if (over) throw new Error('the test is over'); };
+  // a job keeps its place until the test lets it go, so the order of the starts does not hang on how busy the machine is
+  const runJob = (id, { kind, est }) => lookSlot(async () => {
+    const { release } = await machinePlace({ dir, most: 4, running: () => active, kind, est, everyMs: 15, sleep, onWait: () => foundFull.add(id) });
+    const done = new Promise(r => leave.set(id, r));
+    try { active++; peak = Math.max(peak, active); started.push(id); } finally { release(); }
+    await done; active--;
+  }).catch(e => { if (!over) throw e; });
+  const until = async (what, ok) => { for (const end = Date.now() + 20000; !ok(); await nap(5)) if (Date.now() > end) assert.fail(`waited 20 s for ${what}; started: ${started}`); };
 
   // Launch 5 previews from one command simultaneously (the old LOOK_JOBS=2 cap would hold peak at 2)
-  const jobs = [
-    runJob('p0', { kind: 'preview', est: 300, holdMs: 120 }),
-    runJob('p1', { kind: 'preview', est: 300, holdMs: 120 }),
-    runJob('p2', { kind: 'preview', est: 300, holdMs: 120 }),
-    runJob('p3', { kind: 'preview', est: 300, holdMs: 120 }),
-    runJob('p4-long', { kind: 'preview', est: 500, holdMs: 40 }),
-  ];
-  // While all 4 slots are busy and p4-long is waiting, submit a short preview and a final
-  await nap(45);
-  jobs.push(runJob('p5-short', { kind: 'preview', est: 60, holdMs: 40 }));
-  jobs.push(runJob('final', { kind: 'final', est: null, holdMs: 40 }));
+  const jobs = [...['p0', 'p1', 'p2', 'p3'].map(id => runJob(id, { kind: 'preview', est: 300 })), runJob('p4-long', { kind: 'preview', est: 500 })];
+  await until('four previews to start', () => started.length === 4);
+  assert.deepEqual([...started].sort(), ['p0', 'p1', 'p2', 'p3'], 'the long preview is the one that waits');
+  await until('the long preview to find the gate full', () => foundFull.has('p4-long'));
+  // While all 4 places are taken and p4-long waits, a short preview and a final ask too
+  jobs.push(runJob('p5-short', { kind: 'preview', est: 60 }), runJob('final', { kind: 'final', est: null }));
+  await until('the final and the short preview to find it full', () => foundFull.size === 3);
+  const next = [];
+  for (const id of ['p0', 'p1', 'p2']) {   // one place comes free at a time
+    const before = started.length; leave.get(id)(); await until('the next to start', () => started.length > before); next.push(...started.slice(before));
+  }
+  assert.deepEqual(next, ['final', 'p5-short', 'p4-long'], 'the final is not blocked by waiting previews, and the short preview runs ahead of the long one');
+  for (const go of leave.values()) go();
   await Promise.all(jobs);
-
   assert.equal(peak, 4, `expected single command to use all 4 machine-gate places, saw peak=${peak}`);
   assert.equal(active, 0);
-  const afterInitial4 = startedOrder.slice(4);
-  assert.equal(afterInitial4[0], 'final', `final must not be blocked by waiting previews: ${afterInitial4}`);
-  assert.equal(afterInitial4[1], 'p5-short', `short preview must run ahead of long preview: ${afterInitial4}`);
 });
