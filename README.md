@@ -83,7 +83,7 @@ npm run unpaint -- status work/bench-06
 | L3 | L2 + opt-in drawing, named forms, traced shapes, Auto plan | Fixed rounds |
 | L4 | Same inputs as L3 | Isolated shell (`python3` + `./unpaint`) |
 
-**L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare the target pixels with trial paintings. The simulator paints every stroke. The session's effort budget and Auto's planned stroke limit still apply. L4B stays off the [leaderboard](bench/README.md).
+**L4B (experimental)** is an "optimized cheating mode" for maximizing the quality of the finished sheet. You can ignore how human the process looks. Select `L4b` to let code compare the target pixels with trial paintings. The simulator paints every stroke. The session keeps its effort budget and may lay at most twice Auto's planned strokes. L4B stays off the [leaderboard](bench/README.md).
 
 In a local 15-picture trial, an L4B planner revised Auto's wash mixes and kept its brush paths. With Auto at 1000, L4B scored **863 quality Elo** and **978 process Elo**. Treat this as a preview. L4B used a coarser grid than Auto, and the two local judges used quantized weights and read each pair once in each order.
 

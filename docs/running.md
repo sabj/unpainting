@@ -42,9 +42,9 @@ The folder gets `painting.png`, `ink.jpg` and `wash.jpg` layers, stage frames, a
 
 New runs with `--marks 1` keep the complete stroke tape in `marks.json.gz`. The reader also opens older `marks.json` files. `gzip -dc marks.json.gz > tape.json` gives the original JSON. Keep both formats out of the same run folder.
 
-Commands use `value-commands.jsonl.gz`. Read them with `gzip -dc value-commands.jsonl.gz`. The per-cell pigment measurements use `passage-delivery.jsonl.zst`. Read them with `zstd -dc passage-delivery.jsonl.zst`. Each flush writes a complete compressed block. A resumed plain log stays plain.
+Commands use `value-commands.jsonl.gz`. Read them with `gzip -dc value-commands.jsonl.gz`. With `UNPAINT_DELIVERY_LOGS=1`, per-cell pigment measurements go to `passage-delivery.jsonl.zst`. Read them with `zstd -dc passage-delivery.jsonl.zst`. Each flush writes a complete compressed block. A resumed plain log stays plain.
 
-After a paint, the planner trims its cache from over 4 GiB to 3 GiB, oldest first. Below 24 GiB free it can evict more. Only hashed planner entries qualify. The default cache shares this budget across experiments in `work/cache`. An explicit cache directory gets its own budget. The stroke tape, commands, images, playback frames and plans stay in the run folder.
+After a paint, the planner trims its cache from over 4 GiB to 3 GiB, oldest first. Below 12 GiB free it can evict more. Only hashed planner entries qualify. The default cache shares this budget across experiments in `work/cache`. An explicit cache directory gets its own budget. The stroke tape, commands, images, playback frames and plans stay in the run folder.
 
 ## Run the benchmark
 

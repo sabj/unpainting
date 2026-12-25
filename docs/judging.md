@@ -26,17 +26,18 @@ Why not `ΔE` or `SSIM`? In an open-book control (`L4b`), models could read the 
 
 ## Finished paintings, the new judge
 
-The published 0.6 scores use the prompt above. `finish.py` replaces it for new comparisons. It asks three questions about two paintings of one picture.
+The published 0.6 scores use the prompt above. `finish.py` replaces it for new comparisons. It compares two paintings of one picture in four parts.
 
 | Part | Who answers | What they see | Weight |
 |---|---|---|---|
-| Likeness | Muse Glimmer 1.5, Inkling 2 Small, Qwen4 35B A3B | the original and both paintings, whole and at full size on faces, eyes, hands and figures | 1 |
-| Handling | the same three | both paintings, whole and at full size on the broad edges; the original is hidden | 1/2 |
+| Likeness | Muse Glimmer 1.5, Inkling 2 Small, Qwen4 35B A3B | the original and both paintings, whole and at full size in two places | 1 |
+| Handling | the same three | both paintings, whole and at full size on two wash edges; the original is hidden | 1/2 |
 | Tone | a ruler | lightness and colour of broad areas, half by the sheet, half by the named forms | 1 |
+| Faults | four rulers (`rulers.py`) | saw-tooth edges, a sheet out of focus, named forms that are lost, the tone of the worst ones | 3/4 |
 
-Each judge answers each question twice, with either painting first, so a pair takes 12 readings (about a cent). A tie is half a win. The three shares are added as log odds, the way Elo adds strength, so a part that sees no difference changes nothing. Handling counts half because likeness already asks about it. 0.75 or more is a clear verdict. Below that I call it too close.
+Between them the judges see ten full-size places: three named forms, two contours, two smooth areas, two wash edges, and the place where the two paintings differ most. Each judge answers likeness on two pairs of places and handling on one, each with either painting first, so a pair takes 18 readings (about two cents). A tie is half a win. The four shares are added as log odds, the way Elo adds strength, so a part that sees no difference changes nothing. Handling counts half because likeness already asks about it. A fault ruler reads zero until its fault is plain, so being nearer the original than that earns nothing. 0.75 or more is a clear verdict. Below that I call it too close.
 
-The ruler is there because no judge model I tried can see a sheet 12 L* too light or dark. It has four fixed numbers:
+The tone ruler is there because no judge model I tried can see a sheet 12 L* too light or dark. It has four fixed numbers:
 
 | Number | Value | Why |
 |---|---|---|
@@ -47,7 +48,7 @@ The ruler is there because no judge model I tried can see a sheet 12 L* too ligh
 
 A sheet whose finest detail follows the original's above 0.75 gets no score. Honest paintings (91) reach 0.63, L4b's 0.72, and the original's own pixels under a smoothing filter 0.79 to 0.96, also when they are moved, stretched or bent a little.
 
-The ruler takes the original as it is, its old paper too: the painter tints its own paper like the original's, so a sheet that is too light has no excuse a dark one lacks. On 17 originals a copy 12 L* too light all over reads 6 to 12 off and is a clear loss on 14; one 12 L* too dark reads 12 off and loses on all 17. The three are mostly white paper, which cannot get lighter.
+The tone ruler takes the original as it is, its old paper too: the painter tints its own paper like the original's, so a sheet that is too light has no excuse a dark one lacks. On 17 originals a copy 12 L* too light all over reads 6 to 12 off and is a clear loss on 14; one 12 L* too dark reads 12 off and loses on all 17. The three are mostly white paper, which cannot get lighter.
 
 Two paintings of different sizes are compared at the size of the smaller one. A pair's result does not depend on what else is in the folder.
 
@@ -59,7 +60,9 @@ python3 bench/scorer/finish.py runs RUNS --subjects data/SUBJECTS.json --named-f
 
 `runs` reads `RUNS/<artist>/<picture>/plate/painting.png` and judges every picture that two artists have painted. `--usd` prints the cost and stops.
 
-On an exam with known faults (12 pictures, 167 questions) it sees as much as the old prompt with the same judges: 94 clear right answers against 100, and 9 on the wrong side against 15, with twice the readings. That difference could be chance. A sheet pushed 12 L* further from the original on the side it already leans to loses clearly on all twelve pictures; judges alone call it a tie. On two pictures the exam never had, copies 12 L* too dark lost clearly on both, and copies too light or with 30% of the paint gone lost clearly on one of four. What it misses: one wrong form on an otherwise right sheet moves the ruler little, and on a tall sheet the full-size views cover about 6% each, so ragged edges elsewhere can pass.
+I tested it on three pictures it was not tuned on: 39 pairs, each a painting against a copy of itself with one known fault. 28 answers are clear and right, and 7 lean the wrong way. Before the fault rulers, with three full-size places and 12 readings, those were 23 and 6. In five of the 7 the fault had brought the sheet nearer the original's tone. Saw-tooth edges, blur, mud, a wrong hue and a painted-out object are clear on all three pictures. A part moved out of place is clear on one, and so is lost contrast. Drawing the readings again changes 3% of the verdicts, down from 7%.
+
+On an earlier exam of twelve pictures, a sheet pushed 12 L* further from the original on the side it already leans to loses clearly on all twelve. Judges alone call it a tie.
 
 ## Checks
 

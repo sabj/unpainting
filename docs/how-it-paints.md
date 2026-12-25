@@ -24,19 +24,19 @@ Auto picks the few it needs from a box of 16. `src/palette/boxpick.mjs`
 
 ### 5. Plan the washes
 
-Auto chooses bare paper once from the studies. Named forms guide the washes and leave that choice unchanged. On the open paper, the brush and the spread of wet paint form the edges. Each wash gets a mix. Mittens has 189 shapes and 770 washes. `src/planner/coarse/coarse-plan.mjs`
+On toned paper, studies that show the paper have its tone taken out first, because the paper will show through the paint (`src/planner/coarse/study-colour.mjs`). Auto chooses bare paper once from the studies. Named forms guide the washes and leave that choice unchanged. On the open paper, the brush and the spread of wet paint form the edges. Each wash gets a mix. Mittens has 189 shapes and 770 washes. `src/planner/coarse/coarse-plan.mjs`
 
 <img src="img/how-it-paints/3-plan.webp" width="45%" alt="Every planned wash of Mittens as a flat shape of its mix, without water">
 
 ### 6. Plan the strokes
 
-Each wash gets the widest brush that fits. It lays side-by-side lanes, then a round brush goes along the outline. Mittens has 8,080 strokes. Arrows run from landing to lift, blue first, red last. `src/planner/washes/wash-strokes.mjs`
+Each wash gets the widest brush that fits, laid in side-by-side lanes. Smaller brushes go first, along the edge where the lanes will stop short and into gaps they will leave, and the lanes go through them while they are wet. Mittens has 8,080 strokes. Arrows run from landing to lift, blue first, red last. `src/planner/washes/wash-gesture.mjs`
 
 ![Every stroke as an arrow: the whole sheet, and a close-up of the forehead stripes and eye](img/how-it-paints/4-strokes-in-order.webp)
 
 ### 7. Test on scrap
 
-Each wash is tried with one of its own strokes on a scrap of the same paper, to get the dried value right. `src/painter/calibration.mjs`
+Each wash is tried on a scrap of the same paper, to get the dried value right. A dry wash of four or more long strokes is tried as a few of them side by side, any other as one of its own strokes. `src/painter/calibration.mjs`
 
 ### 8. Draw
 
