@@ -22,6 +22,15 @@ export const levelEvery = analyticTail => (analyticTail ? 5 : 25);
 export const LEVEL_DT = 0.3;
 const FILM_FINE = 60, FILM_LEG = 20, DAMP_FINE = 120, DAMP_LEG = 40, TAIL_LEGS = [10, 10, 20];
 
+// Water that runs into damp paint gains one cell a step at most, and the levelling behind it feeds it (backrun.mjs). While it
+// does, a levelling step is taken in pieces of 0.1 s, all of it. A wash laid against one a minute old lay 3.4 to 6.8% of its
+// paint off fine steps without this and 2.0 to 3.3% off in steps of 0.1 s throughout; with it 1.7 to 2.9% (three papers).
+// Washes on dry paper, floods and charges into a wet wash never do it. A cell counts when a step gives it 0.0001 mm.
+export const CREEPS = 1e-4;
+const CREEP_DT = 0.1;
+/** The longest piece to take a step of `dt` in while water runs into damp paint; undefined leaves the step whole. */
+export const creepChunk = (dt, creeping) => (creeping && dt > 1.2 * CREEP_DT && dt <= LEVEL_DT + 1e-9 ? CREEP_DT : undefined);
+
 /** A wait of `count` steps of `dt` with the sheet wet, as [{ steps, dt }]: the first five as they are, for what was just laid. */
 export function settleSteps(count, dt) {
   if (!(dt > 0 && dt < LEVEL_DT) || count <= 5) return [{ steps: count, dt }];

@@ -22,7 +22,7 @@ const CONTACT_GROUP = 128;
 const MAX_HISTORY_ENTRIES = 128;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
 // What the pressure solve may leave of its right side (sheet.o.edgeResidual). One round reaches a few parts in ten
-// thousand, and the drift is then within 2e-4 of its largest, far finer than the time steps it feeds: 1e-3 and 5e-7 leave a
+// thousand. The drift is then within 1e-3 of its largest on a plain wash and 1e-2 on a long serpentine. 1e-3 and 5e-7 leave a
 // final of 95 washes equally far from a reference in fine steps, and as near each other as two runs. The tests that hold it
 // to the CPU cell by cell ask for 5e-7, two rounds.
 const STOP_RESIDUAL = 1e-3;

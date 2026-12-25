@@ -27,6 +27,8 @@
 // Everything is read from the state at the start of the pass and written after, so the order of the cells does not
 // matter (the GPU does the same in three kernels, film-level-wgsl.mjs lv_br_a to lv_br_c). Water and pigment are conserved.
 
+import { CREEPS } from './time-chunks.mjs';
+
 const DX = [1, -1, 0, 0], DY = [0, 0, 1, -1], OPP = [1, 0, 3, 2];
 const scratch = new WeakMap();
 function bufs(sheet) {
@@ -35,7 +37,8 @@ function bufs(sheet) {
   return b;
 }
 
-/** The back-run pass over box [x0, y0, x1, y1] for one step of o.dt. Returns the water the puddles gave (mm of depth). */
+/** The back-run pass over box [x0, y0, x1, y1] for one step of o.dt. Returns the water the puddles gave (mm of depth), and
+ *  adds the cells that took in more than CREEPS to sheet.creeping. */
 export function backRun(sheet, o, box, mm) {
   // The stored water and GPU boundary are float32, including equality at the
   // floor. Keep the levelling and back-run classifications complementary.
@@ -69,7 +72,7 @@ export function backRun(sheet, o, box, mm) {
       }
       q[4 * i + e] = v; Q += v;
     }
-    if (Q > 0) { on[i] = 1; any = true; s[i] = push * Q / (Q + W[i]); }
+    if (Q > 0) { on[i] = 1; any = true; s[i] = push * Q / (Q + W[i]); if (Q > CREEPS) sheet.creeping = (sheet.creeping ?? 0) + 1; }
   }
   if (!any) return 0;
   // 2. water: each damp cell takes its intake, each puddle gives what its damp neighbours took

@@ -34,7 +34,7 @@ test('a light GPU step levels newly mobile film in the same step, with the ordin
           g.lv.light = light;
           g.step(1); await g.download(s); await g.lvAdapt();
           const args = new Uint32Array(await g.readWords('LVI', 24)), stats = g.levelStats(), after = totals(s);
-          assert.equal(stats.short, 0); assert.equal(stats.fewer, 0);
+          assert.equal(stats.short, 0);
           assert.equal(stats.recovered, light && film ? 1 : 0);
           assert.equal(args[0] > 0, film); assert.equal(args[3] > 0, film);
           assert.ok(Math.abs(after.water - before.water) < 1e-5 * before.water);
@@ -127,7 +127,7 @@ test('a sudden larger transport request completes now, matches the full schedule
         g.step(1); await g.download(s); await g.lvAdapt();
         const stats = g.levelStats(), after = totals(s);
         assert.ok(stats.subs > 1, 'the request must exceed the old one-round budget');
-        assert.equal(stats.fewer, 0); assert.equal(stats.short, 0);
+        assert.equal(stats.short, 0);
         assert.ok(Math.abs(after.water / before.water - 1) < 1e-5);
         assert.ok(Math.abs(after.pig[0] / before.pig[0] - 1) < 1e-5);
         const args = new Uint32Array(await g.readWords('LVI', 768, 24));

@@ -21,7 +21,7 @@ const holds = a => a.some(v => v !== 0);
 const without = new Set(['step', 'init', 'prof']); // ops a serial profile does not time
 // The operations that leave every dried layer under the top as it is; after any other the finish engine's running sum of
 // them is made afresh (finish-engine.mjs below).
-const KEEPS_LAYERS = new Set(['opts', 'act', 'idle', 'step', 'sectionStroke', 'rowStroke', 'brushState', 'brushReceipts', 'fix', 'dry', 'dryBegin', 'dryAdvance', 'dryEnd', 'dryQueued', 'dryStats', 'resist',
+const KEEPS_LAYERS = new Set(['opts', 'act', 'idle', 'step', 'sectionStroke', 'rowStroke', 'brushState', 'brushReceipts', 'fix', 'dry', 'dryBegin', 'dryAdvance', 'dryEnd', 'dryQueued', 'drainDrys', 'dryStats', 'resist', 'fixedBed',
   'paperGate', 'sheetGate', 'recordPaper', 'paperReceipts', 'paperCells', 'opticalInit', 'opticalFrame', 'opticalSnap', 'recordSnap', 'finish', 'layerPicture', 'graphite', 'graphiteContacts', 'depositAdd', 'adoptLayer',
   'thicknessKeep', 'thicknessRead', 'thicknessSums', 'deliveries', 'deliveryCells', 'held', 'keptRead', 'keptWrite', 'keptGain', 'keptDrop', 'kitWet', 'memory', 'prof']);
 
@@ -74,13 +74,13 @@ export class Engine {
       else await gpu.advance(n);
       if (timings) { if (this.options.profileSerial) await gpu.idle(); this.time('advance', start, n); }
     }
-    if (!KEEPS_LAYERS.has(m.op)) this.finisher?.forgetLayers();
-    const start = performance.now();
+    // (after as well as before: an operation may sum the layers and then edit them)
+    const keeps = KEEPS_LAYERS.has(m.op), start = performance.now(); if (!keeps) this.finisher?.forgetLayers();
     try {
       const result = record ? await record.run(m.op, () => this[m.op](m)) : await this[m.op](m);
       if (this.options.profileSerial && !without.has(m.op)) await gpu.idle();
       return result;
-    } finally { if (timings && m.op !== 'prof') this.time(m.op, start); }
+    } finally { if (!keeps) this.finisher?.forgetLayers(); if (timings && m.op !== 'prof') this.time(m.op, start); }
   }
   // work that goes on while later ops run: a failure there ends the engine's run
   later(promise) { promise.catch(e => this.onError(e.stack ?? e.message, undefined, e)); }

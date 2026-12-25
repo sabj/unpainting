@@ -1,4 +1,5 @@
-import { LEFT_SQUARED } from '../film-level.mjs';
+import { LEFT_SQUARED, LEFT_CELLS } from '../film-level.mjs';
+import { CREEPS } from '../time-chunks.mjs';
 import { filmLevelCgWgsl } from './film-level-cg-wgsl.mjs';
 import { filmLevelTransportWgsl } from './film-level-transport-wgsl.mjs';
 
@@ -39,7 +40,7 @@ export function lvxWords(w, h, ntiles) {
 // substeps), the cluster-to-box map, then LT: the tiles holding level cells, grouped by box.
 // LVS (atomic u32): [2] sticky box overflow (fails the next status read); [8] steps with a level tile, [9] those found during a light step (solved in that same step), [10] boxes
 // continued beyond the parallel budget; [3] most CG iterations a solve took, [4] failed solves, [5] most substeps a box asked
-// for, [6] reserved (formerly truncated transport boxes), [7] solves, [11] the most boxes; per box at 16 + 2 b, the largest explicit face flux
+// for, [6] cells that took water into damp paint, over CREEPS each, [7] solves, [11] the most boxes; per box at 16 + 2 b, the largest explicit face flux
 // (most) and the largest outflow over water (worst), as f32 bits.
 // State: 0 inactive, 1 running CG, 3 converged, 4 failed (never transported).
 export const filmLevelWgsl = ({ channel = 'klAt', count = 'u.nAct' } = {}) => `
@@ -557,7 +558,7 @@ fn lv_cg0(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
     if (workgroupUniformLoad(&lvBox) == 0u) { if (li == 0u) { LVX[B + 14u] = 0u; } continue; }
     lvBoxSums(b, li, 3u, 4u);
     let bb = lvSum[0]; let rzLoc = lvSum2[0];
-    let tol = max(1e-24, max(1e-12 * bb, min(u.lvTol * bb, ${LEFT_SQUARED} * f32(LVX[B + 5u])))); // (film-level.mjs filmLimit)
+    let tol = max(1e-24, max(1e-12 * bb, min(u.lvTol * bb, ${LEFT_SQUARED} * min(${LEFT_CELLS}.0, f32(LVX[B + 5u]))))); // (film-level.mjs filmLimit)
     // (a warm start is done when what it left is small, not when b is: its d is not zero)
     var near = bb <= tol;
     if (LVWARM) { workgroupBarrier(); lvBoxSums(b, li, 1u, 1u); near = lvSum[0] <= tol; }
@@ -681,7 +682,7 @@ fn lv_br_a(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: v
       }
       let Q = q.x + q.y + q.z + q.w;
       if (Q > 0.0) {
-        atomicStore(&LVS[14], 1u);
+        atomicStore(&LVS[14], 1u); if (Q > ${CREEPS}) { atomicAdd(&LVS[6], 1u); }
         s = u.brPush * Q / (Q + W[i]);
         var moved = 0.0;
         for (var e = 0u; e < 4u; e++) { let o = brOpp(e); if (q[e] > 0.0 && brIn(c.x, c.y, o)) { moved += (q[e] / Q) * brExposed(brNb(i, o)); } }

@@ -11,7 +11,7 @@ export { setTilt } from './film-level.mjs';
 import { flowTime, poreTime, glossyMixTime } from './flow-time.mjs';
 import { glossyHead } from './glossy-head.mjs';
 import { filmMixBox, filmMixBegin, filmMixEnd, filmMixStill, filmMixWake } from './film-mix.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, settleSteps, dryLegs, planStepAt } from './time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, settleSteps, dryLegs, planStepAt, creepChunk } from './time-chunks.mjs';
 import { settleSpeed, settleDiffusion, settleShare } from './settling.mjs';
 // Pipeline: painting, stage 4 (the sheet physics).
 // A sheet of paper with water and pigment on it and in it. The model's structure is based on Computer-Generated Watercolor,
@@ -577,7 +577,7 @@ export function step(sheet, o = DEFAULTS, reduction = null, chunkDt = undefined)
   }
   // Split kinetic events as well as transport: a long dry request must not
   // change absorption, deposition or the donor budget of the exact path.
-  const chunks = timeChunks(o.dt, chunkDt);
+  const chunks = timeChunks(o.dt, chunkDt ?? creepChunk(o.dt, sheet.creeping > 0));
   if (chunks > 1) {
     const sub = { ...o, dt: o.dt / chunks }; let wet = false;
     for (let t = 0; t < chunks; t++) { wet = stepCpu(sheet, sub, reduction); if (!wet) break; }
@@ -598,6 +598,7 @@ export function leaveWet(sheet, count, o = DEFAULTS) {
   return wet;
 }
 function stepCpu(sheet, o, reduction) {
+  sheet.creeping = 0;
   const pores = poreTime(sheet, o);
   const boxes = wetBoxes(sheet, Math.max(2, pores.iters)); if (!boxes.length) return false;
   if (o.dt === 0) return true;
@@ -1251,7 +1252,9 @@ function dryCpu(sheet, max, o, { level, levelMax, levelTol, dt, onStep, analytic
   const levelAt = plan ? plan.levelStep : level, levelMaxAt = plan ? plan.levelMaxStep : levelMax;
   // the two settings a step runs with, made once rather than once a step (step reads them and never changes them)
   const oLevel = { ...o, dt: o.dt }, oFast = { ...o, dt }, legs = dryLegs(dt); let leg = null;
-  for (; t < max; t++) {
+  // `max` counts steps of dt: a leg in shorter ones uses up only its share of them
+  let shorter = 0;
+  for (; t < max + shorter; t++) {
     if (!fast && analyticTail && !onStep && t === every) {
       let maxWater = 0; for (let i = 0; i < sheet.n; i++) maxWater = Math.max(maxWater, sheet.W[i]);
       warmup = thinDryWarmup(maxWater, o.levelFloor, o.dt, level - t, o.wetEps);
@@ -1269,7 +1272,7 @@ function dryCpu(sheet, max, o, { level, levelMax, levelTol, dt, onStep, analytic
     const seg = !fast && !warmup && plan ? planStepAt(plan, t) : null;
     if (fast && !analyticTail && !(t < leg?.to)) {
       let film = false; for (let i = 0; i < sheet.n && !film; i++) film = sheet.W[i] > 0;
-      const L = legs(film); leg = { ...L, to: t + L.steps, opts: { ...o, dt: L.dt } };
+      const L = legs(film); leg = { ...L, to: t + L.steps, opts: { ...o, dt: L.dt } }; shorter += L.steps * (1 - L.dt / dt);
     }
     const stepOpts = leg ? leg.opts : fast ? oFast : warmup ? { ...o, dt: warmup.dt } : seg && seg.dt !== o.dt ? { ...o, dt: seg.dt } : oLevel;
     if (!step(sheet, stepOpts, null, leg ? leg.chunk : fast && analyticTail ? warmup?.tailChunkDt ?? DRY_TAIL_CHUNK_DT : undefined)) break;

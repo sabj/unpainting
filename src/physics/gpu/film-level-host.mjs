@@ -129,14 +129,16 @@ export function adaptLevel(lv, v, written = false) {
     lv.failure = `GPU film box discovery exceeded ${LV_BMAX} disconnected wet components`;
     throw new Error(lv.failure);
   }
-  const st = { iterations: v[3], short: v[4], subs: v[5], fewer: v[6], solves: v[7], boxes: v[11], levelSteps: v[8], recovered: v[9], continued: v[10] };
-  const t = lv.total ??= { iterations: 0, short: 0, subs: 0, fewer: 0, solves: 0, boxes: 0, levelSteps: 0, recovered: 0, continued: 0 };
+  const st = { iterations: v[3], short: v[4], subs: v[5], creep: v[6], solves: v[7], boxes: v[11], levelSteps: v[8], recovered: v[9], continued: v[10] };
+  const t = lv.total ??= { iterations: 0, short: 0, subs: 0, creep: 0, solves: 0, boxes: 0, levelSteps: 0, recovered: 0, continued: 0 };
   t.iterations = Math.max(t.iterations, st.iterations); t.subs = Math.max(t.subs, st.subs); t.boxes = Math.max(t.boxes, st.boxes);
-  t.short += st.short; t.fewer += st.fewer; t.solves += st.solves; t.levelSteps += st.levelSteps; t.recovered += st.recovered; t.continued += st.continued;
+  t.short += st.short; t.creep += st.creep; t.solves += st.solves; t.levelSteps += st.levelSteps; t.recovered += st.recovered; t.continued += st.continued;
   if (st.short) {
     lv.failure = `GPU film levelling failed to converge (${st.short} boxes, ${st.iterations} iterations; safety limit ${LV_ITMAX})`;
     throw new Error(lv.failure);
   }
+  // whether water ran into damp paint in the steps since the last read (time-chunks.mjs creepChunk)
+  if (lv.since > 0) lv.creep = st.creep;
   // light while every step since the last read had no level tile and the sheet was not written since they were encoded
   // (only for a caller that says when it writes the sheet: lv.tracksWrites, as stepfull.mjs does)
   lv.light = !!lv.tracksWrites && !written && lv.since > 0 && st.levelSteps === 0; lv.since = 0;

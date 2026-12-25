@@ -18,7 +18,7 @@ import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt } from '../time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt, creepChunk } from '../time-chunks.mjs';
 import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
@@ -980,6 +980,7 @@ export class GpuSheet {
    * dispatch for the whole sheet (about 1.1 ms a step on an empty one). Short batches take the plain path.
    */
   async advance(steps, chunk = 25) {
+    await this.fitCreep();
     if (this.efOn) { await this.efSteps(steps); return; }
     await this.lvAdapt?.();
     if (this.resident) { this.step(steps, chunk); return; }
@@ -991,6 +992,15 @@ export class GpuSheet {
       if (this.timings) { const f = this.timings.advanceTiles ??= { ms: 0, n: 0 }; f.n += Math.min(chunk, steps - done) * c[0]; }
       if (c[1] === 0) { markDryDone(this); return; }
     }
+  }
+  /** Take the levelling steps to come in pieces while water runs into damp paint (time-chunks.mjs creepChunk), as the last steps saw it. */
+  async fitCreep() {
+    const dt = this.o.dt; let chunk;
+    if (creepChunk(dt, true) !== undefined && this.lvBig && levelOn(this.o)) {
+      if (!this.efOn) await this.lvAdapt?.(); else if (!this.ef.statusFresh) await this.applyEdgeStatus(await this.readEdgeStatus());
+      chunk = creepChunk(dt, this.lv.creep > 0);
+    }
+    if (chunk !== this.chunkDt) { this.chunkDt = chunk; this.setOptions({ dt }); }
   }
   async idle() { this.flushStrokes(); await this.device.queue.onSubmittedWorkDone(); await this.lvAdapt?.(); }
 
@@ -1316,12 +1326,12 @@ export class GpuSheet {
     // left to dry, the film is still till dryEnd (sheet.mjs dry(), film-mix.mjs filmMixStill)
     this.fmStill = true;
     const plan = (analyticTail ? fastLevelPlan : levelPlan)(oLevel, level, levelMax);
-    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan: plan, legs: dryLegs(dt), leg: null, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
+    this.dryS = { analyticTail, every: levelEvery(analyticTail), levelPlan: plan, legs: dryLegs(dt), leg: null, shorter: 0, allowWet, t: 0, fast: false, done: skipped, skipped, max, level, levelMax, levelTol, dt, oLevel, fastChunk:50,chunkOverride:this.cfg?.fastDryChunk == null ? null : fastDryChunk(this.cfg.fastDryChunk),counterReads:0,counterReadMs:0,fastIterations:0,fastChunks:0 };
   }
   /** Returns { t, done }: steps taken so far, and whether the sheet was found dry (no step after that changes it). */
   async dryAdvance(until = Infinity) {
     const S = this.dryS; let nextSurface = null;
-    while (S.t < S.max && S.t < until && !S.done) {
+    while (S.t < S.max + S.shorter && S.t < until && !S.done) {
       const plan = until === Infinity || !S.analyticTail ? S.levelPlan : null;
       const levelAt = plan ? plan.levelStep : S.level, levelMaxAt = plan ? plan.levelMaxStep : S.levelMax;
       if (!S.fast && !S.warmup && S.analyticTail && until === Infinity && S.t === S.every && S.lastCounters && S.lastEpoch === this.epoch) {
@@ -1337,7 +1347,7 @@ export class GpuSheet {
         ? (S.t >= levelAt && (S.t >= levelMaxAt || (S.t - levelAt) % plan.postCheckEvery === 0))
         : (S.t >= levelAt && (S.t >= levelMaxAt || S.t % S.every === 0));
       if (!S.fast && onCheck && (S.t >= levelMaxAt || this.lv?.light || S.surfaceDry || (nextSurface ?? await this.surfaceLevel()) < S.levelTol)) { S.fast = true; S.fastAt = S.t; S.fastBy = (this.lv?.light || S.surfaceDry) ? 'no film' : 'level'; if (S.analyticTail) this.chunkDt = DRY_TAIL_CHUNK_DT; this.setOptions({ dt: S.dt }); }
-      let stop = S.max;
+      let stop = Math.ceil(S.max + S.shorter);
       if (!S.fast) {
         if (S.warmup) stop = Math.min(stop, S.t + S.warmup.steps);
         else if (plan) {
@@ -1359,7 +1369,7 @@ export class GpuSheet {
           // (a leg begins with a look at whether film still stands: the same steps however the drying is split)
           if (!(S.t < S.leg?.to)) {
             const leg = S.legs(!S.lastCounters || S.lastCounters[7] !== 0);
-            S.leg = { ...leg, to: S.t + leg.steps }; this.chunkDt = leg.chunk; this.setOptions({ dt: leg.dt });
+            S.leg = { ...leg, to: S.t + leg.steps }; S.shorter += leg.steps * (1 - leg.dt / S.dt); stop = Math.ceil(S.max + S.shorter); this.chunkDt = leg.chunk; this.setOptions({ dt: leg.dt });
           }
           S.fastChunk = S.leg.to - S.t;
         } else S.fastChunk = S.chunkOverride ?? adaptiveFastDryChunk(S, this.ntiles, S.lastEpoch === this.epoch ? this.o : undefined);
@@ -1371,6 +1381,7 @@ export class GpuSheet {
         stop = Math.min(stop, S.t + S.fastChunk);
       }
       const chunk = Math.max(1, Math.min(stop, until) - S.t);
+      if (!S.fast && !S.analyticTail) await this.fitCreep();
       const nextT = S.t + chunk;
       const nextCheck = plan && !S.warmup
         ? (nextT >= levelAt && nextT < levelMaxAt && (nextT - levelAt) % plan.postCheckEvery === 0)
