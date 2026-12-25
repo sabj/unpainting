@@ -668,7 +668,7 @@ async function sessionRun(r) {
         seed = readSeed(process.env.UNPAINT_L4B_SEEDS, spec.id, record.subject.sourceSha256);
         if (seed) {
           if (seed.record.script.strokes > autoBudget.maxStrokes) throw new Error(`L4b seed: ${seed.dir} compiles to ${seed.record.script.strokes} strokes, over this session's ceiling ${autoBudget.maxStrokes}`);
-          autoBudget.seed = { strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofCells: seed.record.proof.cells, missing: seed.record.proof.missing.marks };
+          autoBudget.seed = { strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofCells: seed.record.proof.cells, medium: seed.choice.medium, missing: seed.record.proof.missing.marks };
           fs.writeFileSync(path.join(book, 'budget.json'), JSON.stringify({ sheet: spec.sheet, budget: autoBudget }));
           record.author.openBookSeed = { from: seed.dir, format: seed.record.format, commit: seed.record.build?.commit ?? null, l4bAuto: { run: seed.record.from?.run ?? null, commit: seed.record.from?.commit ?? null }, scriptSha256: seed.record.script.sha256, strokes: seed.record.script.strokes, passages: seed.record.script.passages, proofSha256: seed.record.proof.sha256, proofCells: seed.record.proof.cells, score: seed.record.proof.score, missing: seed.record.proof.missing };
           say(r, `L4b: seeded from ${seed.dir}: ${seed.record.script.passages} passages, ${seed.record.script.strokes} strokes; its full-size proof is look 0 (score ${seed.record.proof.score.score})`);

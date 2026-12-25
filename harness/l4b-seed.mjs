@@ -20,7 +20,7 @@
 // Steps: (1) L4B Auto's plan edit is compiled again, plan only, which writes the whole plan as a plan file;
 // (2) every wash of that plan is imported as a passage with its strokes written out (open-book/import-auto-core.mjs,
 // the importer a session uses on Auto's plan); (3) the script is checked and compiled as a session's is, and held
-// to the stroke ceiling and the scatter share; (4) it is painted at full size with no drawing; (5) the proof is
+// to the stroke ceiling and the scatter share; (4) it is painted at full size over Auto's drawing; (5) the proof is
 // measured against the original (missing forms, and the score every candidate gets). A script's washes leave less
 // paint than the plan's, so steps 2 to 5 are done again with each passage's paint scaled by what the painter
 // counted on the dried sheet against L4B Auto's own painting, and the closest proof is the seed. GPU steps wait

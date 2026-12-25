@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPreparedDrawingPolicy, levelOf, handedAt, BENCHMARK_LEVELS } from './levels.mjs';
 import { levelBlock } from './brief.mjs';
+import { seedChoice } from './l4b-seed.mjs';
 
 test('L4b open-book level is registered with openBook=true and stays off default honest BENCHMARK_LEVELS', () => {
   assert.ok(!BENCHMARK_LEVELS.includes('L4b'), 'L4b is a separate open-book track, not mixed into honest L1-L4');
@@ -83,8 +84,8 @@ test('the L4b brief says once that code may read the original, asks for reserves
 });
 
 test('a seeded L4b brief says the seed exists, that tone is near and drawing is the open work, and that the best-scoring candidate is the final', () => {
-  const seed = { strokes: 7581, passages: 593, proofCells: 1367, missing: { judged: 793, present: 300, weak: 100, missing: 393 } };
-  const block = levelBlock({ level: 'L4b', pictures: [], session: { steps: 1000, reverts: 20, showCost: 0.05, openBook: true, autoBudget: { autoStrokes: 5610, autoWashes: 410, autoUnit: null, maxStrokes: 11220, maxScatterShare: 0.25, seed } } });
+  const seed = { strokes: 7581, passages: 593, proofCells: 1367, medium: 'none', missing: { judged: 793, present: 300, weak: 100, missing: 393 } };
+  const blockOf = seed => levelBlock({ level: 'L4b', pictures: [], session: { steps: 1000, reverts: 20, showCost: 0.05, openBook: true, autoBudget: { autoStrokes: 5610, autoWashes: 410, autoUnit: null, maxStrokes: 11220, maxScatterShare: 0.25, seed } } }), block = blockOf(seed);
   assert.match(block, /You start from a seed, not from blank paper\.[^\n]*593 passages[^\n]*7581 strokes of the 11220 you may lay/);
   assert.match(block, /`looks\/0\/` is its proof, painted at the final size and dried, at no cost in look units/);
   assert.match(block, /393 catalogued marks missing and 100 weak, of 793 judged/);
@@ -95,6 +96,17 @@ test('a seeded L4b brief says the seed exists, that tone is near and drawing is 
   assert.ok(block.indexOf('You start from a seed') < block.indexOf('OPEN-BOOK OPTIMIZATION MODE'));
   assert.doesNotMatch(block, /Make a complete first design|Plan the reserves first|Take out marks that do nothing|put that look's/);
   assert.doesNotMatch(block, /undefined|NaN|\$\{/);
+  // the drawing the seed really has (l4b-seed.mjs seedChoice): none, or the prepared one in its own medium
+  assert.match(block, /names it with `"medium": "none"` \(no drawing under it\)/); assert.match(block, /The seed lays none \(`"medium": "none"`\)/);
+  for (const [outlinemedium, medium, laid] of [['graphite', 'pencil', 'pencil'], ['ink', 'pen', 'ink']]) {
+    const choice = seedChoice({ options: [['drawing', 'first'], ['outlinemedium', outlinemedium]] }), drawn = blockOf({ ...seed, medium: choice.medium });
+    assert.deepEqual(choice, { kind: 'script', script: 'script.json', medium });
+    assert.ok(drawn.includes(`names it with \`"medium": "${medium}"\` (the prepared drawing under it in ${laid}, every line as Auto lays it)`));
+    assert.ok(drawn.includes(`The seed lays the prepared drawing in ${laid} (\`"medium": "${medium}"\`), every line as Auto lays it, and its \`choice.json\` has no \`"lines"\`.`));
+    assert.match(drawn, /the open work is edges and named forms\./); assert.doesNotMatch(drawn, /no drawing under it|The seed lays none|"medium": "none"`\)|What it lacks is drawing/);
+    assert.doesNotMatch(drawn, /undefined|NaN|\$\{/);
+  }
+  assert.throws(() => blockOf({ ...seed, medium: undefined }), /the seed names no drawing medium/);
 });
 
 test('the whole L4b brief carries its own version and no eyes-only rule; L4 keeps brief 13 and the rule', async () => {
