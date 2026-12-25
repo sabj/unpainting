@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { studiesShowSheet, studyOnWhite, studyOnPaper } from './study-colour.mjs';
+import { readStudiesOn, studiesShowSheet, studyOnWhite, studyOnPaper } from './study-colour.mjs';
+import { pickPalette } from '../../palette/palettepick.mjs';
+import { widePalette } from '../../palette/palettewide.mjs';
 import { bareCells } from '../config/paper-colour.mjs';
 
 const CREAM = [234, 210, 185], WHITE = [255, 255, 255];
@@ -25,4 +27,26 @@ test('the sheet\'s tone is counted once: a study in the picture\'s colours comes
   }
   // without the step the same wash is laid on top of the sheet's tone
   assert.ok(studyOnPaper(CREAM, CREAM, WHITE)[2] < 140);
+});
+
+test('a study is read against the sheet it shows: a toned sheet comes out of it, a light one is what its paints are picked against', () => {
+  const read = (rgb, paper, toned) => { const st = { rgb: Uint8ClampedArray.from(rgb), referenceRGB: WHITE }; return [readStudiesOn([st], bareCells(rgb, paper), paper, toned), st]; };
+  const [out, on] = read(picture, CREAM, true);
+  assert.equal(out, true); assert.deepEqual([...on.rgb.subarray(0, 3)], WHITE); assert.deepEqual(on.referenceRGB, WHITE);
+  const pale = [248, 245, 216], light = Uint8ClampedArray.from([pale, pale, wash[0], wash[1]].flat()), [left, st] = read(light, pale, false);
+  assert.equal(left, false); assert.deepEqual([...st.rgb], [...light]); assert.deepEqual(st.referenceRGB, pale);
+  assert.deepEqual(read(lighter, CREAM, true)[1].rgb, lighter, 'a study on white is left alone');
+});
+
+test('a brown wash drawing on a light cream sheet gets earths to paint with; its cream is not a colour to mix', () => {
+  // a golden wash, a redder one and a dark greyer one on a sheet left mostly bare, in the sheet's own colours
+  const pale = [248, 245, 216], w = 60, h = 60, px = new Uint8ClampedArray(w * h * 3), washes = [[.1, .22, .45], [.3, .55, .95], [.95, 1.25, 1.6]];
+  for (let i = 0; i < w * h; i++) {
+    const K = i % w < 40 ? [0, 0, 0] : washes[Math.floor(i / w / 20)];
+    px.set(pale.map((p, c) => p * Math.exp(-K[c]) + ((i * 7 + c * 3) % 5) - 2), 3 * i);
+  }
+  const box = paper => widePalette(px, w, h, paper, pickPalette(px, w, h, paper, {}).palette, { extend: false }).palette.pigments.map(q => q.name).join(', ');
+  assert.match(box(pale), /sienna|ochre|umber|sepia/);
+  assert.doesNotMatch(box(pale), /green|hansa|lemon/);
+  assert.match(box([252, 251, 248]), /green|hansa|lemon/, 'against white the cream itself was mixed');
 });

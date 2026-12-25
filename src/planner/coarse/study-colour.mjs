@@ -41,3 +41,18 @@ export function studyOnWhite(rgb, paper) {
   for (let i = 0; i < rgb.length; i += 3) for (let c = 0; c < 3; c++) rgb[i + c] = table[c][rgb[i + c]];
   return rgb;
 }
+
+/**
+ * The studies as this sheet's planner reads them, in place. Studies in the picture's own colours carry its sheet's tone. On a
+ * toned sheet a study is laid through the sheet, so the tone comes out of it, once, or a cream sky is painted tan. A light sheet
+ * is its own reference (value-mix.mjs valueRefOf) and stays in: it is then the bare paper their paints are picked against, or
+ * its cream counts as a colour to mix and a brown drawing gets a box of yellows and greens. Returns true when the tone came out.
+ */
+export function readStudiesOn(studies, bare, paper, toned) {
+  if (!studiesShowSheet(studies, bare, paper)) return false;
+  for (const st of studies) {
+    if (!toned) st.referenceRGB = paper;
+    else for (const rgb of [st.rgb, st.fineRgb]) if (rgb) studyOnWhite(rgb, paper);
+  }
+  return toned;
+}

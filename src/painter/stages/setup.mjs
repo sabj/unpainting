@@ -55,7 +55,7 @@ import {preparedPaintingInputs, declaredPaper, preparedColourReference} from '..
 import {sourcePenShare} from '../../planner/drawing/pen-share.mjs';
 import {detectSheetTone} from '../../planner/washes/sheet-tone.mjs';
 import {valueRefOf} from '../../planner/washes/value-mix.mjs';
-import {studiesShowSheet, studyOnWhite} from '../../planner/coarse/study-colour.mjs';
+import {readStudiesOn} from '../../planner/coarse/study-colour.mjs';
 import {bareCells} from '../../planner/config/paper-colour.mjs';
 import {getAuxGpuDevice} from '../../physics/gpu/aux-device.mjs';
 import {painterGpuMode} from '../gpu-mode.mjs';
@@ -331,14 +331,8 @@ const sourcePaper=argv0.includes('--paperbase')&&paperBase==='source';
 const paperRGB = sourcePaper ? SOURCE_PAPER.paperRGB??SOURCE_PAPER.whiteRGB
   : !explicitPaper&&!argv0.includes('--paperbase')&&!argv0.includes('--tonestage')&&SOURCE_PAPER.toned ? SOURCE_PAPER.paperRGB
   : declaredPaper(explicitPaper ? paperValue : '', argv0.includes('--paperbase') ? paperBase : '', TONE_MODE, num('paperrule',0));
-// Studies in the picture's own colours carry its sheet's tone, and the planner lays a study through the sheet: the tone comes
-// out of them here, once, or a cream sky is painted tan. (A light sheet is its own reference, value-mix.mjs valueRefOf.)
-const STUDIES_SHOW_SHEET = Boolean(PREPARED.stack) && valueRefOf(paperRGB) !== paperRGB
-  && studiesShowSheet(PREPARED.stack.studies, bareCells(PX_SOURCE, SOURCE_PAPER.paperRGB ?? paperRGB), paperRGB);
-if (STUDIES_SHOW_SHEET) {
-  for (const st of PREPARED.stack.studies) { studyOnWhite(st.rgb, paperRGB); if (st.fineRgb) studyOnWhite(st.fineRgb, paperRGB); }
+if (PREPARED.stack && readStudiesOn(PREPARED.stack.studies, bareCells(PX_SOURCE, SOURCE_PAPER.paperRGB ?? paperRGB), paperRGB, valueRefOf(paperRGB) !== paperRGB))
   console.log(`studies: in the picture's own colours; the sheet's tone ${paperRGB.join('/')} is taken out of them once`);
-}
 const SHEET_TONE = { toned: TONE_MODE !== '0' && paperRGB.some((v,c) => v !== [252,251,248][c]), paperRGB };
 fs.writeFileSync(path.join(out,'paper-choice.json'),JSON.stringify({paperRGB,toned:SHEET_TONE.toned,from:sourcePaper?'source paper request remeasured during intake':explicitPaper?'declared substrate':SOURCE_PAPER.toned?'warm exposed sheet measured during intake':'standard white sheet',intake:SOURCE_PAPER},null,2));
 const CALIBRATED_PLAN = true;
