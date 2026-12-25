@@ -28,7 +28,7 @@ export const ROUNDS = [
   { id: 'V5', key: 'self-study', dir: 'v5-self-study', title: 'Full pipeline and feedback between attempts', harness: 'Tools, technique guides and full painting pipeline', tries: 3, learning: true,
     explained: 'Models use the full pipeline and can revise their plans using earlier attempts.' },
 ];
-/** What painted the published results (docs/versions.md). */
+/** What painted the published results. */
 export const PAINTER_NOTE = 'Every published result: painter V096 · sim 100 · judges J1 · releases 0.1.0 and 0.1.1. V1-V3 used the models\' own toolkit on this painter\'s simulator; V4/V5 used the V096 pipeline (unpublished benchmark build, same recipe).';
 /** What a new run records: release, painterVersion, simVersion and commit of this checkout (src/planner/config/painter-version.mjs). */
 export const VERSION_STAMP = { ...versionStamp(REPO), judgeVersion: JUDGE_VERSION };
@@ -41,7 +41,7 @@ export function compareSemver(a, b) {
 }
 const vNum = v => Number(String(v).replace(/^[VJ]/, ''));
 /**
- * Split one round's tries by the painter and sim versions that painted them, oldest first (docs/versions.md).
+ * Split one round's tries by the painter and sim versions that painted them, oldest first.
  * Each group is scored on its own, so two painter or sim versions never share a mean. The release only labels a group.
  */
 export function groupByPainter(entries) {

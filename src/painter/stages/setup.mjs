@@ -158,7 +158,7 @@ if (RECIPE_NOTE) console.log(RECIPE_NOTE);
 // expandRecipe above). Pen, the default: nothing changes.
 const NO_PEN_SUBJECT = ['none', 'pencil'].includes(opt('subjectmedium', 'pen'));
 if (SUBJECT_MEDIUM) console.log(subjectMediumNote(SUBJECT_MEDIUM.medium, SUBJECT_MEDIUM.asked));
-// The release, painter and sim versions and the git commit, recorded in frames.json and backend.json (docs/versions.md)
+// The release, painter and sim versions and the git commit, recorded in frames.json and backend.json
 const PAINTER = versionStamp();
 console.log(`${versionLine(PAINTER)}${PAINTER.commit ? ` at ${PAINTER.commit.slice(0, 12)}` : ''}`);
 // --threads N: large wet boxes step in row bands on N threads (src/physics/sheet-par.mjs); output is bit-identical.

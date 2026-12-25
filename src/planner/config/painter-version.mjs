@@ -1,6 +1,6 @@
 // What made a painting: the release, the painter and sim versions, and the git commit it runs from.
 // Every painting records them (src/painter/paint-plate.mjs writes them into frames.json and backend.json), and every
-// benchmark run.json records them, so a result can always be traced to what made it. docs/versions.md explains the scheme.
+// benchmark run.json records them, so a result can always be traced to what made it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-/** The painter version: planning, recipe, methods and techniques (src/paint). The internal V number. Bump it when they change. */
-export const PAINTER_VERSION = 'V108';
+/** The painter version: planning, recipe, methods and techniques (src/paint). The internal V number. Bump it when they change.
+ * V108 is 0.6.0 and 0.6.1, V109 is 0.6.2. */
+export const PAINTER_VERSION = 'V109';
 /** Simulation version for paper, water, pigment, brush and pen. Bump when src/physics behavior changes.
- * The initial value is documented in docs/versions.md. */
-export const SIM_VERSION = '106';
+ * 106 is 0.6.0 and 0.6.1; 107 is 0.6.2 (finer tooth, drying steps, solver limits). */
+export const SIM_VERSION = '107';
 /** Benchmark panel, rubric and image protocol. Bump for any change to judging. */
 export const JUDGE_VERSION = 'J1';
 export const JUDGE_RE = /^J[1-9]\d*$/;
