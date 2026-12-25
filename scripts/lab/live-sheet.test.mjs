@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { openGpu } from '../../src/physics/gpu/stepfull.mjs';
 import { LiveSheet } from '../../src/physics/gpu/live-sheet.mjs';
 import { makePaper } from '../../src/physics/paper.mjs';
-import { createSheet, applyResist, liftResist, deposit, DEFAULTS } from '../../src/physics/sheet.mjs';
+import { createSheet, applyResist, liftResist, deposit, step, dry, DEFAULTS } from '../../src/physics/sheet.mjs';
 import { createBrush, dip, stroke } from '../../src/physics/brush.mjs';
 import { layerRT } from '../../src/physics/km.mjs';
 import { createDryer, blow, AIR } from '../../demos/lab/media/dryer.js';
@@ -28,10 +28,11 @@ async function gpu(t) {
 
 // The first stroke against the CPU brush on a CPU sheet (the fixed reference; f32 against f64). The whole run (strokes, steps,
 // dry) against totals recorded on 2026-12-15 when this sheet still matched the Lab's old adapter bit for bit (Metal), and
-// again on 2026-12-23 for the 0.1 mm grain of 0.6.2 (at the old grain it still gave the earlier totals).
+// again on 2026-12-23 for the 0.1 mm grain of 0.6.2 (at the old grain it still gave the earlier totals) and on 2026-12-24
+// for its drying steps. The same run on a CPU sheet is held to the same totals within a thousandth of the paint and water.
 const sum = a => { let s = 0; for (const v of a) s += v; return s; };
-const RECORDED = { W: 42.13674874743447, s: 12.729577322024852, G: [0.19553397601114986, 17.000131564172797], P: [0.00023182580563840816, 0.26155904235929484],
-  D: [0.00039786839310806954, 5.056614283123054], top: [21.77058221702464, 7.270068880694453], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
+const RECORDED = { W: 42.13674874743447, s: 12.729577322024852, G: [0.20367730253014082, 17.00158048423005], P: [0.00020550100941996163, 0.26155904235929484],
+  D: [0.00039786839310806954, 5.056614283123054], top: [21.762630629120395, 7.268620993767399], resW: 3624.607177734375, resP: [0, 1449.84130859375] };
 test('a live sheet lays a stroke as the CPU brush does, then strokes, steps and dries to the recorded totals', async t => {
   const device = await gpu(t); if (!device) return;
   const live = await LiveSheet.create(device, { sheet: createSheet(paper(), PIGS), O: DEFAULTS });
@@ -49,6 +50,11 @@ test('a live sheet lays a stroke as the CPU brush does, then strokes, steps and 
   near(sum(g.W), RECORDED.W, 'W'); near(sum(g.s), RECORDED.s, 's');
   for (let k = 0; k < 2; k++) { near(sum(g.G[k]), RECORDED.G[k], `G${k}`); near(sum(g.P[k]), RECORDED.P[k], `P${k}`); near(sum(g.D[k]), RECORDED.D[k], `D${k}`); near(sum(got.top[k]), RECORDED.top[k], `top${k}`); near(b2.resP[k], RECORDED.resP[k], `resP${k}`); }
   near(b2.resW, RECORDED.resW, 'resW');
+  for (let q = 0; q < 20; q++) step(cpu, DEFAULTS); dry(cpu, 20000, DEFAULTS, {});
+  stroke(brush(31, [0, 0.4]), cpu, LINE2, { spacing: 0.7, lift: true }); for (let q = 0; q < 12; q++) step(cpu, DEFAULTS);
+  const within = (a, b, of, what) => assert.ok(Math.abs(a - b) <= 1e-3 * of, `${what} ${a} on the GPU, ${b} on the CPU, of ${of}`);
+  within(sum(g.W), sum(cpu.W), sum(cpu.W), 'W'); within(sum(g.s), sum(cpu.s), sum(cpu.W), 's');
+  for (let k = 0; k < 2; k++) { const all = [cpu.G[k], cpu.P[k], cpu.D[k], cpu.layers.at(-1)[k]].map(sum), of = all.reduce((a, v) => a + v); [g.G[k], g.P[k], g.D[k], got.top[k]].forEach((v, j) => within(sum(v), all[j], of, `paint ${k}, plane ${j}`)); }
   const again = await live.read();
   fieldsOf(again.fields).forEach((f, j) => assert.deepEqual(f, fieldsOf(g)[j], `a second read of plane ${j}`));
 });

@@ -28,6 +28,9 @@ const FILM_FINE = 60, FILM_LEG = 20, DAMP_FINE = 120, DAMP_LEG = 40, TAIL_LEGS =
 // Washes on dry paper, floods and charges into a wet wash never do it. A cell counts when a step gives it 0.0001 mm.
 export const CREEPS = 1e-4;
 const CREEP_DT = 0.1;
+/** Steps from one look at whether it does to the next, on the GPU: close together just after paint is laid, when a front sets out. */
+const CREEP_LOOKS = [1, 2, 2, 2, 2, 4, 4];
+export const creepLook = k => CREEP_LOOKS[k] ?? 8;
 /** The longest piece to take a step of `dt` in while water runs into damp paint; undefined leaves the step whole. */
 export const creepChunk = (dt, creeping) => (creeping && dt > 1.2 * CREEP_DT && dt <= LEVEL_DT + 1e-9 ? CREEP_DT : undefined);
 

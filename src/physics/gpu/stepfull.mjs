@@ -18,7 +18,7 @@ import {strokePlanBudget,planMiB} from './stroke-plan-budget.mjs';
 import { shaderText } from './shader-text.mjs';
 import { GpuTimestamps } from './gpu-timestamps.mjs';
 import { flowTime, poreTime, glossyMixTime } from '../flow-time.mjs';
-import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt, creepChunk } from '../time-chunks.mjs';
+import { timeChunks, DRY_TAIL_CHUNK_DT, levelEvery, thinDryWarmup, fastLevelPlan, levelPlan, dryLegs, planStepAt, creepChunk, creepLook } from '../time-chunks.mjs';
 import { SIZING } from '../sizing.mjs';
 import { settleSpeed, settleDiffusion } from '../settling.mjs';
 import { grainDrag } from '../grain-water.mjs';
@@ -540,6 +540,7 @@ export class GpuSheet {
     if (!this.b?.LVS) return;
     const v = status ?? new Uint32Array(await this.readWords('LVS', 48));
     this.device.queue.writeBuffer(this.b.LVS, 12, new Uint32Array(9));
+    if (this.lv.since > 0) this.lv.creepEpoch = this.epoch;
     const changed = adaptLevel(this.lv, v, this.lv.epoch !== this.epoch);
     let clamped = false;
     if (this.maxLvSubs) {
@@ -980,8 +981,11 @@ export class GpuSheet {
    * dispatch for the whole sheet (about 1.1 ms a step on an empty one). Short batches take the plain path.
    */
   async advance(steps, chunk = 25) {
+    if (this.efOn) {
+      for (let left = steps; left > 0;) { const k = Math.min(left, await this.fitCreep?.() ?? left); await this.efSteps(k); left -= k; }
+      return;
+    }
     await this.fitCreep?.();
-    if (this.efOn) { await this.efSteps(steps); return; }
     await this.lvAdapt?.();
     if (this.resident) { this.step(steps, chunk); return; }
     if (this.knownDry) return; // nothing wet and nothing written since: a step changes nothing (the CPU sheet returns early too)
@@ -993,14 +997,20 @@ export class GpuSheet {
       if (c[1] === 0) { markDryDone(this); return; }
     }
   }
-  /** Take the levelling steps to come in pieces while water runs into damp paint (time-chunks.mjs creepChunk), as the last steps saw it. */
+  /**
+   * Take the levelling steps to come in pieces while water runs into damp paint (time-chunks.mjs creepChunk). The processor
+   * looks before every step. Here the looks are creepLook steps apart, and close together when paint has just been laid.
+   * Returns the steps to take before the next look; undefined when they are of a length that needs none.
+   */
   async fitCreep() {
-    const dt = this.o.dt; let chunk;
+    const dt = this.o.dt; let chunk, most;
     if (creepChunk(dt, true) !== undefined && this.lvBig && levelOn(this.o)) {
       if (!this.efOn) await this.lvAdapt?.(); else if (!this.ef.statusFresh) await this.applyEdgeStatus(await this.readEdgeStatus());
-      chunk = creepChunk(dt, this.lv.creep > 0);
+      const seen = this.lv.creepEpoch === this.epoch; this.creepLooks = seen ? (this.creepLooks ?? 0) + 1 : 0; most = creepLook(this.creepLooks);
+      chunk = creepChunk(dt, seen && this.lv.creep > 0);
     }
     if (chunk !== this.chunkDt) { this.chunkDt = chunk; this.setOptions({ dt }); }
+    return most;
   }
   async idle() { this.flushStrokes(); await this.device.queue.onSubmittedWorkDone(); await this.lvAdapt?.(); }
 
@@ -1380,8 +1390,8 @@ export class GpuSheet {
         S.maxFastChunk = Math.max(S.maxFastChunk ?? 0, S.fastChunk);
         stop = Math.min(stop, S.t + S.fastChunk);
       }
+      if (!S.fast && !S.analyticTail) stop = Math.min(stop, S.t + (await this.fitCreep?.() ?? Infinity));
       const chunk = Math.max(1, Math.min(stop, until) - S.t);
-      if (!S.fast && !S.analyticTail) await this.fitCreep?.();
       const nextT = S.t + chunk;
       const nextCheck = plan && !S.warmup
         ? (nextT >= levelAt && nextT < levelMaxAt && (nextT - levelAt) % plan.postCheckEvery === 0)
