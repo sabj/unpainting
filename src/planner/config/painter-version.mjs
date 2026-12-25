@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 /** The painter version: planning, recipe, methods and techniques (src/paint). The internal V number. Bump it when they change.
- * V108 is 0.6.0 and 0.6.1, V109 is 0.6.2. */
-export const PAINTER_VERSION = 'V109';
+ * V107 is 0.6.0 and 0.6.1; V108 is 0.6.2. */
+export const PAINTER_VERSION = 'V108';
 /** Simulation version for paper, water, pigment, brush and pen. Bump when src/physics behavior changes.
- * 106 is 0.6.0 and 0.6.1; 107 is 0.6.2 (finer tooth, drying steps, solver limits). */
+ * 105 is 0.6.0, 106 is 0.6.1; 107 is 0.6.2 (finer tooth, drying steps, solver limits). */
 export const SIM_VERSION = '107';
 /** Benchmark panel, rubric and image protocol. Bump for any change to judging. */
 export const JUDGE_VERSION = 'J1';
