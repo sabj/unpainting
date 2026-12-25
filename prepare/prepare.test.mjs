@@ -280,6 +280,32 @@ print(json.dumps(dict(sky=[L(src, 30, 30), L(study, 30, 30), L(out, 30, 30)], ma
   assert.ok(m.mark > 30, `the study's small mark stays: ${m.mark}`);
 });
 
+test('study_tone.py: a black line at the edge of a scan does not darken the study beside it', (t) => {
+  const PY = process.env.UNPAINT_PREP_PYTHON ?? path.join(ROOT, '.venv-seg/bin/python');
+  if (spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status !== 0) return t.skip('no preparation Python');
+  const r = spawnSync(PY, ['-B', '-c', `
+import json, os, tempfile, numpy as np
+from PIL import Image
+from skimage import color
+from study_tone import tone, toned
+d = tempfile.mkdtemp(); at = lambda n: os.path.join(d, n)
+src = np.zeros((600, 800, 3), 'uint8'); src[:] = (205, 190, 160)
+study = np.full((300, 400, 3), 255, 'uint8')
+Image.fromarray(src).save(at('clean.png')); Image.fromarray(study).save(at('study.png'))
+src[:, -1] = 0; src[-1] = 0; Image.fromarray(src).save(at('line.png'))
+L = lambda im: color.rgb2lab(im / 255.0)[..., 0]
+clean, line = toned(at('clean.png'), at('study.png')), toned(at('line.png'), at('study.png'))
+plain = tone(np.asarray(Image.open(at('clean.png')).resize((400, 300), Image.LANCZOS)), study)
+bare = tone(np.asarray(Image.open(at('line.png')).resize((400, 300), Image.LANCZOS)), study)
+print(json.dumps(dict(off=float(abs(L(line) - L(clean)).max()), was=float(abs(L(bare) - L(clean)).max()), same=bool((clean == plain).all()))))
+`], { cwd: HERE, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.stdout);
+  assert.ok(m.was > 15, `the line used to darken the edge: ${m.was}`);
+  assert.ok(m.off < 0.5, `the edge keeps the scan's own tone: ${m.off}`);
+  assert.equal(m.same, true, 'a scan without such a line is toned as before');
+});
+
 test('study_check.py passes a faithful middle study and rejects the 0.6 failure kinds (blotches, washed-out darks, hard-edged blobs), near-copies, stair-stepped fills and ladders that do not step', (t) => {
   const PY = process.env.UNPAINT_PREP_PYTHON ?? path.join(ROOT, '.venv-seg/bin/python');
   if (spawnSync(PY, ['-c', 'import numpy, scipy, skimage, PIL'], { encoding: 'utf8' }).status !== 0) return t.skip('no preparation Python');

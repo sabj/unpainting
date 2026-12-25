@@ -13,6 +13,18 @@ from scipy import ndimage
 from skimage import color
 
 SIGMA_SHARE = 1 / 32   # of the long side: 0.6.0's Turner sky (bare paper) takes the buff of the source, an eye keeps its edge
+EDGE_L = 10            # an outermost line this far in L* from the one beside it is a flaw of the scan
+
+
+def without_edge(source):
+    """The source without a scan's stray outer line: one black pixel on the right and bottom of Morisot, Guardi and
+    Cezanne, a grey one round Tiepolo. The blur repeats the outermost pixels past the edge, so that line darkened a band a
+    tenth of the sheet wide. Where a scan has one, every outermost line is taken from the line beside it."""
+    L = color.rgb2lab(source / 255.0)[..., 0]
+    pairs = [(L[0], L[1]), (L[-1], L[-2]), (L[:, 0], L[:, 1]), (L[:, -1], L[:, -2])]
+    if max(abs(a.mean() - b.mean()) for a, b in pairs) <= EDGE_L:
+        return source
+    return np.pad(source[1:-1, 1:-1], ((1, 1), (1, 1), (0, 0)), mode='edge')
 
 
 def tone(source, study, share=SIGMA_SHARE):
@@ -23,10 +35,15 @@ def tone(source, study, share=SIGMA_SHARE):
     return np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
-def main(source, study, out):
+def toned(source, study):
+    """The study file with the source file's broad tone, uint8 RGB at the study's size."""
     t = Image.open(study).convert('RGB')
-    s = Image.open(source).convert('RGB').resize(t.size, Image.LANCZOS)
-    Image.fromarray(tone(np.asarray(s), np.asarray(t))).save(out)
+    s = Image.fromarray(without_edge(np.asarray(Image.open(source).convert('RGB')))).resize(t.size, Image.LANCZOS)
+    return tone(np.asarray(s), np.asarray(t))
+
+
+def main(source, study, out):
+    Image.fromarray(toned(source, study)).save(out)
 
 
 if __name__ == '__main__':
