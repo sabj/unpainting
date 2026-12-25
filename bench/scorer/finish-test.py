@@ -156,6 +156,8 @@ class Joining(unittest.TestCase):
         self.assertGreater(j(.8, .2, .5), .5)      # handling counts half
         self.assertLess(j(1, 1, 1), 1)
         self.assertEqual([F.verdict(x) for x in (.75, .74, .25)], ["A", "too close", "B"])
+        # measured tone alone does not make a verdict the judges' eyes clearly contradict
+        self.assertEqual([F.verdict(*x) for x in ((.9, 0), (.9, .25), (.9, .3), (.1, 1), (.1, .6), (.5, 0))], ["split", "split", "A", "split", "B", "too close"])
 
     def test_copied_pixels_are_seen(self):
         a = original() + texture(3)

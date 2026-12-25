@@ -78,4 +78,8 @@ test('a near-grey brown is not given to a pair whose small miss is another hue',
   const green = read(['phthalogreen', 'sienna', 'cadyellow']);
   assert.equal(green.mono, false, green.note);
   assert.match(green.note, /best 5\.\d a\*b\* off/);
+  // with an earth and a blue in the box too, three paints in one puddle reach it
+  const three = read(['phthalogreen', 'rawsienna', 'sienna', 'ultramarine']);
+  assert.ok(three.mono, three.note); assert.equal(three.pigments.length, 3, three.note); assert.ok(three.fit < 2, three.note);
+  for (const L of [35, 60, 85]) { const mix = monoAt(three, L); assert.ok(Math.abs(mix.reduce((a, v) => a + v, 0) - 1) < 1e-9); assert.equal(mix.filter(v => v > 0).length, 3); }
 });

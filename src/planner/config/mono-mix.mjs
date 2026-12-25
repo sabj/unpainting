@@ -19,6 +19,8 @@ const FIT_AB = 6;
 const VALUE_SHARE = 0.03, VALUE_SPAN = 5, VALUE_AB = 10;
 /** Proportions of the second paint tried. */
 const RATIOS = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
+/** Proportions of three paints tried: every tenth. */
+const THIRDS = []; for (let a = 1; a < 9; a++) for (let b = 1; a + b < 10; b++) THIRDS.push([a / 10, b / 10, (10 - a - b) / 10]);
 
 /** The strength (total paint) of proportions `mix` whose film reaches lightness L; with its Lab. */
 function atLightness(mix, L, pigments, paperRGB) {
@@ -29,7 +31,8 @@ function atLightness(mix, L, pigments, paperRGB) {
 }
 
 /**
- * {mono: true, pigments: [j] or [j, k], k, fits: [{L, r}], fit, hueShare, note} (plain data; monoAt mixes from it) when the
+ * {mono: true, pigments: [j], [j, k] or, where no pair keeps the hue, three, k, fits: [{L, r}] (or {L, props}), fit, hueShare, note}
+ * (plain data; monoAt mixes from it) when the
  * w x h sRGB subject is near-monochrome and its paints reach it; else {mono: false, note}. The subject is read against
  * its own sheet where paper shows in it (paper-colour.mjs sheetColour, the paper rule), else against the sheet it is
  * painted on (`paintedOn`), and its paints are fitted as films on that sheet: a sepia drawing on cream read against
@@ -67,23 +70,35 @@ export function monoPaints(rgb, w, h, pigments, paintedOn) {
   }
   cand.sort((a, b) => a.e - b.e);
   // one paint unless a pair is clearly better
-  const one = cand.find(c => c.pair.length === 1), best = one && one.e <= cand[0].e + 1.5 ? one : cand[0];
+  const one = cand.find(c => c.pair.length === 1); let best = one && one.e <= cand[0].e + 1.5 ? one : cand[0];
   // on near-grey colours a small miss is another hue: Guardi's brown washes, read against their cream sheet, came out green
   const chroma = colours.reduce((v, c) => v + Math.hypot(c[1], c[2]), 0) / colours.length, reach = Math.min(FIT_AB, chroma * Math.sin(HUE_SPAN * Math.PI / 180));
-  if (best.e > reach) return { mono: false, note: `mono: hue held (${(100 * near).toFixed(0)}%) but no one or two paints reach it (best ${best.e.toFixed(1)} a*b* off, over the ${reach.toFixed(1)} that keeps colours of chroma ${chroma.toFixed(0)} in their hue); ${read}` };
+  // a warm grey no pair makes is one puddle of three paints (two earths and a blue)
+  if (best.e > reach) for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) for (let c = b + 1; c < k; c++) {
+    const pair = [a, b, c], fits = colours.map(q => {
+      let near = null; for (const props of THIRDS) { const mix = new Array(k).fill(0); pair.forEach((j, n) => { mix[j] = props[n]; }); const f = atLightness(mix, q[0], pigments, paperRGB).lab, e = Math.hypot(f[1] - q[1], f[2] - q[2]); if (e < (near?.e ?? Infinity)) near = { L: q[0], props, e }; }
+      return near;
+    }), e = fits.reduce((v, f) => v + f.e, 0) / fits.length;
+    if (e < best.e) best = { pair, e, fits: fits.map(({ L, props }) => ({ L, props })).sort((x, y) => x.L - y.L) };
+  }
+  if (best.e > reach) return { mono: false, note: `mono: hue held (${(100 * near).toFixed(0)}%) but no one, two or three paints reach it (best ${best.e.toFixed(1)} a*b* off, over the ${reach.toFixed(1)} that keeps colours of chroma ${chroma.toFixed(0)} in their hue); ${read}` };
   // for a pair: its proportion at each colour's lightness, so a value is mixed as the subject mixes it there
-  const fits = best.pair.length === 1 ? [] : colours.map(c => {
+  const fits = best.fits ?? (best.pair.length === 1 ? [] : colours.map(c => {
     let br = 0, be = Infinity; for (const r of RATIOS.slice(1, -1)) { const mix = new Array(k).fill(0); mix[best.pair[0]] = 1 - r; mix[best.pair[1]] = r; const f = atLightness(mix, c[0], pigments, paperRGB).lab, e = Math.hypot(f[1] - c[1], f[2] - c[2]); if (e < be) { be = e; br = r; } }
     return { L: c[0], r: br };
-  }).sort((a, b) => a.L - b.L);
-  return { mono: true, pigments: best.pair, k, fits, fit: best.e, hueShare: near, note: `mono: yes, ${best.pair.length === 1 ? 'one paint' : 'two paints'} (${best.pair.map(j => pigments[j].name ?? `pigment ${j}`).join(' and ')}) reach the subject's ${colours.length} colours within ${best.e.toFixed(1)} a*b* (chroma ${chroma.toFixed(0)}); ${(100 * near).toFixed(0)}% of its coloured cells within ${HUE_SPAN} degrees of their hue; ${read}` };
+  }).sort((a, b) => a.L - b.L));
+  return { mono: true, pigments: best.pair, k, fits, fit: best.e, hueShare: near, note: `mono: yes, ${['one paint', 'two paints', 'three paints'][best.pair.length - 1]} (${best.pair.map(j => pigments[j].name ?? `pigment ${j}`).join(' and ')}) reach the subject's ${colours.length} colours within ${best.e.toFixed(1)} a*b* (chroma ${chroma.toFixed(0)}); ${(100 * near).toFixed(0)}% of its coloured cells within ${HUE_SPAN} degrees of their hue; ${read}` };
 }
 
-/** The proportions (one per paint of the palette, summing to 1) of a near-monochrome subject's paints at lightness L: for a
- * pair, the proportion its fitted colours have near that lightness. */
+/** The proportions (one per paint of the palette, summing to 1) of a near-monochrome subject's paints at lightness L: for two or
+ * three, the proportions its fitted colours have near that lightness. */
 export function monoAt(m, L) {
   const mix = new Array(m.k).fill(0);
   if (m.pigments.length === 1) { mix[m.pigments[0]] = 1; return mix; }
+  if (m.pigments.length === 3) {
+    let sum = 0; for (const f of m.fits) { const wgt = 1 / (1 + (f.L - L) ** 2 / 25); sum += wgt; m.pigments.forEach((j, n) => { mix[j] += wgt * f.props[n]; }); }
+    return mix.map(v => v / sum);
+  }
   let sw = 0, sr = 0; for (const f of m.fits) { const wgt = 1 / (1 + (f.L - L) ** 2 / 25); sw += wgt; sr += wgt * f.r; }
   const r = sr / sw; mix[m.pigments[0]] = 1 - r; mix[m.pigments[1]] = r; return mix;
 }

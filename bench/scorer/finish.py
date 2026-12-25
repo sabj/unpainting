@@ -14,7 +14,8 @@
 Each judge reads each question twice, once with either painting shown first. A reading is 1, 0 or a tie (0.5). Each
 part gives a share, and the shares are added as strengths (log odds), as Elo adds them: a part that sees no
 difference says nothing, and two that disagree pull against each other. Handling counts half (see WEIGHT). A share of 0.75 or more is a clear verdict; under
-that, call it too close (in an exam with known answers those were little better than a coin).
+that, call it too close (in an exam with known answers those were little better than a coin). Where the judges clearly
+see the opposite of the whole share the pair is split: look at it yourself.
 
   python3 finish.py pair ORIGINAL A.png B.png [--forms DIR] [--out DIR]
   python3 finish.py runs ROOT --subjects SUBJECTS.json --named-forms DIR --out DIR [--usd]
@@ -472,8 +473,12 @@ def join(shares):
     return 1 / (1 + math.exp(-sum(WEIGHT[k] * strength(s) for k, s in shares.items() if s is not None)))
 
 
-def verdict(share):
-    return "A" if share >= CLEAR else "B" if share <= 1 - CLEAR else "too close"
+def verdict(share, eyes=None):
+    """Who is clearly better. `eyes`: the share the judges gave on likeness. Measured tone can outvote every one of them (a
+    portrait far nearer in tone whose hair had gone flat), so a whole share they clearly see the other way is no verdict."""
+    side = "A" if share >= CLEAR else "B" if share <= 1 - CLEAR else "too close"
+    against = eyes is not None and (eyes <= 1 - CLEAR if side == "A" else eyes >= CLEAR if side == "B" else False)
+    return "split" if against else side
 
 
 # ---------------------------------------------------------------- asking
@@ -584,7 +589,7 @@ def score(a, b, jobs, got, measured):
     }
     copies = [n for n in (a, b) if measured[n]["copied"] > COPIED]
     whole = None if lost or copies else join(shares)
-    return {"a": a, "b": b, "share": None if whole is None else round(whole, 4), "verdict": "copied: " + ", ".join(copies) if copies else "unfinished" if lost else verdict(whole),
+    return {"a": a, "b": b, "share": None if whole is None else round(whole, 4), "verdict": "copied: " + ", ".join(copies) if copies else "unfinished" if lost else verdict(whole, shares["likeness"]),
             "parts": {k: None if v is None else round(v, 4) for k, v in shares.items() if v is not None or k != "rulers"}, "readings": sum(map(len, parts.values())), "missing": lost,
             "measured": {a: ta, b: tb}, "faults": said}
 
