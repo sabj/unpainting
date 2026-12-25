@@ -61,8 +61,8 @@ const UF = [['w', 'u'], ['h', 'u'], ['n', 'u'], ['tw', 'u'], ['th', 'u'], ['ntil
   'toothLo', 'toothSpan', 'hollowUnit', 'groundPhys', 'poreHalo', 'poreReach', 'padTime2', 'lvFloor',
   // the film branch's sheet (sheet.mjs DEFAULTS): stranding only in a film thinner than holdDepth, a mix settling at its
   // mean speed (coSettle), and the film's levelling (film-level-wgsl.mjs: lvK0 the face conductance per h^3, lvTx and
-  // lvTy the board's fall a cell, lvTan and lvDm the meniscus, lvR its reach in cells, lvIt the CG budget and lvSubs the parallel transport budget, padFill a reserved uniform)
-  'holdDepth', 'coSettle', 'padFill', 'lvK0', 'lvTx', 'lvTy', 'lvTan', 'lvDm', 'lvR', 'lvIt', 'lvSubs', 'lvBoxes', 'brC', 'brPush', 'brHead', 'brPad2', 'glossyRate', 'glossyFloor', 'glossyDepth', 'glossyIters',
+  // lvTy the board's fall a cell, lvTan and lvDm the meniscus, lvR its reach in cells, lvIt the CG budget and lvSubs the parallel transport budget, lvTol the levelling's squared residual)
+  'holdDepth', 'coSettle', 'lvTol', 'lvK0', 'lvTx', 'lvTy', 'lvTan', 'lvDm', 'lvR', 'lvIt', 'lvSubs', 'lvBoxes', 'brC', 'brPush', 'brHead', 'brPad2', 'glossyRate', 'glossyFloor', 'glossyDepth', 'glossyIters',
   // the film's wet-in-wet spreading (film-mix.mjs): rate per sub-step (filmMix x the step's stirred time / sub-steps /
   // cell^2), filmMixHalf, sub-steps, the stir kept over the step
   'fmRate', 'fmHalf', 'fmIters', 'fmKeep'].map(k => [k, 'f'])];

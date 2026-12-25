@@ -1,6 +1,5 @@
 import { filmLevelCgWgsl } from './film-level-cg-wgsl.mjs';
 import { filmLevelTransportWgsl } from './film-level-transport-wgsl.mjs';
-import { FILM_RESIDUAL_SQUARED } from '../film-level.mjs';
 
 // The CPU step's boxes, each box's hollow fill and the film's levelling, on the GPU (sheet.mjs wetBoxes,
 // film-level.mjs levelFilm).
@@ -557,7 +556,7 @@ fn lv_cg0(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nw: ve
     if (workgroupUniformLoad(&lvBox) == 0u) { if (li == 0u) { LVX[B + 14u] = 0u; } continue; }
     lvBoxSums(b, li, 3u, 4u);
     let bb = lvSum[0]; let rzLoc = lvSum2[0];
-    let tol = max(1e-24, ${FILM_RESIDUAL_SQUARED} * bb);
+    let tol = max(1e-24, u.lvTol * bb);
     // (a warm start is done when what it left is small, not when b is: its d is not zero)
     var near = bb <= tol;
     if (LVWARM) { workgroupBarrier(); lvBoxSums(b, li, 1u, 1u); near = lvSum[0] <= tol; }

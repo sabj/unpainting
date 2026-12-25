@@ -126,7 +126,7 @@ export function levelFilm(sheet, o, box, mm) {
   }
   precondition();
   let rz = 0; for (let k = 0; k < n; k++) { p[k] = z[k]; rz += r[k] * z[k]; }
-  const tol = Math.max(1e-24, FILM_RESIDUAL_SQUARED * bb);
+  const tol = Math.max(1e-24, filmResidual(o, sheet.tilt) * bb);
   let rr = bb, iterations = 0;
   for (; rr > tol && iterations < 2000; iterations++) {
     let pq = 0;
@@ -212,5 +212,9 @@ export function levelFilm(sheet, o, box, mm) {
 // --- folded from film-accuracy.mjs ---
 // Both film solvers stop at the same relative L2 residual. The matrix includes the identity, so its smallest
 // eigenvalue is at least one: the absolute L2 error in the surface change is bounded by the remaining residual.
-// 1e-12 keeps CPU/GPU cellwise parity across both film-level and 120-step edge-feed fixtures.
-export const FILM_RESIDUAL_SQUARED = 1e-12;
+// 1e-8, so one part in ten thousand, is far finer than the time steps (time-chunks.mjs): on a final of 95 washes it and
+// 1e-12 are 0.0007 of 255 levels apart, as two runs of the same code are, and both 0.225 from a reference in fine steps. The
+// tests that hold the GPU to the CPU cell by cell ask both for 1e-12 (o.levelResidual).
+const FILM_RESIDUAL_SQUARED = 1e-8, TILTED = 1e-12;
+/** The squared residual to reach. On a tilted board the film runs into one deep bead, and what is left of its solve is water there. */
+export const filmResidual = (o, tilt) => o.levelResidual ?? (tilt?.x || tilt?.y ? TILTED : FILM_RESIDUAL_SQUARED);

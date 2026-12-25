@@ -1,6 +1,7 @@
 // The host side of the GPU boxes and levelling (film-level-wgsl.mjs), driven by stepfull.mjs
 // (both the Node painter and the browser demos, through engine-core.mjs): the buffers' sizes,
 // the uniforms, the kernels a step encodes and the budgets read back between steps.
+import { filmResidual } from '../film-level.mjs';
 import { LV_BMAX, lvxWords } from './film-level-wgsl.mjs';
 import { LV_ITMAX } from './film-level-cg-wgsl.mjs';
 
@@ -40,7 +41,7 @@ export function levelBuffers(w, h, n, ntiles, on) {
 export function levelUniforms(o, dt, mm, lv) {
   const dm = o.meniscusMm ?? 0.5;
   return {
-    holdDepth: o.holdDepth ?? 0.01, coSettle: o.coSettle ?? 0.8, padFill: 0,
+    holdDepth: o.holdDepth ?? 0.01, coSettle: o.coSettle ?? 0.8, lvTol: filmResidual(o, { x: o.tiltX, y: o.tiltY }),
     lvBoxes: lv.boxes, lvK0: (o.level ?? 1) * KAPPA * dt / (mm * mm), lvTx: (o.tiltX ?? 0) * mm, lvTy: (o.tiltY ?? 0) * mm,
     lvFloor: o.levelFloor ?? 0, brC: (o.invade ?? 0) * dt / mm, brPush: o.push ?? 0, brHead: Math.max(o.levelFloor ?? 0, o.puddle ?? 0), lvTan: o.meniscus ?? 0.05, lvDm: dm, lvR: Math.ceil(dm / mm), lvIt: lv.iters, lvSubs: lv.subs,
   };

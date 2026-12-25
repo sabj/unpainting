@@ -21,14 +21,17 @@ const GROUP = 256;
 const CONTACT_GROUP = 128;
 const MAX_HISTORY_ENTRIES = 128;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
-const STOP_RESIDUAL = 5e-7;
-const MAX_RESIDUAL = 1e-6;
+// What the pressure solve may leave of its right side (sheet.o.edgeResidual). One round reaches a few parts in ten
+// thousand, and the drift is then within 2e-4 of its largest, far finer than the time steps it feeds: 1e-3 and 5e-7 leave a
+// final of 95 washes equally far from a reference in fine steps, and as near each other as two runs. The tests that hold it
+// to the CPU cell by cell ask for 5e-7, two rounds.
+const STOP_RESIDUAL = 1e-3;
 const BOX_FILTER_STRIPES = 16;
 // The most puddles in one box the usual solve allows for, the most boxes in one submission, and the bytes read back for each.
 const COMPS = 256;
 // Iterations encoded for each round of the pressure solve of a box like none before it, by its cells, and the largest
 // multigrid level one workgroup takes.
-const ROUNDS = [[3000, [7, 7]], [30000, [11, 11]], [Infinity, [20, 20, 12]]];
+const ROUNDS = [[3000, 8], [30000, 32], [Infinity, 40]];
 const SMALL = 1024;
 // What follows for a box those leave unsettled. One long passage, or paint in thousands of islands, takes a few thousand.
 const HARD_ROUNDS = [16, 32, 64, 128, ...Array(48).fill(256)];
@@ -128,8 +131,9 @@ function makeBindGroup(device, pipeline, entries) {
   });
 }
 
+const UNIFORM_BYTES = 96;
 function writeSolveUniform(device, buffer, params) {
-  const buf = new ArrayBuffer(80);
+  const buf = new ArrayBuffer(UNIFORM_BYTES);
   const u32 = new Uint32Array(buf);
   const f32 = new Float32Array(buf);
   u32[0] = params.w;
@@ -152,6 +156,7 @@ function writeSolveUniform(device, buffer, params) {
   u32[17] = params.numComps ?? 0;
   u32[18] = params.stamp;
   u32[19] = params.useSat ? 1 : 0;
+  f32[20] = params.stop;
   device.queue.writeBuffer(buffer, 0, buf);
 }
 
@@ -183,7 +188,7 @@ export class GpuEdgeGeometry {
     this.batches = 0;
     this.stamp = 0;
     this.hard = Promise.resolve();
-    this.took = []; // the last solves, newest first: { box, cells, iterations }
+    this.took = []; // the last solves, newest first: { box, cells, iterations, rounds }
   }
 
   limitStorage() {
@@ -331,15 +336,16 @@ export class GpuEdgeGeometry {
     if (!batch) this.submitBatch(own);
     let status = job.status(await own.done);
     if (status.empty) return null;
-    if (status.unsettled || status.relativeResidual > STOP_RESIDUAL && status.scale > 0) {
+    const stop = sheet.o.edgeResidual ?? STOP_RESIDUAL;
+    if (status.unsettled || status.relativeResidual > stop && status.scale > 0) {
       const turn = this.hard.then(() => this.solveHard(sheet, box, mm, yieldControl, job, status));
       this.hard = turn.catch(() => {});
       ({ job, status } = await turn);
     }
-    if (!Number.isFinite(status.relativeResidual) || !(status.relativeResidual <= MAX_RESIDUAL)) {
+    if (!Number.isFinite(status.relativeResidual) || !(status.relativeResidual <= 2 * stop)) {
       throw new Error(`drying pressure did not converge: ${status.relativeResidual}`);
     }
-    this.took.unshift({ box, cells: (box[2] - box[0] + 1) * (box[3] - box[1] + 1), iterations: Math.round(status.iterations) }); this.took.length = Math.min(8, this.took.length);
+    this.took.unshift({ box, cells: (box[2] - box[0] + 1) * (box[3] - box[1] + 1), iterations: Math.round(status.iterations), rounds: status.rounds }); this.took.length = Math.min(8, this.took.length);
     // The compact GPU-resident cache entry, at its exact size now that the count is known.
     const d = this.device, count = status.active, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
     const cells = d.createBuffer({ size: Math.max(16, count * 4), usage }), geo = d.createBuffer({ size: Math.max(16, count * 16), usage });
@@ -375,7 +381,7 @@ export class GpuEdgeGeometry {
       if (status.unsettled) throw new Error('GPU edge geometry: distance or component labelling did not converge');
     }
     for (const inner of HARD_ROUNDS) {
-      if (!(status.relativeResidual > STOP_RESIDUAL && status.scale > 0)) break;
+      if (!(status.relativeResidual > (sheet.o.edgeResidual ?? STOP_RESIDUAL) && status.scale > 0)) break;
       if (yieldControl) await yieldControl();
       const batch = this.openBatch();
       job.encodeRounds(batch, [inner]);
@@ -407,7 +413,7 @@ export class GpuEdgeGeometry {
     // Several boxes share the scratch buffers within a submission; what differs by box and is written by the CPU does not.
     const S = this.boxBufs, slot = this.slots[batch.jobs] ??= { bufs: {}, levels: [] };
     const stg = GPUBufferUsage.STORAGE;
-    const solveU = this.grow(slot.bufs, 'solveU', 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const solveU = this.grow(slot.bufs, 'solveU', UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const sides = this.grow(S, 'sides', fine * 4, stg);
     const field = this.grow(S, 'field', samples * 4, stg);
     const vertical = this.grow(S, 'vertical', samples * 4, stg);
@@ -449,7 +455,7 @@ export class GpuEdgeGeometry {
 
     writeSolveUniform(d, solveU, {
       w, h, x0, y0, cols, rows, fine, holeSpan, reach, dmax, radius, samplesPerSide,
-      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: comps, useSat, stamp: ++this.stamp,
+      mm, edgeMm, edgeEvap, hasResist: !!sheet.resistMask, numComps: comps, useSat, stamp: ++this.stamp, stop: o.edgeResidual ?? STOP_RESIDUAL,
     });
 
     const kernel = (pass, name, entries, pipe = this.solve[name]) => { pass.setPipeline(pipe); pass.setBindGroup(0, makeBindGroup(d, pipe, entries)); };
@@ -555,7 +561,7 @@ export class GpuEdgeGeometry {
         run(pass, 'up0', 0, tileX, tileY, half(at)); run(pass, 'turn', 0, 1);
       };
       encodeDefect(pass);
-      all(pass, 'ef_prep_b', [[0, solveU], [16, mask], [19, resDs], [20, r], [21, out], [22, scalar]], fine);
+      all(pass, 'ef_prep_b', [[0, solveU], [16, mask], [19, resDs], [20, r], [21, out], [22, scalar], [10, state]], fine);
       run(pass, 'down0', 0, tileX, tileY, '#0'); run(pass, 'measure', 0, 1); cycle(1);
       for (let it = 0; it < innerIters; it++) {
         run(pass, 'along', 0, tileX, tileY, half(it)); run(pass, 'stride', 0, 1);
@@ -593,27 +599,27 @@ export class GpuEdgeGeometry {
             // no pinned seeds, no wet cell they reach, or nothing evaporating
             empty: !u32[0] || !u32[11] && (!u32[2] || !u32[7] || !u32[6]),
             unsettled: u32[11] !== 0 || u32[6] > comps,
-            active: u32[2], components: u32[6], scale: f32[4], relativeResidual: f32[5], iterations: f32[16 + 5],
+            rounds: u32[12], active: u32[2], components: u32[6], scale: f32[4], relativeResidual: f32[5], iterations: f32[16 + 5],
           };
         };
       },
     };
-    job.encodeRounds(batch, this.rounds(box, fine));
+    job.encodeRounds(batch, this.rounds(box, fine, o.edgeResidual ?? STOP_RESIDUAL));
     this.lastJob = job;
     return job;
   }
 
   /**
-   * Iterations to encode for each round. Two rounds, of 5 to 10 iterations on a plain wash and 50 on one in twenty pieces,
-   * bring it to 1e-7 or below. A wash is solved again and again as it dries and takes much the same each time, so a box
-   * gets what the last one like it took and a third over. What is encoded past need still costs its launches, and a box that
-   * runs short costs a round trip for every round more.
+   * Iterations to encode for each round. A round, of 5 to 10 iterations on a plain wash and 50 on one in twenty pieces, takes
+   * the box's residual down by 1e-4. One does for a plain wash; the residual is asked of every puddle by itself, so a wash
+   * with small ones round it takes a second, and so does a finer residual. A wash is solved again and again as it dries and
+   * takes much the same each time, so a box gets the rounds the last one like it took, and a third over in each. What is
+   * encoded past need still costs its launches, and a box that runs short costs a round trip for every round more.
    */
-  rounds([x0, y0, x1, y1], fine) {
+  rounds([x0, y0, x1, y1], fine, stop = STOP_RESIDUAL) {
     const like = this.took.find(({ box: q, cells }) => cells < 2 * fine && fine < 2 * cells && q[0] <= x1 && x0 <= q[2] && q[1] <= y1 && y0 <= q[3]);
-    if (!like) return ROUNDS.find(([cells]) => fine < cells)[1];
-    const each = Math.min(160, Math.max(6, Math.ceil(0.65 * like.iterations) + 1));
-    return [each, each];
+    if (!like) return Array(stop < 1e-4 ? 2 : 1).fill(ROUNDS.find(([cells]) => fine < cells)[1]);
+    const count = Math.max(1, Math.min(4, like.rounds)); return Array(count).fill(Math.min(160, Math.max(6, Math.ceil(1.3 * like.iterations / count) + 1)));
   }
 
   /**
@@ -634,7 +640,7 @@ export class GpuEdgeGeometry {
     const { feeding } = await this.discoverBoxes(sheet, margin, holeSpan);
     if (profile) profile.readMs += performance.now() - discStart;
 
-    const opts = `${mm}:${o.edgeMm ?? 1}:${o.edgeEvap}:${o.reachMm ?? 1.5}:${holeSpan}`;
+    const opts = `${mm}:${o.edgeMm ?? 1}:${o.edgeEvap}:${o.reachMm ?? 1.5}:${holeSpan}:${o.edgeResidual ?? ''}`;
     const keyParts = feeding.map(f => holeSpan > 0 ? `${f.box.join(',')}:${f.boxHash}` : f.footHash);
     const key = `${opts}|${feeding.length}|${keyParts.join(';')}`;
     ef.stale = false;
@@ -715,13 +721,13 @@ export class GpuEdgeGeometry {
 
     // Scatter all active feeding boxes directly into EFG and EFL in one GPU submission.
     const S = this.sheetBufs;
-    const scatterU = this.grow(S, 'scatterU', 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    const scatterStage = this.grow(S, 'scatterStage', Math.max(80, activeBoxes.length * 80), GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+    const scatterU = this.grow(S, 'scatterU', UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const scatterStage = this.grow(S, 'scatterStage', Math.max(1, activeBoxes.length) * UNIFORM_BYTES, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
     if (activeBoxes.length) {
-      const stageWords = new Uint32Array(activeBoxes.length * 20);
+      const stageWords = new Uint32Array(activeBoxes.length * UNIFORM_BYTES / 4);
       for (let idx = 0; idx < activeBoxes.length; idx++) {
         const { geo, offset, boxIndex } = activeBoxes[idx];
-        const base = idx * 20;
+        const base = idx * UNIFORM_BYTES / 4;
         stageWords[base + 2] = offset;
         stageWords[base + 3] = boxIndex;
         stageWords[base + 4] = geo.count;
@@ -737,7 +743,7 @@ export class GpuEdgeGeometry {
     const maxWg = this.maxWorkgroups();
     for (let idx = 0; idx < activeBoxes.length; idx++) {
       const { geo } = activeBoxes[idx];
-      enc.copyBufferToBuffer(scatterStage, idx * 80, scatterU, 0, 80);
+      enc.copyBufferToBuffer(scatterStage, idx * UNIFORM_BYTES, scatterU, 0, UNIFORM_BYTES);
       const pass = enc.beginComputePass();
       pass.setPipeline(this.solve.ef_scatter_box);
       pass.setBindGroup(0, makeBindGroup(d, this.solve.ef_scatter_box, [

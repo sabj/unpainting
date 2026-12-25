@@ -42,7 +42,7 @@ async function both(t, make, O, steps, tilt = 0) {
 
 for (const tilt of [0, 5]) {
   test(`the GPU film levels as the CPU's${tilt ? ' on a board tilted 5 degrees' : ''}: water and pigment cell by cell`, { timeout: 120000 }, async t => {
-    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 2 };
+    const O = { ...DEFAULTS, edgeEvap: 0, mmPerCell: MM, dt: 2, levelResidual: 1e-12 };
     const r = await both(t, () => disc(), O, 20, tilt); if (!r) return;
     const { cpu, gs, stats } = r;
     const dW = worst(cpu.W, gs.W), dG = Math.max(worst(cpu.G[0], gs.G[0]), worst(cpu.G[1], gs.G[1]));
@@ -100,7 +100,7 @@ test('a puddle run into damp paint (backrun.mjs) on the GPU as on the CPU: water
     for (let y = 42; y < 54; y++) for (let x = 42; x < 54; x++) s.W[y * N + x] = 0.2;
     return s;
   };
-  const O = { ...DEFAULTS, evap: 0, paperDry: 0, absorb: 0, edgeEvap: 0, mmPerCell: MM, dt: 0.5 };
+  const O = { ...DEFAULTS, evap: 0, paperDry: 0, absorb: 0, edgeEvap: 0, mmPerCell: MM, dt: 0.5, levelResidual: 1e-12 };
   const r = await both(t, make, O, 30); if (!r) return;
   const { cpu, gs } = r, ref = make();
   const dW = worst(cpu.W, gs.W), dG = Math.max(worst(cpu.G[0], gs.G[0]), worst(cpu.G[1], gs.G[1])), dD = Math.max(worst(cpu.D[0], gs.D[0]), worst(cpu.D[1], gs.D[1]));

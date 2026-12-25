@@ -50,18 +50,22 @@ test('drying drift on the GPU matches the CPU, in one read for an ordinary wash'
       for (let i = 0; i < n; i++) if (M[i]) { words[i >> 3] |= 9 << (4 * (i & 7)); x0 = Math.min(x0, i % W); x1 = Math.max(x1, i % W); y0 = Math.min(y0, i / W | 0); y1 = Math.max(y1, i / W | 0); }
       const box = [x0 - 2, y0 - 2, x1 + 2, y1 + 2], buffer = bytes => make({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
       const b = { EFP: buffer(words.byteLength), RESIST: buffer(4 * n) }; device.queue.writeBuffer(b.EFP, 0, words);
-      reads = 0;
-      const got = await solver.solveBox({ w: W, h: H, n, b, o: O, resistMask: null }, box, MM), used = reads;
+      for (const edgeResidual of [undefined, 5e-7]) { // what a painting asks for, and far past it
+      const exact = edgeResidual !== undefined, solve = () => { reads = 0; return solver.solveBox({ w: W, h: H, n, b, o: { ...O, edgeResidual }, resistMask: null }, box, MM); };
+      // the second time it is given the rounds the first took
+      solver.took.length = 0; const first = await solve(); first.cells.destroy(); first.geo.destroy(); const got = await solve(), used = reads;
       const want = edgeGeometry({ w: W, h: H, M, ever: M, resist: null }, O, box, MM, {});
       assert.equal(got.count, want.n, name);
       const cells = new Uint32Array(await read(got.cells, got.count * 4)), geo = new Float32Array(await read(got.geo, got.count * 16));
       let top = 0, off = 0;
       for (let q = 0; q < got.count; q++) { const i = cells[q]; for (const [a, k] of [[want.fx, 1], [want.fy, 2]]) { top = Math.max(top, Math.abs(a[i])); off = Math.max(off, Math.abs(a[i] - geo[4 * q + k])); } }
       t.diagnostic(`${name}: ${got.count} cells, ${got.solve.components} puddles, ${got.solve.iterations} iterations in ${got.solve.passes} rounds, ${used} reads, residual ${got.solve.relativeResidual.toExponential(1)}, drift off by ${(off / top).toExponential(1)} of the largest`);
-      assert.ok(got.solve.relativeResidual <= 5e-7, name);
-      assert.ok(off <= 1e-4 * top, `${name}: ${off} of ${top}`);
+      assert.ok(got.solve.relativeResidual <= (exact ? 5e-7 : 1e-3), name);
+      assert.ok(off <= (exact ? 1e-4 : 2e-3) * top, `${name}: ${off} of ${top}`); // (2e-3: twice the residual asked for)
       if (name === 'a ragged wash and its puddles') assert.equal(used, 1);
-      got.cells.destroy(); got.geo.destroy(); b.EFP.destroy(); b.RESIST.destroy();
+      got.cells.destroy(); got.geo.destroy();
+      }
+      b.EFP.destroy(); b.RESIST.destroy();
     }
     const error = await device.popErrorScope(); assert.equal(error, null, error?.message);
   } finally { solver.destroy(); device.destroy(); }
