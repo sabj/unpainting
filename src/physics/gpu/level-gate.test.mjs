@@ -15,7 +15,7 @@ function fixture(film) {
   }
   return s;
 }
-const options = { ...DEFAULTS, dt: .1, mmPerCell: .25, evap: 0, edgeEvap: 0, absorb: 0, paperDry: 0 };
+const options = { ...DEFAULTS, dt: .1, mmPerCell: .25, evap: 0, edgeEvap: 0, absorb: 0, paperDry: 0, levelResidual: 1e-12 };
 const maxDiff = (a, b) => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
 
 test('a light GPU step levels newly mobile film in the same step, with the ordinary result and conserved mass', async t => {

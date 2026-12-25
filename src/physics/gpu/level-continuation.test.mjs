@@ -6,7 +6,7 @@ import { LV_ITMAX } from './film-level-cg-wgsl.mjs';
 import { makePaper } from '../paper.mjs';
 import { createSheet, deposit, step, DEFAULTS, totals } from '../sheet.mjs';
 
-const options = { ...DEFAULTS, dt: 2, mmPerCell: .25, evap: 0, edgeEvap: 0, absorb: 0, paperDry: 0 };
+const options = { ...DEFAULTS, dt: 2, mmPerCell: .25, evap: 0, edgeEvap: 0, absorb: 0, paperDry: 0, levelResidual: 1e-12 };
 const maxDiff = (a, b) => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
 function fixture() {
   const s = createSheet(makePaper(152, 40, { seed: 7, mmPerCell: .25 }), [
