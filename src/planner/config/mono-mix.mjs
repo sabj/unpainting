@@ -11,7 +11,8 @@ const GRID = 48, COLOURS = 10;
 const CHROMATIC = 5;
 /** ... and the subject is near-monochrome when at least this share of its coloured cells lie within HUE_SPAN degrees of their mean hue ... */
 const HUE_SHARE = 0.95, HUE_SPAN = 25;
-/** ... and one or two paints reach its colours at their own lightness within this mean distance in a*b*. */
+/** ... and one or two paints reach its colours at their own lightness within this mean distance in a*b*, and within HUE_SPAN
+ * of their hue: never further off than the sine of it times their chroma. */
 const FIT_AB = 6;
 /** A pair is mixed by value alone (monoAt), so two colours of one value get one mixture. The subject is not near-monochrome
  * when two of its colours, each at least VALUE_SHARE of its cells, sit within VALUE_SPAN L* and more than VALUE_AB apart in a*b*. */
@@ -67,13 +68,15 @@ export function monoPaints(rgb, w, h, pigments, paintedOn) {
   cand.sort((a, b) => a.e - b.e);
   // one paint unless a pair is clearly better
   const one = cand.find(c => c.pair.length === 1), best = one && one.e <= cand[0].e + 1.5 ? one : cand[0];
-  if (best.e > FIT_AB) return { mono: false, note: `mono: hue held (${(100 * near).toFixed(0)}%) but no one or two paints reach it (best ${best.e.toFixed(1)} a*b*); ${read}` };
+  // on near-grey colours a small miss is another hue: Guardi's brown washes, read against their cream sheet, came out green
+  const chroma = colours.reduce((v, c) => v + Math.hypot(c[1], c[2]), 0) / colours.length, reach = Math.min(FIT_AB, chroma * Math.sin(HUE_SPAN * Math.PI / 180));
+  if (best.e > reach) return { mono: false, note: `mono: hue held (${(100 * near).toFixed(0)}%) but no one or two paints reach it (best ${best.e.toFixed(1)} a*b* off, over the ${reach.toFixed(1)} that keeps colours of chroma ${chroma.toFixed(0)} in their hue); ${read}` };
   // for a pair: its proportion at each colour's lightness, so a value is mixed as the subject mixes it there
   const fits = best.pair.length === 1 ? [] : colours.map(c => {
     let br = 0, be = Infinity; for (const r of RATIOS.slice(1, -1)) { const mix = new Array(k).fill(0); mix[best.pair[0]] = 1 - r; mix[best.pair[1]] = r; const f = atLightness(mix, c[0], pigments, paperRGB).lab, e = Math.hypot(f[1] - c[1], f[2] - c[2]); if (e < be) { be = e; br = r; } }
     return { L: c[0], r: br };
   }).sort((a, b) => a.L - b.L);
-  return { mono: true, pigments: best.pair, k, fits, fit: best.e, hueShare: near, note: `mono: yes, ${best.pair.length === 1 ? 'one paint' : 'two paints'} (${best.pair.map(j => pigments[j].name ?? `pigment ${j}`).join(' and ')}) reach the subject's ${colours.length} colours within ${best.e.toFixed(1)} a*b*; ${(100 * near).toFixed(0)}% of its coloured cells within ${HUE_SPAN} degrees of their hue; ${read}` };
+  return { mono: true, pigments: best.pair, k, fits, fit: best.e, hueShare: near, note: `mono: yes, ${best.pair.length === 1 ? 'one paint' : 'two paints'} (${best.pair.map(j => pigments[j].name ?? `pigment ${j}`).join(' and ')}) reach the subject's ${colours.length} colours within ${best.e.toFixed(1)} a*b* (chroma ${chroma.toFixed(0)}); ${(100 * near).toFixed(0)}% of its coloured cells within ${HUE_SPAN} degrees of their hue; ${read}` };
 }
 
 /** The proportions (one per paint of the palette, summing to 1) of a near-monochrome subject's paints at lightness L: for a

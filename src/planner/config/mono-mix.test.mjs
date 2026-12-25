@@ -66,3 +66,16 @@ test('warm washes beside greys of the same value are not near-monochrome: a pair
   const alone = bands([on(0.15, 0.75), on(0.15, 1), on(0.15, 1.6), on(0.15, 2.2)]);
   assert.ok(monoPaints(alone.rgb, alone.w, alone.h, box, PAPER).mono);
 });
+
+test('a near-grey brown is not given to a pair whose small miss is another hue', () => {
+  const paint = key => ({ ...boxPigment(BOX.find(p => p.key === key)), name: key }), CREAM = [242, 231, 208], ink = [paint('lampblack'), paint('rawsienna')];
+  const on = t => Array.from(renderLayers([[.72 * t, .28 * t].map(v => Float32Array.of(v))], ink.map(q => ({ K: q.K, S: q.S ?? [0, 0, 0] })), Uint8ClampedArray.from(CREAM), 1, 1));
+  const browns = [.2, .45, .8, 1.3, 2].map(on), w = 120, h = 80, rgb = new Uint8ClampedArray(w * h * 3);
+  for (let i = 0; i < w * h; i++) { const x = i % w, y = (i / w) | 0; rgb.set(x < 20 || x >= 100 || y < 10 || y >= 70 ? CREAM : browns[Math.floor((x - 20) * browns.length / 80)], i * 3); }
+  const read = keys => monoPaints(rgb, w, h, keys.map(paint), PAPER);
+  assert.ok(read(['lampblack', 'rawsienna', 'phthalogreen']).mono, 'its own two paints are a pair for it');
+  // phthalo green and burnt sienna come within 5.6 of it: on colours of chroma 7 that is a green
+  const green = read(['phthalogreen', 'sienna', 'cadyellow']);
+  assert.equal(green.mono, false, green.note);
+  assert.match(green.note, /best 5\.\d a\*b\* off/);
+});
